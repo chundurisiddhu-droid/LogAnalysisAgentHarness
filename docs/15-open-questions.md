@@ -39,18 +39,18 @@ can't build that part without it.
 
 | ID | Question | Why it matters | Proposal | Answer |
 |----|----------|----------------|----------|--------|
-| T-1 | Is a project tied to **one** tracker (Jira **or** RTC), or can a project use both? | Intake UI | One per project, chosen in Admin | |
-| T-2 ⭐ | Jira: Cloud or Data Center? Version? RTC/EWM: version, URL, auth method (form login / OIDC / JAS)? | Adapter implementation | — | |
-| T-3 | Which **custom fields** matter (SW version, steps to reproduce, expected result, vehicle/VIN, ECU, test case ID…)? Different per project? | Fetch + agent context | Configurable field mapping per project | |
-| T-4 | Comments: included by default or not? Also internal/restricted comments? | Privacy, quality | Included by default, user can untick; skip restricted | |
-| T-5 ⭐ | Credentials: one **service account per project**, or **each user's own** Jira/RTC token? | Security and permission leaks | Service account + check the user's own access to the ticket | |
-| T-6 | Archives: can users select individual files *inside* a zip, or only the whole zip? Formats needed: zip, tar.gz, 7z, rar? | UI, extraction | Whole archive in v1; zip/tar/gz/7z | |
-| T-7 | Are attachments sometimes password-protected archives? | Extraction | Report, don't open | |
-| T-8 | Should linked tickets (duplicates, parent, related) and their attachments also be fetched? | Scope | Not in v1; show links only | |
-| T-9 | Typical number and size of attachments per bug? Largest seen? | Limits, upload design | — | |
-| T-10 | Besides attachments, are logs stored elsewhere and referenced by link (shared drive, Artifactory, S3, test-farm URLs)? | More connectors | Not in v1 | |
-| T-11 | Can the ticket ID be typed without choosing the project first (auto-detect by key prefix)? | UX | Project first (as you said), auto-fill if the key matches | |
-| T-12 | "Local only" analysis without any ticket: needed? | Scope | Yes, with a free-text description | |
+| T-1 | Is a project tied to **one** tracker (Jira **or** RTC), or can a project use both? | Intake UI | One per project, chosen in Admin |  ✅ **Answered:** each project is tied to one tracker. |
+| T-2 ⭐ | Jira: Cloud or Data Center? Version? RTC/EWM: version, URL, auth method (form login / OIDC / JAS)? | Adapter implementation | — |  ✅ **Answered:** both Jira and RTC are cloud. See F-13 for the details still needed. |
+| T-3 | Which **custom fields** matter (SW version, steps to reproduce, expected result, vehicle/VIN, ECU, test case ID…)? Different per project? | Fetch + agent context | Configurable field mapping per project |  ✅ **Answered:** for now, fetch summary, description, attachments and comments. Custom fields later. |
+| T-4 | Comments: included by default or not? Also internal/restricted comments? | Privacy, quality | Included by default, user can untick; skip restricted |  ✅ **Answered:** comments are **not** included by default. The user can select all comments or pick specific ones. |
+| T-5 ⭐ | Credentials: one **service account per project**, or **each user's own** Jira/RTC token? | Security and permission leaks | Service account + check the user's own access to the ticket |  ✅ **Answered:** one service account per project, or maybe one account for all projects. See F-14. |
+| T-6 | Archives: can users select individual files *inside* a zip, or only the whole zip? Formats needed: zip, tar.gz, 7z, rar? | UI, extraction | Whole archive in v1; zip/tar/gz/7z |  ✅ **Answered:** all archive formats are needed, and archives can be nested. Letting users select files inside archives would be good. See F-15. |
+| T-7 | Are attachments sometimes password-protected archives? | Extraction | Report, don't open |  ✅ **Answered:** no. |
+| T-8 | Should linked tickets (duplicates, parent, related) and their attachments also be fetched? | Scope | Not in v1; show links only |  ✅ **Answered:** not in v1. |
+| T-9 | Typical number and size of attachments per bug? Largest seen? | Limits, upload design | — |  ✅ **Answered:** attachments up to 1–3 GB, and at least 10 attachments per bug. Logcat zips contain many unnecessary files, which needs a solution. See F-16 and F-17. |
+| T-10 | Besides attachments, are logs stored elsewhere and referenced by link (shared drive, Artifactory, S3, test-farm URLs)? | More connectors | Not in v1 |  ✅ **Answered:** no. Logs only come from Jira, RTC or local upload. |
+| T-11 | Can the ticket ID be typed without choosing the project first (auto-detect by key prefix)? | UX | Project first (as you said), auto-fill if the key matches |  ✅ **Answered:** no, the project must be selected first. |
+| T-12 | "Local only" analysis without any ticket: needed? | Scope | Yes, with a free-text description |  ✅ **Answered:** yes, local-only analysis is possible, but the user must still pick a project (for its graph). |
 
 ## A. Analysis behaviour & duplicate check
 
@@ -201,6 +201,27 @@ log statements. File names only enter the context when a folder is relevant.
 The Graph Manager can read `graph.md` (and add notes to it) before the graph is
 activated.
 
+### T-6 / T-9: Big archives full of unneeded files
+
+A bug can bring 10+ attachments of 1–3 GB each, and a logcat zip holds many
+files that don't matter. Proposal, so neither the user nor the agent has to
+wade through all of it:
+
+1. **Look inside without extracting everything.** After "Fetch details",
+   LUMINA reads each archive's file list (also nested archives) and shows one
+   tree: archive → folders → files, with sizes.
+2. **Pre-select with project rules.** Each project has include/exclude rules in
+   LUMINA Admin (for example include `logcat*`, `*.log`, `dmesg*`; exclude
+   images, `*.so`, core dumps, `FS/` copies). Matching files are ticked, the rest
+   are greyed out but can still be ticked by hand.
+3. **Extract only what is ticked**, with limits on nesting depth and unpacked
+   size (protection against zip bombs).
+4. **Cache downloads per ticket**, so a re-run or a "Continue" doesn't download
+   the same gigabytes again.
+
+The agent then sees an index of the selected files (names, sizes, time ranges,
+error counts) and reads only the parts it needs.
+
 ## Follow-up questions (from your answers)
 
 | ID | Question | Why it matters | Proposal | Answer |
@@ -217,3 +238,8 @@ activated.
 | F-10 | (P-2) For a locked project: who can see it (named users, an AD group)? Do its share links still open for people outside it? | Access rules for locked projects | Members only; share links of a locked project only open for members | |
 | F-11 | (P-3) Roughly how many analyses per day or per week? | Sizing of workers and the LLM budget | — | |
 | F-12 | (G-11, A-12) Since graphs hold no docs or requirements, "what was supposed to happen" can only come from the ticket and `AGENTS.md`. Is that enough, or should admins be able to add specs or requirement docs per project (as skills)? | Quality of the "expected vs. actual" section | Ticket + `AGENTS.md`; specs as skills later | |
+| F-13 | (T-2) Jira Cloud: the site URL(s). RTC: is it IBM-hosted (SaaS) or your company's own cloud? Which version, and how does a service account log in (form login, OIDC/Jazz Authorization Server, app password)? | Needed to build and test the RTC adapter (spike S2) | — | |
+| F-14 | (T-5) Since anyone can see every analysis (P-2, P-6), a shared service account could pull in tickets that are restricted in Jira/RTC (security levels, restricted access) and show them to everyone. Do your projects have such tickets? | Leaking restricted tickets to the whole company | Check the ticket's security level: refuse restricted tickets, or lock the analysis to people who can see the ticket | |
+| F-15 | (T-6) Which formats exactly: zip, tar, tar.gz/tgz, gz, 7z, rar, bz2, xz? Is rar really needed (it needs a separate decoder with its own licence)? How deep can archives be nested? | Extraction tools and limits | All of these; rar only if needed; nesting up to 5 levels | |
+| F-16 | (T-9) For the unneeded files in logcat zips: can you share just the **file listing** (names and sizes, no content) of one typical logcat zip, and say which files usually matter? | Default include/exclude rules (see note above) | Per-project rules in Admin, pre-filled with defaults for Android logcat/bugreport zips | |
+| F-17 | (T-9) Limits: with 10+ attachments of up to 3 GB, one analysis can reach 30 GB. Is 3 GB per file and 30 GB per analysis enough? | Storage, download time, worker disk size | 3 GB per file, 30 GB per analysis, configurable per project | |
