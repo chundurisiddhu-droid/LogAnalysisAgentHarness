@@ -19,7 +19,7 @@ them.
 | Step | Output | Status |
 |------|--------|--------|
 | 1. Capture the idea | This documentation set | ✅ Draft ready |
-| 2. **Answer open questions** | [15-open-questions.md](15-open-questions.md) answered | ⏳ In progress: G, P, T, A, R, C and AD answered. M, D, S and NF still open |
+| 2. **Answer open questions** | [15-open-questions.md](15-open-questions.md) answered | ✅ All sections answered. Follow-ups F-1 to F-32 open (see the priority list) |
 | 3. Update docs with the answers | Docs v1 "agreed" | — |
 | 4. Technical spikes (de-risk) | Spike results (see below) | — |
 | 5. Build in phases | See [roadmap](14-roadmap.md) | — |

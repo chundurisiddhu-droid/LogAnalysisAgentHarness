@@ -106,41 +106,41 @@ can't build that part without it.
 
 | ID | Question | Why it matters | Proposal | Answer |
 |----|----------|----------------|----------|--------|
-| M-1 ⭐ | Which **LLM provider/model** is approved for sending logs? (Anthropic API, AWS Bedrock, Azure, Google Vertex, on-prem model?) | Architecture, data policy | Claude via an approved enterprise endpoint | |
-| M-2 | Should admin functions also be available over MCP? | Scope, security | No | |
-| M-3 | MCP auth: OAuth with SSO, or personal access tokens? Which MCP clients will people use (Claude Desktop, Claude Code, VS Code Copilot, others)? | Auth design | OAuth; PAT as fallback | |
-| M-4 | Is LangSmith (tracing/evaluation) allowed, or must all telemetry stay internal? | Tooling | Internal (OpenTelemetry) unless approved | |
-| M-5 | Is there a token/cost budget per month? | Budgets | — | |
+| M-1 ⭐ | Which **LLM provider/model** is approved for sending logs? (Anthropic API, AWS Bedrock, Azure, Google Vertex, on-prem model?) | Architecture, data policy | Claude via an approved enterprise endpoint |  ✅ **Answered:** an internal LLM **proxy**; behind it is Azure AI Foundry. Each call returns its cost. LUMINA adds up cost and tokens (with a breakdown) and shows them to the user in the UI, updated after every call. See F-26. |
+| M-2 | Should admin functions also be available over MCP? | Scope, security | No |  ✅ **Answered:** no. |
+| M-3 | MCP auth: OAuth with SSO, or personal access tokens? Which MCP clients will people use (Claude Desktop, Claude Code, VS Code Copilot, others)? | Auth design | OAuth; PAT as fallback |  ✅ **Answered:** the admin creates keys for now. See F-28. |
+| M-4 | Is LangSmith (tracing/evaluation) allowed, or must all telemetry stay internal? | Tooling | Internal (OpenTelemetry) unless approved |  ✅ **Answered:** no external tracing. All tracing stays internal. |
+| M-5 | Is there a token/cost budget per month? | Budgets | — |  ✅ **Answered:** no budget. |
 
 ## D. Deployment & team
 
 | ID | Question | Why it matters | Proposal | Answer |
 |----|----------|----------------|----------|--------|
-| D-1 ⭐ | Where does LUMINA run: on-prem, AWS, Azure, GCP? Kubernetes available? | Infrastructure | Kubernetes | |
-| D-2 | Which SSO (Azure AD/Entra, Okta, Keycloak, LDAP)? | Auth | — | |
-| D-3 | Network: can servers reach Jira/RTC, the LLM endpoint, and are there proxies? | Connectivity | — | |
-| D-4 | Preferred frontend framework / company UI library? | Frontend | React + TypeScript | |
-| D-5 | Team size and skills (Python, frontend, DevOps)? Target date for pilot? | Roadmap | — | |
-| D-6 | Is the repo name `LogAnalysisAgentHarness` final, or rename to `lumina`? Monorepo for backend + frontend + MCP? | Repo setup | Monorepo, rename to `lumina` | |
+| D-1 ⭐ | Where does LUMINA run: on-prem, AWS, Azure, GCP? Kubernetes available? | Infrastructure | Kubernetes |  ✅ **Answered:** must work on **Windows** and **RHEL** servers. See F-27. |
+| D-2 | Which SSO (Azure AD/Entra, Okta, Keycloak, LDAP)? | Auth | — |  ✅ **Answered:** no SSO. See F-21. |
+| D-3 | Network: can servers reach Jira/RTC, the LLM endpoint, and are there proxies? | Connectivity | — |  ✅ **Answered:** yes. |
+| D-4 | Preferred frontend framework / company UI library? | Frontend | React + TypeScript |  ✅ **Answered:** React + TypeScript. |
+| D-5 | Team size and skills (Python, frontend, DevOps)? Target date for pilot? | Roadmap | — |  ✅ **Answered:** one developer (Siddhu). See F-29. |
+| D-6 | Is the repo name `LogAnalysisAgentHarness` final, or rename to `lumina`? Monorepo for backend + frontend + MCP? | Repo setup | Monorepo, rename to `lumina` |  ✅ **Answered:** don't rename the repo to `lumina`; one monorepo. |
 
 ## S. Security & compliance
 
 | ID | Question | Why it matters | Proposal | Answer |
 |----|----------|----------------|----------|--------|
-| S-1 ⭐ | Do logs contain personal data (VIN, location, phone, names) or customer data? Any GDPR/TISAX/ISO constraints? | Data policy | — | |
-| S-2 | Is redaction required before sending to the LLM? Which patterns? | Pipeline | Optional per project | |
-| S-3 | Do you need audit logs of who viewed which report? | Audit | Yes | |
-| S-4 | Encryption requirements (at rest, in transit, customer-managed keys)? | Infra | TLS + encryption at rest | |
-| S-5 | Retention: how long to keep raw attachments, reports, graphs? | Storage, compliance | See [13](13-security-and-operations.md) | |
+| S-1 ⭐ | Do logs contain personal data (VIN, location, phone, names) or customer data? Any GDPR/TISAX/ISO constraints? | Data policy | — |  ✅ **Answered:** no. |
+| S-2 | Is redaction required before sending to the LLM? Which patterns? | Pipeline | Optional per project |  ✅ **Answered:** no. |
+| S-3 | Do you need audit logs of who viewed which report? | Audit | Yes |  ✅ **Answered:** yes. |
+| S-4 | Encryption requirements (at rest, in transit, customer-managed keys)? | Infra | TLS + encryption at rest |  ✅ **Answered:** asked what keys this means. Explained [below](#s-4-which-keys); see F-31. |
+| S-5 | Retention: how long to keep raw attachments, reports, graphs? | Storage, compliance | See [13](13-security-and-operations.md) |  ✅ **Answered:** keep everything until an admin deletes it. |
 
 ## NF. Non-functional
 
 | ID | Question | Why it matters | Proposal | Answer |
 |----|----------|----------------|----------|--------|
-| NF-1 | Acceptable time for a typical analysis? | Model, parallelism | < 10 min | |
-| NF-2 | How many analyses at the same time (peak)? | Worker sizing | 10 | |
-| NF-3 | Max upload/attachment size per file and per analysis? | Limits | 2 GB per file, 5 GB per analysis | |
-| NF-4 | Availability needs (24/7 or business hours)? | Ops | Business hours | |
+| NF-1 | Acceptable time for a typical analysis? | Model, parallelism | < 10 min |  ✅ **Answered:** no time limit. |
+| NF-2 | How many analyses at the same time (peak)? | Worker sizing | 10 |  ✅ **Answered:** 6. |
+| NF-3 | Max upload/attachment size per file and per analysis? | Limits | 2 GB per file, 5 GB per analysis |  ✅ **Answered:** 2 GB per file, 5 GB per analysis. See F-30. |
+| NF-4 | Availability needs (24/7 or business hours)? | Ops | Business hours |  ✅ **Answered:** 24/7. |
 
 ## Notes on your answers (17 Dec 2026)
 
@@ -244,7 +244,32 @@ This changes the data model in [05](05-data-model.md) (Analysis/Run becomes
 Session/Run/Report version). The other docs will be updated once all answers
 are in.
 
+### S-4: Which keys?
+
+The question was about **encryption**, which has two parts, plus secrets:
+
+- **In transit:** traffic between browsers and LUMINA, and from LUMINA to Jira,
+  RTC and the LLM proxy, goes over HTTPS. The server needs a TLS certificate
+  for its name, usually issued by company IT.
+- **At rest:** what LUMINA stores on disk (database, attachments, graphs,
+  reports) is encrypted. The simple way is to let the server's OS do it: BitLocker
+  on Windows, LUKS on RHEL. "Customer-managed keys" means the company keeps the
+  encryption keys in its own key vault (for example Azure Key Vault). That is only
+  needed if a security policy demands it.
+- **Secrets:** LUMINA holds the Jira/RTC service-account tokens, the LLM proxy
+  key and the MCP keys. They are stored encrypted in the database with one master
+  key from the server's configuration, and are never shown again after saving.
+
+Proposal: HTTPS with a company certificate, OS disk encryption, secrets
+encrypted in the database, and no key management of our own (F-31).
+
 ## Follow-up questions (from your answers)
+
+**Most important first:** F-26 (LLM proxy), F-27 (servers), F-21 (login),
+F-14 (restricted tickets), F-9 and F-13 (the 8 projects and their trackers),
+F-29 (target date), F-23 (uploaded scripts), F-30 (size limits). Every other
+follow-up has a proposal that will be used unless you change it.
+
 
 | ID | Question | Why it matters | Proposal | Answer |
 |----|----------|----------------|----------|--------|
@@ -264,12 +289,19 @@ are in.
 | F-14 | (T-5) Since anyone can see every analysis (P-2, P-6), a shared service account could pull in tickets that are restricted in Jira/RTC (security levels, restricted access) and show them to everyone. Do your projects have such tickets? | Leaking restricted tickets to the whole company | Check the ticket's security level: refuse restricted tickets, or lock the analysis to people who can see the ticket | |
 | F-15 | (T-6) Which formats exactly: zip, tar, tar.gz/tgz, gz, 7z, rar, bz2, xz? Is rar really needed (it needs a separate decoder with its own licence)? How deep can archives be nested? | Extraction tools and limits | All of these; rar only if needed; nesting up to 5 levels | |
 | F-16 | (T-9) For the unneeded files in logcat zips: can you share just the **file listing** (names and sizes, no content) of one typical logcat zip, and say which files usually matter? | Default include/exclude rules (see note above) | Per-project rules in Admin, pre-filled with defaults for Android logcat/bugreport zips | |
-| F-17 | (T-9) Limits: with 10+ attachments of up to 3 GB, one analysis can reach 30 GB. Is 3 GB per file and 30 GB per analysis enough? | Storage, download time, worker disk size | 3 GB per file, 30 GB per analysis, configurable per project | |
+| F-17 | (T-9) Limits: with 10+ attachments of up to 3 GB, one analysis can reach 30 GB. Is 3 GB per file and 30 GB per analysis enough? | Storage, download time, worker disk size | 3 GB per file, 30 GB per analysis, configurable per project |  ✅ **Answered by NF-3:** 2 GB per file, 5 GB per analysis. See F-30 for how that fits T-9. |
 | F-18 | (A-1, A-7, C-1) Can **any** user continue someone else's session (chat, upload files), or only the starter? If two people send a message in the same session at once, should the second one wait in a queue? | Sessions are shared, so they need rules for turns | Anyone can continue; messages run one at a time per session and show who sent them | |
 | F-19 | (A-8) No limit for users. Is it OK to keep a hidden safety cap that stops a run that is stuck in a loop (for example 2 hours, set by the LUMINA Admin), and to show each session's cost to admins? | A stuck run could otherwise burn tokens for hours | Yes to both | |
 | F-20 | (A-11) How is the language chosen: the user picks English or German when starting, or LUMINA follows the ticket's language? Can each chat message be in either language? | Prompts, report template | User picks at start (default English); chat in either | |
-| F-21 | (R-3) Does "create his own login" mean LUMINA accounts with email and password, instead of the company's SSO? If so: limit sign-up to the company email domain with an email check? Is LUMINA only reachable inside the company network or VPN? For "no automatic logout", is a login that lasts 90 days without use OK? | Anyone who reaches the site could otherwise make an account and read every report | SSO if available (D-2); otherwise company-domain sign-up with email check; internal network only | |
-| F-22 | (R-8) "No personal data": does it mean the logs never contain personal data, so log excerpts are shown as they are? Or that reports must never show personal data, so LUMINA must remove it? | Whether redaction is needed (also S-1, S-2) | Logs have none; excerpts shown as they are | |
+| F-21 | (R-3) Does "create his own login" mean LUMINA accounts with email and password, instead of the company's SSO? If so: limit sign-up to the company email domain with an email check? Is LUMINA only reachable inside the company network or VPN? For "no automatic logout", is a login that lasts 90 days without use OK? | Anyone who reaches the site could otherwise make an account and read every report | No SSO (D-2), so: sign-up only with a company email address, confirmed by an email link (needs a mail server) or approved by an admin. Internal network only. Login lasts 90 days | |
+| F-22 | (R-8) "No personal data": does it mean the logs never contain personal data, so log excerpts are shown as they are? Or that reports must never show personal data, so LUMINA must remove it? | Whether redaction is needed (also S-1, S-2) | Logs have none; excerpts shown as they are |  ✅ **Answered by S-1 and S-2:** logs contain no personal data and no redaction is needed, so excerpts are shown as they are. |
 | F-23 | (AD-3) Uploaded Python scripts: who may upload them (Project Admin? Graph Manager?), and must a LUMINA Admin approve each one? Do scripts need network access or extra Python libraries? Example scripts would help (e.g. a DLT or CAN decoder, A-6). | Running uploaded code safely | Project Admin uploads, LUMINA Admin approves. Sandbox with no network, read-only access to the session's files, time and memory limits, a fixed set of libraries | |
 | F-24 | (AD-5) Who picks the model for a session: the project's default set by the admin, or the user from a list the admin allows? | Intake screen, cost | Project default; the user can switch to another allowed model | |
 | F-25 | (C-3) What should the dashboard show? | Launch scope | All sessions with filters (project, status, starter, date, model), search by ticket ID or text, and simple stats per project (sessions per week, running now) | |
+| F-26 | (M-1) The LLM proxy: what API format does it speak (OpenAI / Azure OpenAI style, Anthropic Messages style, or its own)? Which models are behind it? Does it support **tool calling** and **streaming** (the agent needs both)? How is the cost returned for each call (a field in the response, a header)? Largest context size and rate limits? A sample request and response, with the key removed, would answer most of this. | The agent engine can't be built without it | — | |
+| F-27 | (D-1) Windows and RHEL: must one install run on either OS, or is it, say, RHEL for the server and Windows for development? May we use containers (Docker or Podman)? How much disk does the server have (one graph version can be 40 GB+)? | Packaging. The sandbox for uploaded scripts (AD-3) needs container isolation, which is much easier on Linux | Containers on RHEL (Podman) as the main target, Windows through Docker Desktop. Keep the stack small for one developer: PostgreSQL + files on disk, no Redis or MinIO | |
+| F-28 | (M-3) MCP keys: one key per user (every action is traced to a person, and one key can be revoked on its own), or shared keys? | Audit (S-3), revoking access | One key per user, created and revoked by the admin | |
+| F-29 | (D-5) You're the only developer: what is the target date for the first release? | Roadmap | v1: Jira + RTC intake, sessions with chat, analysis engine, HTML report and sharing, Graphify, Admin, dashboard. MCP right after (it is a thin layer over the same API) | |
+| F-30 | (NF-3, T-9) Attachments can be up to 3 GB and there are often 10+, but the limits are 2 GB per file and 5 GB per analysis. Should the limits count only the files the user selects (after unpacking archives), not the whole downloads? | Otherwise most logcat bugs would be blocked | Download any size; the limits apply to the selected, unpacked files | |
+| F-31 | (S-4) Is the proposal [above](#s-4-which-keys) enough, or does IT have a policy that needs more? Can IT issue a TLS certificate for the server? | Infrastructure | HTTPS + OS disk encryption + encrypted secrets | |
+| F-32 | (NF-4) 24/7 with one developer: who keeps the server running and takes backups, company IT or you? | Operations | IT runs the server; LUMINA has a health page and a nightly database backup | |
