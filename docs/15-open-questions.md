@@ -56,51 +56,51 @@ can't build that part without it.
 
 | ID | Question | Why it matters | Proposal | Answer |
 |----|----------|----------------|----------|--------|
-| A-1 ⭐ | Popup **"Continue"**: open the old report, or re-run on top of the previous result with new data? | Core flow | Three buttons: *Open report*, *Continue* (new run building on previous), *Start new* | |
-| A-2 | Should the duplicate check run at **Fetch details** (earlier) instead of at **Start analysis**? | UX | Show a small banner at fetch, popup at start | |
-| A-3 | Should two different tickets with the **same attachment files** be detected as duplicates? | Duplicate logic | Show a hint, don't block | |
-| A-4 | Analyse images/PDFs/videos (screenshots, test reports) as well as text logs? | Model choice, cost | Images and PDFs optional; video later | |
-| A-5 | What log types/formats are common? (Android logcat, Linux syslog, DLT, CAN traces, Java/log4j, custom binary?) Can we get samples? | Parsers, skills | — | |
-| A-6 | Binary logs (e.g. **DLT**, CAN `.blf/.asc`) need decoders. Are such files attached, and do decoders exist? | Tools needed | — | |
-| A-7 | Can several users run analyses of the **same ticket at the same time**? | Concurrency | No: second user joins the running one | |
-| A-8 | Max acceptable duration and cost per analysis? | Budgets | 15 min, configurable | |
-| A-9 | Should the agent use other LUMINA analyses (similar past bugs) as knowledge? | Quality, privacy | Yes, within visible projects, later phase | |
-| A-10 | Who may cancel a run: only the starter, or anyone? | Permissions | Starter + project admin | |
-| A-11 | Output language: English only? | Prompts, report | English | |
-| A-12 | Where should "what was supposed to happen" come from: ticket fields, requirements docs, specs in the graph, or AGENTS.md? | Report quality | Ticket + AGENTS.md + graph docs | |
+| A-1 ⭐ | Popup **"Continue"**: open the old report, or re-run on top of the previous result with new data? | Core flow | Three buttons: *Open report*, *Continue* (new run building on previous), *Start new* |  ✅ **Answered:** *Continue* continues the old **session** (not the old report), and a new report version (v2) is generated. See [Sessions](#sessions-how-the-answers-fit-together). |
+| A-2 | Should the duplicate check run at **Fetch details** (earlier) instead of at **Start analysis**? | UX | Show a small banner at fetch, popup at start |  ✅ **Answered:** yes, at fetch show a banner that an analysis exists, with a button to open that session or start a new one. Show its date, model and root cause. See F-18. |
+| A-3 | Should two different tickets with the **same attachment files** be detected as duplicates? | Duplicate logic | Show a hint, don't block |  ✅ **Answered:** no. |
+| A-4 | Analyse images/PDFs/videos (screenshots, test reports) as well as text logs? | Model choice, cost | Images and PDFs optional; video later |  ✅ **Answered:** not for now, but in future. Plan for it. |
+| A-5 | What log types/formats are common? (Android logcat, Linux syslog, DLT, CAN traces, Java/log4j, custom binary?) Can we get samples? | Parsers, skills | — |  ✅ **Answered:** Android logcat, Linux syslog, DLT, CAN traces, Java/log4j, custom binary, and many more. |
+| A-6 | Binary logs (e.g. **DLT**, CAN `.blf/.asc`) need decoders. Are such files attached, and do decoders exist? | Tools needed | — |  ✅ **Answered:** not known yet. |
+| A-7 | Can several users run analyses of the **same ticket at the same time**? | Concurrency | No: second user joins the running one |  ✅ **Answered:** yes, but tell the user explicitly that an analysis is already running. |
+| A-8 | Max acceptable duration and cost per analysis? | Budgets | 15 min, configurable |  ✅ **Answered:** no duration or cost limit. See F-19. |
+| A-9 | Should the agent use other LUMINA analyses (similar past bugs) as knowledge? | Quality, privacy | Yes, within visible projects, later phase |  ✅ **Answered:** not in v1, possible in future. |
+| A-10 | Who may cancel a run: only the starter, or anyone? | Permissions | Starter + project admin |  ✅ **Answered:** the starter and the project admin. |
+| A-11 | Output language: English only? | Prompts, report | English |  ✅ **Answered:** English or German. See F-20. |
+| A-12 | Where should "what was supposed to happen" come from: ticket fields, requirements docs, specs in the graph, or AGENTS.md? | Report quality | Ticket + AGENTS.md + graph docs |  ✅ **Answered:** from the ticket, or from extra information the user types when starting the investigation. |
 
 ## R. Reports & sharing
 
 | ID | Question | Why it matters | Proposal | Answer |
 |----|----------|----------------|----------|--------|
-| R-1 | Is the sample report's content and layout right? Anything missing or not needed? | Template | See sample | |
-| R-2 | Company branding (logo, colours) for reports? | Template | LUMINA neutral style | |
-| R-3 ⭐ | "Anyone can open the link": anyone **in the company after login**, or **without login** (e.g. suppliers/external partners)? | Security | Login required | |
-| R-4 | Should share links expire? Can they be revoked? | Security | No expiry by default; revocable | |
-| R-5 | Download formats: HTML only, or PDF too? Word? | Scope | HTML + PDF | |
-| R-6 | Post a summary + link back to Jira/RTC: automatic, button, or never? | Integration | Button | |
-| R-7 | Can users **edit** a report (correct the root cause), or only comment/verdict? | Collaboration model | Comment + verdict; edits create a "human-corrected" version later | |
-| R-8 | Should a report show raw log excerpts if they may contain personal data? | Privacy | Yes, after redaction if enabled | |
+| R-1 | Is the sample report's content and layout right? Anything missing or not needed? | Template | See sample |  ✅ **Answered:** Siddhu will share their sample report; LUMINA's should be better than it. ⏳ Waiting for the sample. |
+| R-2 | Company branding (logo, colours) for reports? | Template | LUMINA neutral style |  ✅ **Answered:** create a LUMINA style for now; revisit later. |
+| R-3 ⭐ | "Anyone can open the link": anyone **in the company after login**, or **without login** (e.g. suppliers/external partners)? | Security | Login required |  ✅ **Answered:** login required. When a user opens the link, they can create their own login. It is remembered (cached), with no automatic logout. See F-21. |
+| R-4 | Should share links expire? Can they be revoked? | Security | No expiry by default; revocable |  ✅ **Answered:** no link expiry. |
+| R-5 | Download formats: HTML only, or PDF too? Word? | Scope | HTML + PDF |  ✅ **Answered:** HTML only. |
+| R-6 | Post a summary + link back to Jira/RTC: automatic, button, or never? | Integration | Button |  ✅ **Answered:** possible, but in v2. |
+| R-7 | Can users **edit** a report (correct the root cause), or only comment/verdict? | Collaboration model | Comment + verdict; edits create a "human-corrected" version later |  ✅ **Answered:** no editing of reports. Users chat in the session for doubts or more content, and a new report version is generated. |
+| R-8 | Should a report show raw log excerpts if they may contain personal data? | Privacy | Yes, after redaction if enabled |  ✅ **Answered:** no personal data. See F-22. |
 
 ## C. Collaboration
 
 | ID | Question | Why it matters | Proposal | Answer |
 |----|----------|----------------|----------|--------|
-| C-1 | What does "work upon it" include: comments, verdicts, follow-up questions, re-runs, editing, assigning tasks? | Scope | Comments, verdicts, follow-ups, re-runs | |
-| C-2 | Should a confirmed root cause feed back into the project's knowledge (e.g. suggested AGENTS.md update for the admin)? | Learning loop | Later: suggestions for admins to approve | |
-| C-3 | Is a dashboard of all analyses (filters, stats) needed at launch? | UI scope | Simple list + search at launch | |
-| C-4 | Notifications: in-app, email, Teams/Slack? | Integrations | In-app + email | |
+| C-1 | What does "work upon it" include: comments, verdicts, follow-up questions, re-runs, editing, assigning tasks? | Scope | Comments, verdicts, follow-ups, re-runs |  ✅ **Answered:** users can ask questions and upload new data in the session. |
+| C-2 | Should a confirmed root cause feed back into the project's knowledge (e.g. suggested AGENTS.md update for the admin)? | Learning loop | Later: suggestions for admins to approve |  ✅ **Answered:** not in v1. |
+| C-3 | Is a dashboard of all analyses (filters, stats) needed at launch? | UI scope | Simple list + search at launch |  ✅ **Answered:** yes, required at launch. See F-25. |
+| C-4 | Notifications: in-app, email, Teams/Slack? | Integrations | In-app + email |  ✅ **Answered:** not in v1. |
 
 ## AD. LUMINA Admin
 
 | ID | Question | Why it matters | Proposal | Answer |
 |----|----------|----------------|----------|--------|
-| AD-1 | Do you already have AGENTS.md files and skills for some projects? Can you share one? | Format, migration | — | |
-| AD-2 | Should there be **global** agent files/skills for all projects plus project-specific ones? | Layering | Yes | |
-| AD-3 ⭐ | "Tools if required": may admins **upload code** (Python tools), or only enable tools from a catalogue built by developers? Or MCP servers per project? | Security | Catalogue only; MCP servers per project later | |
-| AD-4 | Is config versioning + rollback + test run needed in v1? | Scope | Versioning yes; test run in phase 8 | |
-| AD-5 | Per-project model choice (e.g. cheaper model for small projects)? | Cost | Yes, from an approved list | |
-| AD-6 | Should project admins see the full agent trace (tool calls) of runs for debugging? | Debugging, privacy | Yes, for their project | |
+| AD-1 | Do you already have AGENTS.md files and skills for some projects? Can you share one? | Format, migration | — |  ✅ **Answered:** can't be shared for now; Siddhu will check later. ⏳ Waiting. |
+| AD-2 | Should there be **global** agent files/skills for all projects plus project-specific ones? | Layering | Yes |  ✅ **Answered:** yes, global plus project-specific. |
+| AD-3 ⭐ | "Tools if required": may admins **upload code** (Python tools), or only enable tools from a catalogue built by developers? Or MCP servers per project? | Security | Catalogue only; MCP servers per project later |  ✅ **Answered:** no Python *tools*, but admins can upload **Python scripts** that the agent runs in a sandbox. See F-23. |
+| AD-4 | Is config versioning + rollback + test run needed in v1? | Scope | Versioning yes; test run in phase 8 |  ✅ **Answered:** yes, all needed in v1 (versioning, rollback, test run). |
+| AD-5 | Per-project model choice (e.g. cheaper model for small projects)? | Cost | Yes, from an approved list |  ✅ **Answered:** yes, several models. The LUMINA Admin manages them centrally and can add new models. See F-24. |
+| AD-6 | Should project admins see the full agent trace (tool calls) of runs for debugging? | Debugging, privacy | Yes, for their project |  ✅ **Answered:** both users and admins can see the entire trace. When an admin wants a trace, they are taken to the user's session. |
 
 ## M. Models, MCP & AI
 
@@ -222,6 +222,28 @@ wade through all of it:
 The agent then sees an index of the selected files (names, sizes, time ranges,
 error counts) and reads only the parts it needs.
 
+### Sessions: how the answers fit together
+
+A-1, A-2, A-7, R-7, C-1 and AD-6 together turn an analysis into a **session**:
+
+- A session is one investigation of one ticket (or of local files in a project).
+  It holds the inputs, the user's extra information (A-12), the agent's full
+  trace, a chat, and the report versions v1, v2, …
+- **At fetch**, if the ticket already has sessions, a banner lists them with
+  date, starter, model and root-cause summary, and offers *Open session* or
+  *Start new* (A-2).
+- **Continue** means asking a question or uploading new files in the session.
+  The agent runs again with everything before it and writes the next report
+  version. Older versions stay readable (A-1, R-7, C-1).
+- Several sessions on the same ticket can run at the same time; a running one is
+  clearly marked (A-7).
+- Reports are never edited by hand; corrections go through the chat (R-7).
+- Users and admins see the full trace in the session (AD-6).
+
+This changes the data model in [05](05-data-model.md) (Analysis/Run becomes
+Session/Run/Report version). The other docs will be updated once all answers
+are in.
+
 ## Follow-up questions (from your answers)
 
 | ID | Question | Why it matters | Proposal | Answer |
@@ -243,3 +265,11 @@ error counts) and reads only the parts it needs.
 | F-15 | (T-6) Which formats exactly: zip, tar, tar.gz/tgz, gz, 7z, rar, bz2, xz? Is rar really needed (it needs a separate decoder with its own licence)? How deep can archives be nested? | Extraction tools and limits | All of these; rar only if needed; nesting up to 5 levels | |
 | F-16 | (T-9) For the unneeded files in logcat zips: can you share just the **file listing** (names and sizes, no content) of one typical logcat zip, and say which files usually matter? | Default include/exclude rules (see note above) | Per-project rules in Admin, pre-filled with defaults for Android logcat/bugreport zips | |
 | F-17 | (T-9) Limits: with 10+ attachments of up to 3 GB, one analysis can reach 30 GB. Is 3 GB per file and 30 GB per analysis enough? | Storage, download time, worker disk size | 3 GB per file, 30 GB per analysis, configurable per project | |
+| F-18 | (A-1, A-7, C-1) Can **any** user continue someone else's session (chat, upload files), or only the starter? If two people send a message in the same session at once, should the second one wait in a queue? | Sessions are shared, so they need rules for turns | Anyone can continue; messages run one at a time per session and show who sent them | |
+| F-19 | (A-8) No limit for users. Is it OK to keep a hidden safety cap that stops a run that is stuck in a loop (for example 2 hours, set by the LUMINA Admin), and to show each session's cost to admins? | A stuck run could otherwise burn tokens for hours | Yes to both | |
+| F-20 | (A-11) How is the language chosen: the user picks English or German when starting, or LUMINA follows the ticket's language? Can each chat message be in either language? | Prompts, report template | User picks at start (default English); chat in either | |
+| F-21 | (R-3) Does "create his own login" mean LUMINA accounts with email and password, instead of the company's SSO? If so: limit sign-up to the company email domain with an email check? Is LUMINA only reachable inside the company network or VPN? For "no automatic logout", is a login that lasts 90 days without use OK? | Anyone who reaches the site could otherwise make an account and read every report | SSO if available (D-2); otherwise company-domain sign-up with email check; internal network only | |
+| F-22 | (R-8) "No personal data": does it mean the logs never contain personal data, so log excerpts are shown as they are? Or that reports must never show personal data, so LUMINA must remove it? | Whether redaction is needed (also S-1, S-2) | Logs have none; excerpts shown as they are | |
+| F-23 | (AD-3) Uploaded Python scripts: who may upload them (Project Admin? Graph Manager?), and must a LUMINA Admin approve each one? Do scripts need network access or extra Python libraries? Example scripts would help (e.g. a DLT or CAN decoder, A-6). | Running uploaded code safely | Project Admin uploads, LUMINA Admin approves. Sandbox with no network, read-only access to the session's files, time and memory limits, a fixed set of libraries | |
+| F-24 | (AD-5) Who picks the model for a session: the project's default set by the admin, or the user from a list the admin allows? | Intake screen, cost | Project default; the user can switch to another allowed model | |
+| F-25 | (C-3) What should the dashboard show? | Launch scope | All sessions with filters (project, status, starter, date, model), search by ticket ID or text, and simple stats per project (sessions per week, running now) | |
