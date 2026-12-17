@@ -1,6 +1,11 @@
 # 08 – Graphify integration
 
-## What Graphify is (as we understand it, Q G-1)
+## What Graphify is
+
+> **Decision (17 Dec 2026):** all LUMINA projects build their graphs with
+> Graphify **including Ajith KSR's log-statement extraction** (PR #1875,
+> `--enable-logging`). LUMINA's indexer, agent tools and reports are designed
+> around graphs that contain `PRINTS_LOG` log nodes.
 
 [Graphify](https://github.com/Graphify-Labs/graphify) (PyPI `graphifyy`) turns
 a codebase and its docs into a **knowledge graph**. It writes a
@@ -20,6 +25,7 @@ Fields in `graph.json` (from Graphify's schema):
 | Node | `id`, `label`, `file_type` (`code`, `document`, `paper`, `image`, `rationale`, `concept`), `source_file`, `source_location`, `community`, extra attributes |
 | Edge | `source`, `target`, `relation` (e.g. calls, imports, defines), `confidence` (`EXTRACTED` / `INFERRED` / `AMBIGUOUS`), `confidence_score`, `source_file`, `weight` |
 | Top level | `nodes`, `links` (or `edges`), `hyperedges`, metadata such as `built_at_commit` |
+| Log node (PR #1875) | `type: "log"`, `label` = log call source text; edge `relation: "PRINTS_LOG"` from the enclosing function, `metadata.lines` |
 
 **Why it matters:** logs say *what happened* (class names, logger names, error
 messages, stack frames). The graph says *where that is in the code and what
@@ -91,8 +97,10 @@ and its callers:
 - The node ID is the raw source text, so identical log calls in two different
   functions can collapse into one node. The `lines`/`file` metadata on the edges
   is needed to tell them apart.
-- Graphs built **without** `--enable-logging` have no log nodes. LUMINA should
-  show the admin whether an uploaded graph contains log nodes (and how many).
+- Graphs built **without** `--enable-logging` have no log nodes. Since all
+  projects use the feature, LUMINA's upload check **blocks activation** of a graph
+  with zero `PRINTS_LOG` edges, unless a LUMINA Admin overrides it. The upload
+  screen shows how many log statements were found per language.
 
 ## Upload → index → activate
 
@@ -102,7 +110,8 @@ Admin uploads graphify-out.zip
       ▼
 1. Store zip (object storage), create GraphVersion(status=uploaded)
 2. Extract safely; find graph.json (root or graphify-out/); also GRAPH_REPORT.md
-3. Validate: JSON parses, required node/edge fields, size limits, no dangling edges (warn)
+3. Validate: JSON parses, required node/edge fields, size limits, no dangling edges (warn),
+   log nodes present (`type: "log"` + `PRINTS_LOG` edges; none → blocked, see below)
 4. Index (background job, progress %):
      • GraphNode / GraphEdge tables (bulk COPY)
      • text search on label, norm_label, source_file (+ trigram for fuzzy names)

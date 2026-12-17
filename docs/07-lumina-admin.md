@@ -12,7 +12,7 @@ LUMINA Admin
 │       ├── General          name, key, description, project admins, members/visibility
 │       ├── Tracker          Jira/RTC connection, credentials, field mapping, attachment filters, [Test connection]
 │       ├── Agent config     AGENTS.md files · Skills · Tools · Model & budgets · Versions · [Test run]
-│       ├── Graphify         graph versions, upload, indexing status, compare, activate/rollback
+│       ├── Graphify         graph versions, upload (zip + logging_config.yaml), log-statement counts, indexing status, compare, activate/rollback
 │       ├── Evaluation       known bugs + expected root causes; scores per config version
 │       └── Usage            runs, cost, success rate, verdict stats
 ├── Tool catalogue           global list of available tools (built by developers)

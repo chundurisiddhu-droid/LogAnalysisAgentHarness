@@ -161,6 +161,7 @@ LUMINA Admin → **Projects** → **New project** → name, key, description, tr
 ├──────────────────────────────────────────────────────────────────────┤
 │ Active graph: v7 · uploaded 02 Dec 2026 by P. Shah                    │
 │   Source commit: a1b2c3d · 18,422 nodes · 51,903 edges · indexed ✔    │
+│   Log statements: 6,310 (Java 4,902 · Kotlin 1,121 · C++ 287) ✔       │
 │                                                                      │
 │ [ Upload new graph (.zip) ]                                           │
 │                                                                      │

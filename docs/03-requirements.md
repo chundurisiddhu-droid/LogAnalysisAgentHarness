@@ -92,7 +92,8 @@ Priority: **M** must (first release) · **S** should · **C** could (later).
 | FR-72 | Keep all graph versions. Exactly one is active per project (and per repo, Q G-4). | M |
 | FR-73 | Show a change summary between the new and the active version before activation. | S |
 | FR-74 | Activate or roll back a version. Running analyses keep the version they started with. | M |
-| FR-75 | Agent tools to search the graph, get nodes, neighbours, paths, and map log lines/stack frames to nodes. | M |
+| FR-75 | Agent tools to search the graph, get nodes, neighbours, paths, and map **runtime log lines to the log statements and functions that printed them** (via `PRINTS_LOG`) and stack frames to nodes. | M |
+| FR-77 | Graphs must contain log statements (`PRINTS_LOG`, Graphify `--enable-logging`). Upload shows log-statement counts. A graph without them can't be activated unless a LUMINA Admin overrides. | M |
 | FR-76 | Automatic graph updates from CI (API upload) instead of manual zip upload. | C |
 
 ### MCP

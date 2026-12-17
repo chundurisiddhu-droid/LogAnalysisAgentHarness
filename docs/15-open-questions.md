@@ -8,7 +8,7 @@ can't build that part without it.
 
 | ID | Question | Why it matters | Proposal | Answer |
 |----|----------|----------------|----------|--------|
-| G-1 ⭐ | Confirmed: Graphify with Ajith KSR's log-extraction feature ([PR #1875](https://github.com/Graphify-Labs/graphify/pull/1875), open). Will project graphs be built from **that PR branch / a fork**, or only once it's merged into an official release? | Which `graph.json` format we support | Support both: graphs with and without `PRINTS_LOG` log nodes | Graphify + PR #1875 (from you) |
+| G-1 ⭐ | Confirmed: Graphify with Ajith KSR's log-extraction feature ([PR #1875](https://github.com/Graphify-Labs/graphify/pull/1875), open). Will project graphs be built from **that PR branch / a fork**, or only once it's merged into an official release? | Which `graph.json` format we support | — | ✅ **Answered:** all projects build graphs with Graphify + PR #1875 log extraction. Remaining: which build. See G-12. |
 | G-2 ⭐ | What does "delta update" mean: re-upload the full new zip (we compute the diff), or upload only the changed part? | Upload/merge design | Full zip, LUMINA computes the diff | |
 | G-3 | Should a bug be analysed against the graph of the **software version it was found in** (older graph), or always the latest? | Version selection, retention | Latest by default; user can pick an older version | |
 | G-4 | Does one project have **one graph** or several (several repos/ECUs/components)? | Data model, tools | Several, each tagged with a repo/component name | |
@@ -19,7 +19,7 @@ can't build that part without it.
 | G-9 | Which Graphify version produces the graphs, and is the `graph.json` format stable for you? | Validation rules | Support the current format, version-check on upload | |
 | G-10 | Should `GRAPH_REPORT.md` from the zip be given to the agent too? | Agent context | Yes, as a skill-like reference file | |
 | G-11 | Does the graph include docs/requirements (expected behaviour), or only code? | Where "what was supposed to happen" comes from | — | |
-| G-12 | Which exact Graphify build (commit of PR #1875 or fork) will be used? Will graphs always be built with `--enable-logging`? | Validation, reproducibility | Record the build in the zip (e.g. a small manifest); warn if no log nodes | |
+| G-12 | Which exact Graphify build (commit of PR #1875 or fork) will be used? (All graphs use `--enable-logging`, confirmed.) Do projects build from the PR branch, a company fork, or wait for the merge? | Validation, reproducibility | Record the build in the zip (e.g. a small manifest); warn if no log nodes | |
 | G-13 | Do projects use custom logging calls/macros (e.g. `ALOGE`, `DLT_LOG_*`, `TRACE_*`, wrapper classes)? Who maintains the `logging_config.yaml` per project? | Without matching rules, those log statements are missed | Project admin uploads it with the graph; LUMINA stores it | |
 | G-14 | What languages are the projects' code in? PR #1875 covers Java, Kotlin, C, C++ only. | Python/JS/Go code gets no log nodes | — | |
 | G-15 | Is Ajith KSR available to the LUMINA team (e.g. to agree the log-node format or to merge PR #1875)? | Format stability | — | |
