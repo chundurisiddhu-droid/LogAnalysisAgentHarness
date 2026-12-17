@@ -26,6 +26,74 @@ messages, stack frames). The graph says *where that is in the code and what
 it is connected to*. Combining them gives "the failure starts in
 `TokenManager.refresh()`, which is called by `UplinkScheduler.onWake()`…".
 
+## Log statements in the graph (Ajith KSR's extension, PR #1875)
+
+Ajith KSR (`ajithksr`) added **log-statement extraction** to Graphify in
+[PR #1875](https://github.com/Graphify-Labs/graphify/pull/1875),
+*"feat: make AST logging extraction opt-in via CLI toggle"*.
+
+| | |
+|---|---|
+| Opened | 14 Jul 2026 |
+| Latest commit | 30 Oct 2026 (rebased onto Graphify 0.9.111/0.9.112) |
+| Last activity | 17 Nov 2026 (5 comments) |
+| Status | **Open, not merged.** Not in the latest release (`graphifyy` 0.9.130). |
+| Size | +1,301 / −16 lines, new module `graphify/generic_logger.py`, 696 lines of tests |
+
+**What it does**
+
+- New flags: `graphify extract . --enable-logging [--logging-config logging_config.yaml]` (also for `update`). Off by default.
+- Uses Tree-sitter queries to find logging calls in **Java, Kotlin, C, C++**.
+  Defaults: objects named `log`, `logger` or `timber` (Java/Kotlin), and functions named `log_*` (C/C++). Rules can be changed per language in a YAML file, e.g. to add `ALOGE`, `DLT_LOG` or company macros.
+- Finds the enclosing function/method (and class) of each log call, and links it in the graph:
+
+```
+function/method node ──PRINTS_LOG──▶ log node
+```
+
+- **Log node**: `type: "log"`, `label`/`id` = the log call's source text, e.g.
+  `Log.w(TAG, "token check skipped (wake source=" + src + ")")`. All log calls
+  in one function are merged into one node, joined by ` | `.
+- **Edge**: `relation: "PRINTS_LOG"`, `confidence: "EXTRACTED"`,
+  `source_location: "L<first line>"`, `metadata: {file, lang, lines: [all line numbers]}`.
+- `PRINTS_LOG` edges are left out of community clustering and "god node" ranking, so log calls don't distort the graph's structure.
+
+**Why this matters for LUMINA**
+
+This is exactly the missing link between runtime logs and code. Instead of
+guessing from class or logger names, LUMINA can match a **runtime log line**
+to the **log statement in the code that printed it**, then to its function
+and its callers:
+
+```
+"WARN [UPLINK] token check skipped (wake source=CAN)"        (runtime log line)
+   └─ matches log node  Log.w(TAG, "token check skipped (wake source=" + src + ")")
+        └─ PRINTS_LOG ◀─ UplinkScheduler.onWake  (UplinkScheduler.java:88)
+             └─ callers / callees via normal graph edges
+```
+
+**What LUMINA's indexer must do with it**
+
+1. **Split** merged log nodes (` | `) into one row per log statement, with its own line number from `metadata.lines`.
+2. **Parse** each statement into level (`w`, `error`…), tag/logger, and the
+   **literal text fragments** (`"token check skipped (wake source="`), dropping variables, `+`, `%s`, `{}`.
+3. **Index** the fragments (full-text + trigram) so `graph_locate` can match a
+   runtime line by its fixed text, even though variables differ.
+4. Return matches with a score. Several functions can print the same text,
+   so the agent must check the candidates with the timeline and call paths.
+
+**Risks / limitations**
+
+- **Not merged.** We'd depend on a fork or on the PR being merged. Pin the exact Graphify build used for each graph (G-12).
+- Only Java, Kotlin, C and C++. Python, JS and Go code produce no log nodes.
+- Log text built at runtime (string builders, message IDs, translated
+  resources, macros that wrap other macros) may not match well.
+- The node ID is the raw source text, so identical log calls in two different
+  functions can collapse into one node. The `lines`/`file` metadata on the edges
+  is needed to tell them apart.
+- Graphs built **without** `--enable-logging` have no log nodes. LUMINA should
+  show the admin whether an uploaded graph contains log nodes (and how many).
+
 ## Upload → index → activate
 
 ```
@@ -39,6 +107,7 @@ Admin uploads graphify-out.zip
      • GraphNode / GraphEdge tables (bulk COPY)
      • text search on label, norm_label, source_file (+ trigram for fuzzy names)
      • lookup keys for log correlation (see below)
+     • log statements from PRINTS_LOG log nodes, split + text fragments indexed
      • degree / community stats, top nodes
 5. Diff with the active version → change summary
 6. status=ready → Admin reviews → Activate (previous → archived)
@@ -88,7 +157,7 @@ affected, and the commit before and after.
 | `graph_node` | node id | Node details plus a few top neighbours |
 | `graph_neighbors` | node id, relation filter, direction, depth (≤ 2) | Connected nodes and edges, with confidence |
 | `graph_path` | from, to | Shortest path(s) with relations and confidence |
-| `graph_locate` | stack frame, logger name, file:line, or error text | Best-matching nodes with a match score and reason |
+| `graph_locate` | runtime log line, stack frame, logger name, file:line, or error text | Best-matching **log statements** (via `PRINTS_LOG`) and code nodes, with a match score and reason |
 | `graph_community` | community id | Members (capped) |
 
 All outputs are **capped** (e.g. 50 nodes) and always include the node ID and
@@ -96,7 +165,7 @@ All outputs are **capped** (e.g. 50 nodes) and always include the node ID and
 
 ## How correlation works (analysis side)
 
-1. Extract **anchors** from logs: stack frames, logger/class names, thread
+1. Extract **anchors** from logs: the log message text itself (matched to `PRINTS_LOG` log nodes), stack frames, logger/class names, thread
    names, component tags, distinctive error strings.
 2. `graph_locate` each anchor → candidate code nodes.
 3. Expand with `graph_neighbors` / `graph_path` to see how failing components connect (caller chains, shared dependencies).
