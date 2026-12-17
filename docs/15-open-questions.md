@@ -307,9 +307,10 @@ version.
 
 ## Follow-up questions (from your answers)
 
-**Still open (17 Dec):** the server questions SV-1 to SV-9 above, F-33 and
-F-34 below, F-16 (logcat files), and three things to share: a sample LLM proxy
-request and response (F-26), the sample report (R-1) and an `AGENTS.md` (AD-1).
+**Still open (17 Dec):** the server questions SV-1 to SV-9 above, F-34
+(languages, Siddhu checking), F-16 (logcat files), and three things to share: a
+sample LLM proxy request and response (F-26), the sample report (R-1) and an
+`AGENTS.md` (AD-1).
 
 
 | ID | Question | Why it matters | Proposal | Answer |
@@ -346,5 +347,5 @@ request and response (F-26), the sample report (R-1) and an `AGENTS.md` (AD-1).
 | F-30 | (NF-3, T-9) Attachments can be up to 3 GB and there are often 10+, but the limits are 2 GB per file and 5 GB per analysis. Should the limits count only the files the user selects (after unpacking archives), not the whole downloads? | Otherwise most logcat bugs would be blocked | Download any size; the limits apply to the selected, unpacked files |  ✅ **Answered:** the limits apply after unpacking. |
 | F-31 | (S-4) Is the proposal [above](#s-4-which-keys) enough, or does IT have a policy that needs more? Can IT issue a TLS certificate for the server? | Infrastructure | HTTPS + OS disk encryption + encrypted secrets |  ✅ **Answered:** nothing more is needed; a TLS certificate is already issued. |
 | F-32 | (NF-4) 24/7 with one developer: who keeps the server running and takes backups, company IT or you? | Operations | IT runs the server; LUMINA has a health page and a nightly database backup |  ✅ **Answered:** Siddhu runs the server and backups. |
-| F-33 | (F-21) With no login, who can open **LUMINA Admin**? Anyone who knows the address could change agent files, upload scripts or delete graphs. Also, names are typed by users, so the audit log (S-3) and "who may cancel" (A-10) rely on what people type. | Admin pages are the risky part | Users type their name once (remembered in the browser). Admin pages need a password set by the LUMINA Admin; Project Admins and Graph Managers get their own admin passwords | |
-| F-34 | (F-7) At the pinned build, log extraction **can't** be extended to other languages through the config. The file types (`generic_logger.py`, line 51) and the Tree-sitter languages (`extract.py`, line 218) are fixed in the code to Java, Kotlin, C and C++. A config entry for another language is skipped. Do any projects need log extraction for other languages? | Logs from that code can't be matched to log statements | If yes, ask Ajith to make languages configurable in PR #1875, then test and pin the new build (F-6) | |
+| F-33 | (F-21) With no login, who can open **LUMINA Admin**? Anyone who knows the address could change agent files, upload scripts or delete graphs. Also, names are typed by users, so the audit log (S-3) and "who may cancel" (A-10) rely on what people type. | Admin pages are the risky part | Users type their name once (remembered in the browser). Admin pages need a password set by the LUMINA Admin; Project Admins and Graph Managers get their own admin passwords |  ✅ **Answered:** a password is required for LUMINA Admin. |
+| F-34 | (F-7) At the pinned build, log extraction **can't** be extended to other languages through the config. The file types (`generic_logger.py`, line 51) and the Tree-sitter languages (`extract.py`, line 218) are fixed in the code to Java, Kotlin, C and C++. A config entry for another language is skipped. Do any projects need log extraction for other languages? | Logs from that code can't be matched to log statements | If yes, ask Ajith to make languages configurable in PR #1875, then test and pin the new build (F-6) |  ⏳ Siddhu will check. |

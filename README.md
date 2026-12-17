@@ -29,7 +29,7 @@ their own.
 | 06 | [Ticket sources](docs/06-ticket-sources.md) | Jira, RTC and local uploads |
 | 07 | [LUMINA Admin](docs/07-lumina-admin.md) | Projects, agent files, skills, tools |
 | 08 | [Graphify integration](docs/08-graphify.md) | Graph upload, indexing, versions, agent graph tools |
-| 09 | [Analysis engine](docs/09-analysis-engine.md) | Deep Agents setup, tools, sub-agents, quality checks |
+| 09 | [Agent harness](docs/09-analysis-engine.md) | Sessions, tools, sub-agents, skills, Python sandbox, notes, questions to the user, cost tracking |
 | 10 | [Reports & sharing](docs/10-reports-and-sharing.md) | HTML report content, share links, download |
 | 11 | [MCP server](docs/11-mcp-server.md) | MCP tools for AI assistants |
 | 12 | [REST API](docs/12-api.md) | Endpoints behind the UI and MCP |
