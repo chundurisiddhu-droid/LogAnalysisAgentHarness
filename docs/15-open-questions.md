@@ -9,31 +9,31 @@ can't build that part without it.
 | ID | Question | Why it matters | Proposal | Answer |
 |----|----------|----------------|----------|--------|
 | G-1 ⭐ | Confirmed: Graphify with Ajith KSR's log-extraction feature ([PR #1875](https://github.com/Graphify-Labs/graphify/pull/1875), open). Will project graphs be built from **that PR branch / a fork**, or only once it's merged into an official release? | Which `graph.json` format we support | — | ✅ **Answered:** all projects build graphs with Graphify + PR #1875 log extraction. Remaining: which build. See G-12. |
-| G-2 ⭐ | What does "delta update" mean: re-upload the full new zip (we compute the diff), or upload only the changed part? | Upload/merge design | Full zip, LUMINA computes the diff | |
-| G-3 | Should a bug be analysed against the graph of the **software version it was found in** (older graph), or always the latest? | Version selection, retention | Latest by default; user can pick an older version | |
-| G-4 | Does one project have **one graph** or several (several repos/ECUs/components)? | Data model, tools | Several, each tagged with a repo/component name | |
-| G-5 | How many old graph versions should we keep? | Storage | Last 10 + any used by a report | |
-| G-6 | Who may upload graphs: Project Admins only, or also normal users / CI? | Permissions | Project Admins + CI token | |
-| G-7 | Typical and largest `graph.json` size (MB, node count)? Can you share one sample zip? | Index design, performance | — | |
-| G-8 | Should users see the graph visually (Graphify's `graph.html`, or a "code involved" diagram in reports)? | UI scope | Small path diagram in reports. Full graph viewer later. | |
-| G-9 | Which Graphify version produces the graphs, and is the `graph.json` format stable for you? | Validation rules | Support the current format, version-check on upload | |
-| G-10 | Should `GRAPH_REPORT.md` from the zip be given to the agent too? | Agent context | Yes, as a skill-like reference file | |
-| G-11 | Does the graph include docs/requirements (expected behaviour), or only code? | Where "what was supposed to happen" comes from | — | |
+| G-2 ⭐ | What does "delta update" mean: re-upload the full new zip (we compute the diff), or upload only the changed part? | Upload/merge design | Full zip, LUMINA computes the diff |  ✅ **Answered:** every week a new full graph arrives (old + delta). Each one is saved as a separate version. Your question "can we just append the delta?" is answered [below](#g-2-can-we-just-append-the-delta). |
+| G-3 | Should a bug be analysed against the graph of the **software version it was found in** (older graph), or always the latest? | Version selection, retention | Latest by default; user can pick an older version |  ✅ **Answered:** the LUMINA Admin decides which graph version analyses use. |
+| G-4 | Does one project have **one graph** or several (several repos/ECUs/components)? | Data model, tools | Several, each tagged with a repo/component name |  ✅ **Answered:** one graph per project for now. |
+| G-5 | How many old graph versions should we keep? | Storage | Last 10 + any used by a report |  ✅ **Answered:** the LUMINA Admin decides. They can delete any graph version or roll back to an older one. If a user opens an analysis whose graph was deleted, it is linked to the current graph. See F-3. |
+| G-6 | Who may upload graphs: Project Admins only, or also normal users / CI? | Permissions | Project Admins + CI token |  ✅ **Answered:** Admins and a new **Graph Manager** role. See F-4. |
+| G-7 | Typical and largest `graph.json` size (MB, node count)? Can you share one sample zip? | Index design, performance | — |  ✅ **Answered:** the zip can be up to 5 GB, and up to 40 GB or more unzipped. No real graph can be shared (confidential), so we generate our own sample. See F-2. |
+| G-8 | Should users see the graph visually (Graphify's `graph.html`, or a "code involved" diagram in reports)? | UI scope | Small path diagram in reports. Full graph viewer later. |  ✅ **Answered:** users don't need to see the graph. When a user selects a project, the UI shows the date the graph was created. The LUMINA Admin enters that date when uploading the graph. See F-5. |
+| G-9 | Which Graphify version produces the graphs, and is the `graph.json` format stable for you? | Validation rules | Support the current format, version-check on upload |  ✅ **Answered:** the latest Graphify version, or up to 2 versions before it. See F-6. |
+| G-10 | Should `GRAPH_REPORT.md` from the zip be given to the agent too? | Agent context | Yes, as a skill-like reference file |  ✅ **Answered:** generate a `graph.md` for the agent when a graph is uploaded, showing the folder structure, files and so on. It must stay small, because listing every file name costs too many tokens. Proposal [below](#g-10-what-graphmd-contains). |
+| G-11 | Does the graph include docs/requirements (expected behaviour), or only code? | Where "what was supposed to happen" comes from | — |  ✅ **Answered:** only the code graph with log statements (no docs or requirements). So "what was supposed to happen" can't come from the graph. See F-12. |
 | G-12 | Which exact Graphify build will be used? | Validation, reproducibility | — | ✅ **Answered:** PR #1875 commit of 30 Oct 2026, `e357907` (based on 0.9.111), with `--enable-logging`. Open: should LUMINA keep a copy (fork/wheel) of it in case the PR branch changes? (proposal: yes) |
-| G-13 | Do projects use custom logging calls/macros (e.g. `ALOGE`, `DLT_LOG_*`, `TRACE_*`, wrapper classes)? Who maintains the `logging_config.yaml` per project? | Without matching rules, those log statements are missed | Project admin uploads it with the graph; LUMINA stores it | |
-| G-14 | What languages are the projects' code in? PR #1875 covers Java, Kotlin, C, C++ only. | Python/JS/Go code gets no log nodes | — | |
-| G-15 | Is Ajith KSR available to the LUMINA team (e.g. to agree the log-node format or to merge PR #1875)? | Format stability | — | |
+| G-13 | Do projects use custom logging calls/macros (e.g. `ALOGE`, `DLT_LOG_*`, `TRACE_*`, wrapper classes)? Who maintains the `logging_config.yaml` per project? | Without matching rules, those log statements are missed | Project admin uploads it with the graph; LUMINA stores it |  ✅ **Answered:** yes, projects use custom logging. When the Graph Manager builds a graph, they update the logging config file (the log-call regex patterns) so those calls end up in `graph.json`. There are many kinds. No real graph can be shared, so the LUMINA team learns the format from Graphify's code and a generated sample. See F-8. |
+| G-14 | What languages are the projects' code in? PR #1875 covers Java, Kotlin, C, C++ only. | Python/JS/Go code gets no log nodes | — |  ✅ **Answered:** any language Graphify supports. Note: at the pinned build, log extraction only covers Java, Kotlin, C and C++. See F-7. |
+| G-15 | Is Ajith KSR available to the LUMINA team (e.g. to agree the log-node format or to merge PR #1875)? | Format stability | — |  ✅ **Answered:** yes, Ajith KSR has agreed. |
 
 ## P. Projects, users, visibility
 
 | ID | Question | Why it matters | Proposal | Answer |
 |----|----------|----------------|----------|--------|
-| P-1 | How many projects at launch, and later? Names of the first 1–2 pilot projects (Suzuki = Jira or RTC?) | Pilot scope | Suzuki as pilot | |
-| P-2 ⭐ | Can **every user see every project's analyses**, or only projects they're members of? | Security, data model | All employees see all (as you described). Restricted projects optional. | |
-| P-3 | How many users? Roughly how many analyses per day? | Sizing, cost | — | |
-| P-4 | Deleting a project: delete all its reports and share links too, or keep them read-only? | Data retention | Soft delete 30 days, then remove everything | |
-| P-5 | Who is LUMINA Admin? Do we need Project Admins as a separate role? | Roles | Yes, both roles | |
-| P-6 | Is a "user" anyone in the company, or a specific AD group? | Access | A specific AD/SSO group | |
+| P-1 | How many projects at launch, and later? Names of the first 1–2 pilot projects (Suzuki = Jira or RTC?) | Pilot scope | Suzuki as pilot |  ✅ **Answered:** 8 projects are lined up, and all of them are added on day one. See F-9. |
+| P-2 ⭐ | Can **every user see every project's analyses**, or only projects they're members of? | Security, data model | All employees see all (as you described). Restricted projects optional. |  ✅ **Answered:** any user can see every project's analyses for now. Add an option in Admin to lock a project. See F-10. |
+| P-3 | How many users? Roughly how many analyses per day? | Sizing, cost | — |  ✅ **Answered:** at least 30–40 users. Analyses per day still open (F-11). |
+| P-4 | Deleting a project: delete all its reports and share links too, or keep them read-only? | Data retention | Soft delete 30 days, then remove everything |  ✅ **Answered:** when a project is deleted in LUMINA Admin, ask the admin at that point whether to delete its reports or keep them. |
+| P-5 | Who is LUMINA Admin? Do we need Project Admins as a separate role? | Roles | Yes, both roles |  ✅ **Answered:** yes, separate roles. |
+| P-6 | Is a "user" anyone in the company, or a specific AD group? | Access | A specific AD/SSO group |  ✅ **Answered:** anyone in the company. |
 
 ## T. Ticket sources (Jira / RTC / local)
 
@@ -141,3 +141,79 @@ can't build that part without it.
 | NF-2 | How many analyses at the same time (peak)? | Worker sizing | 10 | |
 | NF-3 | Max upload/attachment size per file and per analysis? | Limits | 2 GB per file, 5 GB per analysis | |
 | NF-4 | Availability needs (24/7 or business hours)? | Ops | Business hours | |
+
+## Notes on your answers (17 Dec 2026)
+
+### G-2: Can we just append the delta?
+
+**Not as a plain append. But LUMINA can store only what changed each week,
+which gives the same benefit.**
+
+Why a plain append breaks the graph:
+
+- A week of changes doesn't only add code. It also edits and deletes code. An
+  append keeps the old version next to the new one, so the agent would find
+  functions and log statements that no longer exist, and cite wrong line numbers.
+- A log node's ID is the text of the log calls in one function (all of them
+  joined with ` | `). If one message in a function changes, the function gets a
+  new log node and the old one has to be removed. The line numbers on
+  `PRINTS_LOG` edges also shift whenever code above them changes.
+- Graphify recalculates communities and key ("god") nodes over the whole graph
+  on every build, so those can't be appended either.
+- Graphify doesn't append itself: `graphify update` removes everything that came
+  from each changed or deleted file, then extracts those files again.
+
+What works (proposal):
+
+1. Keep uploading the **full** weekly graph, as you do now. It is the only copy
+   that is always correct.
+2. LUMINA compares it with the previous version, node by node and edge by edge,
+   grouped by source file, and finds which files were added, changed or removed.
+3. The index stores each node and edge **once**, with "valid from version" and
+   "valid to version". A new version only writes rows for what changed and closes
+   the rows that were removed. Unchanged code is not stored again.
+4. Communities and key-node stats are stored per version (they are small).
+
+Result: weekly indexing only works on changed files, which matters at 40 GB.
+The database grows by the size of the change each week, not by a full copy, and
+any version can still be opened or rolled back. The raw zips (up to 5 GB each)
+are kept in object storage for as long as the admin decides (G-5).
+
+If a weekly delivery ever contains only the changed part, LUMINA can merge it
+the same way, but only if it also lists the **deleted** files (F-1).
+
+### G-10: What `graph.md` contains
+
+LUMINA writes `graph.md` automatically when a graph is uploaded. It is a map,
+not a file list, and stays under about 3,000 tokens however big the graph is:
+
+- Header: project, graph date (G-8), Graphify build, languages, counts of files,
+  functions and log statements per language.
+- **Folder tree, 2–3 levels deep, with counts instead of file names**, for example
+  `tcu/uplink/  42 files · 610 functions · 388 log statements`. Folders with
+  many log statements are marked, because that is where runtime logs come from.
+- Main components (key nodes and communities), one line each.
+- The logging conventions found: which log calls and macros matched, per language.
+
+The agent then opens only what it needs with tools: `graph_tree(path)` lists
+one folder's files on demand, and `graph_search` / `graph_locate` find code and
+log statements. File names only enter the context when a folder is relevant.
+The Graph Manager can read `graph.md` (and add notes to it) before the graph is
+activated.
+
+## Follow-up questions (from your answers)
+
+| ID | Question | Why it matters | Proposal | Answer |
+|----|----------|----------------|----------|--------|
+| F-1 | (G-2) Will the weekly delivery always be a full graph? If you ever get a delta-only file, does it list the deleted files? | A delta without deletions can't be merged correctly | Always upload the full graph | |
+| F-2 | (G-7) Of the 40 GB unzipped, how much is `graph.json` itself? The zip may also hold Graphify's cache and other files LUMINA doesn't use. Can the Graph Manager upload just `graph.json` + `logging_config.yaml`? And is a 5 GB upload from the browser OK, or do you also want a command-line/CI upload? | Upload time, storage, indexing design (a 40 GB JSON must be read as a stream) | Accept the full zip but keep only the files we need. Resumable browser upload plus a small CLI | |
+| F-3 | (G-5) If an analysis's graph is deleted and it is linked to the new graph, its "Code involved" section may point to code that has since changed. Should each report keep a copy of the code nodes it cited (name, file, lines), so it still reads correctly? | Old reports stay accurate | Yes: reports keep their cited nodes; only new or follow-up runs use the new graph | |
+| F-4 | (G-6) Is the Graph Manager per project? Who assigns it (LUMINA Admin or Project Admin)? Can a Graph Manager also activate and roll back graphs, or only upload? | Roles and permissions | Per project, assigned by the LUMINA Admin. Upload and activate; deleting stays with the LUMINA Admin | |
+| F-5 | (G-8) The date shown to users: should it be the date of the code (commit or software build) rather than the upload date? Should the admin also enter the software version or commit? | Users need to know which software the graph matches | Admin enters the code date and software version. LUMINA also reads `built_at_commit` from the graph when present | |
+| F-6 | (G-9, G-12) Until PR #1875 is merged, only the pinned build has log extraction. After it merges: support the latest Graphify release and the 2 before it, each one tested by us before it is allowed? | Which `graph.json` formats we accept | Yes, and uploads from an untested version are blocked | |
+| F-7 | (G-14) At the pinned build, log statements are only extracted for Java, Kotlin, C and C++ (the file-type list is fixed in the code, so the config can't add more). Do any of the 8 projects have important code in other languages (Python, Go, Rust, C#, JS…)? | Code in other languages gets no log nodes, so its logs can't be matched to code | If yes, ask Ajith to extend PR #1875 for those languages | |
+| F-8 | (G-13) The logging config holds, per language, a Tree-sitter query plus a regex for the log call's name. Plain calls such as `ALOGE(...)` or `DLT_LOG(...)` only need the regex. Calls through an object (`logger->info(...)`) or stream style (`LOG(INFO) << "msg"`) need a changed query, and in stream style the message text is not captured at all. Do your projects use those styles? Should the config be uploaded with each graph? | Missed log statements mean logs that can't be matched to code | Config required in every upload; LUMINA shows how many log statements each rule found | |
+| F-9 | (P-1) Which 8 projects, and which tracker does each use (Jira or RTC)? Who are their Project Admins and Graph Managers? | With 8 projects on day one, onboarding (and the RTC adapter, if any use RTC) moves into the first release instead of phase 8 | Update the roadmap once the list is known | |
+| F-10 | (P-2) For a locked project: who can see it (named users, an AD group)? Do its share links still open for people outside it? | Access rules for locked projects | Members only; share links of a locked project only open for members | |
+| F-11 | (P-3) Roughly how many analyses per day or per week? | Sizing of workers and the LLM budget | — | |
+| F-12 | (G-11, A-12) Since graphs hold no docs or requirements, "what was supposed to happen" can only come from the ticket and `AGENTS.md`. Is that enough, or should admins be able to add specs or requirement docs per project (as skills)? | Quality of the "expected vs. actual" section | Ticket + `AGENTS.md`; specs as skills later | |
