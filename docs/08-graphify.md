@@ -6,6 +6,15 @@
 > Graphify **including Ajith KSR's log-statement extraction** (PR #1875,
 > `--enable-logging`). LUMINA's indexer, agent tools and reports are designed
 > around graphs that contain `PRINTS_LOG` log nodes.
+>
+> **Pinned build (17 Dec 2026):** the **30 Oct 2026** commit of PR #1875,
+> `e35790762179df6e89222b31e93d6dafff2e4a8d` ("feat(logging): generic
+> configuration-driven AST logging extraction"). It is based on Graphify
+> **0.9.111** (parent `480b61e`). Install it, for example, with:
+> `pip install "git+https://github.com/Graphify-Labs/graphify@e35790762179df6e89222b31e93d6dafff2e4a8d"`.
+> LUMINA validates and indexes the `graph.json` format produced by this build.
+> Moving to a newer build (or the official release once merged) is a deliberate,
+> tested change.
 
 [Graphify](https://github.com/Graphify-Labs/graphify) (PyPI `graphifyy`) turns
 a codebase and its docs into a **knowledge graph**. It writes a
@@ -90,7 +99,7 @@ and its callers:
 
 **Risks / limitations**
 
-- **Not merged.** We'd depend on a fork or on the PR being merged. Pin the exact Graphify build used for each graph (G-12).
+- **Not merged.** We use the pinned 30 Oct commit above. If the PR changes or is merged with a different format, we re-test before switching. A PR branch can be force-pushed, so keep our own copy (fork or wheel) of that commit.
 - Only Java, Kotlin, C and C++. Python, JS and Go code produce no log nodes.
 - Log text built at runtime (string builders, message IDs, translated
   resources, macros that wrap other macros) may not match well.
