@@ -1,43 +1,41 @@
-# LogAnalysisAgentHarness
+# LUMINA
 
-An AI agent that investigates logs and explains what went wrong. Point it at a
-**Jira issue**, an **RTC work item**, or a **local folder of logs**, and it
-fetches the attached logs, triages them, finds the errors that matter, and
-writes a root-cause report.
+**LUMINA** is a shared bug-investigation platform. An AI agent analyses the
+logs and attachments of a **Jira** or **RTC** ticket (or files uploaded
+locally), correlates them with the project's **Graphify** knowledge graph, and
+produces an **HTML report** you can share with a link.
 
-Built in **Python** on **[Deep Agents](https://github.com/langchain-ai/deepagents)**
-(LangChain / LangGraph), which provides planning, a virtual filesystem, and
-sub-agents out of the box.
+It is one platform for all users and all projects. An analysis is done once and
+everyone can see it, reuse it and build on it, instead of each person running
+their own.
 
-> **Status:** Design phase. No code yet: this repository currently contains
-> documentation only. See the [roadmap](docs/07-roadmap.md).
+- **LUMINA UI**: web app for engineers (fetch a ticket, pick attachments, run, read, share).
+- **LUMINA MCP**: the same capabilities as tools for AI assistants (Claude, IDE agents).
+- **LUMINA Admin**: per-project setup (agent files, skills, tools, tracker connection, Graphify graphs).
 
-## Example (target experience)
-
-```bash
-# Analyze the logs attached to a Jira ticket
-loganalyst analyze --jira PROJ-1234
-
-# Analyze the logs attached to an RTC work item
-loganalyst analyze --rtc 98765
-
-# Analyze a local directory or archive
-loganalyst analyze --path ./incident-logs/ --question "Why did the nightly job fail?"
-```
-
-Output: a Markdown report with a summary, timeline, key errors (with file and
-line citations), probable root cause, confidence, and suggested next steps.
-Optionally posted back to the ticket as a comment.
+> **Status:** Planning. Documentation only, no code yet.
+> Start with the [plan](docs/00-plan.md), then answer the [open questions](docs/15-open-questions.md).
 
 ## Documentation
 
-| Doc | What it covers |
-|-----|----------------|
-| [01 – Overview](docs/01-overview.md) | Problem, goals, non-goals, users, use cases |
-| [02 – Requirements](docs/02-requirements.md) | Functional and non-functional requirements |
-| [03 – Architecture](docs/03-architecture.md) | Components, data flow, project layout |
-| [04 – Log sources](docs/04-log-sources.md) | Jira, RTC and local connectors |
-| [05 – Agent design](docs/05-agent-design.md) | Deep Agent setup, tools, sub-agents, prompts, report format |
-| [06 – Security & operations](docs/06-security-and-operations.md) | Credentials, data handling, config, observability |
-| [07 – Roadmap](docs/07-roadmap.md) | Milestones and open questions |
-| [Deep Agents features](docs/deep-agents-features.md) | Research: everything `deepagents` 0.7.53 can do, and what we should use |
+| # | Doc | Covers |
+|---|-----|--------|
+| 00 | [Plan](docs/00-plan.md) | How we get from idea to product, and the order of work |
+| 01 | [Product overview](docs/01-product-overview.md) | Vision, users, roles, glossary |
+| 02 | [User workflows & screens](docs/02-user-workflows.md) | Step-by-step flows with wireframes |
+| 03 | [Requirements](docs/03-requirements.md) | Functional and non-functional requirements |
+| 04 | [Architecture](docs/04-architecture.md) | Components, deployment, tech stack |
+| 05 | [Data model](docs/05-data-model.md) | Entities, relationships, statuses |
+| 06 | [Ticket sources](docs/06-ticket-sources.md) | Jira, RTC and local uploads |
+| 07 | [LUMINA Admin](docs/07-lumina-admin.md) | Projects, agent files, skills, tools |
+| 08 | [Graphify integration](docs/08-graphify.md) | Graph upload, indexing, versions, agent graph tools |
+| 09 | [Analysis engine](docs/09-analysis-engine.md) | Deep Agents setup, tools, sub-agents, quality checks |
+| 10 | [Reports & sharing](docs/10-reports-and-sharing.md) | HTML report content, share links, download |
+| 11 | [MCP server](docs/11-mcp-server.md) | MCP tools for AI assistants |
+| 12 | [REST API](docs/12-api.md) | Endpoints behind the UI and MCP |
+| 13 | [Security & operations](docs/13-security-and-operations.md) | Auth, permissions, secrets, retention, monitoring |
+| 14 | [Roadmap](docs/14-roadmap.md) | Phases and milestones |
+| 15 | [**Open questions**](docs/15-open-questions.md) | Everything we need you to confirm |
+| — | [Deep Agents features](docs/deep-agents-features.md) | Research on the agent framework (v0.7.53) |
+| — | [Sample report](docs/samples/sample-report.html) | What a finished LUMINA report looks like |
+| — | [Sample project config](docs/samples/project-config/) | Example `AGENTS.md` and skill for one project |

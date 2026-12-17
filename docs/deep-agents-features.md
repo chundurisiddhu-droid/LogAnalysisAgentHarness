@@ -333,7 +333,7 @@ These are proposals for us to discuss. Nothing is decided yet.
 | `FilesystemBackend(root_dir=runs/<id>, virtual_mode=True)` | **Yes** | Lets the agent read downloaded logs on disk, confined to the run folder. |
 | Permissions: deny writes and deletes on `/raw/**` and `/extracted/**`, allow `/notes/**` | **Yes** | Logs must stay read-only (the new `delete` tool makes this important). |
 | `read_file` paging + `grep` with `max_count` | **Yes** | Lets the agent work through large logs page by page. Note that built-in `grep` is **literal only**, so we still need our own regex and time-window tools. |
-| Large tool-result offload + summarisation | **Yes** (defaults) | Covers our requirement N-1, keeping big logs out of the model's context. |
+| Large tool-result offload + summarisation | **Yes** (defaults) | Covers our requirement NFR-1, keeping big logs out of the model's context. |
 | `TodoListMiddleware` (`write_todos`) | **Yes, add explicitly** | Our design relies on a written investigation plan, and it is now opt-in. |
 | Sync sub-agents (`log-investigator`, `timeline-builder`) with `response_format` | **Yes** | Investigate each file in isolation and get structured findings back. |
 | `response_format` on the main agent | **Yes** | Gives us the validated `AnalysisResult` our reporter needs. |
@@ -345,7 +345,7 @@ These are proposals for us to discuss. Nothing is decided yet.
 | `execute`, `LocalShellBackend`, sandboxes | **No (v1)** | We don't need a shell, and `LocalShellBackend` has no isolation. |
 | Async sub-agents, code interpreter, `delete` | **No (v1)** | Need a server, are experimental, or are unnecessary. Turn off `delete` with `FilesystemMiddleware(tools=[...])`. |
 | Profiles | **Default** | Built-in Claude profiles apply automatically when we use Claude. |
-| LangSmith tracing | **Optional** | Requirement N-9, but it sends log data to LangSmith, so it's subject to the data policy. |
+| LangSmith tracing | **Optional** | Useful for tracing, but it sends log data to LangSmith, so it's subject to the data policy. |
 
 **Version policy:** pin `deepagents==0.7.53` (or whatever is latest when coding
 starts) and read the changelog before each upgrade. The project ships several
