@@ -17,6 +17,7 @@
 | Write Python scripts | Writes `.py` files into its own script folder | [Python scripts](#python-scripts) |
 | Run Python scripts | `run_python` runs them in a Podman sandbox with no network | [Python scripts](#python-scripts) |
 | Save notes of its analysis | Notes files in the session, shown live in the UI, kept across turns | [Notes](#notes) |
+| Stay within a token limit | Admin-set limit; the agent saves notes, then compacts; a hard compaction if it doesn't | [Context compaction](#context-compaction) |
 | Ask the user when in doubt | `ask_user`: multiple-choice or text questions, **UI only, never through MCP** | [Asking the user](#asking-the-user-ui-only) |
 
 It also has to: run as a shared **session** that anyone can continue (A-1,
@@ -75,7 +76,10 @@ agent = create_deep_agent(
         *([ask_user] if ui else []),                       # never offered on MCP turns
     ],
     subagents=builtin_subagents() + cfg.subagents,         # project sub-agents from Admin (F-12)
-    middleware=[usage_and_cost_tracker(session), event_recorder(session)],
+    middleware=[
+        LuminaCompaction(cfg.context, ws, ledger),         # replaces Deep Agents' default summarisation
+        usage_and_cost_tracker(session), event_recorder(session),
+    ],
     backend=FilesystemBackend(root_dir=ws.root, virtual_mode=True),
     permissions=[                                          # writes only where the agent may write
         FilesystemPermission(operations=["write"], paths=["/notes/**", "/scripts/session/**"], mode="allow"),
@@ -105,6 +109,7 @@ The built-in `execute` (shell) tool stays **off**. Code runs only through
 /scripts/project/…            approved project scripts (read-only, AD-3)
 /out/<call-id>/…              output of each script run (read-only for the agent)
 /reports/vN.json              accepted report versions
+/history/…                    full transcript before each compaction, every full tool result (read-only)
 ```
 
 The workspace is stored with the session, so every turn, and every later
@@ -123,10 +128,12 @@ The workspace is stored with the session, so every turn, and every later
 | Python | `run_python` | Runs a script in the sandbox |
 | Project tools | One tool per approved project script (for example `decode_dlt`) | From each script's manifest |
 | Questions | `ask_user` | UI turns only |
+| Context | `compact_context` | Called by the agent after saving its notes, see [Context compaction](#context-compaction) |
 | Report | `submit_report` | Validates and saves the next report version |
 
 Large tool results are written to a file automatically, and the agent sees a
-preview plus the path (Deep Agents offloading).
+preview plus the path (Deep Agents offloading). Every tool call gets a number
+(`#37`), and its full result is kept in `/history/tool-results/`.
 
 ## Sub-agents
 
@@ -248,6 +255,93 @@ separate from graph nodes.
 - At the start of every turn the agent is told which notes exist and reads them first.
 - The UI has a **Notes** tab that updates live. Users don't edit notes; they talk through the chat.
 - Notes are kept with the session and are part of the trace.
+
+## Context compaction
+
+Long log investigations fill the context. LUMINA uses **its own compaction**
+instead of Deep Agents' default (which summarises at 85% of the window with an
+LLM). A middleware with the same name replaces the built-in one in place
+(checked in 0.7.53). The aim: in log analysis every line and every tool call
+can matter, so compaction may remove things from the **context**, but never
+from the **session**.
+
+### Limits (set by the LUMINA Admin, per model)
+
+| Setting | Example | Meaning |
+|---------|---------|---------|
+| Soft limit | 250k tokens | The agent is told to save its notes and compact |
+| Hard limit | 275k tokens | Compaction happens now, whatever the agent is doing |
+| Grace calls | 5 | Model calls the agent gets between the two |
+
+Admin checks that the hard limit plus room for the answer fits the model's
+context window. Token counts come from the usage the proxy reports on every call.
+
+### How it works
+
+1. **Soft limit reached.** The harness adds a message: "You are at 250k tokens
+   and will be compacted. Save everything you need in `/notes/`, then call
+   `compact_context`." From now on only the notes tools, `read_file` and
+   `compact_context` work. Other tools answer "save your notes first", so the
+   context stops growing.
+2. **The agent saves its notes** (findings with `file:line`, hypotheses,
+   progress, next steps) and calls `compact_context(handoff=...)` with a short
+   "where I am and what I do next".
+3. **Not done after 5 calls, or the hard limit is hit:** the harness compacts
+   anyway (hard compaction). Before that, a separate model call reads the part
+   of the conversation since notes were last saved and adds what is missing to
+   `/notes/`, so nothing found in that stretch is lost.
+4. **Everything is saved first.** The full transcript goes to
+   `/history/compaction-N.md`; every full tool result is already in
+   `/history/tool-results/<#id>.txt`.
+5. **The new context is built** (target: at most about 30% of the soft limit):
+
+| Part | Content | Written by |
+|------|---------|------------|
+| System prompt, `AGENTS.md`, skill list, pinned skills | Unchanged, at the start so the proxy's prompt cache still matches | Config |
+| Inputs | Ticket, user's extra info, **every user message and every answer to `ask_user`, word for word** | Session |
+| Notes | All of `/notes/` | Agent |
+| Pinned evidence | The exact log lines cited in `/notes/findings.md`, copied from the files (not retyped) | Harness |
+| Tool-call ledger | One short line per tool call (below) | Harness |
+| Coverage map | Which files, line ranges and time windows were already read or searched | Harness |
+| Plan | The current `write_todos` list | Agent |
+| Handoff | The agent's `handoff` text, or the last message on a hard compaction | Agent |
+| Notice | "You were compacted (#N). Look up any earlier result with `read_file('/history/tool-results/<#id>.txt')`. Don't repeat calls in the ledger unless you need new parameters." | Harness |
+
+### The tool-call ledger
+
+The harness writes it from the trace, with no LLM involved, so it is exact
+and costs nothing:
+
+```
+#37 log_search(file="tcu_main_3.log", pattern="UPLINK.*401", window="10:14–10:20")
+    → 23 matches, first 10:14:02 (L18233), last 10:19:55 (L19102)
+#38 run_python(script="count_wakeups.py") → exit 0, 14 wake-ups, 3 without token refresh → /out/38/
+#39 graph_locate(line="token check skipped (wake source=CAN)")
+    → TokenManager.checkToken() [log node, TokenManager.java L212], score 0.94
+```
+
+If the ledger itself gets long, older entries are grouped (for example
+"`log_search` ×43 on `tcu_main_3.log`, patterns: …"), while calls cited in the
+notes stay as single lines. The **coverage map** sits next to it, so the agent
+can see at a glance which parts of which logs it has already looked at.
+
+### Keeping compaction rare
+
+- Tool outputs are capped (for example 200 log lines); bigger results go to a file with a preview.
+- Deep-dives run in **sub-agents**, which have their own context; only their results reach the main agent.
+- Old tool-call arguments (for example the full text of a script just written) are shortened in the context.
+- If a new turn starts close to the soft limit, LUMINA compacts **before** the
+  turn starts, while no work is in flight.
+- The agent may call `compact_context` earlier on its own, for example after
+  finishing a big sub-task (H-5).
+
+Sub-agents follow the same rules with their own limits. Each compaction
+shows in the trace and the UI ("Compacted #2 at 251k → 58k tokens; notes
+updated: findings.md, progress.md; 3 of 5 calls used").
+
+**How we check it works:** replay long real sessions with compaction forced
+at different points, and measure how often the agent repeats a tool call it
+already made, and whether it reaches the same root cause.
 
 ## Asking the user (UI only)
 
@@ -380,12 +474,13 @@ HTML ([10](10-reports-and-sharing.md)). The schema is unchanged:
 |------|-------|-----------|
 | H1 | Session worker, workspace, LLM proxy client, file tools, notes, event store + SSE trace, cost tracking | A fake-model turn shows its trace, notes and cost live in the UI |
 | H2 | Log index and log tools | The agent finds the failure window in a real logcat zip |
-| H3 | `ask_user` with pause/resume and the UI question card; MCP turns without it | A paused session frees its worker and resumes after an answer |
-| H4 | Podman sandbox, `run_python`, project scripts as tools | A script decodes a file with no network access |
-| H5 | AGENTS.md, skills, project sub-agents and docs from Admin, config versions | A project sub-agent is used in a run |
-| H6 | Graph tools and `graph.md` | The agent cites a log statement node for a log line |
-| H7 | `submit_report`, checks, rubric, report versions | Report v1 and v2 in one session |
-| H8 | Golden set on 3–5 solved bugs | Correct root cause on the pilot project |
+| H3 | Context compaction: limits, grace calls, `compact_context`, ledger, coverage map, pinned evidence, hard compaction | A long replayed session compacts without repeating tool calls |
+| H4 | `ask_user` with pause/resume and the UI question card; MCP turns without it | A paused session frees its worker and resumes after an answer |
+| H5 | Podman sandbox, `run_python`, project scripts as tools | A script decodes a file with no network access |
+| H6 | AGENTS.md, skills, project sub-agents and docs from Admin, config versions | A project sub-agent is used in a run |
+| H7 | Graph tools and `graph.md` | The agent cites a log statement node for a log line |
+| H8 | `submit_report`, checks, rubric, report versions | Report v1 and v2 in one session |
+| H9 | Golden set on 3–5 solved bugs | Correct root cause on the pilot project |
 
 ## Open points
 
@@ -394,3 +489,5 @@ HTML ([10](10-reports-and-sharing.md)). The schema is unchanged:
 | H-1 | Who can answer the agent's question: anyone who can see the session, or only the person whose message started the turn? | Anyone; their name is recorded |
 | H-2 | Default limits per script run: 10 minutes, 4 GB RAM, 2 CPUs? | Yes, changeable by the LUMINA Admin |
 | H-3 | Libraries in the sandbox image: `pandas`, `numpy`, `regex`, `python-dateutil`, `pyyaml`, `python-can` (CAN `.asc`/`.blf`), plus a DLT reader if one fits. Anything else your teams use? | Start with these |
+| H-4 | Soft and hard limits: 250k and 275k tokens? They must fit the context window of the models behind the proxy (F-26). | Set per model in Admin; 250k / 275k where the window allows |
+| H-5 | May the agent compact on its own before the soft limit (for example after a big sub-task)? | Yes |
