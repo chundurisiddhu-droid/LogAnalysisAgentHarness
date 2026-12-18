@@ -55,6 +55,11 @@ Select project ─▶ Enter bug ID ─▶ Fetch details ─▶ Review ticket
 │ Question for the agent (optional)                                     │
 │ [ Why does upload not resume after the ignition cycle?          ]    │
 │                                                                      │
+│ Analysis type                                                        │
+│ (•) Root cause analysis (RCA)   Why did it fail?                     │
+│ ( ) Fault tree analysis (FTA)   All possible causes, each checked    │
+│ ( ) RCA + FTA                   Both, linked to each other           │
+│                                                                      │
 │                                            [ Start analysis ]         │
 └──────────────────────────────────────────────────────────────────────┘
 ```
@@ -62,6 +67,9 @@ Select project ─▶ Enter bug ID ─▶ Fetch details ─▶ Review ticket
 - Likely log files are pre-selected. Images and PDFs can be analysed too (the model can read them) but are off by default (question A-4).
 - Archives show their file count. Users choose the whole archive (question T-6).
 - Size limits are shown before starting (question NF-3).
+- **Analysis type** decides which agent runs and which report template it
+  fills: RCA, FTA or RCA + FTA. The project's default is preselected, and only
+  the types the project has enabled are shown. See [16](16-analysis-types.md).
 
 ### Step 6: Duplicate check popup
 
@@ -71,10 +79,10 @@ Shown when LUMINA already has analyses for the same **project + ticket**.
 ┌──────────────── This bug has already been analysed ────────────────┐
 │ SUZ-4821 has 2 previous analyses:                                   │
 │                                                                     │
-│  ● 12 Dec 2026 · by A. Rao · ✅ Completed · Confidence: High        │
+│  ● 12 Dec 2026 · RCA · by A. Rao · ✅ Completed · High              │
 │    Root cause: session token not refreshed after CAN wake-up        │
 │    Verdict: 👍 Confirmed by 2 people          [Open report]          │
-│  ○  9 Dec 2026 · by K. Lee · ❌ Failed (tracker timeout)             │
+│  ○  9 Dec 2026 · FTA · by K. Lee · ❌ Failed (tracker timeout)       │
 │                                                                     │
 │ Since the last analysis: 1 new attachment, 3 new comments            │
 │                                                                     │
@@ -90,6 +98,10 @@ Shown when LUMINA already has analyses for the same **project + ticket**.
 
 If an analysis for the same ticket is **running right now**, the popup says so
 and offers to watch it instead of starting a second one.
+
+Each previous analysis shows its **analysis type** (RCA, FTA, RCA + FTA), so
+the user can see whether, say, an FTA already exists. Inside a session the user
+can add the other type for the next turn ([16](16-analysis-types.md#choosing-the-type)).
 
 ### Step 7: Analysis running
 
@@ -121,7 +133,7 @@ summary to ticket** (question R-6).
 
 ## W2. Find and reuse existing work
 
-- **Home / dashboard:** recent analyses across all projects (or the user's projects), filters for project, status, date, person, verdict.
+- **Home / dashboard:** recent analyses across all projects (or the user's projects), filters for project, status, date, person, verdict, **analysis type**.
 - **Search:** by ticket ID, words in the summary or root cause, error message, component.
 - **Similar bugs (later):** "3 other analysed bugs mention `TokenExpiredException` in TCU-Uplink."
 
@@ -139,7 +151,7 @@ summary to ticket** (question R-6).
 User (in Claude/IDE): "Analyse SUZ-4821 in LUMINA, only the uplink logs."
 Assistant → lumina.fetch_ticket(project="suzuki", ticket_id="SUZ-4821")
 Assistant → lumina.find_analyses(...)  → already analysed 12 Dec → asks user
-Assistant → lumina.start_analysis(..., attachments=[...]) → run_id
+Assistant → lumina.start_analysis(..., analysis_type="rca_fta", attachments=[...]) → run_id
 Assistant → lumina.get_run_status(run_id) … → completed
 Assistant → lumina.get_report(run_id, format="summary") → shows summary + share link
 ```

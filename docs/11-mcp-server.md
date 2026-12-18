@@ -13,9 +13,10 @@ LUMINA. It calls the same service layer as the UI (AD-1).
 |------|-------|--------|
 | `list_projects` | — | projects the user can use |
 | `fetch_ticket` | project, ticket_id (or URL) | summary, description, status, attachments (id, name, size, type, suggested), comment count |
-| `find_analyses` | project, ticket_id | previous analyses: id, date, user, status, root cause, verdict, link, what changed since |
+| `list_analysis_types` | project | the types enabled for the project (RCA, FTA, RCA + FTA) and the default |
+| `find_analyses` | project, ticket_id | previous analyses: id, date, user, **analysis type**, status, root cause, verdict, link, what changed since |
 | `create_upload` | project, filename, size | upload URL + upload id (for local files) |
-| `start_analysis` | project, ticket_id, attachment_ids[], upload_ids[], include_comments, question, mode (`new` / `continue:<analysis_id>`) | analysis_id, run_id, status |
+| `start_analysis` | project, ticket_id, attachment_ids[], upload_ids[], include_comments, question, **analysis_type** (`rca` / `fta` / `rca_fta`; default: the project's), mode (`new` / `continue:<analysis_id>`) | analysis_id, run_id, status |
 | `get_run_status` | run_id | status, current step, progress events since last call |
 | `cancel_run` | run_id | ok |
 | `get_report` | run_id or analysis_id, format (`summary` / `json` / `html_link`) | report content or link |

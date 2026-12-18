@@ -2,11 +2,17 @@
 
 See the **[sample report](samples/sample-report.html)**: open it in a browser.
 
+> **Analysis types (18 Dec 2026):** a report's sections come from the
+> **template of its analysis type**: RCA, FTA or RCA + FTA. The table below is
+> LUMINA's default RCA template. The FTA and combined layouts, including the
+> fault tree diagram, are in [16](16-analysis-types.md#reports). Admins can
+> replace any type's template ([16](16-analysis-types.md#report-templates)).
+
 ## Report sections
 
 | # | Section | Content |
 |---|---------|---------|
-| 1 | Header | Project, ticket ID + link, title, status, analysed by, date, run #, confidence badge |
+| 1 | Header | Project, ticket ID + link, title, status, analysed by, date, run #, **analysis type badge**, confidence badge |
 | 2 | Summary | 2–4 sentences anyone can understand |
 | 3 | **Expected behaviour** | What should have happened (from the ticket and requirements) |
 | 4 | **Actual behaviour** | What happened, according to the logs |
@@ -18,7 +24,7 @@ See the **[sample report](samples/sample-report.html)**: open it in a browser.
 | 10 | Ruled out | Errors seen but unrelated, and why |
 | 11 | Recommended next steps | Actions and the component/team that owns them |
 | 12 | Gaps | Missing logs/data that would raise confidence |
-| 13 | Appendix | Inputs analysed (files, sizes, hashes), agent config version, graph version, model, duration, cost |
+| 13 | Appendix | Inputs analysed (files, sizes, hashes), agent config version, analysis type and template version, graph version, model, duration, cost |
 | — | Collaboration (in app only) | Comments, verdicts, follow-ups |
 
 ## Format

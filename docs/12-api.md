@@ -9,6 +9,7 @@ Live progress uses Server-Sent Events.
 |--------|------|---------|
 | GET | `/me` | current user, roles |
 | GET | `/projects` | projects visible to me |
+| GET | `/projects/{p}/analysis-types` | enabled analysis types and the default |
 
 ## Tickets & uploads
 
@@ -23,8 +24,8 @@ Live progress uses Server-Sent Events.
 | Method | Path | Purpose |
 |--------|------|---------|
 | GET | `/projects/{p}/tickets/{t}/analyses` | duplicate check: previous analyses + what changed |
-| POST | `/analyses` | start: `{project, ticket, attachments[], uploads[], include_comments, question, mode}` |
-| GET | `/analyses?project=&q=&status=&user=&verdict=` | list / search |
+| POST | `/analyses` | start: `{project, ticket, attachments[], uploads[], include_comments, question, analysis_type, mode}` |
+| GET | `/analyses?project=&q=&status=&user=&verdict=&type=` | list / search |
 | GET | `/analyses/{id}` | analysis with runs, comments, verdicts |
 | GET | `/runs/{id}` | run details |
 | GET | `/runs/{id}/events` | **SSE** progress stream |
@@ -56,6 +57,10 @@ Live progress uses Server-Sent Events.
 | PUT | `/admin/projects/{p}/configs/{v}/tools` | enable/configure tools |
 | POST | `/admin/projects/{p}/configs/{v}/test-run` | test on a ticket |
 | POST | `/admin/projects/{p}/configs/{v}/publish` | publish |
+| GET/PUT | `/admin/analysis-types[/{key}]` | built-in types: description, method prompt, rubric, sub-agents |
+| GET/POST | `/admin/analysis-types/{key}/templates` | global template versions / new draft (upload or edit) |
+| PUT | `/admin/projects/{p}/analysis-types/{key}` | enable, default, project notes, pinned skills, model |
+| POST | `/admin/projects/{p}/analysis-types/{key}/templates` | project override of a type's template |
 | POST | `/admin/projects/{p}/graphs` | upload Graphify zip → indexing job |
 | GET | `/admin/projects/{p}/graphs[/{v}]` | versions, status, progress, diff summary |
 | POST | `/admin/projects/{p}/graphs/{v}/activate` | activate / roll back |

@@ -7,6 +7,8 @@ Project 1─* ProjectMember (user, role)
 Project 1─* TrackerConnection (Jira | RTC)
 Project 1─* AgentConfigVersion ─* Skill, ToolSetting     (one "published" at a time)
 Project 1─* GraphVersion ─* GraphNode, GraphEdge          (one "active" at a time)
+AnalysisType 1─* ReportTemplate (versions; global, or overridden per project)
+Project 1─* ProjectAnalysisTypeSetting *─1 AnalysisType   (enabled, default, notes)
 Project 1─* Ticket (snapshot of Jira/RTC data)
 Ticket  1─* Analysis 1─* Run 1─1 Report 1─* ShareLink
 Run     *─* Input (TicketAttachment | LocalUpload)
@@ -31,10 +33,13 @@ AuditEvent (who, what, when, before/after)
 | **Ticket** | project_id, source (jira/rtc/local), external_id, url, summary, description, status, priority, component, reporter, fetched_at, raw (JSON) |
 | **TicketAttachment** | ticket_id, external_id, filename, size, mime, created_at, author, sha256 (after download) |
 | **LocalUpload** | id, uploaded_by, filename, size, sha256, object_uri |
-| **Analysis** | id, project_id, ticket_id, title, created_by, status (derived from latest run), latest_run_id, verdict summary |
-| **Run** | id, analysis_id, number, parent_run_id (when "continue"), status, question, include_comments, config_version_id, graph_version_id, model, started/finished, tokens, cost, error |
+| **AnalysisType** | key (`rca` / `fta` / `rca_fta`), version, name, description, method_prompt, extra_tools, subagents, pinned_skills, rubric, status |
+| **ReportTemplate** | analysis_type_key, project_id (null = global), version, sections (YAML: id, title, kind, required, guidance), status (draft/published/archived) |
+| **ProjectAnalysisTypeSetting** | project_id, analysis_type_key, enabled, is_default, project_notes, pinned_skills, model |
+| **Analysis** | id, project_id, ticket_id, title, **analysis_type** (current), created_by, status (derived from latest run), latest_run_id, verdict summary |
+| **Run** | id, analysis_id, number, parent_run_id (when "continue"), status, question, include_comments, **analysis_type, analysis_type_version, template_version**, config_version_id, graph_version_id, model, started/finished, tokens, cost, error |
 | **RunInput** | run_id, kind (attachment/local/comments), ref_id |
-| **Report** | run_id, result_json, html_uri, pdf_uri, summary, root_cause, confidence |
+| **Report** | run_id, analysis_type, template_version, result_json (the filled template), html_uri, pdf_uri, summary, root_cause, confidence |
 | **ShareLink** | report_id (or analysis_id → latest), token, created_by, expires_at, access (Q R-3), revoked |
 | **Comment** | analysis_id, run_id, anchor (finding id / log ref), author, body, created_at |
 | **Verdict** | analysis_id, run_id, user_id, value (confirmed/partial/wrong), reason |

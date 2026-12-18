@@ -1,0 +1,255 @@
+# 16 – Analysis types: RCA, FTA, or both
+
+> **Decision (Siddhu, 18 Dec 2026):** when starting an investigation, the user
+> picks which agent runs: **root cause analysis (RCA)**, **fault tree analysis
+> (FTA)**, or **both**. This doc plans how that works across the intake screen,
+> the agent harness ([09](09-analysis-engine.md)), LUMINA Admin
+> ([07](07-lumina-admin.md)) and the reports ([10](10-reports-and-sharing.md)).
+> **Each type has its own report template** that the agent fills in (Siddhu,
+> 18 Dec): RCA gets the RCA template, FTA the FTA template.
+
+## The three types
+
+| Type | Question it answers | Method | Main output |
+|------|---------------------|--------|-------------|
+| **RCA** | Why did this bug happen? | Evidence first: from the symptom back in time to the first anomaly, then confirm one root cause | Root cause with confidence, failure point, timeline, log and code evidence |
+| **FTA** | What could cause this failure, and which causes do the logs support or rule out? | Top-down (deductive), in the style of IEC 61025: the failure is the **top event**, broken down through **AND / OR gates** into intermediate and **basic events**; every event is checked against the logs and the code graph | A fault tree with every event marked *confirmed*, *likely*, *ruled out* or *no data* |
+| **RCA + FTA** | Both | FTA first lays out all possible causes; RCA then digs into the supported branch. The root cause must be a confirmed event in the tree | Both, linked to each other |
+
+Why offer both: FTA guards against tunnel vision. It shows the causes that
+were ruled out and the ones the logs can't decide. RCA gives depth on the
+cause that actually happened.
+
+## Choosing the type
+
+| Where | How |
+|-------|-----|
+| **New investigation** | An *Analysis type* choice above **Start analysis**: RCA, FTA, RCA + FTA, each with a one-line description. Preselected: the project's default. Only the types the project has enabled are shown. See [02](02-user-workflows.md). |
+| **"Already analysed" banner** | Lists each existing session with its type, so the user can see whether an FTA already exists before starting one. |
+| **Inside a session** | The user can **add** the other analysis for the next turn ("Add FTA" or "Add RCA"). The session becomes RCA + FTA from then on, and the next report version contains both. Earlier report versions keep their type. (AT-3) |
+| **MCP** | `start_analysis(..., analysis_type="rca" \| "fta" \| "rca_fta")`. Left out: the project's default. |
+| **Dashboard** | Filter by type; stats per type. |
+
+## How the harness runs each type
+
+An analysis type is a **versioned definition** that the harness reads at the
+start of each turn, the same way it reads the agent config. Everything that
+isn't type-specific is shared.
+
+| Part | Shared by all types | Type-specific |
+|------|:-------------------:|---------------|
+| Workspace, inputs, log index | ✔ | |
+| Tools: logs, graph, files, `run_python`, `ask_user`, `compact_context` | ✔ | FTA adds the fault-tree tools (below) |
+| Notes, tool-call ledger, coverage map, compaction | ✔ (one set per session) | FTA adds `/notes/fault-tree.json`, kept through compaction like the other notes |
+| `AGENTS.md`, skills, project sub-agents | ✔ | A type can pin skills (for example a project's FTA subsystem list) |
+| Method prompt | | RCA method, FTA method, combined method |
+| Built-in sub-agents | `log-investigator`, `code-correlator`, `timeline-builder`, `script-writer` | FTA adds `branch-checker` |
+| **Report template** | | One per type: the sections the agent must fill in. See [Templates](#report-templates) |
+| Checks, rubric | Evidence checks | Template completeness, type-specific checks |
+
+```python
+atype = load_analysis_type(project, turn.analysis_type)   # rca | fta | rca_fta, versioned
+agent = create_deep_agent(
+    system_prompt=LUMINA_PROMPT + atype.method_prompt + project_type_notes,
+    tools=shared_tools + atype.extra_tools + report_tools(atype.template, atype.checks),
+    subagents=builtin_subagents() + atype.subagents + cfg.subagents,
+    skills=["/skills/global/", "/skills/project/"],         # plus atype.pinned_skills
+    ...                                                     # everything else as in 09
+)
+```
+
+### RCA + FTA: one agent in two phases (recommended)
+
+| Option | How | Verdict |
+|--------|-----|---------|
+| **A. One agent, two phases** | Phase 1 builds and checks the fault tree (one `branch-checker` sub-agent per branch, in parallel). Phase 2 runs the RCA method on the branches marked confirmed or likely. | ✅ One set of notes, one ledger, no duplicate searches, one consistent answer |
+| B. Two agents in parallel, then merge | RCA agent and FTA agent run side by side; a merge step combines them | Faster on the clock, but searches the same logs twice and the two can disagree |
+
+## FTA in detail
+
+**Method (system prompt for FTA):**
+
+1. **Top event:** state the observed failure from the ticket, for example
+   "Trip data not uploaded after ignition cycle".
+2. **Break it down:** for each event ask "what could directly cause this?"
+   Join the causes with **OR** (any one is enough) or **AND** (all are needed).
+   Use the code graph to find real causes: callers, conditions, the components
+   that log on the path (`graph_neighbors`, `graph_path`, `graph_locate`), and
+   the project's `AGENTS.md` and skills for known failure modes.
+3. **Stop** at **basic events** (something the logs can show, or a cause outside
+   the system such as "no network"), or mark an event **undeveloped** when
+   there isn't enough knowledge to break it down further.
+4. **Check every event** against the logs (in parallel, with `branch-checker`):
+   - *confirmed*: log evidence that it happened;
+   - *ruled out*: evidence that it didn't;
+   - *likely*: indirect evidence only;
+   - *no data*: the logs don't show it; listed under gaps with the log that would.
+5. **Mark the most likely path** from a basic event up to the top event, and
+   the **minimal cut sets** among confirmed and likely events (the smallest
+   combinations of basic events that are enough to cause the top event).
+6. **Submit** the tree.
+
+**Fault-tree tools** (they edit `/notes/fault-tree.json`, validate every change,
+keep event IDs stable, and update the live tree in the UI):
+
+| Tool | Does |
+|------|------|
+| `fault_tree_view` | Show the tree, or one branch, compactly |
+| `fault_tree_add_event` | Add an event under a parent: label, kind, gate |
+| `fault_tree_update_event` | Change label, gate or kind; move it to another parent |
+| `fault_tree_set_status` | Set status, evidence (log lines, graph nodes) and reasoning |
+| `fault_tree_remove_event` | Remove an event and its branch (kept in the trace) |
+
+**The `fault_tree` section** (the template section kind that holds the tree):
+
+| Field | Content |
+|-------|---------|
+| `top_event` | ID of the top event |
+| `events[]` | id, label, kind (top / intermediate / basic / undeveloped), gate (AND / OR), children[], status (confirmed / likely / ruled_out / no_data), evidence refs, reasoning |
+| `most_likely_path[]` | Event IDs from a basic event up to the top event |
+| `minimal_cut_sets[]` | Lists of basic event IDs |
+| `gaps[]` | Events with no data, and which logs or data would decide them |
+
+**Checks in `submit_report`** (problems go back to the agent to fix):
+
+- It is a tree with one top event, no cycles, and the top event matches the ticket's symptom.
+- Every event with children has an AND or OR gate.
+- Every *confirmed* or *ruled out* event cites evidence, and the evidence exists (same checks as RCA: the log line contains the quoted text, the graph node exists).
+- Every *no data* event is listed in gaps, with the data that would decide it.
+- The most likely path runs from a basic event to the top event without passing through a ruled-out event.
+
+**Extra checks for RCA + FTA:** the root cause is a confirmed or likely basic
+event on the most likely path, and the RCA timeline and the tree cite the same
+key evidence.
+
+## Report templates
+
+Each analysis type has a **template**: the list of sections its report must
+contain. The agent's job is to fill it in, so reports of the same type always
+have the same structure, the one your teams already use.
+
+- **Who provides it:** LUMINA ships a default template per type (below). A
+  LUMINA Admin can replace a type's template for all projects, and a Project
+  Admin can override it for one project. Templates are versioned with the agent
+  config, and each report version records the template version it used.
+- **What a template holds:** for each section: a title, what the agent should
+  write there (guidance), whether it is required, and its **kind**, which tells
+  the renderer how to show it and the checks what to verify.
+
+```yaml
+# Example: part of an RCA template
+name: RCA
+sections:
+  - id: problem
+    title: Problem description
+    kind: text
+    required: true
+    guidance: What the user saw, in 2–4 sentences, from the ticket and the extra info.
+  - id: expected_actual
+    title: Expected vs. actual behaviour
+    kind: expected_actual
+    required: true
+  - id: five_whys
+    title: 5 Whys
+    kind: list
+    min_items: 3
+    guidance: Each "why" must cite a log line or graph node.
+  - id: root_cause
+    title: Root cause
+    kind: root_cause          # statement + confidence + evidence
+    required: true
+  - id: evidence
+    title: Log lines involved
+    kind: log_evidence
+  - id: corrective_actions
+    title: Corrective actions
+    kind: table
+    columns: [Action, Owner component, Priority]
+```
+
+**Section kinds:** `text`, `list`, `table`, `expected_actual`, `failure_point`,
+`root_cause`, `timeline`, `log_evidence`, `code_involved`, `fault_tree`,
+`events_table`, `cut_sets`, `ruled_out`, `gaps`, `next_steps`. Kinds that hold
+evidence get the evidence checks automatically.
+
+**How the agent fills it:**
+
+- At the start of a turn the agent gets the template (titles, guidance, required sections).
+- `report_fill_section(section_id, content)` fills or updates one section in a
+  draft (`/notes/report-draft.json`). The draft is part of the notes, so it
+  survives compaction, and the UI can show it filling up live.
+- `submit_report()` checks the draft: every required section is filled, each
+  section matches its kind (a table has its columns, a `fault_tree` is a valid
+  tree), and all evidence exists. Problems go back to the agent. When it passes,
+  the draft becomes the next report version and is rendered to HTML.
+- For RCA + FTA, the template is the RCA template and the FTA template
+  combined, or a combined template if the admin provides one.
+
+## Reports
+
+The tables below are LUMINA's **default templates**; your own templates
+replace them. Every report also gets a header (with a type badge) and an
+appendix (inputs, config, template and graph versions, model, cost). The HTML
+stays one self-contained file that works offline: the tree diagram is drawn as
+inline SVG by the renderer, with no external scripts.
+
+| RCA | FTA | RCA + FTA |
+|-----|-----|-----------|
+| Summary | Summary: top event, what the tree shows, the most likely path in one sentence | Summary: the root cause, and where it sits in the tree |
+| Expected vs. actual behaviour | **Fault tree diagram**: AND/OR gate symbols; events coloured by status (confirmed red, likely orange, ruled out grey and struck through, no data dashed); most likely path highlighted; branches collapsible; click an event to see its evidence | Expected vs. actual, failure point, root cause (RCA sections) |
+| Failure point | **Events table**: event, gate, status, evidence (`file:line`), reasoning | **Fault tree diagram** with the root-cause path highlighted |
+| Root cause, confidence, alternatives | Minimal cut sets | Events table |
+| Timeline | Ruled-out branches and why | Timeline |
+| Log lines involved | Log lines involved, grouped by event | Log lines involved |
+| Code involved | Code involved, linked from events | Code involved |
+| Ruled out | Gaps: undecided events and the data that would decide them | Ruled out and gaps, merged from both |
+| Next steps, gaps, appendix | Next steps, appendix | Next steps, appendix |
+
+## LUMINA Admin
+
+**Global (LUMINA Admin):** the three built-in types. For each: name and
+description shown to users, method prompt, **report template**, rubric,
+built-in sub-agents, pinned skills. Versioned and test-run like the agent
+config. The section kinds, the evidence checks and the fault-tree checks are
+code, so they change only with a LUMINA release.
+
+**Per project (Project Admin):**
+
+- Enable or disable each type, and choose the **default** type.
+- Override a type's **report template** for this project (upload or edit in the browser, preview with sample content).
+- Add **project notes per type**, for example for FTA: "Start from these
+  subsystems: power management, connectivity, backend, CAN gateway."
+- Pin project skills per type (for example `fta-tcu-subsystems`).
+- Optionally choose a model per type (an FTA may need a stronger model).
+- **Golden set per type**: expected root cause for RCA, expected confirmed path for FTA.
+
+See [07](07-lumina-admin.md).
+
+## Data, cost and evaluation
+
+- New entities: `AnalysisType`, `ReportTemplate` and `ProjectAnalysisTypeSetting`;
+  sessions, turns and report versions record their type and template version.
+  See [05](05-data-model.md).
+- FTA and RCA + FTA usually take more tokens (many branches). The session's
+  cost display shows it as always; the dashboard shows cost per type. No limits (A-8).
+- Each type is evaluated on its own golden set before a change goes live.
+
+## Build order
+
+Added to the harness build order in [09](09-analysis-engine.md#build-order-fits-roadmap-phase-3):
+templates come with the report step (H8: template format, `report_fill_section`,
+`submit_report`, renderer for each section kind, default RCA template). Then
+**H9: FTA** (fault-tree tools, `branch-checker`, `fault_tree` section and
+checks, tree diagram, default FTA template) and **RCA + FTA** (two-phase
+method, combined template, extra checks).
+
+## Open points
+
+| ID | Question | Proposal |
+|----|----------|----------|
+| AT-1 | Should FTA be **quantitative** (a probability for each basic event, and for the top event), or qualitative with evidence status only? | Qualitative. Logs rarely give probabilities |
+| AT-2 | Only these three types, or may admins add others later (for example crash triage, performance analysis, FMEA)? | Three in v1. The definition format already allows more; a new type needs a schema and report template from a developer |
+| AT-3 | Inside a session, may users add FTA to an RCA session (or the reverse) for the next turn? | Yes, types can be added, not removed |
+| AT-4 | Does your company use an FTA standard or tool the tree should match or export to (IEC 61025 symbols, a specific FTA tool, Excel)? | IEC 61025-style symbols in the report; tree also downloadable as JSON |
+| AT-5 | Default type for new projects? | RCA |
+| AT-6 | What format are your RCA and FTA templates in today (Word, Excel, Markdown, HTML)? Can you share just their section headings? | LUMINA converts them once into its template format; admins edit them in the browser after that |
