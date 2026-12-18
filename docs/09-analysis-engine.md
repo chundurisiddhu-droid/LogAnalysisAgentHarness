@@ -143,9 +143,9 @@ Every tool call gets a number (`#37`), and its full result is kept in
 ### Large tool outputs
 
 Some results are far too big for the context: a search with thousands of
-matches, a long time slice, a script that prints a lot. Above a size limit
-(LUMINA Admin setting, H-6), the result is **saved to a file** and the agent
-gets a **short preview** plus instructions to read more.
+matches, a long time slice, a script that prints a lot. **Any result over
+5,000 tokens** (H-6, Siddhu 18 Dec; a LUMINA Admin setting) is **saved to a
+file** and the agent gets a preview plus instructions to read more.
 
 **File format, chosen by what the output is:**
 
@@ -161,9 +161,10 @@ Files are named by the call number, for example
 
 **What the agent sees instead of the full output:** a header with the file's
 size, line count and a short summary (plus the field names, for `.jsonl` and
-`.csv`), then **3,000 to 5,000 tokens of the actual output** (Siddhu, 18 Dec;
-the exact number is a LUMINA Admin setting), split between the start and the
-end, then how to read more:
+`.csv`), then **about 3,000 tokens of the actual output**, split between the
+start and the end, then how to read more. (Siddhu asked for 3,000–5,000; the
+preview has to stay below the 5,000-token cutoff to save anything, so the
+default is 3,000 and the admin can raise it to about 4,000.)
 
 ```
 #37 log_search(pattern="UPLINK", window="08:00–12:00")
@@ -174,7 +175,7 @@ Summary: matches per file — tcu_main_3.log 1,102 · uplink_debug.log 182
          matches per hour — 08h 12 · 09h 15 · 10h 1,201 · 11h 56
          first 08:02:11 (tcu_main_3.log:1022) · last 11:47:30 (tcu_main_3.log:40211)
 
-First lines (about 3,000 tokens):
+First lines (about 2,000 tokens):
   tcu_main_3.log:1022 │ 12-10 08:02:11.402  1234  1250 I UPLINK: session start …
   …
 … lines 61–1,254 not shown …
@@ -198,7 +199,7 @@ search it with grep("401", "/history/tool-results/37.txt"), narrow the search
 - **Safety net:** Deep Agents' own offloading (by default above 20,000 tokens,
   head and tail only) stays on for anything that doesn't produce its own
   preview, set to the same limit.
-- **Previews count toward the context.** With 3,000–5,000 tokens per big
+- **Previews count toward the context.** With about 3,000 tokens per big
   result, the agent should narrow its searches rather than run many broad ones;
   the system prompt says so, and compaction (below) handles the rest.
 
@@ -569,4 +570,4 @@ these sections:
 | H-3 | Libraries in the sandbox image: `pandas`, `numpy`, `regex`, `python-dateutil`, `pyyaml`, `python-can` (CAN `.asc`/`.blf`), plus a DLT reader if one fits. Anything else your teams use? | Start with these |
 | H-4 | Soft and hard limits: 250k and 275k tokens? They must fit the context window of the models behind the proxy (F-26). | Set per model in Admin; 250k / 275k where the window allows |
 | H-5 | May the agent compact on its own before the soft limit (for example after a big sub-task)? | Yes |
-| H-6 | Size limit before a tool result goes to a file: 10,000 tokens? (The preview is 3,000–5,000 tokens, so smaller results stay inline.) | 10,000 tokens, preview 4,000; both changeable by the LUMINA Admin |
+| H-6 | Size limit before a tool result goes to a file? | ✅ **Answered (18 Dec): over 5,000 tokens goes to a file.** Preview 3,000 tokens (up to about 4,000), both LUMINA Admin settings |
