@@ -13,8 +13,8 @@
 
 | Type | Question it answers | Method | Main output |
 |------|---------------------|--------|-------------|
-| **RCA** | Why did this bug happen? | Evidence first: from the symptom back in time to the first anomaly, then confirm one root cause | Root cause with confidence, failure point, timeline, log and code evidence |
-| **RCA + FTA** | What could cause this failure, which causes do the logs support or rule out, and which one actually happened? | Two phases. **FTA phase:** top-down (deductive), in the style of IEC 61025: the failure is the **top event**, broken down through **AND / OR gates** into intermediate and **basic events**; every event is checked against the logs and the code graph. **RCA phase:** digs into the supported branch. The root cause must be a confirmed or likely event in the tree | A fault tree with every event marked *confirmed*, *likely*, *ruled out* or *no data*, plus the RCA sections, linked to each other |
+| **RCA** | Why did this bug happen? | Evidence first: from the symptom back in time to the first anomaly, then confirm one root cause | Root cause with its evidence label, failure point, timeline, log and code evidence |
+| **RCA + FTA** | What could cause this failure, which causes do the logs support or rule out, and which one actually happened? | Two phases. **FTA phase:** top-down (deductive), in the style of IEC 61025: the failure is the **top event**, broken down through **AND / OR gates** into intermediate and **basic events**; every event is checked against the logs and the code graph. **RCA phase:** digs into the supported branch. The root cause must be a confirmed or hypothesis event in the tree | A fault tree with every event marked *confirmed*, *hypothesis*, *ruled out* or *no data*, plus the RCA sections, linked to each other |
 
 Why FTA comes with RCA: FTA guards against tunnel vision. It shows the causes
 that were ruled out and the ones the logs can't decide. RCA gives depth on the
@@ -62,17 +62,18 @@ agent = create_deep_agent(
 
 | Option | How | Verdict |
 |--------|-----|---------|
-| **A. One agent, two phases** | Phase 1 builds and checks the fault tree (one `branch-checker` sub-agent per branch, in parallel). Phase 2 runs the RCA method on the branches marked confirmed or likely. | ✅ One set of notes, one ledger, no duplicate searches, one consistent answer |
+| **A. One agent, two phases** | Phase 1 builds and checks the fault tree (one `branch-checker` sub-agent per branch, in parallel). Phase 2 runs the RCA method on the branches marked confirmed or hypothesis. | ✅ One set of notes, one ledger, no duplicate searches, one consistent answer |
 | B. Two agents in parallel, then merge | RCA agent and FTA agent run side by side; a merge step combines them | Faster on the clock, but searches the same logs twice and the two can disagree |
 
 ## FTA in detail
 
 This is the **FTA phase** of RCA + FTA. It never runs on its own.
 
-**Method (system prompt for the FTA phase):** this follows the team's existing six-phase
-FTA method (index, scope, call tree, branch expansion, log correlation and
-sequence, code deep dive and independent review, deliver), ported into LUMINA
-(see [09](09-analysis-engine.md)). Its key rule: **a missing log line never
+**Method (system prompt for the FTA phase):** this adopts the phases of the team's
+existing FTA method (index, scope, call tree, branch expansion, log correlation
+and sequence, code deep dive and independent review, deliver), written new for
+LUMINA (see [09](09-analysis-engine.md)). No probabilities and no confidence
+scores, only evidence labels (Siddhu, 18 Dec). Its key rule: **a missing log line never
 eliminates a cause**. Only explicit success messages, matching good-run log
 milestones, code proof or an engineer's override can, and any "not observed"
 claim needs a verified-absence search. In outline:
@@ -95,23 +96,22 @@ claim needs a verified-absence search. In outline:
 5. **Check every event** against the logs (in parallel, with `branch-checker`):
    - *confirmed*: log evidence that it happened;
    - *ruled out*: evidence that it didn't;
-   - *likely*: indirect evidence only;
+   - *hypothesis*: indirect evidence only;
    - *no data*: the logs don't show it; listed under gaps with the log that would.
-6. **Mark the most likely path** from a basic event up to the top event, and
-   the **minimal cut sets** among confirmed and likely events (the smallest
+6. **Mark the suspect path** from a basic event up to the top event, and
+   the **minimal cut sets** among confirmed and hypothesis events (the smallest
    combinations of basic events that are enough to cause the top event).
-7. **Hand the tree to the RCA phase**, which digs into the confirmed and likely
+7. **Hand the tree to the RCA phase**, which digs into the confirmed and hypothesis
    branches.
 
-**Fault-tree format:** where a team already has its own fault-tree JSON
-format (the team's report template embeds one, read by its interactive
-viewer), LUMINA **adopts that format** instead of the one sketched below: the
-fault-tree tools write it, `submit_report` validates it against the team's
-schema file, and the viewer reads it unchanged. Its verdict values (for
-example *fail confirmed*, *pass eliminated*, *inconclusive, not instrumented*)
-and a **verdict source** for each event (direct log evidence, good-run log
-diff, code inspection, no log coverage, engineer override…) replace the four
-statuses above. Gates can also be **priority-AND** (the causes must happen in
+**Fault-tree format:** LUMINA's fault-tree JSON uses the same structure as
+the team's existing format (the team's report template embeds one, read by its
+interactive viewer), so that template can show LUMINA's trees. LUMINA writes
+its own schema to match; no files are copied. Each event records a **verdict
+source** (direct log evidence, good-run log diff, code inspection, no log
+coverage, engineer review…). The team's verdict values map onto the labels:
+*fail confirmed* is confirmed, *pass eliminated* is ruled out, a suspected
+event is a hypothesis, and *inconclusive, not instrumented* is no data. Gates can also be **priority-AND** (the causes must happen in
 a given order), which matters for timing bugs.
 
 **Fault-tree tools** (they edit `/notes/fault-tree.json`, validate every change,
@@ -130,8 +130,8 @@ keep event IDs stable, and update the live tree in the UI):
 | Field | Content |
 |-------|---------|
 | `top_event` | ID of the top event |
-| `events[]` | id, label, kind (top / intermediate / basic / undeveloped), gate (AND / OR), children[], status (confirmed / likely / ruled_out / no_data), evidence refs, reasoning |
-| `most_likely_path[]` | Event IDs from a basic event up to the top event |
+| `events[]` | id, label, kind (top / intermediate / basic / undeveloped), gate (AND / OR), children[], label (confirmed / hypothesis / ruled_out / no_data), evidence refs, reasoning |
+| `suspect_path[]` | Event IDs from a basic event up to the top event |
 | `minimal_cut_sets[]` | Lists of basic event IDs |
 | `gaps[]` | Events with no data, and which logs or data would decide them |
 
@@ -141,10 +141,10 @@ keep event IDs stable, and update the live tree in the UI):
 - Every event with children has an AND or OR gate.
 - Every *confirmed* or *ruled out* event cites evidence, and the evidence exists (same checks as RCA: the log line contains the quoted text, the graph node exists).
 - Every *no data* event is listed in gaps, with the data that would decide it.
-- The most likely path runs from a basic event to the top event without passing through a ruled-out event.
+- The suspect path runs from a basic event to the top event without passing through a ruled-out event.
 
-**Extra checks for RCA + FTA:** the root cause is a confirmed or likely basic
-event on the most likely path, and the RCA timeline and the tree cite the same
+**Extra checks for RCA + FTA:** the root cause is a basic event on the suspect
+path, labelled confirmed or hypothesis, and the RCA timeline and the tree cite the same
 key evidence.
 
 ## Report templates
@@ -235,10 +235,10 @@ inline SVG by the renderer, with no external scripts.
 
 | RCA | RCA + FTA |
 |-----|-----------|
-| Summary | Summary: the root cause, where it sits in the tree, and the most likely path in one sentence |
-| Expected vs. actual behaviour | Expected vs. actual, failure point, root cause, confidence, alternatives (RCA sections) |
-| Failure point | **Fault tree diagram**: AND/OR gate symbols; events coloured by status (confirmed red, likely orange, ruled out grey and struck through, no data dashed); root-cause path highlighted; branches collapsible; click an event to see its evidence |
-| Root cause, confidence, alternatives | **Events table**: event, gate, status, evidence (`file:line`), reasoning |
+| Summary | Summary: the root cause, where it sits in the tree, and the suspect path in one sentence |
+| Expected vs. actual behaviour | Expected vs. actual, failure point, root cause with its label, evidence for and against, how to confirm (RCA sections) |
+| Failure point | **Fault tree diagram**: AND/OR gate symbols; events coloured by status (confirmed red, hypothesis orange, ruled out grey and struck through, no data dashed); root-cause path highlighted; branches collapsible; click an event to see its evidence |
+| Root cause with its label, evidence for and against, how to confirm | **Events table**: event, gate, status, evidence (`file:line`), reasoning |
 | Timeline | Minimal cut sets |
 | Log lines involved | Timeline |
 | Code involved | Log lines involved, grouped by event |
@@ -298,7 +298,7 @@ and checks, tree diagram, two-phase method, combined template, extra checks).
 
 | ID | Question | Proposal |
 |----|----------|----------|
-| AT-1 | Should FTA be **quantitative** (a probability for each basic event, and for the top event), or qualitative with evidence status only? | Qualitative. Logs rarely give probabilities |
+| AT-1 | Should FTA be **quantitative** (a probability for each basic event, and for the top event), or qualitative with evidence status only? | ✅ **Answered (18 Dec): qualitative.** No probabilities or confidence scores anywhere, only evidence labels |
 | AT-2 | Only these two types, or may admins add others later (for example crash triage, performance analysis, FMEA)? | Two in v1. The definition format already allows more; a new type needs a schema and report template from a developer |
 | AT-3 | Inside a session, may users add FTA to an RCA session for the next turn? | Yes; the session becomes RCA + FTA, and FTA can't be removed again |
 | AT-4 | Does your company use an FTA standard or tool the tree should match or export to (IEC 61025 symbols, a specific FTA tool, Excel)? | IEC 61025-style symbols in the report; tree also downloadable as JSON |

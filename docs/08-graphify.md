@@ -134,13 +134,14 @@ Admin uploads graphify-out.zip
 Indexing makes agent lookups fast (milliseconds) instead of loading and
 parsing a large JSON file for every run (AD-5).
 
-> **18 Dec 2026:** the team's existing FTA toolkit already streams `graph.json`
-> once into a **SQLite index per graph version** (nodes, edges, log templates,
-> call and IPC paths). LUMINA builds that index at upload and stores it with the
-> graph version; workers open it read-only. This replaces the Postgres graph
+> **18 Dec 2026:** following a lesson from the team's existing FTA toolkit,
+> LUMINA streams `graph.json` once into its own **SQLite index per graph
+> version** (nodes, edges, log templates, call and IPC paths). LUMINA builds
+> that index at upload and stores it with the graph version; workers open it
+> read-only. This replaces the Postgres graph
 > tables proposed below. The upload checks (F-6) also report which optional
 > fields a graph has (log templates, success templates, signatures, return
-> types, line ranges, IPC and callback edges), because the toolkit uses them
+> types, line ranges, IPC and callback edges), because LUMINA's tools use them
 > when present.
 
 ### Index details (proposal)

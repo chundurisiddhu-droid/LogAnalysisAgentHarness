@@ -22,7 +22,7 @@
   .meta a{color:var(--accent)}
   .badges{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
   .badge{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600}
-  .b-high{background:var(--ok-soft);color:var(--ok)}
+  .b-confirmed{background:var(--ok-soft);color:var(--ok)}
   .b-done{background:var(--accent-soft);color:var(--accent)}
   .actions{display:flex;gap:8px;margin-top:4px}
   .btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 10px;font-size:13px;color:var(--ink);text-decoration:none}
@@ -44,8 +44,6 @@
   code,.mono{font-family:var(--mono);font-size:12.5px}
   code{background:#f1f3f7;padding:1px 5px;border-radius:4px}
   .conf{display:flex;align-items:center;gap:10px;margin:10px 0}
-  .bar{flex:0 0 200px;height:8px;background:#eceff4;border-radius:99px;overflow:hidden}
-  .bar i{display:block;height:100%;width:85%;background:var(--ok)}
   table{width:100%;border-collapse:collapse;font-size:13.5px}
   th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
   th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
@@ -90,7 +88,7 @@
   </div>
   <div class="badges">
     <span class="badge b-done">✔ Completed</span>
-    <span class="badge b-high">Confidence: High</span>
+    <span class="badge b-confirmed">Root cause: Confirmed</span>
     <div class="actions">
       <a class="btn" href="#">🔗 Copy link</a>
       <a class="btn" href="#">⬇ Download</a>
@@ -149,15 +147,17 @@
   <p><b>The CAN wake-up path in <code>UplinkScheduler.onWake()</code> skips <code>TokenManager.isValid()</code>/<code>refresh()</code>.
   As a result, uploads after a long sleep use an expired token. <code>HttpUplinkClient</code> retries 401 responses without
   triggering a refresh, which turns this into a permanent loop.</b></p>
-  <div class="conf"><span>Confidence</span><div class="bar"><i></i></div><b>High</b></div>
-  <p class="why"><b>Why high:</b> (1) the log explicitly shows the skipped check with wake source CAN; (2) the previous
+  <div class="conf"><span>Evidence label</span><span class="badge b-confirmed">Confirmed</span></div>
+  <p class="why"><b>Evidence for:</b> (1) the log explicitly shows the skipped check with wake source CAN; (2) the previous
   ignition cycle (wake source IGN) refreshed the token and uploaded fine; (3) the Graphify graph shows no call path
   from the CAN branch of <code>onWake</code> to <code>TokenManager.refresh</code>; (4) the token issue time + 60 min falls before the wake-up.</p>
+  <p class="why"><b>Evidence against:</b> none found.</p>
+  <p class="why"><b>How to confirm:</b> on a bench unit, let it sleep for more than 60 minutes, wake it through CAN, and check that no token refresh is logged before the first upload.</p>
   <details>
-    <summary>Alternative causes considered</summary>
+    <summary>Other hypotheses</summary>
     <ul class="clean">
-      <li><b>Backend auth outage</b>: rejected. Other vehicles' uploads in the same window succeed (comment by K. Lee), and the response body is <code>token_expired</code>, not a server error.</li>
-      <li><b>Clock drift invalidating the token</b>: unlikely. NTP sync at 09:41:03 shows a 0.4 s offset.</li>
+      <li><b>Backend auth outage</b>: ruled out. Other vehicles' uploads in the same window succeed (comment by K. Lee), and the response body is <code>token_expired</code>, not a server error.</li>
+      <li><b>Clock drift invalidating the token</b>: ruled out. NTP sync at 09:41:03 shows a 0.4 s offset.</li>
     </ul>
   </details>
 </section>
@@ -286,7 +286,7 @@
     <dt>Graph</dt><dd>Graphify graph v7 · commit a1b2c3d · 18,422 nodes</dd>
     <dt>Model</dt><dd>(model name) · 412k input / 18k output tokens</dd>
     <dt>Quality check</dt><dd>Rubric passed (attempt 1 of 3) · 11/11 citations verified</dd>
-    <dt>Previous run</dt><dd>Run 1 (09 Dec): same conclusion, medium confidence. Run 2 added can_trace.txt and the local logcat.</dd>
+    <dt>Previous run</dt><dd>Run 1 (09 Dec): same root cause, as a hypothesis. Run 2 added can_trace.txt and the local logcat, which confirmed it.</dd>
   </dl>
 </section>
 

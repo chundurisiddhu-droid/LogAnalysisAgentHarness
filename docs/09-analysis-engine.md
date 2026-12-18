@@ -7,25 +7,32 @@
 > show the shape of the design; the exact API is checked against the pinned
 > version when coding.
 
-> **Existing toolkit (18 Dec 2026).** The team already has a working FTA/RCA
-> agent toolkit in Python: a log index (SQLite + FTS5, a dozen text formats plus
-> binary DLT, boot sessions, clock domains, verified absence, citation checks),
-> a graph index built once per graph version, call-tree and IPC extraction,
-> fault-tree scaffolding, minimal-cut-set propagation, sequence-diagram and HTML
-> report rendering, and engineer feedback. **LUMINA ports it as its tool layer
-> instead of building those tools again:**
+> **Lessons from the team's FTA/RCA toolkit (Siddhu, 18 Dec 2026).** The team
+> already has a working FTA/RCA agent setup: a coordinator agent, sub-agents,
+> skills and Python tools. **LUMINA doesn't take that code or those files as
+> they are. It adopts their lessons** and builds its own agents, sub-agents,
+> skills and tools in this repo:
 >
-> - each toolkit command becomes a typed agent tool that calls the Python
->   functions in the worker (no shell, no local Python environment);
-> - its deterministic steps (indexing, call-tree extraction, sequence and report
->   rendering) run as harness steps and cost no tokens;
-> - its coordinator and sub-agent instructions become LUMINA's built-in FTA
->   sub-agents and skills, **without per-sub-agent tool-call or word limits**
->   (Siddhu, 18 Dec);
-> - its own notes ledger and telemetry map onto LUMINA's notes and trace.
+> - **Evidence rules:** a missing log line never rules a cause out; a "not
+>   observed" claim needs a verified-absence search; a line showing that code
+>   ran doesn't prove it worked; *confirmed* and *ruled out* need cited proof.
+>   No confidence scores ([10](10-reports-and-sharing.md#evidence-labels-not-confidence)).
+> - **Fixed work is code:** indexing, call-tree extraction, cut sets, diagrams
+>   and rendering run as harness steps, cost no tokens and give the same answer
+>   every time.
+> - **A method in phases:** scope, expected path and failure fence, expand,
+>   correlate logs, code deep dive, independent review, deliver.
+> - **Sub-agents return structured results** in their own files, merged by a
+>   tool; none edits the shared result directly.
+> - **Query, don't read:** an indexed log store (full-text search, boot
+>   sessions, clock domains, signatures) and a graph index per graph version.
+> - **Engineer feedback** in the report goes back to the agent.
 >
-> The toolkit itself stays out of this public repository until Siddhu decides
-> where its code may live.
+> It also fixes what the review of those agent files found (18 Dec): a separate
+> RCA method, a reviewer that always runs, a defined merge order, full briefs
+> for sub-agents, a *partial* status, no fixed tree depth, external causes kept
+> visible, evidence rules in one skill, and tool lists that enforce the rules.
+> No per-sub-agent tool-call or word limits (Siddhu, 18 Dec).
 
 ## What the harness must do
 
@@ -124,7 +131,7 @@ The built-in `execute` (shell) tool stays **off**. Code runs only through
 /inputs/extracted/…           files the user ticked inside archives (read-only)
 /inputs/uploads/turn-N/…      files uploaded in a turn (read-only)
 /inputs/reference/…           good-run (ideal) logs the user marked as reference (read-only)
-/inputs/logs.sqlite           log index (toolkit): records, boot sessions, clock domains, signatures, full-text search
+/inputs/logs.sqlite           log index: records, boot sessions, clock domains, signatures, full-text search
 /config/…                     AGENTS.md files (read-only)
 /skills/…                     skills (read-only)
 /docs/project/…               reference docs added in Admin (read-only, F-12)
@@ -157,6 +164,7 @@ The workspace is stored with the session, so every turn, and every later
 | Questions | `ask_user` | UI turns only |
 | Context | `compact_context` | Called by the agent after saving its notes, see [Context compaction](#context-compaction) |
 | Fault tree (RCA + FTA only) | `fault_tree_view`, `fault_tree_add_event`, `fault_tree_update_event`, `fault_tree_set_status`, `fault_tree_remove_event` | See [16](16-analysis-types.md#fta-in-detail) |
+| Sub-agent results | `merge_results` | Merges sub-agent results into the notes and the fault tree in a fixed order of evidence; conflicts go to the reviewer, see [Sub-agents](#sub-agents) |
 | Report | `report_fill_section`, `submit_report` | Fill the type's template section by section, then validate and save the next report version |
 
 Every tool call gets a number (`#37`), and its full result is kept in
@@ -234,11 +242,38 @@ keeps the main agent's context small. Several can run in parallel.
 
 | Name | Job | Returns |
 |------|-----|---------|
+| `scope` | Turn the ticket into a clear problem statement (the top event for RCA + FTA), find the code-graph seeds and the failure window. Says when it needs reference logs or class names instead of guessing | Problem statement, seeds, failure window, open needs |
 | `log-investigator` | Deep-dive into one file, component or time window | Findings with `file:line` evidence |
-| `code-correlator` | Map log lines to log statements and code in the graph | Code nodes, paths, confidence |
+| `code-correlator` | Map log lines to log statements and code in the graph | Code nodes and paths, with how each edge was found (extracted or inferred) |
 | `timeline-builder` | Merge events across files around the failure | Ordered events with evidence |
 | `script-writer` | Write and run a Python script for heavy parsing or statistics | Script path, output summary |
-| `branch-checker` (RCA + FTA only) | Check one branch of the fault tree against the logs | Status and evidence per event |
+| `branch-checker` (RCA + FTA only) | Expand one branch of the fault tree and check its events against the logs | Gates, label and evidence per event |
+| `code-deep-dive` | Read short source snippets for one or two suspects: error handling, lock release on every return, timeout cleanup, null checks, callback lifetime (needs a source snapshot, H-7) | A code observation; changes a label only when the code decides it |
+| `reviewer` | Independent review before every report version: attacks the root cause, false rule-outs, absence claims and citations | Approved, or blocking issues tied to the sub-agent that owns each one |
+
+**How the sub-agents work** (lessons from the team's toolkit, with the fixes
+from the review, 18 Dec):
+
+- **Full brief.** Each sub-agent gets the problem statement, expected vs.
+  actual, the failure window and failure fence, clock notes, the notes and
+  decisions that matter, what has already been searched, and its exact scope.
+  It doesn't start cold.
+- **Structured result.** It writes JSON to `/notes/subagents/<call-id>.json`:
+  findings with evidence and a label each, `status: complete | partial`, and
+  `not_checked[]`. So "found nothing" and "didn't get to it" look different.
+- **Merged by a tool.** `merge_results` applies results in a fixed order of
+  evidence: engineer review, code proof, good-run log diff, direct log
+  evidence, hypothesis. When two sub-agents disagree, nothing is overwritten
+  silently: the conflict goes to the reviewer.
+- **The reviewer always runs**, also when there is only one suspect. Its
+  blocking issues go back to the sub-agent that owns them. A disagreement still
+  open after the second review is shown in the report.
+- **Tools enforce the rules.** A sub-agent gets only the tools its job needs
+  (for example `scope` has no source access), rather than a prompt rule that
+  says "don't".
+- **No fixed numbers.** No tool-call or word limits (Siddhu, 18 Dec), no
+  target tree depth, no fixed count of seeds or leaves: expand until an event
+  can be checked in logs or code, otherwise mark it undeveloped.
 
 **Per project (F-12):** a Project Admin adds sub-agents in LUMINA Admin as
 Markdown files with a header, the same way as skills:
@@ -267,6 +302,14 @@ Agents supports. Sample: [tcu-uplink-sessions](samples/project-config/skills/tcu
 /skills/global/<name>/SKILL.md      for all projects (AD-2), managed by the LUMINA Admin
 /skills/project/<name>/SKILL.md     per project, managed by the Project Admin
 ```
+
+**Built-in skills** (global, written for LUMINA from the toolkit's lessons):
+
+| Skill | Content |
+|-------|---------|
+| `evidence-rules` | Pinned for every run and sub-agent. When a finding is *confirmed*, a *hypothesis* or *ruled out*; verified absence; "ran" is not "worked"; no confidence scores. One copy, so the rules can't drift between agents |
+| `fta-method` | Gates (AND, OR, priority-AND), software guidewords (omission, commission, timing, sequence, value or state, resource or IPC, error handling), statement-level checks, minimal cut sets. Opened in RCA + FTA |
+| `log-reading` | Boot sessions, clock domains, noise vs. signal, comparing with a good-run log, what changes when there is no good-run log (fewer things can be ruled out) |
 
 - **Read only when needed.** The agent's prompt lists only each skill's name and
   description. It opens the full `SKILL.md` when the description matches the
@@ -343,6 +386,7 @@ separate from graph nodes.
 | `/notes/questions.md` | Questions asked, answers, and assumptions made |
 | `/notes/report-draft.json` | The report template as filled in so far (written by `report_fill_section`) |
 | `/notes/fault-tree.json` | The fault tree (RCA + FTA only, written by the fault-tree tools) |
+| `/notes/subagents/…` | Each sub-agent's structured result, before and after `merge_results` |
 
 - The system prompt tells the agent to update notes after each important step.
 - At the start of every turn the agent is told which notes exist and reads them first.
@@ -519,6 +563,8 @@ then runs this method on the supported branch, see
 9. Try to disprove the hypothesis. Note the alternatives.
 10. Keep notes up to date. Ask the user only when stuck on something only a person knows.
 11. Submit the report. Every claim needs evidence: a log line or a graph node.
+    Label each finding *confirmed*, *hypothesis* or *ruled out* by the evidence
+    rules. Never give a confidence score or a percentage.
 
 ## Report versions
 
@@ -532,7 +578,10 @@ checks first, and returns the problems to the agent if any fail:
 - every finding cites at least one log line or graph node;
 - each cited log line exists and contains the quoted text;
 - each cited graph node exists in the turn's graph version (and is copied into the report, F-3);
-- for RCA + FTA, the fault tree is valid (see [16](16-analysis-types.md#fta-in-detail)).
+- for RCA + FTA, the fault tree is valid (see [16](16-analysis-types.md#fta-in-detail));
+- no confidence score, percentage or high / medium / low anywhere; every root
+  cause and finding has a label, and *confirmed* or *ruled out* cites the evidence
+  its rule needs ([10](10-reports-and-sharing.md#evidence-labels-not-confidence)).
 
 Then an optional `RubricMiddleware` grader scores the quality, and the agent
 revises if needed. The accepted draft becomes **report vN** and is rendered as
@@ -544,15 +593,15 @@ these sections:
 | `summary` | 2–4 sentences |
 | `expected_behavior` / `actual_behavior` | From ticket, extra info and logs |
 | `failure_point` | Where and when it failed: component, time, log line(s), code node |
-| `root_cause` | Statement + `confidence` (high/medium/low) + reasoning |
+| `root_cause` | Statement + `label` (confirmed / hypothesis) + evidence for + evidence against + how to confirm. No confidence score |
 | `timeline[]` | time, component, event, evidence refs |
-| `findings[]` | id, title, detail, severity, evidence refs |
+| `findings[]` | id, title, detail, label, evidence refs |
 | `log_evidence[]` | file, line range, excerpt, why it matters |
 | `code_involved[]` | graph node id, label, source_file:location, role |
-| `ruled_out[]` | what and why |
+| `ruled_out[]` | what, and the evidence that rules it out |
 | `assumptions[]` | what the agent assumed, especially on MCP turns or skipped questions |
 | `next_steps[]` | recommended actions, owner component |
-| `gaps[]` | missing data that would raise confidence |
+| `gaps[]` | missing data that would confirm or rule out a hypothesis |
 
 ## Safety
 
@@ -577,14 +626,14 @@ these sections:
 | Step | Scope | Done when |
 |------|-------|-----------|
 | H1 | Session worker, workspace, LLM proxy client, file tools, notes, event store + SSE trace, cost tracking | A fake-model turn shows its trace, notes and cost live in the UI |
-| H2 | Port the toolkit's log index and log tools as typed tools; large-output files with tool-written previews | The agent finds the failure window in a real logcat zip without loading it whole |
+| H2 | Log index (full-text search, boot sessions, clock domains, signatures) and log tools as typed tools, built for LUMINA; large-output files with tool-written previews | The agent finds the failure window in a real logcat zip without loading it whole |
 | H3 | Context compaction: limits, grace calls, `compact_context`, ledger, coverage map, pinned evidence, hard compaction | A long replayed session compacts without repeating tool calls |
 | H4 | `ask_user` with pause/resume and the UI question card; MCP turns without it | A paused session frees its worker and resumes after an answer |
 | H5 | Podman sandbox, `run_python`, project scripts as tools | A script decodes a file with no network access |
 | H6 | AGENTS.md, skills, project sub-agents and docs from Admin, config versions | A project sub-agent is used in a run |
-| H7 | Port the toolkit's graph index (built at graph upload), graph tools and call-tree extraction; `graph.md` | The agent cites a log statement node for a log line |
-| H8 | Report templates, `report_fill_section`, `submit_report`, checks, rubric, report versions; the toolkit's HTML report renderer for its template | Report v1 and v2 in one session |
-| H9 | RCA + FTA from the toolkit: scaffolding, cut-set propagation, sequence renderer, viewer, engineer feedback; its sub-agents as built-in sub-agents ([16](16-analysis-types.md)) | An RCA + FTA report whose tree cites real log lines, matching what the toolkit produces locally today |
+| H7 | Graph index per graph version (built at upload), graph tools and call-tree extraction, built for LUMINA; `graph.md` | The agent cites a log statement node for a log line |
+| H8 | Report templates, `report_fill_section`, `submit_report`, checks, rubric, report versions; an HTML renderer that fills the team's template | Report v1 and v2 in one session |
+| H9 | RCA + FTA: fault-tree scaffolding, cut sets, sequence diagrams, tree viewer, engineer feedback, and LUMINA's own sub-agents and skills from the toolkit's lessons ([16](16-analysis-types.md)) | An RCA + FTA report whose tree cites real log lines, at least as good as the toolkit's result on the same bug |
 | H10 | Golden set on 3–5 solved bugs, per analysis type | Correct root cause on the pilot project |
 
 ## Open points
@@ -597,5 +646,5 @@ these sections:
 | H-4 | Soft and hard limits: 250k and 275k tokens? They must fit the context window of the models behind the proxy (F-26). | Set per model in Admin; 250k / 275k where the window allows |
 | H-5 | May the agent compact on its own before the soft limit (for example after a big sub-task)? | Yes |
 | H-6 | Size limit before a tool result goes to a file? | ✅ **Answered (18 Dec): over 5,000 tokens goes to a file.** Preview 3,000 tokens (up to about 4,000), both LUMINA Admin settings |
-| H-7 | The toolkit's code deep dive and IPC enrichment read **source files**. Should the Graph Manager upload a source snapshot (same commit as the graph) with each graph version, used only for short, bounded snippets? | Yes, optional per project; without it, deep dive is off and the report says so |
+| H-7 | Code deep dive and IPC edges need **source files**. Should the Graph Manager upload a source snapshot (same commit as the graph) with each graph version, used only for short, bounded snippets? | Yes, optional per project; without it, deep dive is off and the report says so |
 | H-8 | The toolkit is FTA-first and its report covers both FTA and RCA. Which agents can users pick? | ✅ **Answered (18 Dec): RCA, and RCA + FTA.** No FTA on its own. RCA is the lighter run, without a fault tree |

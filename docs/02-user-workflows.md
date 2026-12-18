@@ -81,7 +81,7 @@ Shown when LUMINA already has analyses for the same **project + ticket**.
 ┌──────────────── This bug has already been analysed ────────────────┐
 │ SUZ-4821 has 2 previous analyses:                                   │
 │                                                                     │
-│  ● 12 Dec 2026 · RCA · by A. Rao · ✅ Completed · High              │
+│  ● 12 Dec 2026 · RCA · by A. Rao · ✅ Completed · Confirmed         │
 │    Root cause: session token not refreshed after CAN wake-up        │
 │    Verdict: 👍 Confirmed by 2 people          [Open report]          │
 │  ○  9 Dec 2026 · RCA + FTA · by K. Lee · ❌ Failed (tracker timeout) │

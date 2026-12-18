@@ -28,7 +28,7 @@ AuditEvent (who, what, when, before/after)
 | **Skill** | config_version_id, name, description, bundle_uri (object storage), enabled |
 | **ToolSetting** | config_version_id, tool_name, enabled, settings (JSON) |
 | **GraphVersion** | project_id, version, repo (Q G-4), status (uploaded/indexing/ready/failed/active/archived), source_commit, node_count, edge_count, zip_uri, report_md, stats, diff_summary, uploaded_by |
-| *(18 Dec)* | The graph index is now a **SQLite file per graph version** (built at upload by the team's toolkit), so GraphNode / GraphEdge below become columns of that file rather than Postgres tables. GraphVersion gains `index_uri` and an optional `source_snapshot_uri` (H-7). |
+| *(18 Dec)* | The graph index is now a **SQLite file per graph version** (built at upload by LUMINA, an approach learned from the team's toolkit), so GraphNode / GraphEdge below become columns of that file rather than Postgres tables. GraphVersion gains `index_uri` and an optional `source_snapshot_uri` (H-7). |
 | **GraphNode** | graph_version_id, node_id, label, norm_label, file_type, source_file, source_location, community, attrs (JSON), search vector |
 | **GraphEdge** | graph_version_id, source, target, relation, confidence, confidence_score, source_file, weight |
 | **Ticket** | project_id, source (jira/rtc/local), external_id, url, summary, description, status, priority, component, reporter, fetched_at, raw (JSON) |
@@ -40,7 +40,7 @@ AuditEvent (who, what, when, before/after)
 | **Analysis** | id, project_id, ticket_id, title, **analysis_type** (current), created_by, status (derived from latest run), latest_run_id, verdict summary |
 | **Run** | id, analysis_id, number, parent_run_id (when "continue"), status, question, include_comments, **analysis_type, analysis_type_version, template_version**, config_version_id, graph_version_id, model, started/finished, tokens, cost, error |
 | **RunInput** | run_id, kind (attachment/local/comments), role (failure log / good-run reference log), ref_id |
-| **Report** | run_id, analysis_type, template_version, result_json (the filled template), html_uri, pdf_uri, summary, root_cause, confidence |
+| **Report** | run_id, analysis_type, template_version, result_json (the filled template), html_uri, pdf_uri, summary, root_cause, root_cause_label (confirmed / hypothesis) |
 | **ShareLink** | report_id (or analysis_id → latest), token, created_by, expires_at, access (Q R-3), revoked |
 | **Comment** | analysis_id, run_id, anchor (finding id / log ref), author, body, created_at |
 | **Verdict** | analysis_id, run_id, user_id, value (confirmed/partial/wrong), reason |

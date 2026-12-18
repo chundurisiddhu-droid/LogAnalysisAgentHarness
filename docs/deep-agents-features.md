@@ -337,7 +337,7 @@ These are proposals for us to discuss. Nothing is decided yet.
 | `TodoListMiddleware` (`write_todos`) | **Yes, add explicitly** | Our design relies on a written investigation plan, and it is now opt-in. |
 | Sync sub-agents (`log-investigator`, `timeline-builder`) with `response_format` | **Yes** | Investigate each file in isolation and get structured findings back. |
 | `response_format` on the main agent | **Yes** | Gives us the validated `AnalysisResult` our reporter needs. |
-| `RubricMiddleware` | **Probably** | A grader can check "every finding has a valid citation" and "a root cause and confidence are given" before the report is accepted. |
+| `RubricMiddleware` | **Probably** | A grader can check "every finding has a valid citation" and "a root cause and its evidence label are given" before the report is accepted. |
 | Skills (e.g. `java-stacktraces`, `log4j-format`, `rtc-build-logs`) | **Later (M5)** | Domain know-how loaded only when relevant, so it doesn't bloat the prompt. |
 | `AGENTS.md` memory | **Maybe** | Team-wide facts such as known noisy errors or component names. |
 | `checkpointer` | **Yes (M5+)** | Needed for interactive follow-up questions and human approval. |
