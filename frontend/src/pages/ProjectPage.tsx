@@ -1,11 +1,13 @@
 import { Link, useParams } from "react-router-dom";
 import { AGENT_LABELS, TRACKER_LABELS } from "../api";
 import { useShell } from "../components/AppShell";
+import { InvestigationsTable } from "../components/InvestigationsTable";
 
 export function ProjectPage() {
   const { key } = useParams();
-  const { projects } = useShell();
+  const { projects, investigations } = useShell();
   const p = projects.data?.find((x) => x.key === key);
+  const items = (investigations.data ?? []).filter((i) => i.project_key === key);
 
   if (!p) {
     return (
@@ -32,6 +34,11 @@ export function ProjectPage() {
             {p.default_model && <> · runs with {p.default_model.name}</>}
           </p>
         </div>
+        {p.status !== "locked" && (
+          <Link className="btn-red" to={`/new?project=${p.key}`}>
+            + New investigation
+          </Link>
+        )}
       </div>
       {p.status === "locked" && (
         <div className="notice">
@@ -41,20 +48,11 @@ export function ProjectPage() {
         </div>
       )}
       {p.description && <p style={{ margin: 0, maxWidth: 760 }}>{p.description}</p>}
-      <div className="empty">No investigations in {p.name} yet.</div>
-    </main>
-  );
-}
-
-export function Placeholder({ title, text }: { title: string; text: string }) {
-  return (
-    <main className="page">
-      <div className="page-head">
-        <div>
-          <h1>{title}</h1>
-        </div>
-      </div>
-      <div className="empty">{text}</div>
+      <InvestigationsTable
+        items={items}
+        showProject={false}
+        empty={`No investigations in ${p.name} yet.`}
+      />
     </main>
   );
 }

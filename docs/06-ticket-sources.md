@@ -1,5 +1,34 @@
 # 06 – Ticket sources: Jira, RTC, local
 
+> **As built in phase 2 (18 Dec 2026).** The sections below are the first
+> design; the code follows them with these answers and changes:
+>
+> - **Adapters:** `backend/lumina/trackers/` has `jira.py` (Cloud REST v3 with
+>   e-mail + API token, or v2 with a bearer token), `rtc.py` (OSLC 2.0 JSON;
+>   form login, basic or bearer; OSLC property names can be changed per
+>   project in the connection's `extra.properties`) and `demo.py` (made-up
+>   tickets with generated logs). Posting a comment is v2, so the interface has
+>   only `fetch`, `download` and `test`. Ticket IDs and links are both accepted.
+> - **Credentials (T-5):** one service account per project (or the same one for
+>   all), set by the LUMINA Admin under Projects, Tracker and files. The secret
+>   is encrypted with `config/secret.key` in the central folder and never shown
+>   again. Back up that key together with the database.
+> - **Comments:** none are ticked by default; the engineer ticks all, none or
+>   some, and only those go to the agent (in `ticket.md`).
+> - **Archives:** zip, tar, tar.gz/tgz, tar.bz2, tar.xz, gz, bz2, xz and **7z**;
+>   nested up to **5 levels**; RAR shows "not supported yet" (added only if
+>   needed). Encrypted archives are reported, not opened.
+> - **Limits:** 2 GB per file and 5 GB per investigation, counted after
+>   unpacking; at most 100,000 files per archive.
+> - **Which files are ticked:** per-project file rules (include, exclude, extra
+>   log-line patterns, "looks like a log" from the first lines). Images, video
+>   and PDFs are listed but locked until inputs of those kinds arrive (v2). The
+>   default rules are a first guess until F-16 is answered.
+> - **Storage:** every file once by SHA-256 in `data/files/`; the archive
+>   listing and unpacked inner archives are cached next to it. Picked files are
+>   copied (hard-linked where possible) into the investigation's `inputs/`.
+> - **Untested against the real servers** until S1/S2 and F-13 are answered.
+
 All sources implement one adapter interface:
 
 ```python
@@ -54,8 +83,8 @@ class TrackerAdapter(Protocol):
 
 ## Safe extraction (all sources)
 
-`zip`, `tar`, `tar.gz/tgz`, `gz` (+ `7z` if needed, Q T-6). Recursive up to
-depth 3, zip-slip and symlink protection, total size and file count limits
+`zip`, `tar`, `tar.gz/tgz`, `gz` and `7z` (Q T-6). Recursive up to
+depth 5, zip-slip and symlink protection, total size and file count limits
 (zip-bomb protection). Encrypted archives are reported, not opened (Q T-7).
 
 ## Caching

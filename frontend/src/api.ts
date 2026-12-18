@@ -71,6 +71,185 @@ export interface AdminSession {
   expires_at: string;
 }
 
+// --- Phase 2: tickets, uploads, investigations ---------------------------------------------
+
+export interface Comment {
+  id: string;
+  author: string;
+  created: string | null;
+  body: string;
+}
+
+export type DownloadStatus = "none" | "queued" | "downloading" | "ready" | "failed";
+export type InventoryStatus = "pending" | "working" | "ready" | "failed";
+
+export interface Attachment {
+  id: string;
+  filename: string;
+  size: number | null;
+  mime_type: string;
+  author: string;
+  created: string | null;
+  present: boolean;
+  tag: string;
+  tag_why: string;
+  suggested: boolean;
+  locked: boolean;
+  download_status: DownloadStatus;
+  bytes_done: number;
+  download_error: string;
+  inventory_status: InventoryStatus | null;
+  inventory_error: string;
+  kind: "file" | "archive" | null;
+  entry_count: number;
+  unpacked_size: number;
+}
+
+export type InvestigationStatus =
+  | "preparing"
+  | "queued"
+  | "running"
+  | "waiting"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export interface InvestigationBrief {
+  id: string;
+  project_key: string;
+  project_name: string;
+  ticket_key: string | null;
+  title: string;
+  status: InvestigationStatus;
+  status_detail: string;
+  agent: AgentType;
+  model_name: string;
+  started_by: string;
+  created_at: string;
+  input_bytes: number;
+  file_count: number;
+}
+
+export interface InvestigationFile {
+  input_path: string;
+  size: number;
+  source: "attachment" | "upload";
+  source_name: string;
+  member: string;
+  why: string;
+}
+
+export interface Investigation extends InvestigationBrief {
+  ticket_url: string | null;
+  description: string;
+  additional_request: string;
+  comment_ids: string[];
+  updated_at: string;
+  files: InvestigationFile[];
+}
+
+export interface Ticket {
+  id: string;
+  project_key: string;
+  key: string;
+  url: string;
+  summary: string;
+  description: string;
+  status: string;
+  priority: string;
+  component: string;
+  reporter: string;
+  created: string | null;
+  fetched_at: string;
+  comments: Comment[];
+  attachments: Attachment[];
+  investigations: InvestigationBrief[];
+}
+
+export type Why = "name" | "log" | "excl" | "none" | "later" | "";
+
+export interface TreeNode {
+  id: string;
+  name: string;
+  type: "file" | "dir" | "archive";
+  size: number;
+  why: Why;
+  why_text: string;
+  ticked: boolean;
+  locked: boolean;
+  error: string;
+  files: number;
+  children: TreeNode[];
+}
+
+export interface FileTree {
+  source: "attachment" | "upload";
+  id: string;
+  name: string;
+  state: "waiting" | "looking" | "ready" | "failed";
+  error: string;
+  tree: TreeNode | null;
+}
+
+export interface Upload {
+  id: string;
+  filename: string;
+  size: number;
+  received: number;
+  status: "receiving" | "processing" | "ready" | "failed" | "removed";
+  uploaded_by: string;
+  inventory_status: InventoryStatus | null;
+  inventory_error: string;
+  kind: "file" | "archive" | null;
+  unpacked_size: number;
+  chunk_size: number;
+}
+
+export interface FilePick {
+  source: "attachment" | "upload";
+  id: string;
+  member: string;
+}
+
+export interface Limits {
+  max_file_bytes: number;
+  max_investigation_bytes: number;
+  max_upload_bytes: number;
+  archive_max_depth: number;
+  upload_chunk_bytes: number;
+}
+
+export interface TrackerConnection {
+  configured: boolean;
+  tracker_type: TrackerType;
+  auth_types: string[];
+  mode: "live" | "demo";
+  base_url: string;
+  auth_type: string;
+  username: string;
+  has_secret: boolean;
+  api_version: string;
+  ticket_prefixes: string[];
+  verify_tls: boolean;
+  ca_bundle: string;
+  timeout_seconds: number;
+  extra: Record<string, unknown>;
+  updated_by: string;
+  updated_at: string | null;
+}
+
+export interface FileRules {
+  include: string[];
+  exclude: string[];
+  log_patterns: string[];
+  peek: boolean;
+}
+
+export interface FileRulesState extends FileRules {
+  is_default: boolean;
+  defaults: FileRules;
+}
+
 export const AGENT_LABELS: Record<AgentType, string> = { rca: "RCA", rca_fta: "RCA + FTA" };
 export const TRACKER_LABELS: Record<TrackerType, string> = { jira: "Jira", rtc: "RTC" };
 
@@ -120,10 +299,64 @@ async function request<T>(method: string, path: string, body?: unknown, admin = 
   return data as T;
 }
 
+/** Send raw bytes (an upload chunk). Network errors throw a TypeError, like fetch. */
+async function putBytes<T>(path: string, data: Blob): Promise<T> {
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "Content-Type": "application/octet-stream",
+  };
+  const name = getUserName();
+  if (name) headers["X-Lumina-User"] = encodeURIComponent(name);
+  const res = await fetch(`/api/v1${path}`, { method: "PUT", headers, body: data });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, detailText(body.detail));
+  return body as T;
+}
+
 export const api = {
   health: () => request<{ status: string; database: string; version: string }>("GET", "/health"),
   projects: () => request<Project[]>("GET", "/projects"),
   models: () => request<ModelRef[]>("GET", "/models"),
+  limits: () => request<Limits>("GET", "/limits"),
+
+  fetchTicket: (projectKey: string, ref: string, refresh = false) =>
+    request<Ticket>("POST", `/projects/${encodeURIComponent(projectKey)}/tickets/fetch`, {
+      ref,
+      refresh,
+    }),
+  ticket: (id: string) => request<Ticket>("GET", `/tickets/${id}`),
+  download: (ticketId: string, attachmentIds: string[]) =>
+    request<Ticket>("POST", `/tickets/${ticketId}/downloads`, { attachment_ids: attachmentIds }),
+  attachmentTree: (id: string) => request<FileTree>("GET", `/attachments/${id}/tree`),
+
+  createUpload: (projectKey: string, filename: string, size: number) =>
+    request<Upload>("POST", "/uploads", { project_key: projectKey, filename, size }),
+  upload: (id: string) => request<Upload>("GET", `/uploads/${id}`),
+  putChunk: (id: string, offset: number, data: Blob) =>
+    putBytes<Upload>(`/uploads/${id}?offset=${offset}`, data),
+  completeUpload: (id: string) => request<Upload>("POST", `/uploads/${id}/complete`),
+  removeUpload: (id: string) => request<void>("DELETE", `/uploads/${id}`),
+  uploadTree: (id: string) => request<FileTree>("GET", `/uploads/${id}/tree`),
+
+  startInvestigation: (body: {
+    project_key: string;
+    ticket_id: string | null;
+    description: string;
+    additional_request: string;
+    agent: AgentType;
+    model_id: string | null;
+    comment_ids: string[];
+    files: FilePick[];
+  }) => request<Investigation>("POST", "/investigations", body),
+  investigations: (params: { project?: string; ticket?: string; active?: boolean; limit?: number }) => {
+    const q = new URLSearchParams();
+    if (params.project) q.set("project", params.project);
+    if (params.ticket) q.set("ticket", params.ticket);
+    if (params.active) q.set("active", "true");
+    if (params.limit) q.set("limit", String(params.limit));
+    return request<InvestigationBrief[]>("GET", `/investigations?${q}`);
+  },
+  investigation: (id: string) => request<Investigation>("GET", `/investigations/${id}`),
 };
 
 export const adminApi = {
@@ -171,6 +404,30 @@ export const adminApi = {
       undefined,
       true,
     ),
+
+  project: (id: string) => request<AdminProject>("GET", `/admin/projects/${id}`, undefined, true),
+  tracker: (id: string) =>
+    request<TrackerConnection>("GET", `/admin/projects/${id}/tracker`, undefined, true),
+  saveTracker: (
+    id: string,
+    body: Partial<Omit<TrackerConnection, "configured" | "tracker_type" | "auth_types">> & {
+      secret?: string | null;
+      clear_secret?: boolean;
+    },
+  ) => request<TrackerConnection>("PUT", `/admin/projects/${id}/tracker`, body, true),
+  testTracker: (id: string) =>
+    request<{ ok: boolean; message: string }>(
+      "POST",
+      `/admin/projects/${id}/tracker/test`,
+      undefined,
+      true,
+    ),
+  fileRules: (id: string) =>
+    request<FileRulesState>("GET", `/admin/projects/${id}/file-rules`, undefined, true),
+  saveFileRules: (id: string, body: FileRules) =>
+    request<FileRulesState>("PUT", `/admin/projects/${id}/file-rules`, body, true),
+  resetFileRules: (id: string) =>
+    request<FileRulesState>("DELETE", `/admin/projects/${id}/file-rules`, undefined, true),
 
   models: () => request<LlmModel[]>("GET", "/admin/models", undefined, true),
   createModel: (body: {

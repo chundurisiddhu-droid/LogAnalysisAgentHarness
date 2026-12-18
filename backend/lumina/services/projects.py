@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session
 
 from lumina import audit
 from lumina.errors import Conflict, Invalid, NotFound
+from lumina.files.rules import FileRules, RuleError
+from lumina.files.rules import validate as validate_rules
 from lumina.identity import AdminContext
 from lumina.models import LlmModel, Project, ProjectStatus
 from lumina.schemas import ProjectAdminOut, ProjectCreate, ProjectUpdate
@@ -214,5 +216,37 @@ def delete_project(
         + ("kept its reports" if keep_reports else "deleted its reports"),
         before=before,
         after=_snapshot(project),
+    )
+    return project
+
+
+def get_file_rules(project: Project) -> FileRules:
+    return FileRules.from_json(project.file_rules)
+
+
+def set_file_rules(
+    db: Session, project_id: uuid.UUID, data: dict | None, admin: AdminContext
+) -> Project:
+    """Change which files are ticked for this project (F-16). None = back to the defaults."""
+    project = get_project(db, project_id)
+    _require_live(project)
+    before = get_file_rules(project).to_json()
+    if data is None:
+        project.file_rules = None
+    else:
+        try:
+            project.file_rules = validate_rules(data).to_json()
+        except RuleError as exc:
+            raise Invalid(str(exc)) from exc
+    audit.record(
+        db,
+        actor=admin.actor,
+        actor_role=admin.role,
+        action="project.file_rules",
+        entity="project",
+        entity_id=str(project.id),
+        summary=f"File rules of {project.key}" + (" reset to defaults" if data is None else ""),
+        before=before,
+        after=get_file_rules(project).to_json(),
     )
     return project

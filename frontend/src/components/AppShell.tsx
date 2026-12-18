@@ -1,11 +1,17 @@
+import { useEffect } from "react";
 import { Link, NavLink, Outlet, useLocation, useOutletContext } from "react-router-dom";
-import { api, type Project } from "../api";
+import { api, type InvestigationBrief, type Project } from "../api";
+import { fmtWhen } from "../format";
 import { setUserName, useUserName } from "../identity";
 import { useAsync, type AsyncState } from "../useAsync";
+import { STATUS_LABELS } from "./InvestigationsTable";
 import { Sun } from "./Sun";
+import { ACTIVE } from "./TicketDialog";
 
 export interface ShellContext {
   projects: AsyncState<Project[]>;
+  investigations: AsyncState<InvestigationBrief[]>;
+  reloadInvestigations: () => void;
 }
 
 export function useShell() {
@@ -16,18 +22,41 @@ const TITLES: Record<string, string> = {
   "/": "Dashboard",
   "/investigations": "Investigations",
   "/active": "Active runs",
+  "/new": "New investigation",
 };
 
 /** Sidebar + header of the engineer screens, in the prototype's layout. */
 export function AppShell() {
   const name = useUserName();
   const projects = useAsync(api.projects);
+  const investigations = useAsync(() => api.investigations({ limit: 200 }));
   const location = useLocation();
   const list = projects.data ?? [];
+  const all = investigations.data ?? [];
+  const active = all.filter((i) => ACTIVE.has(i.status));
+  const recent = all.slice(0, 12);
+  const current = list.find((p) => location.pathname === `/projects/${p.key}`);
   const subtitle =
     TITLES[location.pathname] ??
-    list.find((p) => location.pathname === `/projects/${p.key}`)?.name ??
-    "";
+    current?.name ??
+    (location.pathname.startsWith("/investigations/") ? "Investigation" : "");
+  const reload = investigations.reload;
+
+  // Keep the sidebar's counts fresh while people start and finish investigations.
+  useEffect(() => {
+    const timer = window.setInterval(reload, 15_000);
+    return () => window.clearInterval(timer);
+  }, [reload]);
+  useEffect(() => {
+    reload();
+  }, [location.pathname, reload]);
+
+  function projectCount(p: Project) {
+    if (p.status === "locked") return "locked";
+    const n = active.filter((i) => i.project_key === p.key).length;
+    if (n) return `${n} active`;
+    return String(all.filter((i) => i.project_key === p.key).length);
+  }
 
   return (
     <div className="app">
@@ -48,7 +77,7 @@ export function AppShell() {
           </NavLink>
           <NavLink className="ps-link" to="/active">
             <span>Active runs</span>
-            <span className="ps-n">0</span>
+            <span className="ps-n">{active.length}</span>
           </NavLink>
         </nav>
         <div className="ps-h">
@@ -58,7 +87,7 @@ export function AppShell() {
           {list.map((p) => (
             <NavLink key={p.id} className="ps-proj" to={`/projects/${p.key}`}>
               <span>{p.name}</span>
-              <span className="ps-cnt">{p.status === "locked" ? "locked" : "0"}</span>
+              <span className="ps-cnt">{projectCount(p)}</span>
             </NavLink>
           ))}
           {projects.loading && !list.length && <span className="ps-proj muted">Loading…</span>}
@@ -67,17 +96,26 @@ export function AppShell() {
           )}
         </nav>
         <div className="ps-h">
-          Recent <span>0</span>
+          Recent <span>{recent.length}</span>
         </div>
-        <div className="ps-list">Investigations you open show up here.</div>
+        <nav className="ps-list" aria-label="Recent investigations">
+          {recent.map((i) => (
+            <NavLink key={i.id} to={`/investigations/${i.id}`} className="ps-rec">
+              <span className="ps-rec-t">
+                <b className="mono">{i.ticket_key ?? "Local"}</b>
+                <span className={`st ${i.status}`}>{STATUS_LABELS[i.status].toLowerCase()}</span>
+              </span>
+              <span className="ps-rec-s">
+                {fmtWhen(i.created_at)} · {i.project_name}
+              </span>
+            </NavLink>
+          ))}
+          {!recent.length && <span>Investigations show up here.</span>}
+        </nav>
         <div className="ps-foot">
-          <button
-            className="ps-new"
-            disabled
-            title="New investigation comes with ticket intake (phase 2)"
-          >
+          <NavLink className="ps-new" to={current ? `/new?project=${current.key}` : "/new"}>
             + New investigation
-          </button>
+          </NavLink>
         </div>
       </aside>
       <div className="main">
@@ -100,7 +138,9 @@ export function AppShell() {
           </div>
         </header>
         <div className="pc">
-          <Outlet context={{ projects } satisfies ShellContext} />
+          <Outlet
+            context={{ projects, investigations, reloadInvestigations: reload } satisfies ShellContext}
+          />
         </div>
       </div>
     </div>

@@ -1,0 +1,358 @@
+"""Routes for starting an investigation: tickets, attachments, uploads, investigations."""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Request, status
+from sqlalchemy import func, select
+
+from lumina import jobs
+from lumina.config import Settings
+from lumina.errors import Conflict
+from lumina.files.rules import Classifier, FileRules, attachment_hint
+from lumina.identity import AppSettings, Db, UserName
+from lumina.models import (
+    DownloadStatus,
+    InventoryStatus,
+    Investigation,
+    InvestigationFile,
+    Project,
+    ProjectStatus,
+    StoredFile,
+    Ticket,
+    TicketAttachment,
+    Upload,
+)
+from lumina.schemas import (
+    AttachmentOut,
+    CommentOut,
+    DownloadRequest,
+    FileTreeOut,
+    InvestigationBrief,
+    InvestigationCreate,
+    InvestigationFileOut,
+    InvestigationOut,
+    Limits,
+    TicketFetch,
+    TicketOut,
+    UploadCreate,
+    UploadOut,
+)
+from lumina.services import file_tree, investigations, projects, stored_files, tickets, uploads
+
+router = APIRouter(prefix="/api/v1", tags=["intake"])
+
+
+def _usable_project(db: Db, key: str) -> Project:
+    project = projects.get_live_project_by_key(db, key)
+    if project.status == ProjectStatus.locked:
+        reason = f": {project.locked_reason}" if project.locked_reason else ""
+        raise Conflict(f"{project.name} is locked{reason}.")
+    return project
+
+
+def _rules(project: Project) -> FileRules:
+    return FileRules.from_json(project.file_rules)
+
+
+def _attachment_out(att: TicketAttachment, rules: FileRules) -> AttachmentOut:
+    hint = attachment_hint(att.filename, rules)
+    stored: StoredFile | None = att.stored
+    return AttachmentOut(
+        id=att.id,
+        filename=att.filename,
+        size=att.size,
+        mime_type=att.mime_type,
+        author=att.author,
+        created=att.created,
+        present=att.present,
+        tag=hint.tag,
+        tag_why=hint.why,
+        suggested=hint.suggested and att.present,
+        locked=hint.locked,
+        download_status=att.download_status,
+        bytes_done=att.bytes_done,
+        download_error=att.download_error,
+        inventory_status=stored.inventory_status if stored else None,
+        inventory_error=stored.inventory_error if stored else "",
+        kind=stored.kind if stored and stored.inventory_status == InventoryStatus.ready else None,
+        entry_count=stored.entry_count if stored else 0,
+        unpacked_size=stored.unpacked_size if stored else 0,
+    )
+
+
+def _brief(db: Db, inv: Investigation) -> InvestigationBrief:
+    count = db.scalar(
+        select(func.count())
+        .select_from(InvestigationFile)
+        .where(InvestigationFile.investigation_id == inv.id)
+    )
+    return InvestigationBrief(
+        id=inv.id,
+        project_key=inv.project.key,
+        project_name=inv.project.name,
+        ticket_key=inv.ticket_key,
+        title=inv.title,
+        status=inv.status,
+        status_detail=inv.status_detail,
+        agent=inv.agent,
+        model_name=inv.model_name,
+        started_by=inv.started_by,
+        created_at=inv.created_at,
+        input_bytes=inv.input_bytes,
+        file_count=count or 0,
+    )
+
+
+def _ticket_out(db: Db, ticket: Ticket) -> TicketOut:
+    project = projects.get_project(db, ticket.project_id)
+    rules = _rules(project)
+    previous = investigations.previous_for_ticket(db, project, ticket.key)
+    return TicketOut(
+        id=ticket.id,
+        project_key=project.key,
+        key=ticket.key,
+        url=ticket.url,
+        summary=ticket.summary,
+        description=ticket.description,
+        status=ticket.status,
+        priority=ticket.priority,
+        component=ticket.component,
+        reporter=ticket.reporter,
+        created=ticket.created,
+        fetched_at=ticket.fetched_at,
+        comments=[CommentOut(**c) for c in ticket.comments],
+        attachments=[_attachment_out(a, rules) for a in ticket.attachments if a.present],
+        investigations=[_brief(db, i) for i in previous],
+    )
+
+
+@router.get("/limits", response_model=Limits)
+def limits(settings: AppSettings) -> Limits:
+    return Limits(
+        max_file_bytes=settings.max_file_bytes,
+        max_investigation_bytes=settings.max_investigation_bytes,
+        max_upload_bytes=settings.max_upload_bytes,
+        archive_max_depth=settings.archive_max_depth,
+        upload_chunk_bytes=uploads.CHUNK_SIZE,
+    )
+
+
+# --- Tickets ------------------------------------------------------------------------------
+
+
+@router.post("/projects/{key}/tickets/fetch", response_model=TicketOut)
+def fetch_ticket(
+    key: str, body: TicketFetch, user: UserName, db: Db, settings: AppSettings
+) -> TicketOut:
+    """Fetch a ticket (key or link) from the project's tracker. Cached for a few minutes."""
+    project = _usable_project(db, key)
+    ticket = tickets.fetch(db, settings, project, body.ref, user, body.refresh)
+    db.commit()
+    return _ticket_out(db, ticket)
+
+
+@router.get("/tickets/{ticket_id}", response_model=TicketOut)
+def get_ticket(ticket_id: uuid.UUID, db: Db) -> TicketOut:
+    return _ticket_out(db, tickets.get_ticket(db, ticket_id))
+
+
+@router.post("/tickets/{ticket_id}/downloads", response_model=TicketOut)
+def download_attachments(
+    ticket_id: uuid.UUID, body: DownloadRequest, _: UserName, db: Db
+) -> TicketOut:
+    """Download and look inside these attachments. Downloads are kept per ticket."""
+    ticket = tickets.get_ticket(db, ticket_id)
+    _usable_project(db, projects.get_project(db, ticket.project_id).key)
+    tickets.request_downloads(db, ticket, list(body.attachment_ids))
+    db.commit()
+    jobs.wake()
+    return _ticket_out(db, ticket)
+
+
+def _tree(
+    settings: Settings,
+    source: str,
+    item_id: uuid.UUID,
+    name: str,
+    stored: StoredFile | None,
+    waiting_error: str,
+    rules: FileRules,
+) -> FileTreeOut:
+    if stored is None:
+        state = "failed" if waiting_error else "waiting"
+        return FileTreeOut(
+            source=source, id=item_id, name=name, state=state, error=waiting_error, tree=None
+        )
+    if stored.inventory_status in (InventoryStatus.pending, InventoryStatus.working):
+        return FileTreeOut(
+            source=source, id=item_id, name=name, state="looking", error="", tree=None
+        )
+    if stored.inventory_status == InventoryStatus.failed:
+        return FileTreeOut(
+            source=source,
+            id=item_id,
+            name=name,
+            state="failed",
+            error=stored.inventory_error,
+            tree=None,
+        )
+    found = stored_files.read_inventory(settings, stored.sha256)
+    tree = file_tree.build_tree(name, found, Classifier(rules))
+    return FileTreeOut(
+        source=source,
+        id=item_id,
+        name=name,
+        state="ready" if tree else "failed",
+        error="" if tree else "The file list is missing. Download the file again.",
+        tree=tree,
+    )
+
+
+@router.get("/attachments/{attachment_id}/tree", response_model=FileTreeOut)
+def attachment_tree(attachment_id: uuid.UUID, db: Db, settings: AppSettings) -> FileTreeOut:
+    att = db.get(TicketAttachment, attachment_id)
+    if att is None:
+        raise Conflict("That attachment is gone. Fetch the ticket again.")
+    project = projects.get_project(db, att.ticket.project_id)
+    error = att.download_error if att.download_status == DownloadStatus.failed else ""
+    return _tree(settings, "attachment", att.id, att.filename, att.stored, error, _rules(project))
+
+
+# --- Uploads ------------------------------------------------------------------------------
+
+
+def _upload_out(upload: Upload) -> UploadOut:
+    stored = upload.stored
+    return UploadOut(
+        id=upload.id,
+        filename=upload.filename,
+        size=upload.size,
+        received=upload.received,
+        status=upload.status,
+        uploaded_by=upload.uploaded_by,
+        inventory_status=stored.inventory_status if stored else None,
+        inventory_error=stored.inventory_error if stored else "",
+        kind=stored.kind if stored and stored.inventory_status == InventoryStatus.ready else None,
+        unpacked_size=stored.unpacked_size if stored else 0,
+        chunk_size=uploads.CHUNK_SIZE,
+    )
+
+
+@router.post("/uploads", response_model=UploadOut, status_code=status.HTTP_201_CREATED)
+def create_upload(body: UploadCreate, user: UserName, db: Db, settings: AppSettings) -> UploadOut:
+    """Start an upload. Then PUT the bytes in chunks and POST .../complete."""
+    project = _usable_project(db, body.project_key)
+    upload = uploads.create(db, settings, project, body.filename, body.size, user)
+    db.commit()
+    return _upload_out(upload)
+
+
+@router.get("/uploads/{upload_id}", response_model=UploadOut)
+def get_upload(upload_id: uuid.UUID, db: Db) -> UploadOut:
+    return _upload_out(uploads.get_upload(db, upload_id))
+
+
+@router.put("/uploads/{upload_id}", response_model=UploadOut)
+async def put_upload_chunk(
+    upload_id: uuid.UUID,
+    request: Request,
+    db: Db,
+    settings: AppSettings,
+    offset: Annotated[int, Query(ge=0)],
+) -> UploadOut:
+    """Send the next chunk (raw bytes) at ``offset``. After an error, GET the upload to see
+    where to continue."""
+    upload = uploads.get_upload(db, upload_id)
+    await uploads.write_chunk(db, settings, upload, offset, request.stream())
+    db.commit()
+    return _upload_out(upload)
+
+
+@router.post("/uploads/{upload_id}/complete", response_model=UploadOut)
+def complete_upload(upload_id: uuid.UUID, db: Db) -> UploadOut:
+    upload = uploads.complete(db, uploads.get_upload(db, upload_id))
+    db.commit()
+    jobs.wake()
+    return _upload_out(upload)
+
+
+@router.delete("/uploads/{upload_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_upload(upload_id: uuid.UUID, db: Db, settings: AppSettings) -> None:
+    uploads.remove(db, settings, uploads.get_upload(db, upload_id))
+    db.commit()
+
+
+@router.get("/uploads/{upload_id}/tree", response_model=FileTreeOut)
+def upload_tree(upload_id: uuid.UUID, db: Db, settings: AppSettings) -> FileTreeOut:
+    upload = uploads.get_upload(db, upload_id)
+    project = projects.get_project(db, upload.project_id)
+    error = "The upload failed. Upload the file again." if upload.status == "failed" else ""
+    stored = upload.stored if upload.status == "ready" else None
+    return _tree(settings, "upload", upload.id, upload.filename, stored, error, _rules(project))
+
+
+# --- Investigations -----------------------------------------------------------------------
+
+
+def _investigation_out(db: Db, inv: Investigation) -> InvestigationOut:
+    brief = _brief(db, inv)
+    ticket = db.get(Ticket, inv.ticket_id) if inv.ticket_id else None
+    return InvestigationOut(
+        **brief.model_dump(),
+        ticket_url=ticket.url if ticket else None,
+        description=inv.description,
+        additional_request=inv.additional_request,
+        comment_ids=list(inv.comment_ids or []),
+        updated_at=inv.updated_at,
+        files=[InvestigationFileOut.model_validate(f) for f in inv.files],
+    )
+
+
+@router.post(
+    "/investigations", response_model=InvestigationOut, status_code=status.HTTP_201_CREATED
+)
+def start_investigation(
+    body: InvestigationCreate, user: UserName, db: Db, settings: AppSettings
+) -> InvestigationOut:
+    project = projects.get_live_project_by_key(db, body.project_key)
+    inv = investigations.create(
+        db,
+        settings,
+        project=project,
+        user=user,
+        ticket_id=body.ticket_id,
+        description=body.description,
+        additional_request=body.additional_request,
+        agent=body.agent,
+        model_id=body.model_id,
+        comment_ids=body.comment_ids,
+        files=[investigations.FilePick(f.source, f.id, f.member) for f in body.files],
+    )
+    db.commit()
+    jobs.wake()
+    return _investigation_out(db, inv)
+
+
+@router.get("/investigations", response_model=list[InvestigationBrief])
+def list_investigations(
+    db: Db,
+    project: str | None = None,
+    ticket: str | None = None,
+    active: bool = False,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> list[InvestigationBrief]:
+    proj = projects.get_live_project_by_key(db, project) if project else None
+    rows = investigations.list_investigations(
+        db,
+        project=proj,
+        ticket_key=ticket,
+        statuses=investigations.ACTIVE if active else None,
+        limit=limit,
+    )
+    return [_brief(db, r) for r in rows]
+
+
+@router.get("/investigations/{investigation_id}", response_model=InvestigationOut)
+def get_investigation(investigation_id: uuid.UUID, db: Db) -> InvestigationOut:
+    return _investigation_out(db, investigations.get_investigation(db, investigation_id))

@@ -12,7 +12,7 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
-from lumina import admin_auth, migrate  # noqa: E402
+from lumina import admin_auth, jobs, migrate  # noqa: E402
 from lumina.api.admin import sign_in_throttle  # noqa: E402
 from lumina.config import Settings  # noqa: E402
 from lumina.db import Base, get_engine, get_sessionmaker  # noqa: E402
@@ -37,7 +37,10 @@ def _clean_tables() -> None:
 
 @pytest.fixture
 def settings(tmp_path) -> Settings:
-    return Settings(database_url=TEST_DB, home=tmp_path / "home", migrate_on_start=False)
+    # No job threads: tests run background jobs themselves with the run_jobs fixture.
+    return Settings(
+        database_url=TEST_DB, home=tmp_path / "home", migrate_on_start=False, job_workers=0
+    )
 
 
 @pytest.fixture
@@ -64,3 +67,13 @@ def admin_headers(client, admin_password) -> dict[str, str]:
     r = client.post("/api/v1/admin/sign-in", json={"password": admin_password}, headers=USER)
     assert r.status_code == 200, r.text
     return {**USER, "Authorization": f"Bearer {r.json()['token']}"}
+
+
+@pytest.fixture
+def run_jobs(settings):
+    """Run every queued background job now. Returns how many ran."""
+
+    def run() -> int:
+        return jobs.run_all(get_sessionmaker(), settings)
+
+    return run

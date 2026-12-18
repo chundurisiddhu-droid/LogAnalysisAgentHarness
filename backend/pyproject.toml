@@ -1,6 +1,6 @@
 [project]
 name = "lumina"
-version = "0.1.0"
+version = "0.2.0"
 description = "LUMINA: shared bug investigation platform (API, workers, admin)"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -12,12 +12,15 @@ dependencies = [
     "psycopg[binary]>=3.3,<3.4",
     "pydantic>=2.14,<2.15",
     "pydantic-settings>=2.16,<2.17",
+    # Phase 2: talking to Jira and RTC, encrypting their secrets, opening 7z archives
+    "httpx>=0.29,<0.30",
+    "cryptography>=51,<52",
+    "py7zr>=1.1,<1.2",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=9.2,<9.3",
-    "httpx>=0.29,<0.30",
     "ruff>=0.17,<0.18",
 ]
 

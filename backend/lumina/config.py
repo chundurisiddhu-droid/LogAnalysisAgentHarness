@@ -43,6 +43,22 @@ class Settings(BaseSettings):
     single_release_check: bool = True
     heartbeat_seconds: int = 30
 
+    # Background work (downloads, looking inside archives, preparing inputs). 0 = none
+    # in this process (tests run jobs themselves).
+    job_workers: int = 3
+
+    # Limits on the files that go to the agent, counted after unpacking (NF-3, F-30).
+    max_file_bytes: int = 2 * 1024**3
+    max_investigation_bytes: int = 5 * 1024**3
+    # Limits on what users may upload and on looking inside archives (zip bombs).
+    max_upload_bytes: int = 20 * 1024**3
+    archive_max_depth: int = 5
+    archive_max_entries: int = 100_000
+    # Nested archives are unpacked into the cache to list them; at most this big each.
+    archive_max_inner_bytes: int = 8 * 1024**3
+    # "Fetch details" reuses a ticket fetched less than this many seconds ago.
+    ticket_cache_seconds: int = 300
+
     @property
     def config_dir(self) -> Path:
         return self.home / "config"

@@ -13,6 +13,7 @@ never moves data.
 
 /srv/lumina/             the central folder (LUMINA_HOME)
   config/lumina.env      database address and settings, kept across releases
+  config/secret.key      encrypts tracker passwords and tokens (made on first use)
   data/                  graphs, ticket downloads, workspaces, reports, admin files
   backups/               a database backup before every schema change
   logs/
@@ -123,4 +124,6 @@ sudo systemctl start lumina
 
 `lumina backup` saves the database into `/srv/lumina/backups/`. Back up the whole
 central folder (`/srv/lumina`, without `postgres/`) and those database dumps every
-night. Windows install steps come later (plan phase 9).
+night. **Keep `config/secret.key` with the database backup:** without it the
+tracker passwords and tokens stored in the database can't be read, and the LUMINA
+Admin has to enter them again. Windows install steps come later (plan phase 9).

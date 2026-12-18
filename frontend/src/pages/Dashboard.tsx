@@ -1,8 +1,9 @@
 import { Link } from "react-router-dom";
 import { AGENT_LABELS, TRACKER_LABELS, type Project } from "../api";
 import { useShell } from "../components/AppShell";
+import { InvestigationsTable } from "../components/InvestigationsTable";
 
-export function ProjectTile({ p }: { p: Project }) {
+export function ProjectTile({ p, count }: { p: Project; count: number }) {
   return (
     <Link to={`/projects/${p.key}`} className="tile" style={{ color: "inherit", textDecoration: "none" }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
@@ -20,14 +21,17 @@ export function ProjectTile({ p }: { p: Project }) {
         Default agent <span className="tag-ag">{AGENT_LABELS[p.default_agent]}</span>
         {p.default_model && <> · {p.default_model.name}</>}
       </span>
-      <span className="sub">No investigations yet</span>
+      <span className="sub">
+        {count ? `${count} ${count === 1 ? "investigation" : "investigations"}` : "No investigations yet"}
+      </span>
     </Link>
   );
 }
 
 export function Dashboard() {
-  const { projects } = useShell();
+  const { projects, investigations } = useShell();
   const list = projects.data ?? [];
+  const all = investigations.data ?? [];
 
   return (
     <main className="page">
@@ -39,9 +43,9 @@ export function Dashboard() {
             Open any of them, read its report or continue it in the chat.
           </p>
         </div>
-        <button className="btn-red" disabled title="Comes with ticket intake (phase 2)">
+        <Link className="btn-red" to="/new">
           + New investigation
-        </button>
+        </Link>
       </div>
 
       {projects.error && <div className="notice">Couldn't load projects: {projects.error}</div>}
@@ -51,7 +55,11 @@ export function Dashboard() {
         {list.length ? (
           <div className="grid4">
             {list.map((p) => (
-              <ProjectTile key={p.id} p={p} />
+              <ProjectTile
+                key={p.id}
+                p={p}
+                count={all.filter((i) => i.project_key === p.key).length}
+              />
             ))}
           </div>
         ) : (
@@ -63,11 +71,12 @@ export function Dashboard() {
         )}
       </section>
 
-      <section aria-labelledby="inv-h" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <section aria-labelledby="inv-h" className="grow-sec">
         <h2 id="inv-h">Investigations</h2>
-        <div className="empty">
-          No investigations yet. Starting one from a Jira or RTC ticket comes in the next phase.
-        </div>
+        <InvestigationsTable
+          items={all}
+          empty="No investigations yet. Start one with New investigation."
+        />
       </section>
     </main>
   );

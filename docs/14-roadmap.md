@@ -74,6 +74,9 @@ CI builds the zip on every push (download it from the run's artifacts).
 
 ## Phases
 
+**Status (18 Dec 2026):** Phases 1 and 2 are built and tested (pull request #2,
+not merged yet). Next is phase 3.
+
 | # | Phase | Main contents | Siddhu can check | Waiting on |
 |---|-------|---------------|------------------|------------|
 | **1** | **Foundation** | Repo layout, CI, database and migrations. Release zip, install script and systemd unit; central folder; one release at a time; backup before every schema change. Typed name instead of login. LUMINA Admin password. Projects: create, edit, lock, delete (keep or delete reports). Models and limits list; default model and default agent per project. Audit log of admin changes. UI shell in the prototype look, and the Admin pages for all of this. | Install the zip on RHEL by [INSTALL.md](../deploy/release/INSTALL.md). Create "Suzuki" in Admin with a default model and agent. Type a name and see Suzuki in the sidebar. Lock it and see the sidebar say so. Every change is in the audit log. | — |
@@ -110,3 +113,21 @@ come as soon as Phase 4 is done.
 Project Admin and Graph Manager sign-in comes with the phases that need them
 (5 and 6). How they sign in (their own password per project, F-33 proposal)
 is confirmed then.
+
+## Phase 2 in detail
+
+| Step | Scope |
+|------|-------|
+| 2.1 | **Tracker adapters** behind one interface (`fetch`, `download`, `test`): **Jira** (Cloud REST API v3 with e-mail + API token, or Data Center v2 with a bearer token), **RTC / EWM** (OSLC JSON; form login, basic or bearer; property names configurable because EWM setups differ) and a **demo tracker** (made-up tickets with generated logs and archives, so the whole flow can be tried before real details arrive). Ticket IDs and links are both accepted |
+| 2.2 | **Tracker connection per project** in Admin (Projects, Tracker and files): live or demo, address, login type, user, secret, API version, ticket prefixes, TLS (company CA bundle), timeout, and a **Test connection** button. The secret is write-only: encrypted with a key in the central folder (`config/secret.key`), never sent back, never in the audit log |
+| 2.3 | **Fetch details** pop-up, step 1: summary, description, status, comments (none ticked by default; tick all, none or some), attachments with a tag that says why they are suggested. "Investigated before" banner with the last result and anything still running. Ticket details are cached for 5 minutes; Refresh fetches again |
+| 2.4 | **Download and unpack** in the background (job table in PostgreSQL, 3 worker threads, interrupted jobs resume after a restart). Files are stored once by SHA-256 in `data/files/`, so the same attachment in two tickets or a re-upload costs nothing. Archives: zip, tar, tar.gz/bz2/xz, gz, 7z, nested up to 5 levels; RAR is reported as not supported yet. Safe unpacking: no paths outside the folder, no links, size and file-count limits |
+| 2.5 | **File rules per project** (step 2 of the pop-up ticks files for you): include and exclude patterns (name, folder or path), extra log-line patterns, and "looks like a log" from the first lines (logcat, syslog, kernel, DLT, CAN and more). Exclude wins. Images, video and PDFs are shown but locked ("later"). The defaults are a first guess until F-16 is answered; the Admin can change or reset them |
+| 2.6 | **Files to use**, step 2: a tree of every attachment and archive with tri-state ticks and the reason for each tick, size after unpacking and the limit (2 GB per file, 5 GB per investigation) |
+| 2.7 | **Local uploads**: drag and drop, sent in 8 MB pieces and resumed after a dropped connection; archives are unpacked and picked the same way. An investigation can use only local files, but always inside a project |
+| 2.8 | **Start an investigation**: description, additional request, agent (RCA / RCA + FTA, project default), model (project default). The picked files are copied into the investigation's workspace (`data/investigations/<id>/inputs/`, with `manifest.json` and `ticket.md`) and the investigation waits as **queued** until the agent arrives in phase 3 |
+| 2.9 | **Lists**: dashboard and project page show investigations, Investigations and Active runs pages, the sidebar shows recent ones and counts per project |
+
+Not in phase 2: the real Jira and RTC are untested until their details arrive
+(S1, S2, F-13); RTC especially needs a check against the company's EWM.
+

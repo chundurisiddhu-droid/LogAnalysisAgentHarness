@@ -10,10 +10,11 @@ from datetime import UTC, datetime
 from typing import Annotated
 from urllib.parse import unquote
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from lumina.config import Settings
 from lumina.db import get_db
 from lumina.models import AdminSession
 from lumina.security import token_hash
@@ -75,7 +76,13 @@ def require_admin(
     )
 
 
+def app_settings(request: Request) -> Settings:
+    """The settings the running app was created with (tests use their own)."""
+    return request.app.state.settings
+
+
 UserName = Annotated[str, Depends(require_user)]
+AppSettings = Annotated[Settings, Depends(app_settings)]
 OptionalUserName = Annotated[str | None, Depends(optional_user)]
 Admin = Annotated[AdminContext, Depends(require_admin)]
 Db = Annotated[Session, Depends(get_db)]

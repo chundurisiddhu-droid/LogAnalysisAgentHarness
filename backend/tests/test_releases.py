@@ -6,6 +6,7 @@ import shutil
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from alembic import command
 from conftest import TEST_DB
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
@@ -24,11 +25,21 @@ def _set_db_revision(revision: str) -> None:
         conn.execute(text("UPDATE alembic_version SET version_num = :r"), {"r": revision})
 
 
+def _downgrade_to(revision: str) -> None:
+    cfg = migrate.alembic_config(TEST_DB)
+    with get_engine().begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.downgrade(cfg, revision)
+
+
 @pytest.fixture
 def restore_schema():
     yield
     head = migrate.status(TEST_DB).head
-    _set_db_revision(head)
+    try:
+        migrate.upgrade(TEST_DB)  # after a real downgrade
+    except Exception:
+        _set_db_revision(head)  # only the version stamp was changed
 
 
 # --- Central folder and config -------------------------------------------------------------
@@ -153,10 +164,8 @@ def test_refuses_an_old_schema_when_not_allowed_to_migrate(settings, restore_sch
 
 @pytest.mark.skipif(shutil.which("pg_dump") is None, reason="needs the PostgreSQL client tools")
 def test_migrating_makes_a_backup_first(settings, restore_schema):
-    # Go back to the state before migration 0002, as an older release would have left it.
-    with get_engine().begin() as conn:
-        conn.execute(text("DROP TABLE releases, release_heartbeats"))
-    _set_db_revision("0001")
+    # Go back to the schema of the first release, as an older release would have left it.
+    _downgrade_to("0001")
 
     saved = migrate.bring_up_to_date(TEST_DB, settings.backups_dir, allow_newer=False)
     assert saved is not None and saved.parent == settings.backups_dir

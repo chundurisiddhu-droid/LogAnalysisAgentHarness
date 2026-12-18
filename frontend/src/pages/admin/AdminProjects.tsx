@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import {
   AGENT_LABELS,
   TRACKER_LABELS,
@@ -107,7 +108,7 @@ function ProjectForm({
               <option value="jira">Jira</option>
               <option value="rtc">RTC</option>
             </select>
-            <span className="hint">Connection details come with ticket intake.</span>
+            <span className="hint">Its address and service account: Tracker and files.</span>
           </label>
           <label className="field">
             Default model
@@ -330,6 +331,9 @@ export function AdminProjects() {
                       <button className="lk" onClick={() => setOpen({ kind: "edit", project: p })}>
                         Edit
                       </button>
+                      <Link className="lk" to={`/admin/projects/${p.id}`}>
+                        Tracker and files
+                      </Link>
                       {p.status === "locked" ? (
                         <button
                           className="lk"

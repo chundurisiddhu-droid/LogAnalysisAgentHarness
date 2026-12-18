@@ -1,0 +1,189 @@
+"""Background jobs in PostgreSQL (no Redis): downloads, looking inside archives, inputs.
+
+A route adds a job with :func:`enqueue` and commits; worker threads in the LUMINA
+process pick jobs with ``FOR UPDATE SKIP LOCKED``. Jobs survive a restart or an upgrade:
+when LUMINA starts, jobs that were running in a process that has gone are queued again
+(at most :data:`MAX_ATTEMPTS` times).
+"""
+
+import logging
+import os
+import socket
+import threading
+import traceback
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session, sessionmaker
+
+from lumina.config import Settings
+from lumina.models import Job, JobStatus
+
+log = logging.getLogger("lumina.jobs")
+
+MAX_ATTEMPTS = 3
+POLL_SECONDS = 2.0
+
+
+@dataclass
+class JobContext:
+    settings: Settings
+    sessions: sessionmaker[Session]
+    job_id: int
+
+
+Handler = Callable[[JobContext, dict[str, Any]], None]
+FailureHook = Callable[[JobContext, dict[str, Any], str], None]
+
+_handlers: dict[str, tuple[Handler, FailureHook | None]] = {}
+_wake = threading.Event()
+
+
+def handler(kind: str, on_failure: FailureHook | None = None) -> Callable[[Handler], Handler]:
+    """Register the function that runs jobs of this kind."""
+
+    def register(fn: Handler) -> Handler:
+        _handlers[kind] = (fn, on_failure)
+        return fn
+
+    return register
+
+
+def worker_name() -> str:
+    return f"{socket.gethostname()}:{os.getpid()}"
+
+
+def enqueue(db: Session, kind: str, payload: dict[str, Any]) -> Job:
+    """Add a job. It runs once the caller commits."""
+    job = Job(kind=kind, payload=payload)
+    db.add(job)
+    return job
+
+
+def wake() -> None:
+    """Tell idle workers there is new work (call after the commit)."""
+    _wake.set()
+
+
+def _claim(db: Session, worker: str) -> Job | None:
+    job = db.scalar(
+        select(Job)
+        .where(Job.status == JobStatus.queued)
+        .order_by(Job.id)
+        .limit(1)
+        .with_for_update(skip_locked=True)
+    )
+    if job is None:
+        db.rollback()
+        return None
+    job.status = JobStatus.running
+    job.attempts += 1
+    job.worker = worker
+    job.started_at = datetime.now(UTC)
+    db.commit()
+    return job
+
+
+def _finish(sessions: sessionmaker[Session], job_id: int, error: str = "") -> None:
+    with sessions() as db:
+        db.execute(
+            update(Job)
+            .where(Job.id == job_id)
+            .values(
+                status=JobStatus.failed if error else JobStatus.done,
+                error=error,
+                finished_at=datetime.now(UTC),
+            )
+        )
+        db.commit()
+
+
+def run_one(sessions: sessionmaker[Session], settings: Settings, worker: str = "") -> bool:
+    """Run the oldest queued job. Returns False when there was none."""
+    with sessions() as db:
+        job = _claim(db, worker or worker_name())
+        if job is None:
+            return False
+        job_id, kind, payload = job.id, job.kind, dict(job.payload or {})
+    ctx = JobContext(settings=settings, sessions=sessions, job_id=job_id)
+    fn, on_failure = _handlers.get(kind, (None, None))
+    if fn is None:
+        _finish(sessions, job_id, f"No handler for job kind {kind!r}")
+        return True
+    try:
+        fn(ctx, payload)
+    except Exception as exc:
+        message = str(exc) or type(exc).__name__
+        log.warning("Job %s (%s) failed: %s\n%s", job_id, kind, message, traceback.format_exc())
+        if on_failure is not None:
+            try:
+                on_failure(ctx, payload, message)
+            except Exception:
+                log.exception("Failure hook of job %s failed", job_id)
+        _finish(sessions, job_id, message)
+        return True
+    _finish(sessions, job_id)
+    return True
+
+
+def run_all(sessions: sessionmaker[Session], settings: Settings, limit: int = 1000) -> int:
+    """Run jobs until none is left (tests, and `lumina` commands). Returns how many ran."""
+    count = 0
+    while count < limit and run_one(sessions, settings):
+        count += 1
+    return count
+
+
+def recover(db: Session, live_workers: set[str]) -> int:
+    """Queue again the jobs that were running in a process that has stopped."""
+    stuck = db.scalars(select(Job).where(Job.status == JobStatus.running)).all()
+    count = 0
+    for job in stuck:
+        if job.worker in live_workers:
+            continue
+        if job.attempts >= MAX_ATTEMPTS:
+            job.status = JobStatus.failed
+            job.error = f"LUMINA stopped while this job ran, {job.attempts} times. Not retried."
+            job.finished_at = datetime.now(UTC)
+        else:
+            job.status = JobStatus.queued
+            job.worker = ""
+        count += 1
+    db.commit()
+    return count
+
+
+class Workers:
+    """A few threads that run jobs while the LUMINA process runs."""
+
+    def __init__(self, sessions: sessionmaker[Session], settings: Settings, count: int) -> None:
+        self.sessions, self.settings, self.count = sessions, settings, count
+        self._stop = threading.Event()
+        self._threads: list[threading.Thread] = []
+
+    def start(self) -> None:
+        for i in range(self.count):
+            thread = threading.Thread(target=self._loop, name=f"lumina-job-{i}", daemon=True)
+            thread.start()
+            self._threads.append(thread)
+
+    def _loop(self) -> None:
+        worker = worker_name()
+        while not self._stop.is_set():
+            try:
+                ran = run_one(self.sessions, self.settings, worker)
+            except Exception:
+                log.exception("Job worker error")
+                ran = False
+            if not ran:
+                _wake.wait(POLL_SECONDS)
+                _wake.clear()
+
+    def stop(self, timeout: float = 10.0) -> None:
+        self._stop.set()
+        _wake.set()
+        for thread in self._threads:
+            thread.join(timeout)

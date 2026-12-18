@@ -6,11 +6,12 @@ from pathlib import Path
 from lumina.config import config_file
 
 LAYOUT = {
-    "config": "lumina.env: database address, first admin password, other settings",
+    "config": "lumina.env (settings) and secret.key (encrypts tracker passwords)",
     "data": "Everything LUMINA stores besides the database",
     "data/graphs": "Code graph versions and their indexes (phase 5)",
-    "data/tickets": "Ticket attachments, downloaded once per ticket (phase 2)",
-    "data/investigations": "One workspace per investigation (phase 3)",
+    "data/files": "Ticket attachments and uploads, stored once by SHA-256, and their contents",
+    "data/uploads": "Uploads that are still arriving",
+    "data/investigations": "One workspace per investigation: its input files, later its run",
     "data/reports": "Report versions as HTML (phase 4)",
     "data/admin": "Agent files, skills and scripts from LUMINA Admin (phase 6)",
     "backups": "Database backups, one before every schema change",
@@ -43,6 +44,8 @@ can switch between releases, or roll back, without moving anything.
 {layout}
 
 Do not put release folders inside this folder.
+Back up config/secret.key together with the database: without it, the tracker
+passwords and tokens stored in the database can't be read.
 """
 
 

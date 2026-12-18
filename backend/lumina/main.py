@@ -9,8 +9,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from lumina import __version__, admin_auth, db, migrate, releases
-from lumina.api import admin, public
+from lumina import __version__, admin_auth, db, jobs, migrate, releases
+from lumina.api import admin, intake, public
 from lumina.config import Settings, get_settings
 from lumina.errors import LuminaError
 from lumina.home import ensure_layout
@@ -18,7 +18,18 @@ from lumina.home import ensure_layout
 log = logging.getLogger("lumina")
 
 
-def _start_up(settings: Settings) -> releases.Heartbeat:
+class _Running:
+    """What the app starts and must stop again."""
+
+    def __init__(self, heartbeat: releases.Heartbeat, workers: jobs.Workers) -> None:
+        self.heartbeat, self.workers = heartbeat, workers
+
+    def stop(self) -> None:
+        self.workers.stop()
+        self.heartbeat.stop()
+
+
+def _start_up(settings: Settings) -> _Running:
     """Prepare the central folder and database, then announce this release."""
     ensure_layout(settings.home)
     sessions = db.get_sessionmaker()
@@ -56,8 +67,16 @@ def _start_up(settings: Settings) -> releases.Heartbeat:
             )
     heartbeat = releases.Heartbeat(sessions, settings.heartbeat_seconds)
     heartbeat.start()
+
+    # 4. Background jobs: queue again what was running when LUMINA last stopped.
+    with sessions() as session:
+        requeued = jobs.recover(session, live_workers={jobs.worker_name()})
+    if requeued:
+        log.warning("%s background jobs were interrupted and are queued again.", requeued)
+    workers = jobs.Workers(sessions, settings, settings.job_workers)
+    workers.start()
     log.warning("LUMINA %s started. Central folder: %s", __version__, settings.home.resolve())
-    return heartbeat
+    return _Running(heartbeat, workers)
 
 
 def _mount_web(app: FastAPI, web_dir: Path) -> None:
@@ -82,19 +101,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        heartbeat = _start_up(settings)
+        running = _start_up(settings)
         try:
             yield
         finally:
-            heartbeat.stop()
+            running.stop()
 
     app = FastAPI(title="LUMINA API", version=__version__, lifespan=lifespan)
+    app.state.settings = settings
 
     @app.exception_handler(LuminaError)
     async def lumina_error(_: Request, exc: LuminaError) -> JSONResponse:
         return JSONResponse({"detail": exc.message}, status_code=exc.status_code)
 
     app.include_router(public.router)
+    app.include_router(intake.router)
     app.include_router(admin.router)
 
     web_dir = settings.resolved_web_dir()

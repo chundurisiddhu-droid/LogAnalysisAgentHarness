@@ -7,8 +7,12 @@ Code only: every piece of data goes to the central folder (`LUMINA_HOME`) or the
 | Module | Holds |
 |--------|-------|
 | `lumina/main.py` | App factory, start-up (migrations, first admin password), web app serving |
-| `lumina/api/` | Routes: `public.py` (health, me, projects, models), `admin.py` (sign-in, projects, models, audit) |
-| `lumina/services/` | Business logic used by the routes (and later by MCP and workers) |
+| `lumina/api/` | Routes: `public.py` (health, me, projects, models), `admin.py` (sign-in, projects, models, audit, tracker connection, file rules), `intake.py` (tickets, downloads, uploads, file trees, investigations) |
+| `lumina/services/` | Business logic used by the routes (and later by MCP and workers): `tickets`, `uploads`, `investigations`, `stored_files`, `file_tree`, `trackers`, `projects`… |
+| `lumina/trackers/` | Tracker adapters: `jira.py`, `rtc.py`, `demo.py`, the shared interface in `base.py`, `registry.py` |
+| `lumina/files/` | `archives.py` (safe listing and unpacking, nested up to 5 levels), `detect.py` (archive and log detection), `rules.py` (file rules: which files are ticked) |
+| `lumina/jobs.py` | Background jobs in a PostgreSQL table (`FOR UPDATE SKIP LOCKED`): download, unpack, prepare an investigation. Worker threads start with the app |
+| `lumina/secret_box.py` | Encrypts tracker secrets with `config/secret.key` |
 | `lumina/identity.py` | Typed name (`X-Lumina-User`, URL-encoded) and admin tokens |
 | `lumina/models.py` | Tables. Migrations in `lumina/migrations/` (Alembic) |
 | `lumina/config.py`, `lumina/home.py` | Settings; the central folder (`LUMINA_HOME`) and its `config/lumina.env` |

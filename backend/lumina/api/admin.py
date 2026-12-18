@@ -10,9 +10,10 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
 
 from lumina import admin_auth, audit
-from lumina.config import get_settings
-from lumina.identity import Admin, Db, UserName
-from lumina.models import AdminRole, AuditEvent
+from lumina.errors import LuminaError
+from lumina.files.rules import FileRules
+from lumina.identity import Admin, AppSettings, Db, UserName
+from lumina.models import AdminRole, AuditEvent, Project, TrackerConnection
 from lumina.schemas import (
     AdminPasswordChange,
     AdminSessionOut,
@@ -20,6 +21,8 @@ from lumina.schemas import (
     AdminStatus,
     AuditEventOut,
     AuditPage,
+    FileRulesIn,
+    FileRulesOut,
     LlmModelCreate,
     LlmModelOut,
     LlmModelUpdate,
@@ -27,8 +30,11 @@ from lumina.schemas import (
     ProjectCreate,
     ProjectLock,
     ProjectUpdate,
+    TrackerConnectionIn,
+    TrackerConnectionOut,
+    TrackerTestOut,
 )
-from lumina.services import llm_models, projects
+from lumina.services import llm_models, projects, trackers
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 
@@ -74,7 +80,7 @@ def admin_status(db: Db) -> AdminStatus:
 
 
 @router.post("/sign-in", response_model=AdminSessionOut)
-def sign_in(body: AdminSignIn, user: UserName, db: Db) -> AdminSessionOut:
+def sign_in(body: AdminSignIn, user: UserName, db: Db, settings: AppSettings) -> AdminSessionOut:
     wait = sign_in_throttle.retry_after()
     if wait:
         raise HTTPException(
@@ -102,7 +108,7 @@ def sign_in(body: AdminSignIn, user: UserName, db: Db) -> AdminSessionOut:
         db.commit()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "That password is not right.")
     token, session = admin_auth.sign_in(
-        db, body.password, actor=user, hours=get_settings().admin_session_hours
+        db, body.password, actor=user, hours=settings.admin_session_hours
     )
     db.commit()
     return AdminSessionOut(
@@ -192,6 +198,113 @@ def delete_project(
     project = projects.delete_project(db, project_id, keep_reports, admin)
     db.commit()
     return ProjectAdminOut.model_validate(project)
+
+
+# --- Tracker connection and file rules -------------------------------------------------
+
+
+def _tracker_out(project: Project, conn: TrackerConnection | None) -> TrackerConnectionOut:
+    allowed = list(trackers.AUTH_TYPES[project.tracker_type])
+    if conn is None:
+        return TrackerConnectionOut(
+            configured=False,
+            tracker_type=project.tracker_type,
+            auth_types=allowed,
+            auth_type=allowed[0],
+            api_version="3" if project.tracker_type == "jira" else "",
+        )
+    snap = trackers.snapshot(conn) or {}
+    return TrackerConnectionOut(
+        configured=True,
+        tracker_type=project.tracker_type,
+        auth_types=allowed,
+        updated_by=conn.updated_by,
+        updated_at=conn.updated_at,
+        **snap,
+    )
+
+
+@router.get("/projects/{project_id}/tracker", response_model=TrackerConnectionOut)
+def get_tracker(project_id: uuid.UUID, _: Admin, db: Db) -> TrackerConnectionOut:
+    project = projects.get_project(db, project_id)
+    return _tracker_out(project, trackers.get_connection(db, project))
+
+
+@router.put("/projects/{project_id}/tracker", response_model=TrackerConnectionOut)
+def put_tracker(
+    project_id: uuid.UUID,
+    body: TrackerConnectionIn,
+    admin: Admin,
+    db: Db,
+    settings: AppSettings,
+) -> TrackerConnectionOut:
+    project = projects.get_project(db, project_id)
+    values = body.model_dump(exclude={"secret", "clear_secret"})
+    conn = trackers.save_connection(
+        db,
+        settings,
+        project,
+        values,
+        body.secret,
+        body.clear_secret,
+        actor=admin.actor,
+        role=admin.role,
+    )
+    db.commit()
+    db.refresh(conn)
+    return _tracker_out(project, conn)
+
+
+@router.post("/projects/{project_id}/tracker/test", response_model=TrackerTestOut)
+def test_tracker(
+    project_id: uuid.UUID, admin: Admin, db: Db, settings: AppSettings
+) -> TrackerTestOut:
+    project = projects.get_project(db, project_id)
+    try:
+        message = trackers.test_connection(db, settings, project)
+        ok = True
+    except LuminaError as exc:
+        message, ok = exc.message, False
+    audit.record(
+        db,
+        actor=admin.actor,
+        actor_role=admin.role,
+        action="tracker.test",
+        entity="project",
+        entity_id=str(project.id),
+        summary=f"Tracker test for {project.key}: {'ok' if ok else 'failed'}",
+        after={"ok": ok, "message": message},
+    )
+    db.commit()
+    return TrackerTestOut(ok=ok, message=message)
+
+
+def _rules_out(project: Project) -> FileRulesOut:
+    rules = projects.get_file_rules(project).to_json()
+    return FileRulesOut(
+        **rules,
+        is_default=project.file_rules is None,
+        defaults=FileRulesIn(**FileRules().to_json()),
+    )
+
+
+@router.get("/projects/{project_id}/file-rules", response_model=FileRulesOut)
+def get_file_rules(project_id: uuid.UUID, _: Admin, db: Db) -> FileRulesOut:
+    return _rules_out(projects.get_project(db, project_id))
+
+
+@router.put("/projects/{project_id}/file-rules", response_model=FileRulesOut)
+def put_file_rules(project_id: uuid.UUID, body: FileRulesIn, admin: Admin, db: Db) -> FileRulesOut:
+    project = projects.set_file_rules(db, project_id, body.model_dump(), admin)
+    db.commit()
+    return _rules_out(project)
+
+
+@router.delete("/projects/{project_id}/file-rules", response_model=FileRulesOut)
+def reset_file_rules(project_id: uuid.UUID, admin: Admin, db: Db) -> FileRulesOut:
+    project = projects.set_file_rules(db, project_id, None, admin)
+    db.commit()
+    return _rules_out(project)
 
 
 # --- Models and limits ----------------------------------------------------------------
