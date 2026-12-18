@@ -1,0 +1,140 @@
+"""The LUMINA API application. Also serves the built web app."""
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+
+from lumina import __version__, admin_auth, db, jobs, migrate, releases
+from lumina.api import admin, intake, investigations, public
+from lumina.config import Settings, get_settings
+from lumina.errors import LuminaError
+from lumina.harness import turns
+from lumina.home import ensure_layout
+
+log = logging.getLogger("lumina")
+
+
+class _Running:
+    """What the app starts and must stop again."""
+
+    def __init__(
+        self, heartbeat: releases.Heartbeat, workers: jobs.Workers, agents: turns.TurnWorkers
+    ) -> None:
+        self.heartbeat, self.workers, self.agents = heartbeat, workers, agents
+
+    def stop(self) -> None:
+        self.agents.stop()
+        self.workers.stop()
+        self.heartbeat.stop()
+
+
+def _start_up(settings: Settings) -> _Running:
+    """Prepare the central folder and database, then announce this release."""
+    ensure_layout(settings.home)
+    sessions = db.get_sessionmaker()
+
+    # 1. Never touch the data while another release is still running on it.
+    releases.guard(settings)
+
+    # 2. Bring the schema up to date (backup first), or refuse if a newer release changed it.
+    if settings.migrate_on_start:
+        saved = migrate.bring_up_to_date(
+            settings.database_url, settings.backups_dir, allow_newer=settings.allow_newer_schema
+        )
+        if saved:
+            log.warning("Database schema updated. Backup from before the change: %s", saved)
+    state = migrate.status(settings.database_url)
+    migrate.check_not_newer(state, allow_newer=settings.allow_newer_schema)
+    if state.current is None or (state.known and not state.up_to_date):
+        raise RuntimeError(
+            f"The database is at schema {state.current or '(empty)'}, this release needs "
+            f"{state.head}. Run `lumina migrate` (it makes a backup first)."
+        )
+
+    # 3. Record the release, set the first admin password, start the heartbeat.
+    with sessions() as session:
+        releases.record_start(session, state.current)
+        try:
+            if admin_auth.ensure_initial_password(session, settings.admin_password):
+                log.warning("LUMINA Admin password set from LUMINA_ADMIN_PASSWORD.")
+        except admin_auth.PasswordTooShort as exc:
+            session.rollback()
+            log.error("LUMINA_ADMIN_PASSWORD was not used: %s", exc)
+        if not admin_auth.password_is_set(session):
+            log.warning(
+                "No LUMINA Admin password is set. Run `lumina set-admin-password` on the server."
+            )
+    heartbeat = releases.Heartbeat(sessions, settings.heartbeat_seconds)
+    heartbeat.start()
+
+    # 4. Background jobs: queue again what was running when LUMINA last stopped.
+    with sessions() as session:
+        requeued = jobs.recover(session, live_workers={jobs.worker_name()})
+    if requeued:
+        log.warning("%s background jobs were interrupted and are queued again.", requeued)
+    workers = jobs.Workers(sessions, settings, settings.job_workers)
+    workers.start()
+
+    # 5. Agent turns: continue the ones a stop cut off, then start the agent workers.
+    with sessions() as session:
+        resumed = turns.recover(session, live_workers={jobs.worker_name()})
+    if resumed:
+        log.warning("%s agent turns were interrupted and continue.", resumed)
+    agents = turns.TurnWorkers(sessions, settings, settings.agent_workers)
+    agents.start()
+    log.warning("LUMINA %s started. Central folder: %s", __version__, settings.home.resolve())
+    return _Running(heartbeat, workers, agents)
+
+
+def _mount_web(app: FastAPI, web_dir: Path) -> None:
+    """Serve the single-page app: real files as they are, every other path gets index.html."""
+    index = web_dir / "index.html"
+    if (web_dir / "assets").is_dir():
+        app.mount("/assets", StaticFiles(directory=web_dir / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False, response_model=None)
+    def spa(path: str) -> Response:
+        if path.startswith("api/"):
+            return JSONResponse({"detail": "Not found."}, status_code=404)
+        candidate = (web_dir / path).resolve()
+        if path and candidate.is_file() and candidate.is_relative_to(web_dir.resolve()):
+            return FileResponse(candidate)
+        return FileResponse(index)
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    db.init(settings.database_url)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        running = _start_up(settings)
+        try:
+            yield
+        finally:
+            running.stop()
+
+    app = FastAPI(title="LUMINA API", version=__version__, lifespan=lifespan)
+    app.state.settings = settings
+
+    @app.exception_handler(LuminaError)
+    async def lumina_error(_: Request, exc: LuminaError) -> JSONResponse:
+        return JSONResponse({"detail": exc.message}, status_code=exc.status_code)
+
+    app.include_router(public.router)
+    app.include_router(intake.router)
+    app.include_router(investigations.router)
+    app.include_router(admin.router)
+
+    web_dir = settings.resolved_web_dir()
+    if web_dir:
+        _mount_web(app, web_dir)
+    return app
+
+
+app = create_app()

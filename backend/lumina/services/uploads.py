@@ -1,0 +1,120 @@
+"""Files users upload from their PC. Resumable: the browser sends chunks at an offset and,
+after a network error, asks where to continue (docs/06, NF-3)."""
+
+import uuid
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from lumina import jobs
+from lumina.config import Settings
+from lumina.errors import Conflict, Invalid, NotFound
+from lumina.models import Project, Upload
+from lumina.services import stored_files
+
+CHUNK_SIZE = 8 * 1024 * 1024  # what the browser sends per request
+
+
+def part_path(settings: Settings, upload_id: uuid.UUID) -> Path:
+    return settings.data_dir / "uploads" / f"{upload_id}.part"
+
+
+def clean_filename(name: str) -> str:
+    base = name.replace("\\", "/").rsplit("/", 1)[-1].strip()
+    base = "".join(c for c in base if ord(c) >= 32 and c not in '<>:"|?*')
+    if not base or base in (".", ".."):
+        raise Invalid("The file needs a name.")
+    return base[:200]
+
+
+def get_upload(db: Session, upload_id: Any) -> Upload:
+    upload = db.get(Upload, upload_id)
+    if upload is None or upload.status == "removed":
+        raise NotFound("Upload not found.")
+    return upload
+
+
+def create(
+    db: Session, settings: Settings, project: Project, filename: str, size: int, user: str
+) -> Upload:
+    if size < 0:
+        raise Invalid("The file size can't be negative.")
+    if size > settings.max_upload_bytes:
+        gb = settings.max_upload_bytes / 1024**3
+        raise Invalid(f"Files up to {gb:.0f} GB can be uploaded.")
+    upload = Upload(
+        project_id=project.id, filename=clean_filename(filename), size=size, uploaded_by=user
+    )
+    db.add(upload)
+    db.flush()
+    path = part_path(settings, upload.id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.touch()
+    return upload
+
+
+async def write_chunk(
+    db: Session, settings: Settings, upload: Upload, offset: int, body: AsyncIterator[bytes]
+) -> Upload:
+    if upload.status != "receiving":
+        raise Conflict("This upload is already complete.")
+    if offset != upload.received:
+        raise Conflict(f"Continue at byte {upload.received}, not {offset}.")
+    path = part_path(settings, upload.id)
+    written = 0
+    with open(path, "r+b") as f:
+        f.seek(offset)
+        f.truncate()
+        async for chunk in body:
+            written += len(chunk)
+            if offset + written > upload.size:
+                f.truncate(offset)
+                raise Invalid("More bytes arrived than the file size given at the start.")
+            f.write(chunk)
+    upload.received = offset + written
+    return upload
+
+
+def complete(db: Session, upload: Upload) -> Upload:
+    if upload.status != "receiving":
+        return upload
+    if upload.received != upload.size:
+        raise Conflict(f"Only {upload.received} of {upload.size} bytes have arrived.")
+    upload.status = "processing"
+    jobs.enqueue(db, "finish_upload", {"upload_id": str(upload.id)})
+    return upload
+
+
+def remove(db: Session, settings: Settings, upload: Upload) -> None:
+    """Take an upload out of the picker. Stored bytes stay if an investigation uses them."""
+    if upload.status == "receiving":
+        part_path(settings, upload.id).unlink(missing_ok=True)
+    upload.status = "removed"
+
+
+def _finish_failed(ctx: jobs.JobContext, payload: dict[str, Any], error: str) -> None:
+    with ctx.sessions() as db:
+        upload = db.get(Upload, payload["upload_id"])
+        if upload is not None:
+            upload.status = "failed"
+            db.commit()
+
+
+@jobs.handler("finish_upload", on_failure=_finish_failed)
+def run_finish_upload(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
+    settings = ctx.settings
+    with ctx.sessions() as db:
+        upload = db.get(Upload, payload["upload_id"])
+        if upload is None or upload.status != "processing":
+            return
+        path = part_path(settings, upload.id)
+        sha = stored_files.sha256_of(path)
+        stored = stored_files.store(db, settings, path, sha, upload.filename)
+        upload.sha256 = stored.sha256
+        upload.status = "ready"
+        upload.completed_at = datetime.now(UTC)
+        db.commit()
+    jobs.wake()

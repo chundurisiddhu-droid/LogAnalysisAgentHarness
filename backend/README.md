@@ -1,0 +1,28 @@
+# LUMINA backend
+
+FastAPI app `lumina`: the REST API under `/api/v1`, LUMINA Admin under `/api/v1/admin`,
+and the built web app (shipped inside the release's wheel). See the repository README to run it.
+Code only: every piece of data goes to the central folder (`LUMINA_HOME`) or the database.
+
+| Module | Holds |
+|--------|-------|
+| `lumina/main.py` | App factory, start-up (migrations, first admin password), web app serving |
+| `lumina/api/` | Routes: `public.py` (health, me, projects, models), `admin.py` (sign-in, projects, models, audit, tracker connection, file rules), `intake.py` (tickets, downloads, uploads, file trees, investigations), `investigations.py` (messages, answers, cancel, retry, trace events and live stream, usage, workspace, notes) |
+| `lumina/services/` | Business logic used by the routes (and later by MCP and workers): `tickets`, `uploads`, `investigations`, `stored_files`, `file_tree`, `trackers`, `projects`… |
+| `lumina/trackers/` | Tracker adapters: `jira.py`, `rtc.py`, `demo.py`, the shared interface in `base.py`, `registry.py` |
+| `lumina/files/` | `archives.py` (safe listing and unpacking, nested up to 5 levels), `detect.py` (archive and log detection), `rules.py` (file rules: which files are ticked) |
+| `lumina/harness/` | The agent (phase 3): `turns.py` (turn queue, agent threads, cancel, recovery), `runner.py` (one turn with Deep Agents, pause and resume), `middleware.py` (trace, cost, big results, cancel), `tools.py` and `logindex.py` (log index and log tools, `ask_user`), `llm.py` (LLM proxy client and cost capture), `demo_model.py`, `prompt.py`, `output.py`, `trace.py`, `config.py` (proxy and size settings) |
+| `lumina/jobs.py` | Background jobs in a PostgreSQL table (`FOR UPDATE SKIP LOCKED`): download, unpack, prepare an investigation. Worker threads start with the app |
+| `lumina/secret_box.py` | Encrypts tracker secrets with `config/secret.key` |
+| `lumina/identity.py` | Typed name (`X-Lumina-User`, URL-encoded) and admin tokens |
+| `lumina/models.py` | Tables. Migrations in `lumina/migrations/` (Alembic) |
+| `lumina/config.py`, `lumina/home.py` | Settings; the central folder (`LUMINA_HOME`) and its `config/lumina.env` |
+| `lumina/migrate.py` | Schema status, guard against newer schemas, `pg_dump` backup, locked upgrade |
+| `lumina/releases.py` | Release history, heartbeats, one release at a time |
+| `lumina/cli.py` | `lumina init-home`, `status`, `migrate`, `backup`, `set-admin-password`, `serve` |
+
+New migration after changing `models.py`:
+
+```bash
+LUMINA_DATABASE_URL=... alembic revision --autogenerate -m "what changed"
+```

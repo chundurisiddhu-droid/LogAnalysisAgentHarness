@@ -67,6 +67,11 @@ Run statuses: `queued → preparing → running → validating → rendering →
 
 ## Technology (proposal)
 
+> **Superseded (18 Dec 2026)** by the build stack in the
+> [implementation plan](14-roadmap.md#build-stack): no SSO (typed name, admin
+> password), no Redis (a Postgres job table), no MinIO (files on disk), Podman
+> instead of Kubernetes. The table below is kept for the history of the decision.
+
 | Concern | Proposal | Alternatives |
 |---------|----------|--------------|
 | Backend | Python 3.12, **FastAPI** | Django |

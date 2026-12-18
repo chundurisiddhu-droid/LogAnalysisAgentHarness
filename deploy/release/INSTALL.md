@@ -1,0 +1,135 @@
+# Installing and upgrading LUMINA (RHEL)
+
+Each release is **code only**, unpacked into its own folder. All data lives in one
+**central folder** that every release uses, so switching releases, or rolling back,
+never moves data.
+
+```
+/opt/lumina/
+  releases/
+    lumina-0.1.0/        one folder per release (code + its own venv)
+    lumina-0.2.0/
+  current -> releases/lumina-0.2.0     the release that runs (a symlink)
+
+/srv/lumina/             the central folder (LUMINA_HOME)
+  config/lumina.env      database address and settings, kept across releases
+  config/secret.key      encrypts tracker passwords and tokens (made on first use)
+  data/                  graphs, ticket downloads, workspaces, reports, admin files
+  backups/               a database backup before every schema change
+  logs/
+  postgres/              PostgreSQL's data folder (optional, see step 2)
+```
+
+The paths are examples. Use the same ones in `lumina.service` if you change them.
+Release folders can be named `v1`, `v2`… instead: rename the folder **before**
+running `install.sh`.
+
+## Rules that keep the data safe
+
+- **One release at a time.** A release refuses to start while another release is
+  still running on the same data. Stop the old one first.
+- **Backup before a schema change.** `lumina migrate` (and a start with
+  `LUMINA_MIGRATE_ON_START=true`) backs up the database into `/srv/lumina/backups/`
+  before it changes anything.
+- **An older release won't run on a newer schema.** After a rollback, restore the
+  backup taken before the newer release's upgrade (below). Releases whose changes
+  were only additions say so in their notes; then the older release may run with
+  `LUMINA_ALLOW_NEWER_SCHEMA=true`.
+
+## First install
+
+1. **Prerequisites** (on RHEL 9 run `sudo dnf module enable -y postgresql:16` first):
+
+   ```bash
+   sudo dnf install -y python3.12 postgresql-server postgresql unzip
+   sudo useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
+   sudo mkdir -p /srv/lumina && sudo chown lumina:lumina /srv/lumina
+   ```
+2. **PostgreSQL with its data in the central folder** (or use a company PostgreSQL
+   and skip this step):
+
+   ```bash
+   sudo mkdir -p /srv/lumina/postgres && sudo chown postgres:postgres /srv/lumina/postgres
+   sudo chmod 700 /srv/lumina/postgres
+   sudo semanage fcontext -a -t postgresql_db_t "/srv/lumina/postgres(/.*)?"
+   sudo restorecon -R /srv/lumina/postgres
+   sudo systemctl edit postgresql      # add:  [Service]
+                                       #       Environment=PGDATA=/srv/lumina/postgres
+   sudo postgresql-setup --initdb
+   sudo systemctl enable --now postgresql
+   sudo -u postgres createuser --pwprompt lumina
+   sudo -u postgres createdb --owner lumina lumina
+   ```
+
+3. **Unpack and install the release:**
+
+   ```bash
+   sudo mkdir -p /opt/lumina/releases
+   sudo unzip lumina-0.1.0-linux-x86_64.zip -d /opt/lumina/releases/
+   sudo /opt/lumina/releases/lumina-0.1.0/install.sh
+   sudo ln -sfn /opt/lumina/releases/lumina-0.1.0 /opt/lumina/current
+   ```
+
+4. **Create the central folder** and fill in its config file:
+
+   ```bash
+   sudo -u lumina /opt/lumina/current/venv/bin/lumina init-home --home /srv/lumina \
+     --database-url 'postgresql+psycopg://lumina:PASSWORD@localhost:5432/lumina'
+   sudo -u lumina vi /srv/lumina/config/lumina.env   # set LUMINA_ADMIN_PASSWORD for the first start
+   ```
+
+5. **Start it:**
+
+   ```bash
+   sudo cp /opt/lumina/current/lumina.service /etc/systemd/system/
+   sudo systemctl daemon-reload && sudo systemctl enable --now lumina
+   sudo -u lumina LUMINA_HOME=/srv/lumina /opt/lumina/current/venv/bin/lumina status
+   ```
+
+   LUMINA answers on port 8000. Remove `LUMINA_ADMIN_PASSWORD` from the config file
+   once you have signed in to LUMINA Admin.
+
+6. **Connect the LLM proxy** in LUMINA Admin, Models and limits: address, key, API
+   style and where the cost is in each response, then **Test** with a model. The key
+   is stored encrypted with `config/secret.key`. Until then, a model with the
+   provider **Demo** shows the agent's steps without an LLM. The agent's workspace
+   for each investigation is `data/investigations/<id>/` in the central folder.
+
+## Upgrade (for example 0.1.0 to 0.2.0)
+
+```bash
+sudo unzip lumina-0.2.0-linux-x86_64.zip -d /opt/lumina/releases/
+sudo /opt/lumina/releases/lumina-0.2.0/install.sh
+sudo systemctl stop lumina
+sudo -u lumina LUMINA_HOME=/srv/lumina /opt/lumina/releases/lumina-0.2.0/venv/bin/lumina migrate
+sudo ln -sfn /opt/lumina/releases/lumina-0.2.0 /opt/lumina/current
+sudo systemctl start lumina
+```
+
+`lumina migrate` prints the backup it made. Keep the old release folder until you
+are happy with the new one.
+
+## Roll back (for example 0.2.0 to 0.1.0)
+
+```bash
+sudo systemctl stop lumina
+sudo ln -sfn /opt/lumina/releases/lumina-0.1.0 /opt/lumina/current
+sudo systemctl start lumina
+```
+
+If 0.1.0 refuses to start because 0.2.0 changed the database, restore the backup
+taken before that upgrade (changes made while 0.2.0 ran are lost):
+
+```bash
+sudo -u postgres dropdb lumina && sudo -u postgres createdb --owner lumina lumina
+gunzip -c /srv/lumina/backups/lumina-db-<time>-before-0.2.0.sql.gz | sudo -u lumina psql -q lumina
+sudo systemctl start lumina
+```
+
+## Backups
+
+`lumina backup` saves the database into `/srv/lumina/backups/`. Back up the whole
+central folder (`/srv/lumina`, without `postgres/`) and those database dumps every
+night. **Keep `config/secret.key` with the database backup:** without it the
+tracker passwords and tokens stored in the database can't be read, and the LUMINA
+Admin has to enter them again. Windows install steps come later (plan phase 9).

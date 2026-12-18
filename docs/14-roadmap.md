@@ -1,19 +1,152 @@
-# 14 – Roadmap (proposal)
+# 14 – Implementation plan (phases)
 
-Durations are rough and depend on team size (Q D-5).
+> **18 Dec 2026.** Replaces the first roadmap proposal. It follows the answers
+> in [15-open-questions.md](15-open-questions.md): no login (a typed name), a
+> password for LUMINA Admin, one developer, no target date. **Deployment (Siddhu,
+> 18 Dec):** no pipeline; each release is a zip copied to the server by hand,
+> unpacked into its own folder and run by systemd (RHEL now, Windows later), and
+> all data lives in one central folder that every release uses. See
+> [Releases and the central folder](#releases-and-the-central-folder).
+> The harness steps H1–H10 come from [09](09-analysis-engine.md#build-order-fits-roadmap-phase-3).
 
-| Phase | Scope | Exit criteria |
-|-------|-------|---------------|
-| **0. Decisions & spikes** | Answer [open questions](15-open-questions.md). Spikes S1–S6 (Jira, RTC, Graphify index, correlation, agent on real bugs, report). | Docs agreed. Spikes green. |
-| **1. Foundation** | Repo, CI, SSO login, DB, object storage, project model, minimal Admin (create project, tracker connection). | Admin can create "Suzuki" and test the Jira connection. |
-| **2. Ticket intake** | Fetch ticket, attachment list + selection, comments toggle, local upload, duplicate check popup. | User completes the intake flow end to end (no agent yet). |
-| **3. Analysis MVP** | Workers + queue, workspace prep, extraction, log index, Deep Agent with core log tools + project AGENTS.md, live progress. | Correct root cause on golden set (≥ 3 bugs) for the pilot project. |
-| **4. Reports & sharing** | AnalysisResult, HTML template, share links, download HTML/JSON, report viewer. | Shared link opens for another user. Report matches the sample. |
-| **5. Graphify** | Zip upload, validation, indexing, versions, activate/rollback, diff summary, agent graph tools, "Code involved" section. | Agent cites code nodes. Lookups < 200 ms on the real graph. |
-| **6. MCP** | MCP server with the tool set in [11](11-mcp-server.md), auth. | Full flow from Claude via MCP. |
-| **7. Collaboration** | Comments, verdicts, follow-ups, continue-runs, search, post to ticket. | Pilot users build on each other's analyses. |
-| **8. Admin complete & RTC** | Skills, tool catalogue, config versions, test runs, evaluation screen, audit; RTC adapter. | Second project (RTC-based) onboarded by its own admin. |
-| **9. Hardening & rollout** | Security review, redaction, retention, PDF, monitoring, load tests, docs. | Go-live for all projects. |
+## How we build
 
-Order can change: if code correlation is the main selling point, Graphify (5)
-moves before Reports (4) (Q G-1).
+- **Each phase ends with something Siddhu can use and check** in the real app,
+  not only in tests. A phase is one or more pull requests into `main`.
+- **Every phase ships working code:** API, UI, tests, migrations and the
+  release packaging move together. Nothing is "UI later".
+- **Fake first, real when the details arrive.** Where we still wait for a
+  detail (tracker URLs, the LLM proxy sample, the server), the phase builds
+  against a fake (a fake tracker, a scripted model) behind the same interface,
+  and the real one is a small swap.
+- **Company material stays out of the repo** (the team's toolkit, the combined
+  template, real graphs, real logs). Tests use made-up data.
+
+## Build stack
+
+Small enough for one developer to run, back up and fix
+([F-27](15-open-questions.md), proposal there accepted unless Siddhu says otherwise).
+
+| Concern | Choice | Why |
+|---------|--------|-----|
+| Backend | Python 3.12, **FastAPI**, SQLAlchemy 2, Alembic | One language with the agent (Deep Agents is Python) |
+| Database | **PostgreSQL 16** | Projects, investigations, events, audit, LangGraph checkpoints |
+| Files | **Files on disk** under one data folder (`LUMINA_DATA_DIR`) | Attachments, workspaces, graph indexes, reports. No MinIO |
+| Job queue | **A Postgres table** (`SELECT … FOR UPDATE SKIP LOCKED`) | No Redis. 6 turns at a time is small |
+| Agent | **deepagents 0.7.53** (pinned), LangGraph | See [09](09-analysis-engine.md) |
+| Log index | SQLite + FTS5, one file per investigation | Fast search without loading logs whole |
+| Graph index | SQLite, one file per graph version | Built once at upload, shared by all investigations |
+| Frontend | **React + TypeScript**, Vite, React Router | Siddhu's choice. Desktop only |
+| Live updates | Server-Sent Events | Trace, notes, plan, cost |
+| Script sandbox | A short-lived **Podman** container per script run, no network (Linux) | AD-3, H5. Windows needs its own answer later |
+| MCP | Official MCP Python SDK, Streamable HTTP | Phase 8 |
+| Deployment | **Release zip + systemd**: code only, installed offline into its own folder (Python venv from bundled wheels); data in the central folder `LUMINA_HOME` | Siddhu's way of running servers (18 Dec). Windows service in phase 9 |
+
+## Releases and the central folder
+
+Siddhu's process (18 Dec): no CI/CD to the server. A new version (v1, v2, v3…) is
+a zip, copied to the server, unpacked and run with systemd. **Code and data are
+kept apart:**
+
+```
+/opt/lumina/releases/lumina-0.1.0/   release = code only (+ its own venv)
+/opt/lumina/releases/lumina-0.2.0/
+/opt/lumina/current -> releases/lumina-0.2.0       what systemd runs
+/srv/lumina/                         central folder (LUMINA_HOME), shared by all releases
+  config/lumina.env   data/   backups/   logs/   postgres/ (PostgreSQL's data, optional)
+```
+
+Upgrade = unpack, `install.sh`, stop, `lumina migrate`, point `current` at the new
+folder, start. Rollback = point `current` back (and restore the backup if the
+schema changed). Steps: [deploy/release/INSTALL.md](../deploy/release/INSTALL.md).
+CI builds the zip on every push (download it from the run's artifacts).
+
+**What this means and how LUMINA handles it:**
+
+| Topic | Risk | What LUMINA does |
+|-------|------|------------------|
+| Schema changes between releases | v2 changes the database; going back to v1 then finds tables it doesn't know | Every schema change is a numbered migration. **Before migrating, LUMINA backs up the database** into `backups/`. A release **refuses to start on a schema a newer release made**, and says which backup to restore. Migrations are written to only add (new tables, new nullable columns) where possible; such a release can let the older one run with `LUMINA_ALLOW_NEWER_SCHEMA=true` |
+| Two releases at once | v1 and v2 writing the same database and folders, or migrating under a running release | Every process writes a heartbeat. A release **refuses to start, and `lumina migrate` refuses to run, while a different release is alive**. A crashed one stops counting after 90 s. Processes of the same release (API, later workers) run side by side. Migrations hold a database lock |
+| Database: PostgreSQL vs. a file | Siddhu wants "all databases" in the central folder | **PostgreSQL (recommended)**: installed once, its data folder inside the central folder, shared by all releases; handles 6 parallel investigations and live updates; backups with `pg_dump`. **SQLite**: just a file in the central folder, nothing to install, easy on Windows, but one writer at a time, which is weak for 6 parallel investigations streaming events |
+| Releases on disk | Each release has its own venv (~100 MB) | Keep the last two or three, delete older ones by hand |
+| Files in the central folder | A newer release may change how it stores files | Same rule as the schema: only add, never rewrite in place without a backup |
+| Windows later | Paths, services, sandbox | Paths come from `LUMINA_HOME` only; no Linux-only calls in the app. Windows service, PostgreSQL install and the script sandbox are planned in phase 9 |
+
+## Phases
+
+**Status (18 Dec 2026):** Phases 1, 2 and 3 are built and tested (pull request #2,
+not merged yet). The agent has run only with a scripted test model and the demo
+model; the real model waits for a sample proxy request and response (F-26).
+Next is phase 4.
+
+| # | Phase | Main contents | Siddhu can check | Waiting on |
+|---|-------|---------------|------------------|------------|
+| **1** | **Foundation** | Repo layout, CI, database and migrations. Release zip, install script and systemd unit; central folder; one release at a time; backup before every schema change. Typed name instead of login. LUMINA Admin password. Projects: create, edit, lock, delete (keep or delete reports). Models and limits list; default model and default agent per project. Audit log of admin changes. UI shell in the prototype look, and the Admin pages for all of this. | Install the zip on RHEL by [INSTALL.md](../deploy/release/INSTALL.md). Create "Suzuki" in Admin with a default model and agent. Type a name and see Suzuki in the sidebar. Lock it and see the sidebar say so. Every change is in the audit log. | — |
+| **2** | **Ticket intake** | Tracker adapter interface, Jira and RTC adapters (all details configurable), fake tracker. Tracker connection per project in Admin, with a test button. Fetch details pop-up: summary, description, comments (off by default, pick all or some), attachments. Download and cache per ticket. Unpack archives up to 5 levels, pick files inside them. Local uploads (resumable). Limits 2 GB per file and 5 GB per investigation, counted after unpacking. "Investigated before" banner. New investigation page with the Agent (RCA / RCA + FTA) and model pickers. | Do the whole intake on the fake tracker, then on real Jira once it is configured. The investigation is saved as *queued* with its files ready. No agent yet. | Jira and RTC details: URLs, auth type, service account (S1, S2). Logcat file listing for default include rules (F-16) |
+| **3** | **Agent harness core** (H1, H2, H4) | Turn queue and worker (6 at a time, one turn per investigation). Workspace per investigation. LLM proxy client. Tokens and cost after every model call. Event store and SSE. Notes and plan tools. Log index and log tools. Large outputs to a file with a preview (5,000-token cutoff, 3,000-token preview). `ask_user` with pause and resume, UI only. Investigation page: chat, tool activity by phase, question card, composer, Notes / Plan / Files / Cost panel. Cancel (starter or project admin). Tests with a scripted fake model. | On a real logcat zip, the agent finds the failure window without loading the logs whole. Trace, notes and cost update live. A question pauses the turn, frees the worker and resumes after the answer. | A sample proxy request and response (F-26) for the real model; the fake model covers everything before that |
+| **4** | **Reports and dashboard** (H8) | RCA report template, `report_fill_section`, `submit_report` and its checks (citations exist, evidence labels, no confidence). Report versions v1, v2… Self-contained HTML report in LUMINA's style, report page, download, link without expiry, audit of report views. Engineer changes a label and sends it to the agent. Dashboard (filters, search, per-project stats), Investigations list, Active runs. | One investigation with report v1 and v2. The link opens for another person. The dashboard finds the investigation by ticket ID. | Siddhu's sample report (R-1), to make LUMINA's better |
+| **5** | **Graphify** (H7) | Graph upload (zip up to 5 GB, only `graph.json` is kept), code date and software version, `built_at_commit`. Verification script (counts, log lines, structure, diff against the live graph); untested Graphify builds blocked; "make live if all checks pass". Versions: activate, roll back, delete. SQLite index per version, `graph.md`, graph tools, `graph_locate` from a log line to its log statement. Graph Manager role per project. "Code involved" section with copied nodes. | The agent cites the log-statement node for a log line. Rolling back a graph shows in new investigations, and old reports keep their nodes. | Siddhu runs the check on a real graph (graphs stay private). F-34 for other languages |
+| **6** | **Agent setup in Admin** (H3, H5, H6) | Global and project `AGENTS.md`, skills, sub-agents and docs. Config versions, rollback and test runs. Project Admin role. Python scripts: Project Admin uploads, LUMINA Admin approves, `run_python` and project scripts in the Podman sandbox. Context compaction: limits per model, grace calls, `compact_context`, tool-call ledger, hard compaction. | A project sub-agent and an approved script are used in a run. A long replayed investigation compacts without repeating tool calls. | Sandbox limits and libraries (H-2, H-3); Podman on the server (SV-2, SV-7) |
+| **7** | **RCA + FTA** (H9) | Fault-tree tools, LUMINA's own sub-agents (`scope`, `code-deep-dive`, `reviewer`) and `merge_results`, skills (`evidence-rules`, `fta-method`, `log-reading`). Two-phase method. Combined template, fault-tree JSON in the team's structure, tree viewer, engineer review back to the agent. Add FTA to an RCA investigation. | An RCA + FTA report whose tree cites real log lines, at least as good as the team's toolkit on the same bug. | Source snapshot per graph version for code deep dive (H-7) |
+| **8** | **MCP server** | MCP tools over the same services, one key per user (created and revoked by the LUMINA Admin), no `ask_user` on MCP turns, no admin tools. | The whole flow from Claude through MCP. | — |
+| **9** | **Golden set, hardening, go-live** (H10) | Golden set of 3–5 solved bugs per agent type; test runs before a config or model change goes live. Admin overview analytics and cost per project. Windows install (service, PostgreSQL, sandbox), TLS, health page, nightly backup of the central folder and a restore test, load check with 6 investigations at once. All 8 projects onboarded. | Go-live. | Server answers SV-1..SV-9 |
+
+**Later (v2):** post to ticket, restricted tickets, linked tickets, images, PDF
+and video as inputs, past investigations as knowledge, notifications.
+
+**Order can change.** If code correlation matters more than the report early
+on, Graphify (5) can move before Reports (4). MCP (8) is a thin layer and can
+come as soon as Phase 4 is done.
+
+## Phase 1 in detail
+
+| Step | Scope |
+|------|-------|
+| 1.1 | Monorepo: `backend/` (FastAPI app `lumina`), `frontend/` (React + Vite), `deploy/release/` (zip builder, install script, systemd unit, INSTALL.md). CI runs backend tests on PostgreSQL 16, lint, the frontend type check and build, and builds and test-installs the release zip |
+| 1.2 | Central folder `LUMINA_HOME` with `config/lumina.env` (database address, first admin password), `data/`, `backups/`, `logs/`; `lumina init-home` creates it. Environment variables win over the file |
+| 1.2b | Releases: schema guard (no start on a newer schema), backup with `pg_dump` before every migration, migration lock, heartbeats (one release at a time), release history and switches in the audit log. Commands: `lumina status`, `migrate`, `backup` |
+| 1.3 | **No login:** the browser asks for a name once and sends it with every request (`X-Lumina-User`). Changes without a name are refused |
+| 1.4 | **LUMINA Admin password:** hashed with scrypt in the database, set on first start or with `lumina set-admin-password`. Signing in gives a token that lasts 12 hours; signing out ends it |
+| 1.5 | **Projects:** key (`SUZ`), name, description, tracker type (Jira / RTC), default agent (RCA / RCA + FTA, default RCA), default model. Lock and unlock (locked: no new investigations, reports stay readable). Delete asks whether to keep the reports |
+| 1.6 | **Models and limits:** display name, proxy deployment name, context window, soft and hard compaction limits (default 250k / 275k, must fit the window), enabled. A disabled model can't be a project default |
+| 1.7 | **Audit log:** who, what, when, before and after, for every admin change. Admin page with filters |
+| 1.8 | **UI:** name entry, app shell (sidebar, header, empty dashboard, projects with status), Admin password page, Admin Projects, Models and limits, Audit log |
+
+Project Admin and Graph Manager sign-in comes with the phases that need them
+(5 and 6). How they sign in (their own password per project, F-33 proposal)
+is confirmed then.
+
+## Phase 2 in detail
+
+| Step | Scope |
+|------|-------|
+| 2.1 | **Tracker adapters** behind one interface (`fetch`, `download`, `test`): **Jira** (Cloud REST API v3 with e-mail + API token, or Data Center v2 with a bearer token), **RTC / EWM** (OSLC JSON; form login, basic or bearer; property names configurable because EWM setups differ) and a **demo tracker** (made-up tickets with generated logs and archives, so the whole flow can be tried before real details arrive). Ticket IDs and links are both accepted |
+| 2.2 | **Tracker connection per project** in Admin (Projects, Tracker and files): live or demo, address, login type, user, secret, API version, ticket prefixes, TLS (company CA bundle), timeout, and a **Test connection** button. The secret is write-only: encrypted with a key in the central folder (`config/secret.key`), never sent back, never in the audit log |
+| 2.3 | **Fetch details** pop-up, step 1: summary, description, status, comments (none ticked by default; tick all, none or some), attachments with a tag that says why they are suggested. "Investigated before" banner with the last result and anything still running. Ticket details are cached for 5 minutes; Refresh fetches again |
+| 2.4 | **Download and unpack** in the background (job table in PostgreSQL, 3 worker threads, interrupted jobs resume after a restart). Files are stored once by SHA-256 in `data/files/`, so the same attachment in two tickets or a re-upload costs nothing. Archives: zip, tar, tar.gz/bz2/xz, gz, 7z, nested up to 5 levels; RAR is reported as not supported yet. Safe unpacking: no paths outside the folder, no links, size and file-count limits |
+| 2.5 | **File rules per project** (step 2 of the pop-up ticks files for you): include and exclude patterns (name, folder or path), extra log-line patterns, and "looks like a log" from the first lines (logcat, syslog, kernel, DLT, CAN and more). Exclude wins. Images, video and PDFs are shown but locked ("later"). The defaults are a first guess until F-16 is answered; the Admin can change or reset them |
+| 2.6 | **Files to use**, step 2: a tree of every attachment and archive with tri-state ticks and the reason for each tick, size after unpacking and the limit (2 GB per file, 5 GB per investigation) |
+| 2.7 | **Local uploads**: drag and drop, sent in 8 MB pieces and resumed after a dropped connection; archives are unpacked and picked the same way. An investigation can use only local files, but always inside a project |
+| 2.8 | **Start an investigation**: description, additional request, agent (RCA / RCA + FTA, project default), model (project default). The picked files are copied into the investigation's workspace (`data/investigations/<id>/inputs/`, with `manifest.json` and `ticket.md`) and the investigation waits as **queued** until the agent arrives in phase 3 |
+| 2.9 | **Lists**: dashboard and project page show investigations, Investigations and Active runs pages, the sidebar shows recent ones and counts per project |
+
+Not in phase 2: the real Jira and RTC are untested until their details arrive
+(S1, S2, F-13); RTC especially needs a check against the company's EWM.
+
+## Phase 3 in detail
+
+| Step | Scope |
+|------|-------|
+| 3.1 | **Turns.** Every run of the agent is a turn: the start, each chat message, a retry. Turns wait in a PostgreSQL table; 6 agent threads take them (`LUMINA_AGENT_WORKERS`), one turn per investigation at a time. A turn waiting for an answer holds no thread. After a restart, turns that were running are queued again (at most 3 tries) and continue from the agent's last saved step |
+| 3.2 | **Agent.** Deep Agents 0.7.53 on LangGraph. Its conversation is saved after every step in the investigation's own SQLite file (`.lumina/checkpoints.sqlite`), so a turn can pause, resume and survive a restart. Its general-purpose sub-agent and shell are off until phase 6. Plan (`write_todos`), file tools on the workspace: it reads everything and writes only under `/notes/` |
+| 3.3 | **Log index and tools.** On the first turn the inputs are indexed into SQLite (`.lumina/logs.sqlite`): logcat (with and without year), ISO, syslog, kernel, candump and more; one time line across files, boot sessions, uptime clocks. Tools: `log_inventory`, `log_search` (regex, files, time window, level), `log_slice` (all files merged by time), `error_groups`, `stacktraces`, `log_lines`. Every answer cites `file:line` |
+| 3.4 | **Big results.** The full result of every tool call is saved in `/history/tool-results/<n>.txt`. Results over 5,000 tokens reach the agent as a summary plus a 3,000-token preview; it reads the rest when it needs to. Both numbers are in Admin, Models and limits |
+| 3.5 | **Questions.** `ask_user` (one to four questions, options and/or own words, an assumption for each) pauses the turn and shows a question card. Anyone can answer or skip; the agent continues with the answer. Not offered on MCP turns |
+| 3.6 | **LLM proxy** in Admin: Azure OpenAI or OpenAI style, address, write-only key (encrypted), API version, company CA bundle, timeout, where the cost is in each response (a field or a header), and a Test button. Models have a provider: the proxy, or **Demo** (scripted steps with the real tools, no LLM) to try LUMINA before the proxy is set up |
+| 3.7 | **Trace and cost.** Every model call and tool call is stored and streamed to the page (server-sent events). Tokens (in, cached, out, reasoning) and cost are added up after every model call, per turn, model and agent |
+| 3.8 | **Investigation page.** The conversation (ticket, messages, replies), each turn's activity (tool calls with arguments, size, time and a preview; open the full result), the question card, and a composer with a model switch. Panels: Plan, Notes, Files (the workspace), Cost. Cancel (the starter or an admin) and Try again |
+
+Not in phase 3: compaction, sub-agents, skills and the Python sandbox come in
+phase 6; reports in phase 4; graph tools in phase 5. The real model is untested
+until the proxy sample arrives (F-26).
+

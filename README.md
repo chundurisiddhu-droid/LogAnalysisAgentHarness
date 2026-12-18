@@ -13,8 +13,43 @@ their own.
 - **LUMINA MCP**: the same capabilities as tools for AI assistants (Claude, IDE agents).
 - **LUMINA Admin**: per-project setup (agent files, skills, tools, tracker connection, Graphify graphs).
 
-> **Status:** Planning. Documentation only, no code yet.
-> Start with the [plan](docs/00-plan.md), then answer the [open questions](docs/15-open-questions.md).
+> **Status:** Building. Phases 1 (foundation), 2 (ticket intake) and 3 (the agent
+> harness) are built; phase 4 (reports and dashboard) is next. Without real Jira or
+> RTC details, set a project's tracker to **Demo** in LUMINA Admin to try the intake.
+> Without the LLM proxy, add a model with the provider **Demo** to see the agent's
+> steps, questions, notes and cost (no LLM behind it). The phases are in the
+> [implementation plan](docs/14-roadmap.md). Start with the [plan](docs/00-plan.md)
+> and the [open questions](docs/15-open-questions.md).
+
+## Run it
+
+| Part | Folder | Stack |
+|------|--------|-------|
+| API, workers, migrations | [`backend/`](backend/) | Python 3.12, FastAPI, SQLAlchemy, Alembic, PostgreSQL 16 |
+| Web app (UI + LUMINA Admin) | [`frontend/`](frontend/) | React, TypeScript, Vite |
+| Release zip | [`deploy/release/`](deploy/release/) | Built by CI; installed offline with `install.sh`, run by systemd |
+
+**On a server:** each release is a zip with code only; all data lives in one central
+folder (`LUMINA_HOME`) that every release uses. Install, upgrade and rollback steps:
+[deploy/release/INSTALL.md](deploy/release/INSTALL.md). Build a zip yourself with
+`python deploy/release/build.py`, or download it from a CI run's artifacts.
+
+**For development** (needs PostgreSQL 16 with a `lumina` database and user):
+
+```bash
+cd backend && python -m venv .venv && . .venv/bin/activate && pip install -e ".[dev]"
+lumina init-home --home ../lumina-home      # central folder + config/lumina.env (edit it)
+LUMINA_HOME=../lumina-home lumina serve     # API on :8000, migrates on start
+cd frontend && npm install && npm run dev                      # UI on :5173, forwards /api to :8000
+```
+
+Tests: `pytest` in `backend/` (uses `LUMINA_TEST_DATABASE_URL`, default
+`postgresql+psycopg://lumina:lumina@localhost:5432/lumina_test`), and `npm test` in `frontend/`.
+
+Settings live in `$LUMINA_HOME/config/lumina.env` (environment variables win):
+`LUMINA_DATABASE_URL`, `LUMINA_ADMIN_PASSWORD` (first start only), `LUMINA_MIGRATE_ON_START`.
+`lumina status` shows the release, the central folder and the database schema.
+To reset a lost admin password on the server: `lumina set-admin-password`.
 
 ## Documentation
 
@@ -34,7 +69,7 @@ their own.
 | 11 | [MCP server](docs/11-mcp-server.md) | MCP tools for AI assistants |
 | 12 | [REST API](docs/12-api.md) | Endpoints behind the UI and MCP |
 | 13 | [Security & operations](docs/13-security-and-operations.md) | Auth, permissions, secrets, retention, monitoring |
-| 14 | [Roadmap](docs/14-roadmap.md) | Phases and milestones |
+| 14 | [Implementation plan](docs/14-roadmap.md) | Phases 1–9, build stack, what each phase delivers |
 | 15 | [**Open questions**](docs/15-open-questions.md) | Everything we need you to confirm |
 | 16 | [Analysis types](docs/16-analysis-types.md) | RCA, or RCA + FTA: how users pick, how the agent runs each, report templates, admin |
 | — | [Deep Agents features](docs/deep-agents-features.md) | Research on the agent framework (v0.7.53) |

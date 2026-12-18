@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node
+node_modules/
+frontend/dist/
+
+# Local data and settings
+data/
+.env
+*.local
+
+# Release builds (deploy/release/build.py)
+/build/
+/dist/
+backend/lumina/web/
+
+# Central folder for local development (LUMINA_HOME)
+lumina-home/
