@@ -34,7 +34,7 @@ AuditEvent (who, what, when, before/after)
 | **TicketAttachment** | ticket_id, external_id, filename, size, mime, created_at, author, sha256 (after download) |
 | **LocalUpload** | id, uploaded_by, filename, size, sha256, object_uri |
 | **AnalysisType** | key (`rca` / `fta` / `rca_fta`), version, name, description, method_prompt, extra_tools, subagents, pinned_skills, rubric, status |
-| **ReportTemplate** | analysis_type_key, project_id (null = global), version, sections (YAML: id, title, kind, required, guidance), status (draft/published/archived) |
+| **ReportTemplate** | analysis_type_key, project_id (null = global), version, html (with `data-lumina-*` section markers), sections (derived: id, title, kind, required, guidance), status (draft/published/archived) |
 | **ProjectAnalysisTypeSetting** | project_id, analysis_type_key, enabled, is_default, project_notes, pinned_skills, model |
 | **Analysis** | id, project_id, ticket_id, title, **analysis_type** (current), created_by, status (derived from latest run), latest_run_id, verdict summary |
 | **Run** | id, analysis_id, number, parent_run_id (when "continue"), status, question, include_comments, **analysis_type, analysis_type_version, template_version**, config_version_id, graph_version_id, model, started/finished, tokens, cost, error |

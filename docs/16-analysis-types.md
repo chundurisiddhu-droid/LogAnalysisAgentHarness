@@ -132,40 +132,43 @@ have the same structure, the one your teams already use.
   LUMINA Admin can replace a type's template for all projects, and a Project
   Admin can override it for one project. Templates are versioned with the agent
   config, and each report version records the template version it used.
-- **What a template holds:** for each section: a title, what the agent should
-  write there (guidance), whether it is required, and its **kind**, which tells
-  the renderer how to show it and the checks what to verify.
+- **Templates are HTML files** (AT-6, Siddhu 18 Dec), so reports keep the
+  layout and look your teams already use. LUMINA fills the template's sections
+  and keeps everything else as it is.
+- **What LUMINA needs to know about each section:** its title, what the agent
+  should write there (guidance), whether it is required, and its **kind**, which
+  tells the renderer how to show it and the checks what to verify. This is
+  stored as `data-lumina-*` attributes on the section's element:
 
-```yaml
-# Example: part of an RCA template
-name: RCA
-sections:
-  - id: problem
-    title: Problem description
-    kind: text
-    required: true
-    guidance: What the user saw, in 2–4 sentences, from the ticket and the extra info.
-  - id: expected_actual
-    title: Expected vs. actual behaviour
-    kind: expected_actual
-    required: true
-  - id: five_whys
-    title: 5 Whys
-    kind: list
-    min_items: 3
-    guidance: Each "why" must cite a log line or graph node.
-  - id: root_cause
-    title: Root cause
-    kind: root_cause          # statement + confidence + evidence
-    required: true
-  - id: evidence
-    title: Log lines involved
-    kind: log_evidence
-  - id: corrective_actions
-    title: Corrective actions
-    kind: table
-    columns: [Action, Owner component, Priority]
+```html
+<!-- Example: part of an RCA template -->
+<h2>Problem description</h2>
+<div data-lumina-section="problem" data-lumina-kind="text" data-lumina-required="true"
+     data-lumina-guidance="What the user saw, in 2–4 sentences, from the ticket and the extra info."></div>
+
+<h2>5 Whys</h2>
+<ol data-lumina-section="five_whys" data-lumina-kind="list" data-lumina-min-items="3"
+    data-lumina-guidance="Each why must cite a log line or graph node."></ol>
+
+<h2>Root cause</h2>
+<div data-lumina-section="root_cause" data-lumina-kind="root_cause" data-lumina-required="true"></div>
+
+<h2>Corrective actions</h2>
+<table data-lumina-section="corrective_actions" data-lumina-kind="table">
+  <thead><tr><th>Action</th><th>Owner component</th><th>Priority</th></tr></thead>
+</table>
 ```
+
+- **Uploading a template:** nobody has to add those attributes by hand. When an
+  admin uploads an HTML template, LUMINA proposes a section for each heading
+  (with a guessed kind, such as a table where the template has one) and shows
+  them in a list. The admin checks the kinds, marks required sections, writes
+  the guidance, and previews the template filled with sample content.
+  LUMINA then saves the attributes into the template.
+- **Safe and self-contained:** on upload, stylesheets and images are inlined
+  and scripts and external links to resources are removed, so the report still
+  opens offline and as an email attachment. The agent's content is always
+  escaped, so log text can't inject HTML.
 
 **Section kinds:** `text`, `list`, `table`, `expected_actual`, `failure_point`,
 `root_cause`, `timeline`, `log_evidence`, `code_involved`, `fault_tree`,
@@ -187,7 +190,7 @@ evidence get the evidence checks automatically.
 
 ## Reports
 
-The tables below are LUMINA's **default templates**; your own templates
+The tables below are LUMINA's **default templates**; your own HTML templates
 replace them. Every report also gets a header (with a type badge) and an
 appendix (inputs, config, template and graph versions, model, cost). The HTML
 stays one self-contained file that works offline: the tree diagram is drawn as
@@ -252,4 +255,4 @@ method, combined template, extra checks).
 | AT-3 | Inside a session, may users add FTA to an RCA session (or the reverse) for the next turn? | Yes, types can be added, not removed |
 | AT-4 | Does your company use an FTA standard or tool the tree should match or export to (IEC 61025 symbols, a specific FTA tool, Excel)? | IEC 61025-style symbols in the report; tree also downloadable as JSON |
 | AT-5 | Default type for new projects? | RCA |
-| AT-6 | What format are your RCA and FTA templates in today (Word, Excel, Markdown, HTML)? Can you share just their section headings? | LUMINA converts them once into its template format; admins edit them in the browser after that |
+| AT-6 | What format are your RCA and FTA templates in today? | ✅ **Answered (18 Dec): HTML files.** LUMINA uses them as they are (see [Report templates](#report-templates)). ⏳ Please share the two templates, or a copy with the company content removed, so the defaults and the upload screen fit them |
