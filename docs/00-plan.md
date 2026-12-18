@@ -22,7 +22,7 @@ them.
 | 2. **Answer open questions** | [15-open-questions.md](15-open-questions.md) answered | ✅ All sections and nearly all follow-ups answered. Server questions SV-1 to SV-9, F-16, F-33, F-34 open |
 | 3. Update docs with the answers | Docs v1 "agreed" | — |
 | 4. Technical spikes (de-risk) | Spike results (see below) | — |
-| 5. Build in phases | See [roadmap](14-roadmap.md) | — |
+| 5. Build in phases | See the [implementation plan](14-roadmap.md) | 🔨 Phase 1 (foundation) in progress |
 
 ### Spikes before full build (each 1–3 days)
 
@@ -35,18 +35,17 @@ them.
 | S5 Agent on a real bug | Does the agent find the right root cause on 3–5 known, solved bugs? |
 | S6 Report rendering | Does a self-contained HTML report work offline, and print to PDF properly? |
 
-## Order of work (summary of the roadmap)
+## Order of work (summary of the [implementation plan](14-roadmap.md))
 
-1. **Foundation**: login, projects, LUMINA Admin basics.
-2. **Ticket intake**: Jira/RTC fetch, attachment selection, local upload, duplicate check.
-3. **Analysis engine MVP**: Deep Agent with log tools and per-project agent files.
-4. **Reports & sharing**: HTML report, share links, download.
-5. **Graphify**: upload zip → extract `graph.json` → index → agent graph tools.
-6. **MCP server**.
-7. **Collaboration**: comments, verdicts, follow-up questions, re-runs.
-8. **Hardening**: security review, scale, monitoring, retention.
-
-Graphify (5) can move earlier if correlation with code is the main value. See question G-1.
+1. **Foundation**: typed name (no login), LUMINA Admin password, projects, models and limits, audit log, UI shell.
+2. **Ticket intake**: Jira/RTC fetch, attachment and file picking, local upload, "investigated before" banner.
+3. **Agent harness core**: worker and queue, log index and tools, live trace, notes, cost, questions to the user.
+4. **Reports and dashboard**: report templates and checks, versions, HTML report, links, dashboard.
+5. **Graphify**: upload, checks, versions, graph index and tools, code in reports.
+6. **Agent setup in Admin**: agent files, skills, sub-agents, scripts in a sandbox, compaction.
+7. **RCA + FTA**: fault tree, sub-agents, combined template.
+8. **MCP server**.
+9. **Golden set, hardening, go-live**.
 
 ## How to read these docs
 
