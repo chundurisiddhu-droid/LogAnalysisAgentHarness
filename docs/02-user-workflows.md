@@ -67,6 +67,9 @@ Select project ─▶ Enter bug ID ─▶ Fetch details ─▶ Review ticket
 - Likely log files are pre-selected. Images and PDFs can be analysed too (the model can read them) but are off by default (question A-4).
 - Archives show their file count. Users choose the whole archive (question T-6).
 - Size limits are shown before starting (question NF-3).
+- Each selected log can be marked **failure log** (default) or **good-run
+  reference log** (a healthy run of the same scenario). With a reference log,
+  the agent compares the two runs to find where the failure diverges.
 - **Analysis type** decides which agent runs and which report template it
   fills: RCA, FTA or RCA + FTA. The project's default is preselected, and only
   the types the project has enabled are shown. See [16](16-analysis-types.md).

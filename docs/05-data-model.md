@@ -38,7 +38,7 @@ AuditEvent (who, what, when, before/after)
 | **ProjectAnalysisTypeSetting** | project_id, analysis_type_key, enabled, is_default, project_notes, pinned_skills, model |
 | **Analysis** | id, project_id, ticket_id, title, **analysis_type** (current), created_by, status (derived from latest run), latest_run_id, verdict summary |
 | **Run** | id, analysis_id, number, parent_run_id (when "continue"), status, question, include_comments, **analysis_type, analysis_type_version, template_version**, config_version_id, graph_version_id, model, started/finished, tokens, cost, error |
-| **RunInput** | run_id, kind (attachment/local/comments), ref_id |
+| **RunInput** | run_id, kind (attachment/local/comments), role (failure log / good-run reference log), ref_id |
 | **Report** | run_id, analysis_type, template_version, result_json (the filled template), html_uri, pdf_uri, summary, root_cause, confidence |
 | **ShareLink** | report_id (or analysis_id → latest), token, created_by, expires_at, access (Q R-3), revoked |
 | **Comment** | analysis_id, run_id, anchor (finding id / log ref), author, body, created_at |

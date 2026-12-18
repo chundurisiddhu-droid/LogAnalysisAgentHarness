@@ -103,6 +103,7 @@ The built-in `execute` (shell) tool stays **off**. Code runs only through
 /inputs/attachments/…         downloaded attachments (read-only, cached per ticket)
 /inputs/extracted/…           files the user ticked inside archives (read-only)
 /inputs/uploads/turn-N/…      files uploaded in a turn (read-only)
+/inputs/reference/…           good-run (ideal) logs the user marked as reference (read-only)
 /inputs/log_index.json        inventory: files, formats, sizes, time ranges, error groups
 /config/…                     AGENTS.md files (read-only)
 /skills/…                     skills (read-only)
@@ -129,6 +130,7 @@ The workspace is stored with the session, so every turn, and every later
 | Sub-agents (built-in) | `task` | See below |
 | Skills (built-in) | Skill list in the prompt; the agent opens a skill's `SKILL.md` with `read_file` | See [Skills](#skills) |
 | Logs | `log_inventory`, `log_search` (regex, time window, context lines), `log_slice` (merge files by time), `error_groups` (normalised signatures + counts), `stacktraces`, `log_lines` (exact lines for citations) | Outputs are capped; logs are never loaded whole |
+| Good-run comparison | `compare_runs` (failure log vs. a good-run reference log: which expected events are missing, late or different) | Only when the user marked a reference log at intake |
 | Graph | `graph_tree`, `graph_search`, `graph_node`, `graph_neighbors`, `graph_path`, `graph_locate`, `graph_community` | See [08](08-graphify.md#agent-graph-tools). `graph_tree(path)` lists one folder on demand (G-10) |
 | Python | `run_python` | Runs a script in the sandbox |
 | Project tools | One tool per approved project script (for example `decode_dlt`) | From each script's manifest |
@@ -485,14 +487,17 @@ This is the **RCA** method. FTA and RCA + FTA have their own, see
 
 1. Restate the problem: **expected** behaviour (ticket, user's extra info, project docs) vs. **actual** behaviour.
 2. Read the notes from earlier turns. Inventory the logs and find the failure time window.
-3. Plan with `write_todos`.
-4. Find the **first** significant anomaly before the symptom, not just the loudest error.
-5. Separate noise (errors also present in healthy periods) from signal.
-6. Match log lines to log statements and code through the graph. Follow causality across components.
-7. Open the skills that match the problem. Use sub-agents for deep-dives and Python scripts for heavy parsing or counting.
-8. Try to disprove the hypothesis. Note the alternatives.
-9. Keep notes up to date. Ask the user only when stuck on something only a person knows.
-10. Submit the report. Every claim needs evidence: a log line or a graph node.
+3. Build the **expected path** from the code graph (stages S1..Sn), check each stage
+   against the failure log and the good-run log if there is one, and place the
+   **failure fence**: the last healthy stage and the first divergent one.
+4. Plan with `write_todos`.
+5. Find the **first** significant anomaly before the symptom, not just the loudest error.
+6. Separate noise (errors also present in healthy periods) from signal.
+7. Match log lines to log statements and code through the graph. Follow causality across components.
+8. Open the skills that match the problem. Use sub-agents for deep-dives and Python scripts for heavy parsing or counting.
+9. Try to disprove the hypothesis. Note the alternatives.
+10. Keep notes up to date. Ask the user only when stuck on something only a person knows.
+11. Submit the report. Every claim needs evidence: a log line or a graph node.
 
 ## Report versions
 

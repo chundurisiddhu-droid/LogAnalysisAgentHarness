@@ -71,23 +71,39 @@ agent = create_deep_agent(
 
 1. **Top event:** state the observed failure from the ticket, for example
    "Trip data not uploaded after ignition cycle".
-2. **Break it down:** for each event ask "what could directly cause this?"
+2. **Build the expected path:** from the code graph, list the stages the
+   feature should pass through (S1..Sn: component, function, IPC boundaries),
+   and find each stage's log evidence in the failure log and, if there is one,
+   the good-run log. The **failure fence** is the boundary between the last
+   healthy stage and the first divergent one.
+3. **Break it down:** for each event ask "what could directly cause this?"
    Join the causes with **OR** (any one is enough) or **AND** (all are needed).
    Use the code graph to find real causes: callers, conditions, the components
    that log on the path (`graph_neighbors`, `graph_path`, `graph_locate`), and
    the project's `AGENTS.md` and skills for known failure modes.
-3. **Stop** at **basic events** (something the logs can show, or a cause outside
+4. **Stop** at **basic events** (something the logs can show, or a cause outside
    the system such as "no network"), or mark an event **undeveloped** when
    there isn't enough knowledge to break it down further.
-4. **Check every event** against the logs (in parallel, with `branch-checker`):
+5. **Check every event** against the logs (in parallel, with `branch-checker`):
    - *confirmed*: log evidence that it happened;
    - *ruled out*: evidence that it didn't;
    - *likely*: indirect evidence only;
    - *no data*: the logs don't show it; listed under gaps with the log that would.
-5. **Mark the most likely path** from a basic event up to the top event, and
+6. **Mark the most likely path** from a basic event up to the top event, and
    the **minimal cut sets** among confirmed and likely events (the smallest
    combinations of basic events that are enough to cause the top event).
-6. **Submit** the tree.
+7. **Submit** the tree.
+
+**Fault-tree format:** where a team already has its own fault-tree JSON
+format (the team's report template embeds one, read by its interactive
+viewer), LUMINA **adopts that format** instead of the one sketched below: the
+fault-tree tools write it, `submit_report` validates it against the team's
+schema file, and the viewer reads it unchanged. Its verdict values (for
+example *fail confirmed*, *pass eliminated*, *inconclusive, not instrumented*)
+and a **verdict source** for each event (direct log evidence, good-run log
+diff, code inspection, no log coverage, engineer override…) replace the four
+statuses above. Gates can also be **priority-AND** (the causes must happen in
+a given order), which matters for timing bugs.
 
 **Fault-tree tools** (they edit `/notes/fault-tree.json`, validate every change,
 keep event IDs stable, and update the live tree in the UI):
@@ -160,15 +176,27 @@ have the same structure, the one your teams already use.
 ```
 
 - **Uploading a template:** nobody has to add those attributes by hand. When an
-  admin uploads an HTML template, LUMINA proposes a section for each heading
-  (with a guessed kind, such as a table where the template has one) and shows
-  them in a list. The admin checks the kinds, marks required sections, writes
-  the guidance, and previews the template filled with sample content.
-  LUMINA then saves the attributes into the template.
-- **Safe and self-contained:** on upload, stylesheets and images are inlined
-  and scripts and external links to resources are removed, so the report still
-  opens offline and as an email attachment. The agent's content is always
-  escaped, so log text can't inject HTML.
+  admin uploads an HTML template, LUMINA reads it and proposes the sections:
+  - each `<section id="…">` (or each heading, if there are no sections) becomes a section;
+  - each `[BRACKETED PLACEHOLDER]` becomes a field, and its text becomes the agent's guidance;
+  - example rows (table rows, timeline entries, cards) become **repeatable rows**.
+  The admin checks the kinds, marks required sections, tags each section with
+  the analysis types it belongs to, and previews the template filled with
+  sample content. LUMINA then saves the markers into the template.
+- **One template can serve several types.** A combined FTA + RCA template is
+  common (the team's own template is one). Each section is tagged with its
+  types: an RCA-only report hides the FTA-only sections, and the reverse.
+- **Interactive templates:** a template may contain scripts (tabs, an
+  interactive fault-tree viewer) once a LUMINA Admin has approved that template
+  version. The agent's output never goes in as HTML: the agent fills
+  structured data (JSON), and the template renders it, escaping all text, so
+  log content can't inject HTML or script.
+- **Self-contained and offline:** stylesheets and images are inlined.
+  Libraries a template loads from the internet (for example Mermaid from a CDN)
+  are not loaded when the report opens: LUMINA pre-renders Mermaid diagrams to
+  inline SVG when it builds the report (keeping the diagram source), and bundles
+  any other library at upload. So the report opens offline, as an email
+  attachment, and never calls outside the company.
 
 **Section kinds:** `text`, `list`, `table`, `expected_actual`, `failure_point`,
 `root_cause`, `timeline`, `log_evidence`, `code_involved`, `fault_tree`,
@@ -207,6 +235,17 @@ inline SVG by the renderer, with no external scripts.
 | Code involved | Code involved, linked from events | Code involved |
 | Ruled out | Gaps: undecided events and the data that would decide them | Ruled out and gaps, merged from both |
 | Next steps, gaps, appendix | Next steps, appendix | Next steps, appendix |
+
+### Engineer review (in the report)
+
+Each fault-tree event can carry a **review prompt**: a question for the
+engineers that the logs couldn't answer (non-blocking, unlike `ask_user`).
+In the report's interactive view an engineer can set a **disposition** per
+event (for example defect-free, fix needed, need more logs), **override a
+verdict** to try a what-if, add notes and attach a log snippet. **"Send to
+agent"** starts the session's next turn with this feedback, and the agent
+re-evaluates the tree and writes the next report version. No exporting and
+re-importing of feedback files.
 
 ## LUMINA Admin
 
@@ -255,4 +294,5 @@ method, combined template, extra checks).
 | AT-3 | Inside a session, may users add FTA to an RCA session (or the reverse) for the next turn? | Yes, types can be added, not removed |
 | AT-4 | Does your company use an FTA standard or tool the tree should match or export to (IEC 61025 symbols, a specific FTA tool, Excel)? | IEC 61025-style symbols in the report; tree also downloadable as JSON |
 | AT-5 | Default type for new projects? | RCA |
+| AT-7 | Is the shared template the one for both RCA and FTA, or is there also a separate FTA-only template? Can you share the fault-tree JSON schema file it refers to? | One combined template, tagged per type; validate against your schema |
 | AT-6 | What format are your RCA and FTA templates in today? | ✅ **Answered (18 Dec): HTML files.** LUMINA uses them as they are (see [Report templates](#report-templates)). ⏳ Please share the two templates, or a copy with the company content removed, so the defaults and the upload screen fit them |

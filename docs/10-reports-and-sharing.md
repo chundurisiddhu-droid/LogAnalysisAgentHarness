@@ -7,6 +7,9 @@ See the **[sample report](samples/sample-report.html)**: open it in a browser.
 > LUMINA's default RCA template. The FTA and combined layouts, including the
 > fault tree diagram, are in [16](16-analysis-types.md#reports). Admins can
 > replace any type's template ([16](16-analysis-types.md#report-templates)).
+> Templates can be interactive (for example a fault-tree viewer), and engineers
+> can review events and **send their feedback to the agent** from the report
+> ([16](16-analysis-types.md#engineer-review-in-the-report)).
 
 ## Report sections
 
