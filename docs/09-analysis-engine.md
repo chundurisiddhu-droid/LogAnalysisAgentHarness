@@ -18,6 +18,7 @@
 | Run Python scripts | `run_python` runs them in a Podman sandbox with no network | [Python scripts](#python-scripts) |
 | Save notes of its analysis | Notes files in the session, shown live in the UI, kept across turns | [Notes](#notes) |
 | Run the analysis the user picked | RCA, FTA or RCA + FTA, each with its own method and **report template** | [16](16-analysis-types.md) |
+| Handle big tool outputs | Saved to a file (`.txt`, `.jsonl`, `.csv`); the agent gets a short preview and reads the rest on demand | [Large tool outputs](#large-tool-outputs) |
 | Stay within a token limit | Admin-set limit; the agent saves notes, then compacts; a hard compaction if it doesn't | [Context compaction](#context-compaction) |
 | Ask the user when in doubt | `ask_user`: multiple-choice or text questions, **UI only, never through MCP** | [Asking the user](#asking-the-user-ui-only) |
 
@@ -112,7 +113,8 @@ The built-in `execute` (shell) tool stays **off**. Code runs only through
 /scripts/project/…            approved project scripts (read-only, AD-3)
 /out/<call-id>/…              output of each script run (read-only for the agent)
 /reports/vN.json              accepted report versions
-/history/…                    full transcript before each compaction, every full tool result (read-only)
+/history/…                    full transcript before each compaction; every full tool result as
+                              tool-results/<#id>.txt | .jsonl | .csv (read-only)
 ```
 
 The workspace is stored with the session, so every turn, and every later
@@ -135,9 +137,70 @@ The workspace is stored with the session, so every turn, and every later
 | Fault tree (FTA only) | `fault_tree_view`, `fault_tree_add_event`, `fault_tree_update_event`, `fault_tree_set_status`, `fault_tree_remove_event` | See [16](16-analysis-types.md#fta-in-detail) |
 | Report | `report_fill_section`, `submit_report` | Fill the type's template section by section, then validate and save the next report version |
 
-Large tool results are written to a file automatically, and the agent sees a
-preview plus the path (Deep Agents offloading). Every tool call gets a number
-(`#37`), and its full result is kept in `/history/tool-results/`.
+Every tool call gets a number (`#37`), and its full result is kept in
+`/history/tool-results/`. Big results reach the agent only as a preview (next section).
+
+### Large tool outputs
+
+Some results are far too big for the context: a search with thousands of
+matches, a long time slice, a script that prints a lot. Above a size limit
+(LUMINA Admin setting, H-6), the result is **saved to a file** and the agent
+gets a **short preview** plus instructions to read more.
+
+**File format, chosen by what the output is:**
+
+| Output | File | Why |
+|--------|------|-----|
+| Log lines (`log_search`, `log_slice`, `stacktraces`) | `.txt`, one log line per line, prefixed with `file:line │` | Exact original lines; `read_file` paging and `grep` work on it, and citations stay valid |
+| Records (`error_groups`, graph results, matches with metadata) | `.jsonl`, one JSON object per line | Each line stands alone, so paging and `grep` never cut a record in half; scripts can load it directly |
+| Tables (counts, statistics) | `.csv` | Easy to load in `run_python` (pandas) |
+| Script output | `stdout.txt` / `stderr.txt` in `/out/<call-id>/` | As the script wrote it |
+
+Files are named by the call number, for example
+`/history/tool-results/37.txt`, so the tool-call ledger points straight to them.
+
+**What the agent sees instead of the full output:** a header with the file's
+size, line count and a short summary (plus the field names, for `.jsonl` and
+`.csv`), then **3,000 to 5,000 tokens of the actual output** (Siddhu, 18 Dec;
+the exact number is a LUMINA Admin setting), split between the start and the
+end, then how to read more:
+
+```
+#37 log_search(pattern="UPLINK", window="08:00–12:00")
+Result too large (1,284 matches, ~92,000 tokens, 4.1 MB).
+Saved to /history/tool-results/37.txt (1,284 lines).
+
+Summary: matches per file — tcu_main_3.log 1,102 · uplink_debug.log 182
+         matches per hour — 08h 12 · 09h 15 · 10h 1,201 · 11h 56
+         first 08:02:11 (tcu_main_3.log:1022) · last 11:47:30 (tcu_main_3.log:40211)
+
+First lines (about 3,000 tokens):
+  tcu_main_3.log:1022 │ 12-10 08:02:11.402  1234  1250 I UPLINK: session start …
+  …
+… lines 61–1,254 not shown …
+Last lines (about 1,000 tokens):
+  …
+
+To see more: read a line range with read_file("/history/tool-results/37.txt", offset=…, limit=…),
+search it with grep("401", "/history/tool-results/37.txt"), narrow the search
+(file, time window, pattern), or count with run_python.
+```
+
+- **The tool writes the summary**, because it knows the structure: per file and
+  per time bucket for log searches, the top groups for `error_groups`, the top
+  nodes for graph results. A plain head-and-tail preview can miss the part that
+  matters, such as the burst at 10h above.
+- **Nothing is dropped:** the file is read-only, kept with the session, part of
+  the trace (downloadable in the UI), and still there after compaction.
+- **Big pasted text** in a chat message is handled the same way: saved to
+  `/inputs/pasted/` with a preview.
+- **Sub-agents** use the same mechanism, and their results to the main agent are short by design.
+- **Safety net:** Deep Agents' own offloading (by default above 20,000 tokens,
+  head and tail only) stays on for anything that doesn't produce its own
+  preview, set to the same limit.
+- **Previews count toward the context.** With 3,000–5,000 tokens per big
+  result, the agent should narrow its searches rather than run many broad ones;
+  the system prompt says so, and compaction (below) handles the rest.
 
 ## Sub-agents
 
@@ -487,7 +550,7 @@ these sections:
 | Step | Scope | Done when |
 |------|-------|-----------|
 | H1 | Session worker, workspace, LLM proxy client, file tools, notes, event store + SSE trace, cost tracking | A fake-model turn shows its trace, notes and cost live in the UI |
-| H2 | Log index and log tools | The agent finds the failure window in a real logcat zip |
+| H2 | Log index and log tools, large-output files with tool-written previews | The agent finds the failure window in a real logcat zip without loading it whole |
 | H3 | Context compaction: limits, grace calls, `compact_context`, ledger, coverage map, pinned evidence, hard compaction | A long replayed session compacts without repeating tool calls |
 | H4 | `ask_user` with pause/resume and the UI question card; MCP turns without it | A paused session frees its worker and resumes after an answer |
 | H5 | Podman sandbox, `run_python`, project scripts as tools | A script decodes a file with no network access |
@@ -506,3 +569,4 @@ these sections:
 | H-3 | Libraries in the sandbox image: `pandas`, `numpy`, `regex`, `python-dateutil`, `pyyaml`, `python-can` (CAN `.asc`/`.blf`), plus a DLT reader if one fits. Anything else your teams use? | Start with these |
 | H-4 | Soft and hard limits: 250k and 275k tokens? They must fit the context window of the models behind the proxy (F-26). | Set per model in Admin; 250k / 275k where the window allows |
 | H-5 | May the agent compact on its own before the soft limit (for example after a big sub-task)? | Yes |
+| H-6 | Size limit before a tool result goes to a file: 10,000 tokens? (The preview is 3,000–5,000 tokens, so smaller results stay inline.) | 10,000 tokens, preview 4,000; both changeable by the LUMINA Admin |
