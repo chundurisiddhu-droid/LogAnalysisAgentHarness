@@ -57,8 +57,7 @@ Select project ─▶ Enter bug ID ─▶ Fetch details ─▶ Review ticket
 │                                                                      │
 │ Analysis type                                                        │
 │ (•) Root cause analysis (RCA)   Why did it fail?                     │
-│ ( ) Fault tree analysis (FTA)   All possible causes, each checked    │
-│ ( ) RCA + FTA                   Both, linked to each other           │
+│ ( ) RCA + FTA                   Fault tree of causes, then RCA       │
 │                                                                      │
 │                                            [ Start analysis ]         │
 └──────────────────────────────────────────────────────────────────────┘
@@ -71,7 +70,7 @@ Select project ─▶ Enter bug ID ─▶ Fetch details ─▶ Review ticket
   reference log** (a healthy run of the same scenario). With a reference log,
   the agent compares the two runs to find where the failure diverges.
 - **Analysis type** decides which agent runs and which report template it
-  fills: RCA, FTA or RCA + FTA. The project's default is preselected, and only
+  fills: RCA, or RCA + FTA (no FTA on its own). The project's default is preselected, and only
   the types the project has enabled are shown. See [16](16-analysis-types.md).
 
 ### Step 6: Duplicate check popup
@@ -85,7 +84,7 @@ Shown when LUMINA already has analyses for the same **project + ticket**.
 │  ● 12 Dec 2026 · RCA · by A. Rao · ✅ Completed · High              │
 │    Root cause: session token not refreshed after CAN wake-up        │
 │    Verdict: 👍 Confirmed by 2 people          [Open report]          │
-│  ○  9 Dec 2026 · FTA · by K. Lee · ❌ Failed (tracker timeout)       │
+│  ○  9 Dec 2026 · RCA + FTA · by K. Lee · ❌ Failed (tracker timeout) │
 │                                                                     │
 │ Since the last analysis: 1 new attachment, 3 new comments            │
 │                                                                     │
@@ -102,9 +101,9 @@ Shown when LUMINA already has analyses for the same **project + ticket**.
 If an analysis for the same ticket is **running right now**, the popup says so
 and offers to watch it instead of starting a second one.
 
-Each previous analysis shows its **analysis type** (RCA, FTA, RCA + FTA), so
-the user can see whether, say, an FTA already exists. Inside a session the user
-can add the other type for the next turn ([16](16-analysis-types.md#choosing-the-type)).
+Each previous analysis shows its **analysis type** (RCA or RCA + FTA), so
+the user can see whether, say, a fault tree already exists. Inside an RCA
+session the user can add FTA for the next turn ([16](16-analysis-types.md#choosing-the-type)).
 
 ### Step 7: Analysis running
 

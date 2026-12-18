@@ -34,7 +34,7 @@ AuditEvent (who, what, when, before/after)
 | **Ticket** | project_id, source (jira/rtc/local), external_id, url, summary, description, status, priority, component, reporter, fetched_at, raw (JSON) |
 | **TicketAttachment** | ticket_id, external_id, filename, size, mime, created_at, author, sha256 (after download) |
 | **LocalUpload** | id, uploaded_by, filename, size, sha256, object_uri |
-| **AnalysisType** | key (`rca` / `fta` / `rca_fta`), version, name, description, method_prompt, extra_tools, subagents, pinned_skills, rubric, status |
+| **AnalysisType** | key (`rca` / `rca_fta`), version, name, description, method_prompt, extra_tools, subagents, pinned_skills, rubric, status |
 | **ReportTemplate** | analysis_type_key, project_id (null = global), version, html (with `data-lumina-*` section markers), sections (derived: id, title, kind, required, guidance), status (draft/published/archived) |
 | **ProjectAnalysisTypeSetting** | project_id, analysis_type_key, enabled, is_default, project_notes, pinned_skills, model |
 | **Analysis** | id, project_id, ticket_id, title, **analysis_type** (current), created_by, status (derived from latest run), latest_run_id, verdict summary |

@@ -3,9 +3,9 @@
 See the **[sample report](samples/sample-report.html)**: open it in a browser.
 
 > **Analysis types (18 Dec 2026):** a report's sections come from the
-> **template of its analysis type**: RCA, FTA or RCA + FTA. The table below is
-> LUMINA's default RCA template. The FTA and combined layouts, including the
-> fault tree diagram, are in [16](16-analysis-types.md#reports). Admins can
+> **template of its analysis type**: RCA, or RCA + FTA. The table below is
+> LUMINA's default RCA template. The RCA + FTA layout, including the
+> fault tree diagram, is in [16](16-analysis-types.md#reports). Admins can
 > replace any type's template ([16](16-analysis-types.md#report-templates)).
 > Templates can be interactive (for example a fault-tree viewer), and engineers
 > can review events and **send their feedback to the agent** from the report

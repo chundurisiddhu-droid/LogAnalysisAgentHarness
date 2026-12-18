@@ -12,11 +12,11 @@ LUMINA Admin
 │       ├── General          name, key, description, project admins, members/visibility
 │       ├── Tracker          Jira/RTC connection, credentials, field mapping, attachment filters, [Test connection]
 │       ├── Agent config     AGENTS.md files · Skills · Tools · Model & budgets · Versions · [Test run]
-│       ├── Analysis types   enable RCA / FTA / RCA + FTA · default type · project notes, skills, model and report template per type
+│       ├── Analysis types   enable RCA / RCA + FTA · default type · project notes, skills, model and report template per type
 │       ├── Graphify         graph versions, upload (zip + logging_config.yaml), log-statement counts, indexing status, compare, activate/rollback
 │       ├── Evaluation       known bugs + expected root causes; scores per config version
 │       └── Usage            runs, cost, success rate, verdict stats
-├── Analysis types           built-in RCA, FTA, RCA + FTA: description, method prompt, report template, rubric, sub-agents (see 16)
+├── Analysis types           built-in RCA and RCA + FTA: description, method prompt, report template, rubric, sub-agents (see 16)
 ├── Tool catalogue           global list of available tools (built by developers)
 ├── Global settings          models allowed, default budgets, retention, share-link policy
 └── Audit log
@@ -68,8 +68,8 @@ Project content can add to the global rules but can't remove them. Q AD-2.
 
 ## Analysis types and report templates
 
-Users pick an analysis type when they start an investigation: RCA, FTA or
-RCA + FTA (Siddhu, 18 Dec). Each type has its own method and its own **report
+Users pick an analysis type when they start an investigation: RCA, or
+RCA + FTA (Siddhu, 18 Dec; FTA is not offered on its own). Each type has its own method and its own **report
 template** that the agent fills in. LUMINA Admin manages the built-in types and
 their default templates; Project Admins enable types, choose the default, and
 can override a type's template and add project notes for it. Templates are

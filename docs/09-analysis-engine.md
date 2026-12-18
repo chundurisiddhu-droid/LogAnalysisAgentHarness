@@ -37,7 +37,7 @@
 | Write Python scripts | Writes `.py` files into its own script folder | [Python scripts](#python-scripts) |
 | Run Python scripts | `run_python` runs them in a Podman sandbox with no network | [Python scripts](#python-scripts) |
 | Save notes of its analysis | Notes files in the session, shown live in the UI, kept across turns | [Notes](#notes) |
-| Run the analysis the user picked | RCA, FTA or RCA + FTA, each with its own method and **report template** | [16](16-analysis-types.md) |
+| Run the analysis the user picked | RCA, or RCA + FTA (no FTA on its own), each with its own method and **report template** | [16](16-analysis-types.md) |
 | Handle big tool outputs | Saved to a file (`.txt`, `.jsonl`, `.csv`); the agent gets a short preview and reads the rest on demand | [Large tool outputs](#large-tool-outputs) |
 | Stay within a token limit | Admin-set limit; the agent saves notes, then compacts; a hard compaction if it doesn't | [Context compaction](#context-compaction) |
 | Ask the user when in doubt | `ask_user`: multiple-choice or text questions, **UI only, never through MCP** | [Asking the user](#asking-the-user-ui-only) |
@@ -84,7 +84,7 @@ tracing internal** (M-4), and let users and admins see the **full trace** (AD-6)
 cfg   = load_agent_config(project, version=cfg_version)   # AGENTS.md, skills, sub-agents, docs, scripts, models
 graph = GraphIndex(project, version=graph_version)
 ws    = Workspace(session)                                 # folder on disk, see below
-atype = load_analysis_type(project, turn.analysis_type)   # RCA | FTA | RCA+FTA, with its template (16)
+atype = load_analysis_type(project, turn.analysis_type)   # RCA | RCA+FTA, with its template (16)
 ui    = turn.channel == "ui"                               # False for MCP turns
 
 agent = create_deep_agent(
@@ -95,7 +95,7 @@ agent = create_deep_agent(
     tools=[
         *log_tools(ws), *graph_tools(graph), *notes_tools(ws),
         run_python(ws, sandbox), *project_script_tools(cfg, sandbox),
-        *atype.extra_tools,                                 # e.g. fault-tree tools for FTA
+        *atype.extra_tools,                                 # e.g. fault-tree tools for RCA + FTA
         *report_tools(ws, graph, atype.template),          # report_fill_section, submit_report
         *([ask_user] if ui else []),                       # never offered on MCP turns
     ],
@@ -156,7 +156,7 @@ The workspace is stored with the session, so every turn, and every later
 | Project tools | One tool per approved project script (for example `decode_dlt`) | From each script's manifest |
 | Questions | `ask_user` | UI turns only |
 | Context | `compact_context` | Called by the agent after saving its notes, see [Context compaction](#context-compaction) |
-| Fault tree (FTA only) | `fault_tree_view`, `fault_tree_add_event`, `fault_tree_update_event`, `fault_tree_set_status`, `fault_tree_remove_event` | See [16](16-analysis-types.md#fta-in-detail) |
+| Fault tree (RCA + FTA only) | `fault_tree_view`, `fault_tree_add_event`, `fault_tree_update_event`, `fault_tree_set_status`, `fault_tree_remove_event` | See [16](16-analysis-types.md#fta-in-detail) |
 | Report | `report_fill_section`, `submit_report` | Fill the type's template section by section, then validate and save the next report version |
 
 Every tool call gets a number (`#37`), and its full result is kept in
@@ -238,7 +238,7 @@ keeps the main agent's context small. Several can run in parallel.
 | `code-correlator` | Map log lines to log statements and code in the graph | Code nodes, paths, confidence |
 | `timeline-builder` | Merge events across files around the failure | Ordered events with evidence |
 | `script-writer` | Write and run a Python script for heavy parsing or statistics | Script path, output summary |
-| `branch-checker` (FTA only) | Check one branch of the fault tree against the logs | Status and evidence per event |
+| `branch-checker` (RCA + FTA only) | Check one branch of the fault tree against the logs | Status and evidence per event |
 
 **Per project (F-12):** a Project Admin adds sub-agents in LUMINA Admin as
 Markdown files with a header, the same way as skills:
@@ -342,7 +342,7 @@ separate from graph nodes.
 | `/notes/hypotheses.md` | Open, confirmed and ruled-out hypotheses, and why |
 | `/notes/questions.md` | Questions asked, answers, and assumptions made |
 | `/notes/report-draft.json` | The report template as filled in so far (written by `report_fill_section`) |
-| `/notes/fault-tree.json` | The fault tree (FTA only, written by the fault-tree tools) |
+| `/notes/fault-tree.json` | The fault tree (RCA + FTA only, written by the fault-tree tools) |
 
 - The system prompt tells the agent to update notes after each important step.
 - At the start of every turn the agent is told which notes exist and reads them first.
@@ -502,7 +502,8 @@ change, script run, report version, error.
 
 ## Investigation method (system prompt)
 
-This is the **RCA** method. FTA and RCA + FTA have their own, see
+This is the **RCA** method. RCA + FTA first builds and checks a fault tree,
+then runs this method on the supported branch, see
 [16](16-analysis-types.md#fta-in-detail).
 
 1. Restate the problem: **expected** behaviour (ticket, user's extra info, project docs) vs. **actual** behaviour.
@@ -522,7 +523,7 @@ This is the **RCA** method. FTA and RCA + FTA have their own, see
 ## Report versions
 
 The report's structure comes from the **template of the session's analysis
-type** (RCA, FTA or both; see [16](16-analysis-types.md#report-templates)).
+type** (RCA, or RCA + FTA; see [16](16-analysis-types.md#report-templates)).
 When a turn's findings change, the agent fills the template with
 `report_fill_section` and then calls `submit_report`. It runs deterministic
 checks first, and returns the problems to the agent if any fail:
@@ -531,7 +532,7 @@ checks first, and returns the problems to the agent if any fail:
 - every finding cites at least one log line or graph node;
 - each cited log line exists and contains the quoted text;
 - each cited graph node exists in the turn's graph version (and is copied into the report, F-3);
-- for FTA, the fault tree is valid (see [16](16-analysis-types.md#fta-in-detail)).
+- for RCA + FTA, the fault tree is valid (see [16](16-analysis-types.md#fta-in-detail)).
 
 Then an optional `RubricMiddleware` grader scores the quality, and the agent
 revises if needed. The accepted draft becomes **report vN** and is rendered as
@@ -583,7 +584,7 @@ these sections:
 | H6 | AGENTS.md, skills, project sub-agents and docs from Admin, config versions | A project sub-agent is used in a run |
 | H7 | Port the toolkit's graph index (built at graph upload), graph tools and call-tree extraction; `graph.md` | The agent cites a log statement node for a log line |
 | H8 | Report templates, `report_fill_section`, `submit_report`, checks, rubric, report versions; the toolkit's HTML report renderer for its template | Report v1 and v2 in one session |
-| H9 | FTA and RCA + FTA from the toolkit: scaffolding, cut-set propagation, sequence renderer, viewer, engineer feedback; its sub-agents as built-in sub-agents ([16](16-analysis-types.md)) | An FTA report whose tree cites real log lines, matching what the toolkit produces locally today |
+| H9 | RCA + FTA from the toolkit: scaffolding, cut-set propagation, sequence renderer, viewer, engineer feedback; its sub-agents as built-in sub-agents ([16](16-analysis-types.md)) | An RCA + FTA report whose tree cites real log lines, matching what the toolkit produces locally today |
 | H10 | Golden set on 3–5 solved bugs, per analysis type | Correct root cause on the pilot project |
 
 ## Open points
@@ -597,4 +598,4 @@ these sections:
 | H-5 | May the agent compact on its own before the soft limit (for example after a big sub-task)? | Yes |
 | H-6 | Size limit before a tool result goes to a file? | ✅ **Answered (18 Dec): over 5,000 tokens goes to a file.** Preview 3,000 tokens (up to about 4,000), both LUMINA Admin settings |
 | H-7 | The toolkit's code deep dive and IPC enrichment read **source files**. Should the Graph Manager upload a source snapshot (same commit as the graph) with each graph version, used only for short, bounded snippets? | Yes, optional per project; without it, deep dive is off and the report says so |
-| H-8 | The toolkit is FTA-first and its report covers both FTA and RCA. Is RCA + FTA the normal flow, with RCA-only as a lighter run (no deep tree)? | Yes |
+| H-8 | The toolkit is FTA-first and its report covers both FTA and RCA. Which agents can users pick? | ✅ **Answered (18 Dec): RCA, and RCA + FTA.** No FTA on its own. RCA is the lighter run, without a fault tree |

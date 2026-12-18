@@ -36,7 +36,7 @@ their own.
 | 13 | [Security & operations](docs/13-security-and-operations.md) | Auth, permissions, secrets, retention, monitoring |
 | 14 | [Roadmap](docs/14-roadmap.md) | Phases and milestones |
 | 15 | [**Open questions**](docs/15-open-questions.md) | Everything we need you to confirm |
-| 16 | [Analysis types](docs/16-analysis-types.md) | RCA, FTA or both: how users pick, how the agent runs each, report templates, admin |
+| 16 | [Analysis types](docs/16-analysis-types.md) | RCA, or RCA + FTA: how users pick, how the agent runs each, report templates, admin |
 | — | [Deep Agents features](docs/deep-agents-features.md) | Research on the agent framework (v0.7.53) |
 | — | [Sample report](docs/samples/sample-report.html) | What a finished LUMINA report looks like |
 | — | [Sample project config](docs/samples/project-config/) | Example `AGENTS.md` and skill for one project |
