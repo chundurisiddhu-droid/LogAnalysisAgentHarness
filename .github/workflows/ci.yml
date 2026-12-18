@@ -55,8 +55,29 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  image:
+  # The release zip that gets copied to the server by hand (deploy/release/INSTALL.md).
+  # Download it from the run's "Artifacts" section.
+  release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -f deploy/Containerfile -t lumina:ci .
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python deploy/release/build.py
+      - name: Install the zip offline and check it starts its CLI
+        run: |
+          mkdir -p /tmp/releases && unzip -q dist/lumina-*-linux-x86_64.zip -d /tmp/releases
+          PYTHON="$(which python)" /tmp/releases/lumina-*/install.sh
+          /tmp/releases/lumina-*/venv/bin/lumina --version
+          test -f /tmp/releases/lumina-*/venv/lib/python3.12/site-packages/lumina/web/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lumina-release
+          path: dist/*.zip
+          retention-days: 30

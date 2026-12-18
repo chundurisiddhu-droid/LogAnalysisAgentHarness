@@ -1,4 +1,4 @@
-"""The LUMINA API application. Also serves the built web app when LUMINA_WEB_DIR is set."""
+"""The LUMINA API application. Also serves the built web app."""
 
 import logging
 from collections.abc import AsyncIterator
@@ -9,30 +9,55 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from lumina import __version__, admin_auth, migrate
+from lumina import __version__, admin_auth, db, migrate, releases
 from lumina.api import admin, public
 from lumina.config import Settings, get_settings
-from lumina.db import get_sessionmaker
 from lumina.errors import LuminaError
+from lumina.home import ensure_layout
 
 log = logging.getLogger("lumina")
 
 
-def _start_up(settings: Settings) -> None:
-    settings.data_dir.mkdir(parents=True, exist_ok=True)
+def _start_up(settings: Settings) -> releases.Heartbeat:
+    """Prepare the central folder and database, then announce this release."""
+    ensure_layout(settings.home)
+    sessions = db.get_sessionmaker()
+
+    # 1. Never touch the data while another release is still running on it.
+    releases.guard(settings)
+
+    # 2. Bring the schema up to date (backup first), or refuse if a newer release changed it.
     if settings.migrate_on_start:
-        migrate.upgrade(settings.database_url)
-    with get_sessionmaker()() as db:
+        saved = migrate.bring_up_to_date(
+            settings.database_url, settings.backups_dir, allow_newer=settings.allow_newer_schema
+        )
+        if saved:
+            log.warning("Database schema updated. Backup from before the change: %s", saved)
+    state = migrate.status(settings.database_url)
+    migrate.check_not_newer(state, allow_newer=settings.allow_newer_schema)
+    if state.current is None or (state.known and not state.up_to_date):
+        raise RuntimeError(
+            f"The database is at schema {state.current or '(empty)'}, this release needs "
+            f"{state.head}. Run `lumina migrate` (it makes a backup first)."
+        )
+
+    # 3. Record the release, set the first admin password, start the heartbeat.
+    with sessions() as session:
+        releases.record_start(session, state.current)
         try:
-            if admin_auth.ensure_initial_password(db, settings.admin_password):
+            if admin_auth.ensure_initial_password(session, settings.admin_password):
                 log.warning("LUMINA Admin password set from LUMINA_ADMIN_PASSWORD.")
         except admin_auth.PasswordTooShort as exc:
-            db.rollback()
+            session.rollback()
             log.error("LUMINA_ADMIN_PASSWORD was not used: %s", exc)
-        if not admin_auth.password_is_set(db):
+        if not admin_auth.password_is_set(session):
             log.warning(
                 "No LUMINA Admin password is set. Run `lumina set-admin-password` on the server."
             )
+    heartbeat = releases.Heartbeat(sessions, settings.heartbeat_seconds)
+    heartbeat.start()
+    log.warning("LUMINA %s started. Central folder: %s", __version__, settings.home.resolve())
+    return heartbeat
 
 
 def _mount_web(app: FastAPI, web_dir: Path) -> None:
@@ -53,11 +78,15 @@ def _mount_web(app: FastAPI, web_dir: Path) -> None:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
+    db.init(settings.database_url)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        _start_up(settings)
-        yield
+        heartbeat = _start_up(settings)
+        try:
+            yield
+        finally:
+            heartbeat.stop()
 
     app = FastAPI(title="LUMINA API", version=__version__, lifespan=lifespan)
 
@@ -68,8 +97,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(public.router)
     app.include_router(admin.router)
 
-    if settings.web_dir and (settings.web_dir / "index.html").is_file():
-        _mount_web(app, settings.web_dir)
+    web_dir = settings.resolved_web_dir()
+    if web_dir:
+        _mount_web(app, web_dir)
     return app
 
 

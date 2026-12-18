@@ -121,6 +121,7 @@ async function request<T>(method: string, path: string, body?: unknown, admin = 
 }
 
 export const api = {
+  health: () => request<{ status: string; database: string; version: string }>("GET", "/health"),
   projects: () => request<Project[]>("GET", "/projects"),
   models: () => request<ModelRef[]>("GET", "/models"),
 };

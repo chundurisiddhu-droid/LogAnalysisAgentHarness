@@ -1,29 +1,80 @@
-"""Settings, read from environment variables (prefix ``LUMINA_``)."""
+"""Settings.
 
+LUMINA keeps code and data apart. A release (v1, v2, ...) is only code, unpacked into its
+own folder. Everything that must survive an upgrade lives in one **central folder**,
+``LUMINA_HOME``: the config file, graphs, ticket downloads, workspaces, reports, backups
+and logs. The database lives there too when PostgreSQL's data folder is put inside it.
+
+Settings come from, in order of priority: environment variables (prefix ``LUMINA_``),
+then ``$LUMINA_HOME/config/lumina.env``, then the defaults below.
+"""
+
+import os
 from functools import lru_cache
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+PACKAGE_DIR = Path(__file__).resolve().parent
+
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="LUMINA_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="LUMINA_", extra="ignore")
+
+    # The central folder. Every release of LUMINA reads and writes here.
+    home: Path = Path("./lumina-home")
 
     database_url: str = "postgresql+psycopg://lumina:lumina@localhost:5432/lumina"
-    data_dir: Path = Path("./data")
 
     # Used only on the very first start, when no LUMINA Admin password is stored yet.
     # Afterwards the stored (hashed) password wins; change it with `lumina set-admin-password`.
     admin_password: str | None = None
     admin_session_hours: int = 12
 
-    # Folder with the built web app (frontend/dist). Served at / when it exists.
+    # Folder with the built web app. By default the copy shipped inside this release.
     web_dir: Path | None = None
 
-    # Run Alembic migrations when the app starts.
+    # Bring the database up to date when the app starts (with a backup first).
     migrate_on_start: bool = True
+    # Start even if a newer release has already changed the database. Only for
+    # releases whose migrations were additive; see docs/14-roadmap.md.
+    allow_newer_schema: bool = False
+    # Refuse to start while a different release is still running on the same data.
+    single_release_check: bool = True
+    heartbeat_seconds: int = 30
+
+    @property
+    def config_dir(self) -> Path:
+        return self.home / "config"
+
+    @property
+    def data_dir(self) -> Path:
+        return self.home / "data"
+
+    @property
+    def backups_dir(self) -> Path:
+        return self.home / "backups"
+
+    @property
+    def logs_dir(self) -> Path:
+        return self.home / "logs"
+
+    def resolved_web_dir(self) -> Path | None:
+        candidate = self.web_dir or PACKAGE_DIR / "web"
+        return candidate if (candidate / "index.html").is_file() else None
+
+
+def config_file(home: Path) -> Path:
+    return home / "config" / "lumina.env"
+
+
+def load_settings(**overrides: object) -> Settings:
+    """Read the environment, then the config file in the central folder."""
+    home = Path(str(overrides.get("home") or os.environ.get("LUMINA_HOME", "./lumina-home")))
+    env_file = config_file(home)
+    return Settings(_env_file=env_file if env_file.is_file() else None, **overrides)
 
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    return load_settings()

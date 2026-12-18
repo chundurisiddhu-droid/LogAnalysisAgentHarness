@@ -1,17 +1,113 @@
-"""Command line: `lumina migrate`, `lumina set-admin-password`, `lumina serve`."""
+"""Server commands. Run them with LUMINA_HOME pointing at the central folder.
+
+lumina init-home            create the central folder and its config file
+lumina status               release, central folder, database schema, running releases
+lumina migrate              back up the database, then bring its schema up to date
+lumina backup               back up the database now
+lumina set-admin-password   set or reset the LUMINA Admin password
+lumina serve                run LUMINA (API and web app)
+"""
 
 import argparse
 import getpass
 import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
-from lumina import admin_auth, migrate
-from lumina.config import get_settings
-from lumina.db import get_sessionmaker
+from sqlalchemy import inspect, select
+
+from lumina import __version__, admin_auth, db, migrate, releases
+from lumina.config import config_file, load_settings
+from lumina.home import ensure_layout, write_config_template
+from lumina.models import ReleaseHeartbeat
+
+
+def _settings(args: argparse.Namespace):
+    overrides = {"home": Path(args.home)} if getattr(args, "home", None) else {}
+    settings = load_settings(**overrides)
+    db.init(settings.database_url)
+    return settings
+
+
+def _init_home(args: argparse.Namespace) -> int:
+    settings = _settings(args)
+    ensure_layout(settings.home)
+    written = write_config_template(settings.home, args.database_url or settings.database_url)
+    print(f"Central folder ready: {settings.home.resolve()}")
+    if written:
+        print(f"Edit {written} (database address, first admin password).")
+    else:
+        print(f"Kept the existing {config_file(settings.home)}.")
+    return 0
+
+
+def _status(args: argparse.Namespace) -> int:
+    settings = _settings(args)
+    print(f"Release:        {__version__}")
+    print(f"Central folder: {settings.home.resolve()}")
+    cfg = config_file(settings.home)
+    print(f"Config file:    {cfg} ({'found' if cfg.is_file() else 'missing'})")
+    try:
+        state = migrate.status(settings.database_url)
+    except Exception as exc:  # report, don't crash: this is a diagnostic command
+        print(f"Database:       not reachable ({exc.__class__.__name__}: {exc})")
+        return 1
+    if state.newer_than_release:
+        schema = f"{state.current}, NEWER than this release ({state.head})"
+    elif state.up_to_date:
+        schema = f"{state.current} (up to date)"
+    else:
+        schema = f"{state.current or 'empty'}, needs {state.head}: run `lumina migrate`"
+    print(f"Database:       {schema}")
+    if inspect(db.get_engine()).has_table("release_heartbeats"):
+        cutoff = datetime.now(UTC) - timedelta(seconds=settings.heartbeat_seconds * 3)
+        with db.get_sessionmaker()() as session:
+            alive = list(
+                session.scalars(select(ReleaseHeartbeat).where(ReleaseHeartbeat.last_seen > cutoff))
+            )
+        running = ", ".join(f"{h.version} on {h.host} (process {h.pid})" for h in alive)
+        print(f"Running now:    {running or 'nothing'}")
+    return 0
+
+
+def _migrate(args: argparse.Namespace) -> int:
+    settings = _settings(args)
+    try:
+        releases.guard(settings)  # never change the schema under a running older release
+        saved = migrate.bring_up_to_date(
+            settings.database_url,
+            settings.backups_dir,
+            allow_newer=settings.allow_newer_schema,
+            make_backup=not args.no_backup,
+        )
+    except (migrate.NewerSchemaError, releases.OtherReleaseRunning) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    if saved:
+        print(f"Backup before the change: {saved}")
+    print("Database is up to date.")
+    return 0
+
+
+def _backup(args: argparse.Namespace) -> int:
+    settings = _settings(args)
+    saved = migrate.backup(
+        settings.database_url, settings.backups_dir, label=f"manual-{__version__}"
+    )
+    print(f"Backup saved: {saved}")
+    return 0
 
 
 def _set_admin_password(args: argparse.Namespace) -> int:
-    settings = get_settings()
-    migrate.upgrade(settings.database_url)
+    settings = _settings(args)
+    try:
+        releases.guard(settings)
+        migrate.bring_up_to_date(
+            settings.database_url, settings.backups_dir, allow_newer=settings.allow_newer_schema
+        )
+    except (migrate.NewerSchemaError, releases.OtherReleaseRunning) as exc:
+        print(exc, file=sys.stderr)
+        return 1
     if args.password_stdin:
         password = sys.stdin.readline().rstrip("\n")
     else:
@@ -19,45 +115,53 @@ def _set_admin_password(args: argparse.Namespace) -> int:
         if getpass.getpass("Type it again: ") != password:
             print("The two passwords are different. Nothing changed.", file=sys.stderr)
             return 1
-    with get_sessionmaker()() as db:
+    with db.get_sessionmaker()() as session:
         try:
-            admin_auth.set_password(db, password, actor="server console")
+            admin_auth.set_password(session, password, actor="server console")
         except admin_auth.PasswordTooShort as exc:
             print(exc, file=sys.stderr)
             return 1
-        db.commit()
+        session.commit()
     print("LUMINA Admin password saved. Every admin sign-in has ended.")
     return 0
 
 
-def _migrate(_: argparse.Namespace) -> int:
-    migrate.upgrade(get_settings().database_url)
-    print("Database is up to date.")
-    return 0
-
-
 def _serve(args: argparse.Namespace) -> int:
+    import os
+
     import uvicorn
+
+    if args.home:  # the app reads its settings itself when uvicorn imports it
+        os.environ["LUMINA_HOME"] = str(Path(args.home).resolve())
 
     uvicorn.run("lumina.main:app", host=args.host, port=args.port, proxy_headers=True)
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="lumina", description="LUMINA server commands")
+    parser = argparse.ArgumentParser(
+        prog="lumina", description=f"LUMINA {__version__} server commands"
+    )
+    parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("set-admin-password", help="Set or reset the LUMINA Admin password")
+    def add(name: str, func, help_text: str) -> argparse.ArgumentParser:
+        p = sub.add_parser(name, help=help_text)
+        p.add_argument("--home", help="Central folder (default: $LUMINA_HOME)")
+        p.set_defaults(func=func)
+        return p
+
+    p = add("init-home", _init_home, "Create the central folder and its config file")
+    p.add_argument("--database-url", help="Written into the new config file")
+    add("status", _status, "Show release, central folder and database state")
+    p = add("migrate", _migrate, "Back up the database, then bring its schema up to date")
+    p.add_argument("--no-backup", action="store_true", help="Skip the backup (not advised)")
+    add("backup", _backup, "Back up the database into the central folder now")
+    p = add("set-admin-password", _set_admin_password, "Set or reset the LUMINA Admin password")
     p.add_argument("--password-stdin", action="store_true", help="Read the password from stdin")
-    p.set_defaults(func=_set_admin_password)
-
-    p = sub.add_parser("migrate", help="Bring the database schema up to date")
-    p.set_defaults(func=_migrate)
-
-    p = sub.add_parser("serve", help="Run the API (and the web app if LUMINA_WEB_DIR is set)")
+    p = add("serve", _serve, "Run LUMINA (API and web app)")
     p.add_argument("--host", default="0.0.0.0")
     p.add_argument("--port", type=int, default=8000)
-    p.set_defaults(func=_serve)
 
     args = parser.parse_args(argv)
     return args.func(args)

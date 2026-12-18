@@ -156,3 +156,33 @@ class AuditEvent(Base):
     summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
     before: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
     after: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
+
+
+class Release(Base):
+    """Each LUMINA release that has run on this data, for the upgrade and rollback history."""
+
+    __tablename__ = "releases"
+
+    version: Mapped[str] = mapped_column(String(40), primary_key=True)
+    schema_revision: Mapped[str] = mapped_column(String(40), nullable=False)
+    first_started_at: Mapped[datetime] = _now_col()
+    last_started_at: Mapped[datetime] = _now_col()
+    last_host: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+
+
+class ReleaseHeartbeat(Base):
+    """One row per running LUMINA process, refreshed every few seconds.
+
+    A release refuses to start while a process of a *different* release is still
+    alive on the same database, so two versions never write the same data at once.
+    """
+
+    __tablename__ = "release_heartbeats"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    version: Mapped[str] = mapped_column(String(40), nullable=False)
+    host: Mapped[str] = mapped_column(String(200), nullable=False)
+    pid: Mapped[int] = mapped_column(Integer, nullable=False)
+    release_dir: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    started_at: Mapped[datetime] = _now_col()
+    last_seen: Mapped[datetime] = _now_col()

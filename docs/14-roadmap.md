@@ -2,7 +2,11 @@
 
 > **18 Dec 2026.** Replaces the first roadmap proposal. It follows the answers
 > in [15-open-questions.md](15-open-questions.md): no login (a typed name), a
-> password for LUMINA Admin, Podman containers, one developer, no target date.
+> password for LUMINA Admin, one developer, no target date. **Deployment (Siddhu,
+> 18 Dec):** no pipeline; each release is a zip copied to the server by hand,
+> unpacked into its own folder and run by systemd (RHEL now, Windows later), and
+> all data lives in one central folder that every release uses. See
+> [Releases and the central folder](#releases-and-the-central-folder).
 > The harness steps H1–H10 come from [09](09-analysis-engine.md#build-order-fits-roadmap-phase-3).
 
 ## How we build
@@ -10,7 +14,7 @@
 - **Each phase ends with something Siddhu can use and check** in the real app,
   not only in tests. A phase is one or more pull requests into `main`.
 - **Every phase ships working code:** API, UI, tests, migrations and the
-  Podman setup move together. Nothing is "UI later".
+  release packaging move together. Nothing is "UI later".
 - **Fake first, real when the details arrive.** Where we still wait for a
   detail (tracker URLs, the LLM proxy sample, the server), the phase builds
   against a fake (a fake tracker, a scripted model) behind the same interface,
@@ -34,15 +38,45 @@ Small enough for one developer to run, back up and fix
 | Graph index | SQLite, one file per graph version | Built once at upload, shared by all investigations |
 | Frontend | **React + TypeScript**, Vite, React Router | Siddhu's choice. Desktop only |
 | Live updates | Server-Sent Events | Trace, notes, plan, cost |
-| Script sandbox | A short-lived **Podman** container per script run, no network | AD-3, H5 |
+| Script sandbox | A short-lived **Podman** container per script run, no network (Linux) | AD-3, H5. Windows needs its own answer later |
 | MCP | Official MCP Python SDK, Streamable HTTP | Phase 8 |
-| Deployment | **Podman** containers: `lumina` (API + UI), `worker`, `postgres`; `podman-compose` for development, Quadlet (systemd) on RHEL | SV-1..SV-9 decide the details |
+| Deployment | **Release zip + systemd**: code only, installed offline into its own folder (Python venv from bundled wheels); data in the central folder `LUMINA_HOME` | Siddhu's way of running servers (18 Dec). Windows service in phase 9 |
+
+## Releases and the central folder
+
+Siddhu's process (18 Dec): no CI/CD to the server. A new version (v1, v2, v3…) is
+a zip, copied to the server, unpacked and run with systemd. **Code and data are
+kept apart:**
+
+```
+/opt/lumina/releases/lumina-0.1.0/   release = code only (+ its own venv)
+/opt/lumina/releases/lumina-0.2.0/
+/opt/lumina/current -> releases/lumina-0.2.0       what systemd runs
+/srv/lumina/                         central folder (LUMINA_HOME), shared by all releases
+  config/lumina.env   data/   backups/   logs/   postgres/ (PostgreSQL's data, optional)
+```
+
+Upgrade = unpack, `install.sh`, stop, `lumina migrate`, point `current` at the new
+folder, start. Rollback = point `current` back (and restore the backup if the
+schema changed). Steps: [deploy/release/INSTALL.md](../deploy/release/INSTALL.md).
+CI builds the zip on every push (download it from the run's artifacts).
+
+**What this means and how LUMINA handles it:**
+
+| Topic | Risk | What LUMINA does |
+|-------|------|------------------|
+| Schema changes between releases | v2 changes the database; going back to v1 then finds tables it doesn't know | Every schema change is a numbered migration. **Before migrating, LUMINA backs up the database** into `backups/`. A release **refuses to start on a schema a newer release made**, and says which backup to restore. Migrations are written to only add (new tables, new nullable columns) where possible; such a release can let the older one run with `LUMINA_ALLOW_NEWER_SCHEMA=true` |
+| Two releases at once | v1 and v2 writing the same database and folders, or migrating under a running release | Every process writes a heartbeat. A release **refuses to start, and `lumina migrate` refuses to run, while a different release is alive**. A crashed one stops counting after 90 s. Processes of the same release (API, later workers) run side by side. Migrations hold a database lock |
+| Database: PostgreSQL vs. a file | Siddhu wants "all databases" in the central folder | **PostgreSQL (recommended)**: installed once, its data folder inside the central folder, shared by all releases; handles 6 parallel investigations and live updates; backups with `pg_dump`. **SQLite**: just a file in the central folder, nothing to install, easy on Windows, but one writer at a time, which is weak for 6 parallel investigations streaming events |
+| Releases on disk | Each release has its own venv (~100 MB) | Keep the last two or three, delete older ones by hand |
+| Files in the central folder | A newer release may change how it stores files | Same rule as the schema: only add, never rewrite in place without a backup |
+| Windows later | Paths, services, sandbox | Paths come from `LUMINA_HOME` only; no Linux-only calls in the app. Windows service, PostgreSQL install and the script sandbox are planned in phase 9 |
 
 ## Phases
 
 | # | Phase | Main contents | Siddhu can check | Waiting on |
 |---|-------|---------------|------------------|------------|
-| **1** | **Foundation** | Repo layout, CI, Podman compose, database and migrations. Typed name instead of login. LUMINA Admin password. Projects: create, edit, lock, delete (keep or delete reports). Models and limits list; default model and default agent per project. Audit log of admin changes. UI shell in the prototype look, and the Admin pages for all of this. | Create "Suzuki" in Admin with a default model and agent. Type a name and see Suzuki in the sidebar. Lock it and see the sidebar say so. Every change is in the audit log. | — |
+| **1** | **Foundation** | Repo layout, CI, database and migrations. Release zip, install script and systemd unit; central folder; one release at a time; backup before every schema change. Typed name instead of login. LUMINA Admin password. Projects: create, edit, lock, delete (keep or delete reports). Models and limits list; default model and default agent per project. Audit log of admin changes. UI shell in the prototype look, and the Admin pages for all of this. | Install the zip on RHEL by [INSTALL.md](../deploy/release/INSTALL.md). Create "Suzuki" in Admin with a default model and agent. Type a name and see Suzuki in the sidebar. Lock it and see the sidebar say so. Every change is in the audit log. | — |
 | **2** | **Ticket intake** | Tracker adapter interface, Jira and RTC adapters (all details configurable), fake tracker. Tracker connection per project in Admin, with a test button. Fetch details pop-up: summary, description, comments (off by default, pick all or some), attachments. Download and cache per ticket. Unpack archives up to 5 levels, pick files inside them. Local uploads (resumable). Limits 2 GB per file and 5 GB per investigation, counted after unpacking. "Investigated before" banner. New investigation page with the Agent (RCA / RCA + FTA) and model pickers. | Do the whole intake on the fake tracker, then on real Jira once it is configured. The investigation is saved as *queued* with its files ready. No agent yet. | Jira and RTC details: URLs, auth type, service account (S1, S2). Logcat file listing for default include rules (F-16) |
 | **3** | **Agent harness core** (H1, H2, H4) | Turn queue and worker (6 at a time, one turn per investigation). Workspace per investigation. LLM proxy client. Tokens and cost after every model call. Event store and SSE. Notes and plan tools. Log index and log tools. Large outputs to a file with a preview (5,000-token cutoff, 3,000-token preview). `ask_user` with pause and resume, UI only. Investigation page: chat, tool activity by phase, question card, composer, Notes / Plan / Files / Cost panel. Cancel (starter or project admin). Tests with a scripted fake model. | On a real logcat zip, the agent finds the failure window without loading the logs whole. Trace, notes and cost update live. A question pauses the turn, frees the worker and resumes after the answer. | A sample proxy request and response (F-26) for the real model; the fake model covers everything before that |
 | **4** | **Reports and dashboard** (H8) | RCA report template, `report_fill_section`, `submit_report` and its checks (citations exist, evidence labels, no confidence). Report versions v1, v2… Self-contained HTML report in LUMINA's style, report page, download, link without expiry, audit of report views. Engineer changes a label and sends it to the agent. Dashboard (filters, search, per-project stats), Investigations list, Active runs. | One investigation with report v1 and v2. The link opens for another person. The dashboard finds the investigation by ticket ID. | Siddhu's sample report (R-1), to make LUMINA's better |
@@ -50,7 +84,7 @@ Small enough for one developer to run, back up and fix
 | **6** | **Agent setup in Admin** (H3, H5, H6) | Global and project `AGENTS.md`, skills, sub-agents and docs. Config versions, rollback and test runs. Project Admin role. Python scripts: Project Admin uploads, LUMINA Admin approves, `run_python` and project scripts in the Podman sandbox. Context compaction: limits per model, grace calls, `compact_context`, tool-call ledger, hard compaction. | A project sub-agent and an approved script are used in a run. A long replayed investigation compacts without repeating tool calls. | Sandbox limits and libraries (H-2, H-3); Podman on the server (SV-2, SV-7) |
 | **7** | **RCA + FTA** (H9) | Fault-tree tools, LUMINA's own sub-agents (`scope`, `code-deep-dive`, `reviewer`) and `merge_results`, skills (`evidence-rules`, `fta-method`, `log-reading`). Two-phase method. Combined template, fault-tree JSON in the team's structure, tree viewer, engineer review back to the agent. Add FTA to an RCA investigation. | An RCA + FTA report whose tree cites real log lines, at least as good as the team's toolkit on the same bug. | Source snapshot per graph version for code deep dive (H-7) |
 | **8** | **MCP server** | MCP tools over the same services, one key per user (created and revoked by the LUMINA Admin), no `ask_user` on MCP turns, no admin tools. | The whole flow from Claude through MCP. | — |
-| **9** | **Golden set, hardening, go-live** (H10) | Golden set of 3–5 solved bugs per agent type; test runs before a config or model change goes live. Admin overview analytics and cost per project. RHEL install with Podman and systemd, TLS, health page, nightly backup and a restore test, load check with 6 investigations at once. All 8 projects onboarded. | Go-live. | Server answers SV-1..SV-9 |
+| **9** | **Golden set, hardening, go-live** (H10) | Golden set of 3–5 solved bugs per agent type; test runs before a config or model change goes live. Admin overview analytics and cost per project. Windows install (service, PostgreSQL, sandbox), TLS, health page, nightly backup of the central folder and a restore test, load check with 6 investigations at once. All 8 projects onboarded. | Go-live. | Server answers SV-1..SV-9 |
 
 **Later (v2):** post to ticket, restricted tickets, linked tickets, images, PDF
 and video as inputs, past investigations as knowledge, notifications.
@@ -63,8 +97,9 @@ come as soon as Phase 4 is done.
 
 | Step | Scope |
 |------|-------|
-| 1.1 | Monorepo: `backend/` (FastAPI app `lumina`), `frontend/` (React + Vite), `deploy/` (Containerfile, compose). CI runs backend tests on PostgreSQL 16, lint, and the frontend type check and build |
-| 1.2 | Settings from environment variables (`LUMINA_DATABASE_URL`, `LUMINA_DATA_DIR`, `LUMINA_ADMIN_PASSWORD` for the first start). Alembic migrations run at start-up |
+| 1.1 | Monorepo: `backend/` (FastAPI app `lumina`), `frontend/` (React + Vite), `deploy/release/` (zip builder, install script, systemd unit, INSTALL.md). CI runs backend tests on PostgreSQL 16, lint, the frontend type check and build, and builds and test-installs the release zip |
+| 1.2 | Central folder `LUMINA_HOME` with `config/lumina.env` (database address, first admin password), `data/`, `backups/`, `logs/`; `lumina init-home` creates it. Environment variables win over the file |
+| 1.2b | Releases: schema guard (no start on a newer schema), backup with `pg_dump` before every migration, migration lock, heartbeats (one release at a time), release history and switches in the audit log. Commands: `lumina status`, `migrate`, `backup` |
 | 1.3 | **No login:** the browser asks for a name once and sends it with every request (`X-Lumina-User`). Changes without a name are refused |
 | 1.4 | **LUMINA Admin password:** hashed with scrypt in the database, set on first start or with `lumina set-admin-password`. Signing in gives a token that lasts 12 hours; signing out ends it |
 | 1.5 | **Projects:** key (`SUZ`), name, description, tracker type (Jira / RTC), default agent (RCA / RCA + FTA, default RCA), default model. Lock and unlock (locked: no new investigations, reports stay readable). Delete asks whether to keep the reports |

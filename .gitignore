@@ -14,3 +14,11 @@ frontend/dist/
 data/
 .env
 *.local
+
+# Release builds (deploy/release/build.py)
+/build/
+/dist/
+backend/lumina/web/
+
+# Central folder for local development (LUMINA_HOME)
+lumina-home/

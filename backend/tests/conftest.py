@@ -37,7 +37,7 @@ def _clean_tables() -> None:
 
 @pytest.fixture
 def settings(tmp_path) -> Settings:
-    return Settings(database_url=TEST_DB, data_dir=tmp_path / "data", migrate_on_start=False)
+    return Settings(database_url=TEST_DB, home=tmp_path / "home", migrate_on_start=False)
 
 
 @pytest.fixture

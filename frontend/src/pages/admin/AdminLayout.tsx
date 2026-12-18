@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
-import { adminApi, type AdminSession } from "../../api";
+import { adminApi, api, type AdminSession } from "../../api";
 import { Sun } from "../../components/Sun";
 import { setAdminToken, useAdminToken } from "../../identity";
 import { useAsync } from "../../useAsync";
@@ -79,6 +79,7 @@ function AdminSignIn() {
 export function AdminLayout() {
   const token = useAdminToken();
   const [session, setSession] = useState<AdminSession | null>(null);
+  const health = useAsync(api.health);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -130,6 +131,11 @@ export function AdminLayout() {
           <NavLink className="side" to="/admin/password">
             Admin password
           </NavLink>
+          {health.data && (
+            <span className="muted" style={{ fontSize: 12, padding: "14px 10px" }}>
+              LUMINA release {health.data.version}
+            </span>
+          )}
         </nav>
         <main className="adm-main">
           <Outlet />
