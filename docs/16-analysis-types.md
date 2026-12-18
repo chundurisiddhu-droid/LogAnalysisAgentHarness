@@ -67,7 +67,13 @@ agent = create_deep_agent(
 
 ## FTA in detail
 
-**Method (system prompt for FTA):**
+**Method (system prompt for FTA):** this follows the team's existing six-phase
+FTA method (index, scope, call tree, branch expansion, log correlation and
+sequence, code deep dive and independent review, deliver), ported into LUMINA
+(see [09](09-analysis-engine.md)). Its key rule: **a missing log line never
+eliminates a cause**. Only explicit success messages, matching good-run log
+milestones, code proof or an engineer's override can, and any "not observed"
+claim needs a verified-absence search. In outline:
 
 1. **Top event:** state the observed failure from the ticket, for example
    "Trip data not uploaded after ignition cycle".
@@ -294,5 +300,5 @@ method, combined template, extra checks).
 | AT-3 | Inside a session, may users add FTA to an RCA session (or the reverse) for the next turn? | Yes, types can be added, not removed |
 | AT-4 | Does your company use an FTA standard or tool the tree should match or export to (IEC 61025 symbols, a specific FTA tool, Excel)? | IEC 61025-style symbols in the report; tree also downloadable as JSON |
 | AT-5 | Default type for new projects? | RCA |
-| AT-7 | Is the shared template the one for both RCA and FTA, or is there also a separate FTA-only template? Can you share the fault-tree JSON schema file it refers to? | One combined template, tagged per type; validate against your schema |
+| AT-7 | Is the shared template the one for both RCA and FTA, or is there also a separate FTA-only template? Can you share the fault-tree JSON schema file it refers to? | ✅ **Answered (18 Dec):** schemas shared (result and feedback); the toolkit's interactive viewer is the FTA-only view. One combined template, tagged per type |
 | AT-6 | What format are your RCA and FTA templates in today? | ✅ **Answered (18 Dec): HTML files.** LUMINA uses them as they are (see [Report templates](#report-templates)). ⏳ Please share the two templates, or a copy with the company content removed, so the defaults and the upload screen fit them |

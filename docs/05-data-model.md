@@ -28,6 +28,7 @@ AuditEvent (who, what, when, before/after)
 | **Skill** | config_version_id, name, description, bundle_uri (object storage), enabled |
 | **ToolSetting** | config_version_id, tool_name, enabled, settings (JSON) |
 | **GraphVersion** | project_id, version, repo (Q G-4), status (uploaded/indexing/ready/failed/active/archived), source_commit, node_count, edge_count, zip_uri, report_md, stats, diff_summary, uploaded_by |
+| *(18 Dec)* | The graph index is now a **SQLite file per graph version** (built at upload by the team's toolkit), so GraphNode / GraphEdge below become columns of that file rather than Postgres tables. GraphVersion gains `index_uri` and an optional `source_snapshot_uri` (H-7). |
 | **GraphNode** | graph_version_id, node_id, label, norm_label, file_type, source_file, source_location, community, attrs (JSON), search vector |
 | **GraphEdge** | graph_version_id, source, target, relation, confidence, confidence_score, source_file, weight |
 | **Ticket** | project_id, source (jira/rtc/local), external_id, url, summary, description, status, priority, component, reporter, fetched_at, raw (JSON) |

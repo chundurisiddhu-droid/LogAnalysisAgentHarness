@@ -7,6 +7,26 @@
 > show the shape of the design; the exact API is checked against the pinned
 > version when coding.
 
+> **Existing toolkit (18 Dec 2026).** The team already has a working FTA/RCA
+> agent toolkit in Python: a log index (SQLite + FTS5, a dozen text formats plus
+> binary DLT, boot sessions, clock domains, verified absence, citation checks),
+> a graph index built once per graph version, call-tree and IPC extraction,
+> fault-tree scaffolding, minimal-cut-set propagation, sequence-diagram and HTML
+> report rendering, and engineer feedback. **LUMINA ports it as its tool layer
+> instead of building those tools again:**
+>
+> - each toolkit command becomes a typed agent tool that calls the Python
+>   functions in the worker (no shell, no local Python environment);
+> - its deterministic steps (indexing, call-tree extraction, sequence and report
+>   rendering) run as harness steps and cost no tokens;
+> - its coordinator and sub-agent instructions become LUMINA's built-in FTA
+>   sub-agents and skills, **without per-sub-agent tool-call or word limits**
+>   (Siddhu, 18 Dec);
+> - its own notes ledger and telemetry map onto LUMINA's notes and trace.
+>
+> The toolkit itself stays out of this public repository until Siddhu decides
+> where its code may live.
+
 ## What the harness must do
 
 | Capability (Siddhu, 17 Dec) | How | Section |
@@ -104,7 +124,7 @@ The built-in `execute` (shell) tool stays **off**. Code runs only through
 /inputs/extracted/…           files the user ticked inside archives (read-only)
 /inputs/uploads/turn-N/…      files uploaded in a turn (read-only)
 /inputs/reference/…           good-run (ideal) logs the user marked as reference (read-only)
-/inputs/log_index.json        inventory: files, formats, sizes, time ranges, error groups
+/inputs/logs.sqlite           log index (toolkit): records, boot sessions, clock domains, signatures, full-text search
 /config/…                     AGENTS.md files (read-only)
 /skills/…                     skills (read-only)
 /docs/project/…               reference docs added in Admin (read-only, F-12)
@@ -556,14 +576,14 @@ these sections:
 | Step | Scope | Done when |
 |------|-------|-----------|
 | H1 | Session worker, workspace, LLM proxy client, file tools, notes, event store + SSE trace, cost tracking | A fake-model turn shows its trace, notes and cost live in the UI |
-| H2 | Log index and log tools, large-output files with tool-written previews | The agent finds the failure window in a real logcat zip without loading it whole |
+| H2 | Port the toolkit's log index and log tools as typed tools; large-output files with tool-written previews | The agent finds the failure window in a real logcat zip without loading it whole |
 | H3 | Context compaction: limits, grace calls, `compact_context`, ledger, coverage map, pinned evidence, hard compaction | A long replayed session compacts without repeating tool calls |
 | H4 | `ask_user` with pause/resume and the UI question card; MCP turns without it | A paused session frees its worker and resumes after an answer |
 | H5 | Podman sandbox, `run_python`, project scripts as tools | A script decodes a file with no network access |
 | H6 | AGENTS.md, skills, project sub-agents and docs from Admin, config versions | A project sub-agent is used in a run |
-| H7 | Graph tools and `graph.md` | The agent cites a log statement node for a log line |
-| H8 | Report templates, `report_fill_section`, `submit_report`, checks, rubric, report versions; default RCA template | Report v1 and v2 in one session, filled from the RCA template |
-| H9 | FTA (fault-tree tools, `branch-checker`, tree diagram, default FTA template) and RCA + FTA ([16](16-analysis-types.md)) | An FTA report whose tree cites real log lines |
+| H7 | Port the toolkit's graph index (built at graph upload), graph tools and call-tree extraction; `graph.md` | The agent cites a log statement node for a log line |
+| H8 | Report templates, `report_fill_section`, `submit_report`, checks, rubric, report versions; the toolkit's HTML report renderer for its template | Report v1 and v2 in one session |
+| H9 | FTA and RCA + FTA from the toolkit: scaffolding, cut-set propagation, sequence renderer, viewer, engineer feedback; its sub-agents as built-in sub-agents ([16](16-analysis-types.md)) | An FTA report whose tree cites real log lines, matching what the toolkit produces locally today |
 | H10 | Golden set on 3–5 solved bugs, per analysis type | Correct root cause on the pilot project |
 
 ## Open points
@@ -576,3 +596,5 @@ these sections:
 | H-4 | Soft and hard limits: 250k and 275k tokens? They must fit the context window of the models behind the proxy (F-26). | Set per model in Admin; 250k / 275k where the window allows |
 | H-5 | May the agent compact on its own before the soft limit (for example after a big sub-task)? | Yes |
 | H-6 | Size limit before a tool result goes to a file? | ✅ **Answered (18 Dec): over 5,000 tokens goes to a file.** Preview 3,000 tokens (up to about 4,000), both LUMINA Admin settings |
+| H-7 | The toolkit's code deep dive and IPC enrichment read **source files**. Should the Graph Manager upload a source snapshot (same commit as the graph) with each graph version, used only for short, bounded snippets? | Yes, optional per project; without it, deep dive is off and the report says so |
+| H-8 | The toolkit is FTA-first and its report covers both FTA and RCA. Is RCA + FTA the normal flow, with RCA-only as a lighter run (no deep tree)? | Yes |
