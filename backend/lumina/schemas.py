@@ -25,12 +25,14 @@ class Orm(BaseModel):
 class ModelRef(Orm):
     id: uuid.UUID
     name: str
+    provider: str = "proxy"
 
 
 class LlmModelOut(Orm):
     id: uuid.UUID
     name: str
     deployment: str
+    provider: str
     context_window: int
     soft_limit_tokens: int
     hard_limit_tokens: int
@@ -43,6 +45,7 @@ class LlmModelOut(Orm):
 class LlmModelCreate(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     deployment: str = Field(min_length=1, max_length=200)
+    provider: Literal["proxy", "demo"] = "proxy"
     context_window: int = Field(ge=8_000, le=10_000_000)
     soft_limit_tokens: int | None = Field(default=None, ge=4_000)
     hard_limit_tokens: int | None = Field(default=None, ge=4_000)
@@ -55,6 +58,7 @@ class LlmModelCreate(BaseModel):
 class LlmModelUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     deployment: str | None = Field(default=None, min_length=1, max_length=200)
+    provider: Literal["proxy", "demo"] | None = None
     context_window: int | None = Field(default=None, ge=8_000, le=10_000_000)
     soft_limit_tokens: int | None = Field(default=None, ge=4_000)
     hard_limit_tokens: int | None = Field(default=None, ge=4_000)
@@ -280,6 +284,10 @@ class InvestigationBrief(BaseModel):
     created_at: datetime
     input_bytes: int
     file_count: int
+    cost: float = 0.0
+    cost_missing: bool = False
+    input_tokens: int = 0
+    output_tokens: int = 0
 
 
 class TicketOut(BaseModel):
@@ -360,6 +368,38 @@ class InvestigationFileOut(Orm):
     why: str
 
 
+class TurnOut(Orm):
+    id: int
+    number: int
+    kind: str
+    status: str
+    channel: str
+    requested_by: str
+    message: str
+    model_name: str
+    error: str
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class QuestionItem(BaseModel):
+    text: str
+    why: str = ""
+    options: list[str] = []
+    multi_select: bool = False
+    allow_text: bool = True
+    assumption: str = ""
+
+
+class QuestionOut(BaseModel):
+    id: uuid.UUID
+    turn_id: int
+    status: str
+    questions: list[QuestionItem]
+    created_at: datetime
+
+
 class InvestigationOut(InvestigationBrief):
     ticket_url: str | None
     description: str
@@ -367,6 +407,110 @@ class InvestigationOut(InvestigationBrief):
     comment_ids: list[str]
     updated_at: datetime
     files: list[InvestigationFileOut]
+    model_id: uuid.UUID | None = None
+    turns: list[TurnOut] = []
+    question: QuestionOut | None = None
+
+
+class MessageIn(BaseModel):
+    text: str = Field(min_length=1, max_length=20_000)
+    model_id: uuid.UUID | None = None
+
+
+class RetryIn(BaseModel):
+    model_id: uuid.UUID | None = None
+
+
+class AnswerItem(BaseModel):
+    choices: list[str] = []
+    text: str = Field(default="", max_length=4000)
+
+
+class AnswerIn(BaseModel):
+    answers: list[AnswerItem] = []
+    skipped: bool = False
+
+
+class EventOut(Orm):
+    id: int
+    turn_id: int | None
+    kind: str
+    data: dict
+    created_at: datetime
+
+
+class EventsOut(BaseModel):
+    events: list[EventOut]
+    last_id: int
+
+
+class UsageRow(BaseModel):
+    key: str
+    calls: int
+    input_tokens: int
+    cached_tokens: int
+    output_tokens: int
+    reasoning_tokens: int
+    cost: float
+    cost_missing: bool
+
+
+class UsageOut(BaseModel):
+    total: UsageRow
+    turns: list[UsageRow]
+    models: list[UsageRow]
+    agents: list[UsageRow]
+
+
+class WorkspaceEntry(BaseModel):
+    path: str
+    name: str
+    type: str  # dir | file
+    size: int
+    modified: datetime
+
+
+class WorkspaceFile(BaseModel):
+    path: str
+    size: int
+    content: str
+    truncated: bool
+
+
+class ProxyIn(BaseModel):
+    api_style: Literal["azure", "openai"] = "azure"
+    base_url: str = Field(default="", max_length=500)
+    api_version: str = Field(default="2024-10-21", max_length=40)
+    key: str | None = Field(default=None, max_length=2000)
+    clear_key: bool = False
+    cost_field: str = Field(default="cost", max_length=100)
+    cost_header: str = Field(default="", max_length=100)
+    verify_tls: bool = True
+    ca_bundle: str = Field(default="", max_length=500)
+    timeout_seconds: int = 300
+    extra_headers: dict[str, str] = {}
+
+
+class ProxyOut(BaseModel):
+    api_style: str
+    base_url: str
+    api_version: str
+    has_key: bool
+    cost_field: str
+    cost_header: str
+    verify_tls: bool
+    ca_bundle: str
+    timeout_seconds: int
+    extra_headers: dict[str, str]
+
+
+class ProxyTestIn(BaseModel):
+    model_id: uuid.UUID
+
+
+class HarnessSettings(BaseModel):
+    large_output_tokens: int = Field(ge=1000, le=50_000)
+    preview_tokens: int = Field(ge=500, le=49_000)
 
 
 class Limits(BaseModel):

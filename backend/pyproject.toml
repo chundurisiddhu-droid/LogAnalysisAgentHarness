@@ -1,6 +1,6 @@
 [project]
 name = "lumina"
-version = "0.2.0"
+version = "0.3.0"
 description = "LUMINA: shared bug investigation platform (API, workers, admin)"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -16,6 +16,14 @@ dependencies = [
     "httpx>=0.29,<0.30",
     "cryptography>=51,<52",
     "py7zr>=1.1,<1.2",
+    # Phase 3: the agent harness (Deep Agents pinned, see docs/09), the proxy client,
+    # and the agent's conversation kept in a SQLite file per investigation
+    "deepagents==0.7.53",
+    "langchain>=1.7,<1.8",
+    "langgraph>=1.3,<1.4",
+    "langchain-openai>=1.8,<1.9",
+    "langgraph-checkpoint-sqlite>=3.2,<3.3",
+    "anyio>=4",
 ]
 
 [project.optional-dependencies]

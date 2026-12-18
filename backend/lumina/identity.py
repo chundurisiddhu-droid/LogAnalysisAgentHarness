@@ -76,6 +76,19 @@ def require_admin(
     )
 
 
+def optional_admin(
+    db: Annotated[Session, Depends(get_db)],
+    authorization: Annotated[str | None, Header()] = None,
+) -> AdminContext | None:
+    """The admin's sign-in when the request carries a valid one, else None."""
+    if not authorization:
+        return None
+    try:
+        return require_admin(db, authorization)
+    except HTTPException:
+        return None
+
+
 def app_settings(request: Request) -> Settings:
     """The settings the running app was created with (tests use their own)."""
     return request.app.state.settings
@@ -85,4 +98,5 @@ UserName = Annotated[str, Depends(require_user)]
 AppSettings = Annotated[Settings, Depends(app_settings)]
 OptionalUserName = Annotated[str | None, Depends(optional_user)]
 Admin = Annotated[AdminContext, Depends(require_admin)]
+OptionalAdmin = Annotated[AdminContext | None, Depends(optional_admin)]
 Db = Annotated[Session, Depends(get_db)]

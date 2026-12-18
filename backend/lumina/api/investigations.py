@@ -1,0 +1,282 @@
+"""Routes for a running investigation: chat, questions, cancel, the live trace, usage, files.
+
+The trace is one ordered list of events (messages, model calls, tool calls and results,
+plan, notes, questions, answers). The page loads it once and then follows the stream
+(Server-Sent Events) from the last event it has.
+"""
+
+import json
+import uuid
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Annotated, Any
+
+import anyio
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import FileResponse, StreamingResponse
+from sqlalchemy import func, select
+
+from lumina import db as dbmod
+from lumina.errors import Invalid, NotFound
+from lumina.harness import trace, turns
+from lumina.identity import AppSettings, Db, OptionalAdmin, UserName
+from lumina.models import Investigation, ModelCall, Turn
+from lumina.schemas import (
+    AnswerIn,
+    EventOut,
+    EventsOut,
+    MessageIn,
+    RetryIn,
+    TurnOut,
+    UsageOut,
+    UsageRow,
+    WorkspaceEntry,
+    WorkspaceFile,
+)
+from lumina.services import investigations
+
+router = APIRouter(prefix="/api/v1/investigations", tags=["investigations"])
+
+HIDDEN = {".lumina"}
+MAX_VIEW = 2 * 1024 * 1024
+STREAM_SECONDS = 30 * 60
+PING_SECONDS = 15
+
+
+def _inv(db: Db, investigation_id: uuid.UUID) -> Investigation:
+    return investigations.get_investigation(db, investigation_id)
+
+
+@router.post("/{investigation_id}/messages", response_model=TurnOut, status_code=201)
+def post_message(investigation_id: uuid.UUID, body: MessageIn, user: UserName, db: Db) -> TurnOut:
+    turn = turns.post_message(db, _inv(db, investigation_id), user, body.text, body.model_id)
+    return TurnOut.model_validate(turn)
+
+
+@router.post("/{investigation_id}/retry", response_model=TurnOut, status_code=201)
+def retry(investigation_id: uuid.UUID, body: RetryIn, user: UserName, db: Db) -> TurnOut:
+    return TurnOut.model_validate(turns.retry(db, _inv(db, investigation_id), user, body.model_id))
+
+
+@router.post("/{investigation_id}/questions/{question_id}/answer")
+def answer(
+    investigation_id: uuid.UUID, question_id: uuid.UUID, body: AnswerIn, user: UserName, db: Db
+) -> dict[str, str]:
+    q = turns.answer(
+        db,
+        _inv(db, investigation_id),
+        question_id,
+        user,
+        [a.model_dump() for a in body.answers],
+        body.skipped,
+    )
+    return {"status": q.status}
+
+
+@router.post("/{investigation_id}/cancel")
+def cancel(
+    investigation_id: uuid.UUID, user: UserName, admin: OptionalAdmin, db: Db
+) -> dict[str, int]:
+    count = turns.cancel(db, _inv(db, investigation_id), user, is_admin=admin is not None)
+    return {"turns": count}
+
+
+@router.get("/{investigation_id}/events", response_model=EventsOut)
+def events(
+    investigation_id: uuid.UUID,
+    db: Db,
+    after: Annotated[int, Query(ge=0)] = 0,
+) -> EventsOut:
+    inv = _inv(db, investigation_id)
+    rows = [EventOut.model_validate(e) for e in trace.events_after(db, inv.id, after, 5000)]
+    return EventsOut(events=rows, last_id=rows[-1].id if rows else after)
+
+
+@router.get("/{investigation_id}/stream")
+async def stream(
+    investigation_id: uuid.UUID, request: Request, after: int = 0
+) -> StreamingResponse:
+    """Server-Sent Events: every new event of the trace as it is recorded."""
+    sessions = dbmod.get_sessionmaker()
+
+    def check() -> uuid.UUID:
+        with sessions() as db:
+            return _inv(db, investigation_id).id
+
+    inv_id = await anyio.to_thread.run_sync(check)
+    last = int(request.headers.get("last-event-id") or after or 0)
+
+    def fetch(since: int) -> list[dict[str, Any]]:
+        with sessions() as db:
+            return [
+                EventOut.model_validate(e).model_dump(mode="json")
+                for e in trace.events_after(db, inv_id, since, 500)
+            ]
+
+    async def gen() -> AsyncIterator[str]:
+        nonlocal last
+        started = anyio.current_time()
+        seen = trace.current_version()
+        pinged = anyio.current_time()
+        yield "retry: 2000\n\n"
+        while anyio.current_time() - started < STREAM_SECONDS:
+            if await request.is_disconnected():
+                return
+            rows = await anyio.to_thread.run_sync(fetch, last)
+            for row in rows:
+                last = row["id"]
+                yield f"id: {row['id']}\ndata: {json.dumps(row)}\n\n"
+            if rows:
+                continue
+            if anyio.current_time() - pinged > PING_SECONDS:
+                pinged = anyio.current_time()
+                yield ": ping\n\n"
+            seen = await anyio.to_thread.run_sync(trace.wait_for_change, seen, 2.0)
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+def _usage_row(key: str, rows: list[ModelCall]) -> UsageRow:
+    return UsageRow(
+        key=key,
+        calls=len(rows),
+        input_tokens=sum(r.input_tokens for r in rows),
+        cached_tokens=sum(r.cached_tokens for r in rows),
+        output_tokens=sum(r.output_tokens for r in rows),
+        reasoning_tokens=sum(r.reasoning_tokens for r in rows),
+        cost=float(sum((r.cost for r in rows if r.cost is not None), start=0)),
+        cost_missing=any(r.cost is None for r in rows),
+    )
+
+
+@router.get("/{investigation_id}/usage", response_model=UsageOut)
+def usage(investigation_id: uuid.UUID, db: Db) -> UsageOut:
+    inv = _inv(db, investigation_id)
+    calls = list(
+        db.scalars(
+            select(ModelCall).where(ModelCall.investigation_id == inv.id).order_by(ModelCall.id)
+        )
+    )
+    numbers = dict(
+        db.execute(select(Turn.id, Turn.number).where(Turn.investigation_id == inv.id)).all()
+    )
+
+    def group(key: Any) -> list[UsageRow]:
+        out: dict[str, list[ModelCall]] = {}
+        for c in calls:
+            out.setdefault(key(c), []).append(c)
+        return [_usage_row(k, v) for k, v in out.items()]
+
+    return UsageOut(
+        total=_usage_row("total", calls),
+        turns=group(lambda c: f"Turn {numbers.get(c.turn_id, '?')}"),
+        models=group(lambda c: c.model_name),
+        agents=group(lambda c: c.agent_name),
+    )
+
+
+def _resolve(root: Path, path: str) -> Path:
+    clean = "/" + path.strip().lstrip("/")
+    parts = [p for p in clean.split("/") if p]
+    if any(p in ("..", ".") for p in parts) or (parts and parts[0] in HIDDEN):
+        raise NotFound("No such file.")
+    target = root.joinpath(*parts) if parts else root
+    try:
+        target.resolve().relative_to(root.resolve())
+    except ValueError as exc:
+        raise NotFound("No such file.") from exc
+    return target
+
+
+@router.get("/{investigation_id}/workspace", response_model=list[WorkspaceEntry])
+def workspace_list(
+    investigation_id: uuid.UUID, db: Db, settings: AppSettings, path: str = "/"
+) -> list[WorkspaceEntry]:
+    """The investigation's folder as the agent sees it (inputs, notes, history)."""
+    inv = _inv(db, investigation_id)
+    root = investigations.workspace(settings, inv.id)
+    target = _resolve(root, path)
+    if not target.is_dir():
+        raise NotFound("No such folder.")
+    out = []
+    for child in sorted(target.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
+        if child.name in HIDDEN or child.is_symlink():
+            continue
+        st = child.stat()
+        rel = "/" + str(child.relative_to(root)).replace("\\", "/")
+        out.append(
+            WorkspaceEntry(
+                path=rel,
+                name=child.name,
+                type="dir" if child.is_dir() else "file",
+                size=0 if child.is_dir() else st.st_size,
+                modified=datetime.fromtimestamp(st.st_mtime, UTC),
+            )
+        )
+    return out
+
+
+@router.get("/{investigation_id}/workspace/file", response_model=None)
+def workspace_file(
+    investigation_id: uuid.UUID,
+    db: Db,
+    settings: AppSettings,
+    path: str,
+    download: bool = False,
+) -> WorkspaceFile | FileResponse:
+    inv = _inv(db, investigation_id)
+    root = investigations.workspace(settings, inv.id)
+    target = _resolve(root, path)
+    if not target.is_file():
+        raise NotFound("No such file.")
+    if download:
+        return FileResponse(target, filename=target.name)
+    size = target.stat().st_size
+    with target.open("rb") as fh:
+        raw = fh.read(MAX_VIEW)
+    return WorkspaceFile(
+        path=path,
+        size=size,
+        content=raw.decode("utf-8", errors="replace"),
+        truncated=size > MAX_VIEW,
+    )
+
+
+@router.get("/{investigation_id}/notes", response_model=list[WorkspaceFile])
+def notes(investigation_id: uuid.UUID, db: Db, settings: AppSettings) -> list[WorkspaceFile]:
+    """All of the agent's notes, for the Notes tab."""
+    inv = _inv(db, investigation_id)
+    folder = investigations.workspace(settings, inv.id) / "notes"
+    if not folder.is_dir():
+        return []
+    out = []
+    for f in sorted(folder.rglob("*")):
+        if not f.is_file() or f.is_symlink():
+            continue
+        size = f.stat().st_size
+        with f.open("rb") as fh:
+            raw = fh.read(256 * 1024)
+        out.append(
+            WorkspaceFile(
+                path="/" + str(f.relative_to(folder.parent)).replace("\\", "/"),
+                size=size,
+                content=raw.decode("utf-8", errors="replace"),
+                truncated=size > 256 * 1024,
+            )
+        )
+    return out
+
+
+def count_active(db: Db) -> int:
+    return (
+        db.scalar(select(func.count()).select_from(Turn).where(Turn.status.in_(list(turns.ACTIVE))))
+        or 0
+    )
+
+
+__all__ = ["router", "Invalid"]

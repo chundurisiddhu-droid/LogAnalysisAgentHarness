@@ -5,9 +5,10 @@ The workspace is ``data/investigations/<id>/`` in the central folder::
     inputs/ticket/<attachment>/...      ticked files from the ticket's attachments
     inputs/uploads/<file>/...           ticked files the user uploaded
     inputs/manifest.json                every input file: where it came from, size, why
-    ticket.md                           ticket, description, extra request, picked comments
+    inputs/ticket.md                    ticket, description, extra request, picked comments
+    notes/, history/, .lumina/          the agent's notes, full tool results, its own state
 
-Phase 3 adds the agent run. Until then a prepared investigation waits as "queued".
+Once the inputs are ready, the first agent turn is queued (lumina.harness.turns).
 """
 
 import json
@@ -23,9 +24,10 @@ from sqlalchemy.orm import Session
 
 from lumina import jobs
 from lumina.config import Settings
-from lumina.errors import Conflict, Invalid, NotFound
+from lumina.errors import Conflict, Invalid, LuminaError, NotFound
 from lumina.files import archives
 from lumina.files.rules import Classifier, FileRules
+from lumina.harness import trace, turns
 from lumina.models import (
     AgentType,
     DownloadStatus,
@@ -39,6 +41,7 @@ from lumina.models import (
     StoredFile,
     Ticket,
     TicketAttachment,
+    TurnKind,
     Upload,
 )
 from lumina.services import stored_files
@@ -375,10 +378,16 @@ def run_prepare(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
         ]
         (inputs / "manifest.json").write_text(json.dumps(manifest, indent=2))
         ticket = db.get(Ticket, inv.ticket_id) if inv.ticket_id else None
-        tmp = root / "ticket.md.tmp"
+        tmp = inputs / "ticket.md.tmp"
         tmp.write_text(_ticket_markdown(inv, ticket))
-        os.replace(tmp, root / "ticket.md")
+        os.replace(tmp, inputs / "ticket.md")
         inv.input_bytes = total
         inv.status = InvestigationStatus.queued
-        inv.status_detail = "Inputs ready. Waiting for the agent (it arrives in phase 3)."
+        try:
+            turns.enqueue(db, inv, TurnKind.start, inv.started_by)
+        except LuminaError as exc:
+            inv.status = InvestigationStatus.failed
+            inv.status_detail = f"Inputs ready, but the agent can't start: {exc.message}"
         db.commit()
+    trace.notify()
+    turns.wake()

@@ -37,9 +37,13 @@ def _clean_tables() -> None:
 
 @pytest.fixture
 def settings(tmp_path) -> Settings:
-    # No job threads: tests run background jobs themselves with the run_jobs fixture.
+    # No job or agent threads: tests run background jobs and turns themselves.
     return Settings(
-        database_url=TEST_DB, home=tmp_path / "home", migrate_on_start=False, job_workers=0
+        database_url=TEST_DB,
+        home=tmp_path / "home",
+        migrate_on_start=False,
+        job_workers=0,
+        agent_workers=0,
     )
 
 

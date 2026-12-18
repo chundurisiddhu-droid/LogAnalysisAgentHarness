@@ -74,8 +74,10 @@ CI builds the zip on every push (download it from the run's artifacts).
 
 ## Phases
 
-**Status (18 Dec 2026):** Phases 1 and 2 are built and tested (pull request #2,
-not merged yet). Next is phase 3.
+**Status (18 Dec 2026):** Phases 1, 2 and 3 are built and tested (pull request #2,
+not merged yet). The agent has run only with a scripted test model and the demo
+model; the real model waits for a sample proxy request and response (F-26).
+Next is phase 4.
 
 | # | Phase | Main contents | Siddhu can check | Waiting on |
 |---|-------|---------------|------------------|------------|
@@ -130,4 +132,21 @@ is confirmed then.
 
 Not in phase 2: the real Jira and RTC are untested until their details arrive
 (S1, S2, F-13); RTC especially needs a check against the company's EWM.
+
+## Phase 3 in detail
+
+| Step | Scope |
+|------|-------|
+| 3.1 | **Turns.** Every run of the agent is a turn: the start, each chat message, a retry. Turns wait in a PostgreSQL table; 6 agent threads take them (`LUMINA_AGENT_WORKERS`), one turn per investigation at a time. A turn waiting for an answer holds no thread. After a restart, turns that were running are queued again (at most 3 tries) and continue from the agent's last saved step |
+| 3.2 | **Agent.** Deep Agents 0.7.53 on LangGraph. Its conversation is saved after every step in the investigation's own SQLite file (`.lumina/checkpoints.sqlite`), so a turn can pause, resume and survive a restart. Its general-purpose sub-agent and shell are off until phase 6. Plan (`write_todos`), file tools on the workspace: it reads everything and writes only under `/notes/` |
+| 3.3 | **Log index and tools.** On the first turn the inputs are indexed into SQLite (`.lumina/logs.sqlite`): logcat (with and without year), ISO, syslog, kernel, candump and more; one time line across files, boot sessions, uptime clocks. Tools: `log_inventory`, `log_search` (regex, files, time window, level), `log_slice` (all files merged by time), `error_groups`, `stacktraces`, `log_lines`. Every answer cites `file:line` |
+| 3.4 | **Big results.** The full result of every tool call is saved in `/history/tool-results/<n>.txt`. Results over 5,000 tokens reach the agent as a summary plus a 3,000-token preview; it reads the rest when it needs to. Both numbers are in Admin, Models and limits |
+| 3.5 | **Questions.** `ask_user` (one to four questions, options and/or own words, an assumption for each) pauses the turn and shows a question card. Anyone can answer or skip; the agent continues with the answer. Not offered on MCP turns |
+| 3.6 | **LLM proxy** in Admin: Azure OpenAI or OpenAI style, address, write-only key (encrypted), API version, company CA bundle, timeout, where the cost is in each response (a field or a header), and a Test button. Models have a provider: the proxy, or **Demo** (scripted steps with the real tools, no LLM) to try LUMINA before the proxy is set up |
+| 3.7 | **Trace and cost.** Every model call and tool call is stored and streamed to the page (server-sent events). Tokens (in, cached, out, reasoning) and cost are added up after every model call, per turn, model and agent |
+| 3.8 | **Investigation page.** The conversation (ticket, messages, replies), each turn's activity (tool calls with arguments, size, time and a preview; open the full result), the question card, and a composer with a model switch. Panels: Plan, Notes, Files (the workspace), Cost. Cancel (the starter or an admin) and Try again |
+
+Not in phase 3: compaction, sub-agents, skills and the Python sandbox come in
+phase 6; reports in phase 4; graph tools in phase 5. The real model is untested
+until the proxy sample arrives (F-26).
 

@@ -4,6 +4,7 @@ import threading
 import time
 import uuid
 from collections import deque
+from dataclasses import asdict
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -12,6 +13,8 @@ from sqlalchemy import select
 from lumina import admin_auth, audit
 from lumina.errors import LuminaError
 from lumina.files.rules import FileRules
+from lumina.harness import config as hconfig
+from lumina.harness import llm
 from lumina.identity import Admin, AppSettings, Db, UserName
 from lumina.models import AdminRole, AuditEvent, Project, TrackerConnection
 from lumina.schemas import (
@@ -23,6 +26,7 @@ from lumina.schemas import (
     AuditPage,
     FileRulesIn,
     FileRulesOut,
+    HarnessSettings,
     LlmModelCreate,
     LlmModelOut,
     LlmModelUpdate,
@@ -30,6 +34,9 @@ from lumina.schemas import (
     ProjectCreate,
     ProjectLock,
     ProjectUpdate,
+    ProxyIn,
+    ProxyOut,
+    ProxyTestIn,
     TrackerConnectionIn,
     TrackerConnectionOut,
     TrackerTestOut,
@@ -331,6 +338,59 @@ def update_model(model_id: uuid.UUID, body: LlmModelUpdate, admin: Admin, db: Db
 
 
 # --- Audit log ------------------------------------------------------------------------
+
+
+# --- LLM proxy and tool result sizes (phase 3) -----------------------------------------
+
+
+def _proxy_out(cfg: hconfig.ProxyConfig) -> ProxyOut:
+    return ProxyOut(**cfg.public())
+
+
+@router.get("/llm-proxy", response_model=ProxyOut)
+def get_proxy(_: Admin, db: Db) -> ProxyOut:
+    return _proxy_out(hconfig.get_proxy(db))
+
+
+@router.put("/llm-proxy", response_model=ProxyOut)
+def put_proxy(body: ProxyIn, admin: Admin, db: Db, settings: AppSettings) -> ProxyOut:
+    values = body.model_dump(exclude={"key", "clear_key"})
+    cfg = hconfig.save_proxy(
+        db, settings, values, body.key, body.clear_key, admin.actor, admin.role
+    )
+    return _proxy_out(cfg)
+
+
+@router.post("/llm-proxy/test", response_model=TrackerTestOut)
+def test_proxy(body: ProxyTestIn, admin: Admin, db: Db, settings: AppSettings) -> TrackerTestOut:
+    """Send one tiny request to a model through the proxy (always 200: ok or why not)."""
+    model = llm_models.get_model(db, body.model_id)
+    cfg = hconfig.get_proxy(db)
+    key = hconfig.proxy_key(settings, cfg) if cfg.key_encrypted else None
+    result = llm.test_model(model, cfg, key)
+    audit.record(
+        db,
+        actor=admin.actor,
+        actor_role=admin.role,
+        action="llm_proxy.test",
+        entity="model",
+        entity_id=str(model.id),
+        summary=f"Tested {model.name}: {'ok' if result['ok'] else 'failed'}",
+        after={"ok": result["ok"], "message": result["message"]},
+    )
+    db.commit()
+    return TrackerTestOut(**result)
+
+
+@router.get("/harness", response_model=HarnessSettings)
+def get_harness(_: Admin, db: Db) -> HarnessSettings:
+    return HarnessSettings(**asdict(hconfig.get_harness(db)))
+
+
+@router.put("/harness", response_model=HarnessSettings)
+def put_harness(body: HarnessSettings, admin: Admin, db: Db) -> HarnessSettings:
+    cfg = hconfig.save_harness(db, body.model_dump(), admin.actor, admin.role)
+    return HarnessSettings(**asdict(cfg))
 
 
 @router.get("/audit", response_model=AuditPage)

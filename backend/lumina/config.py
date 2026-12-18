@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     # Background work (downloads, looking inside archives, preparing inputs). 0 = none
     # in this process (tests run jobs themselves).
     job_workers: int = 3
+    # Agent turns running at once (NF-2: 6 investigations). 0 = none in this process.
+    agent_workers: int = 6
 
     # Limits on the files that go to the agent, counted after unpacking (NF-3, F-30).
     max_file_bytes: int = 2 * 1024**3

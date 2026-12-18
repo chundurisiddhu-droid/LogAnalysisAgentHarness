@@ -10,9 +10,10 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from lumina import __version__, admin_auth, db, jobs, migrate, releases
-from lumina.api import admin, intake, public
+from lumina.api import admin, intake, investigations, public
 from lumina.config import Settings, get_settings
 from lumina.errors import LuminaError
+from lumina.harness import turns
 from lumina.home import ensure_layout
 
 log = logging.getLogger("lumina")
@@ -21,10 +22,13 @@ log = logging.getLogger("lumina")
 class _Running:
     """What the app starts and must stop again."""
 
-    def __init__(self, heartbeat: releases.Heartbeat, workers: jobs.Workers) -> None:
-        self.heartbeat, self.workers = heartbeat, workers
+    def __init__(
+        self, heartbeat: releases.Heartbeat, workers: jobs.Workers, agents: turns.TurnWorkers
+    ) -> None:
+        self.heartbeat, self.workers, self.agents = heartbeat, workers, agents
 
     def stop(self) -> None:
+        self.agents.stop()
         self.workers.stop()
         self.heartbeat.stop()
 
@@ -75,8 +79,16 @@ def _start_up(settings: Settings) -> _Running:
         log.warning("%s background jobs were interrupted and are queued again.", requeued)
     workers = jobs.Workers(sessions, settings, settings.job_workers)
     workers.start()
+
+    # 5. Agent turns: continue the ones a stop cut off, then start the agent workers.
+    with sessions() as session:
+        resumed = turns.recover(session, live_workers={jobs.worker_name()})
+    if resumed:
+        log.warning("%s agent turns were interrupted and continue.", resumed)
+    agents = turns.TurnWorkers(sessions, settings, settings.agent_workers)
+    agents.start()
     log.warning("LUMINA %s started. Central folder: %s", __version__, settings.home.resolve())
-    return _Running(heartbeat, workers)
+    return _Running(heartbeat, workers, agents)
 
 
 def _mount_web(app: FastAPI, web_dir: Path) -> None:
@@ -116,6 +128,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(public.router)
     app.include_router(intake.router)
+    app.include_router(investigations.router)
     app.include_router(admin.router)
 
     web_dir = settings.resolved_web_dir()

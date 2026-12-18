@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { adminApi, type LlmModel } from "../../api";
+import { adminApi, type LlmModel, type ModelProvider } from "../../api";
 import { Dialog } from "../../components/Dialog";
 import { useAsync } from "../../useAsync";
 
@@ -16,6 +16,7 @@ function ModelForm({
 }) {
   const [name, setName] = useState(model?.name ?? "");
   const [deployment, setDeployment] = useState(model?.deployment ?? "");
+  const [provider, setProvider] = useState<ModelProvider>(model?.provider ?? "proxy");
   const [windowSize, setWindowSize] = useState(String(model?.context_window ?? 400000));
   const [soft, setSoft] = useState(String(model?.soft_limit_tokens ?? 250000));
   const [hard, setHard] = useState(String(model?.hard_limit_tokens ?? 275000));
@@ -31,6 +32,7 @@ function ModelForm({
     const body = {
       name,
       deployment,
+      provider,
       context_window: Number(windowSize),
       soft_limit_tokens: Number(soft),
       hard_limit_tokens: Number(hard),
@@ -67,6 +69,13 @@ function ModelForm({
             />
           </label>
         </div>
+        <label className="field">
+          Where it runs
+          <select value={provider} onChange={(e) => setProvider(e.target.value as ModelProvider)}>
+            <option value="proxy">The company's LLM proxy</option>
+            <option value="demo">Demo: scripted steps, no LLM (to try LUMINA)</option>
+          </select>
+        </label>
         <label className="field">
           Context window (tokens)
           <input
@@ -168,7 +177,14 @@ export function AdminModels() {
                     </div>
                   )}
                 </th>
-                <td className="mono">{m.deployment}</td>
+                <td className="mono">
+                  {m.deployment}
+                  {m.provider === "demo" && (
+                    <span className="tag warn" style={{ marginLeft: 8 }}>
+                      Demo
+                    </span>
+                  )}
+                </td>
                 <td className="num">{fmt(m.context_window)}</td>
                 <td className="num">{fmt(m.soft_limit_tokens)}</td>
                 <td className="num">{fmt(m.hard_limit_tokens)}</td>
@@ -206,7 +222,201 @@ export function AdminModels() {
           </tbody>
         </table>
       </section>
+      <div className="proxy-grid">
+        <ProxyCard models={models.data ?? []} />
+        <HarnessCard />
+      </div>
       {open && <ModelForm model={open.model} onDone={done} onClose={() => setOpen(null)} />}
     </>
+  );
+}
+
+/** How LUMINA reaches the LLM proxy (F-26: confirmed with the sample request). */
+function ProxyCard({ models }: { models: LlmModel[] }) {
+  const proxy = useAsync(adminApi.proxy);
+  const [form, setForm] = useState<Record<string, string | boolean>>({});
+  const [key, setKey] = useState("");
+  const [testModel, setTestModel] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const p = proxy.data;
+  const val = (k: string): string => String(form[k] ?? (p ? (p as unknown as Record<string, unknown>)[k] : "") ?? "");
+  const set = (k: string) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMsg(null);
+    try {
+      await adminApi.saveProxy({
+        api_style: val("api_style") as "azure" | "openai",
+        base_url: val("base_url"),
+        api_version: val("api_version"),
+        cost_field: val("cost_field"),
+        cost_header: val("cost_header"),
+        ca_bundle: val("ca_bundle"),
+        timeout_seconds: Number(val("timeout_seconds")) || 300,
+        key: key || null,
+      });
+      setKey("");
+      setForm({});
+      proxy.reload();
+      setMsg({ ok: true, text: "Saved." });
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function test() {
+    const id = testModel || models.find((m) => m.enabled)?.id;
+    if (!id) return setMsg({ ok: false, text: "Add a model first." });
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await adminApi.testProxy(id);
+      setMsg({ ok: r.ok, text: r.message });
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card proxy-card" aria-labelledby="h-proxy">
+      <h2 id="h-proxy">LLM proxy</h2>
+      <form onSubmit={save} className="proxy-form">
+        <label className="field">
+          API style
+          <select value={val("api_style")} onChange={set("api_style")}>
+            <option value="azure">Azure OpenAI (api-key header)</option>
+            <option value="openai">OpenAI (Bearer token)</option>
+          </select>
+        </label>
+        <label className="field">
+          API version
+          <input className="mono" value={val("api_version")} onChange={set("api_version")} />
+        </label>
+        <label className="field wide">
+          Address
+          <input
+            className="mono"
+            value={val("base_url")}
+            onChange={set("base_url")}
+            placeholder="https://llm-proxy.example.internal"
+          />
+        </label>
+        <label className="field wide">
+          Key
+          <input
+            type="password"
+            autoComplete="new-password"
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+            placeholder={p?.has_key ? "Set (stays hidden). Type to replace." : "Not set"}
+          />
+        </label>
+        <label className="field">
+          Cost field in the response
+          <input className="mono" value={val("cost_field")} onChange={set("cost_field")} />
+          <span className="hint">Looked up in usage, then at the top. Dots for nesting.</span>
+        </label>
+        <label className="field">
+          Cost header (optional)
+          <input className="mono" value={val("cost_header")} onChange={set("cost_header")} />
+        </label>
+        <label className="field">
+          Company CA bundle (optional)
+          <input className="mono" value={val("ca_bundle")} onChange={set("ca_bundle")} />
+        </label>
+        <label className="field">
+          Timeout (seconds)
+          <input type="number" value={val("timeout_seconds")} onChange={set("timeout_seconds")} />
+        </label>
+        <div className="proxy-actions wide">
+          {msg && <span className={msg.ok ? "tag ok" : "error"}>{msg.text}</span>}
+          <select
+            aria-label="Model to test"
+            value={testModel}
+            onChange={(e) => setTestModel(e.target.value)}
+            className="proxy-test"
+          >
+            {models
+              .filter((m) => m.enabled)
+              .map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+          </select>
+          <button type="button" className="btn" onClick={test} disabled={busy}>
+            Test
+          </button>
+          <button type="submit" className="btn pri" disabled={busy}>
+            Save
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+/** Tool results over the limit go to a file; the agent sees a preview (H-6). */
+function HarnessCard() {
+  const h = useAsync(adminApi.harness);
+  const [limit, setLimit] = useState<string | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await adminApi.saveHarness({
+        large_output_tokens: Number(limit ?? h.data?.large_output_tokens),
+        preview_tokens: Number(preview ?? h.data?.preview_tokens),
+      });
+      setLimit(null);
+      setPreview(null);
+      h.reload();
+      setMsg({ ok: true, text: "Saved." });
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+    }
+  }
+
+  return (
+    <section className="card" aria-labelledby="h-harness">
+      <h2 id="h-harness">Big tool results</h2>
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+        A result over the limit is saved to a file; the agent sees a summary and a preview and
+        reads the rest when it needs it.
+      </p>
+      <form onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <label className="field">
+          Save to a file above (tokens)
+          <input
+            type="number"
+            value={limit ?? h.data?.large_output_tokens ?? ""}
+            onChange={(e) => setLimit(e.target.value)}
+          />
+        </label>
+        <label className="field">
+          Preview the agent sees (tokens)
+          <input
+            type="number"
+            value={preview ?? h.data?.preview_tokens ?? ""}
+            onChange={(e) => setPreview(e.target.value)}
+          />
+        </label>
+        <div className="proxy-actions">
+          {msg && <span className={msg.ok ? "tag ok" : "error"}>{msg.text}</span>}
+          <button type="submit" className="btn pri">
+            Save
+          </button>
+        </div>
+      </form>
+    </section>
   );
 }

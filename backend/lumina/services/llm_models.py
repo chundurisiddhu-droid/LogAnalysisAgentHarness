@@ -53,6 +53,7 @@ def create_model(db: Session, body: LlmModelCreate, admin: AdminContext) -> LlmM
     model = LlmModel(
         name=body.name,
         deployment=body.deployment,
+        provider=body.provider,
         context_window=body.context_window,
         soft_limit_tokens=soft,
         hard_limit_tokens=hard,

@@ -11,7 +11,10 @@ export type ProjectStatus = "active" | "locked" | "deleted";
 export interface ModelRef {
   id: string;
   name: string;
+  provider?: ModelProvider;
 }
+
+export type ModelProvider = "proxy" | "demo";
 
 export interface Project {
   id: string;
@@ -37,6 +40,7 @@ export interface LlmModel {
   id: string;
   name: string;
   deployment: string;
+  provider: ModelProvider;
   context_window: number;
   soft_limit_tokens: number;
   hard_limit_tokens: number;
@@ -128,6 +132,10 @@ export interface InvestigationBrief {
   created_at: string;
   input_bytes: number;
   file_count: number;
+  cost: number;
+  cost_missing: boolean;
+  input_tokens: number;
+  output_tokens: number;
 }
 
 export interface InvestigationFile {
@@ -146,6 +154,110 @@ export interface Investigation extends InvestigationBrief {
   comment_ids: string[];
   updated_at: string;
   files: InvestigationFile[];
+  model_id: string | null;
+  turns: Turn[];
+  question: QuestionCard | null;
+}
+
+// --- Phase 3: turns, trace, questions, usage, workspace -------------------------------------
+
+export type TurnStatus = "queued" | "running" | "waiting" | "done" | "failed" | "cancelled";
+
+export interface Turn {
+  id: number;
+  number: number;
+  kind: "start" | "message" | "retry";
+  status: TurnStatus;
+  channel: "ui" | "mcp";
+  requested_by: string;
+  message: string;
+  model_name: string;
+  error: string;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface QuestionItem {
+  text: string;
+  why: string;
+  options: string[];
+  multi_select: boolean;
+  allow_text: boolean;
+  assumption: string;
+}
+
+export interface QuestionCard {
+  id: string;
+  turn_id: number;
+  status: string;
+  questions: QuestionItem[];
+  created_at: string;
+}
+
+export interface TraceEvent {
+  id: number;
+  turn_id: number | null;
+  kind: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  data: Record<string, any>;
+  created_at: string;
+}
+
+export interface UsageRow {
+  key: string;
+  calls: number;
+  input_tokens: number;
+  cached_tokens: number;
+  output_tokens: number;
+  reasoning_tokens: number;
+  cost: number;
+  cost_missing: boolean;
+}
+
+export interface Usage {
+  total: UsageRow;
+  turns: UsageRow[];
+  models: UsageRow[];
+  agents: UsageRow[];
+}
+
+export interface WorkspaceEntry {
+  path: string;
+  name: string;
+  type: "dir" | "file";
+  size: number;
+  modified: string;
+}
+
+export interface WorkspaceFile {
+  path: string;
+  size: number;
+  content: string;
+  truncated: boolean;
+}
+
+export interface Answer {
+  choices: string[];
+  text: string;
+}
+
+export interface ProxySettings {
+  api_style: "azure" | "openai";
+  base_url: string;
+  api_version: string;
+  has_key: boolean;
+  cost_field: string;
+  cost_header: string;
+  verify_tls: boolean;
+  ca_bundle: string;
+  timeout_seconds: number;
+  extra_headers: Record<string, string>;
+}
+
+export interface HarnessSettings {
+  large_output_tokens: number;
+  preview_tokens: number;
 }
 
 export interface Ticket {
@@ -357,6 +469,38 @@ export const api = {
     return request<InvestigationBrief[]>("GET", `/investigations?${q}`);
   },
   investigation: (id: string) => request<Investigation>("GET", `/investigations/${id}`),
+
+  events: (id: string, after = 0) =>
+    request<{ events: TraceEvent[]; last_id: number }>(
+      "GET",
+      `/investigations/${id}/events?after=${after}`,
+    ),
+  sendMessage: (id: string, text: string, modelId: string | null) =>
+    request<Turn>("POST", `/investigations/${id}/messages`, { text, model_id: modelId }),
+  retry: (id: string, modelId: string | null) =>
+    request<Turn>("POST", `/investigations/${id}/retry`, { model_id: modelId }),
+  answer: (id: string, questionId: string, answers: Answer[], skipped: boolean) =>
+    request<{ status: string }>("POST", `/investigations/${id}/questions/${questionId}/answer`, {
+      answers,
+      skipped,
+    }),
+  // Sends the admin token too when signed in to LUMINA Admin (admins may cancel any run).
+  cancel: (id: string) =>
+    request<{ turns: number }>("POST", `/investigations/${id}/cancel`, undefined, true),
+  usage: (id: string) => request<Usage>("GET", `/investigations/${id}/usage`),
+  notes: (id: string) => request<WorkspaceFile[]>("GET", `/investigations/${id}/notes`),
+  workspace: (id: string, path: string) =>
+    request<WorkspaceEntry[]>(
+      "GET",
+      `/investigations/${id}/workspace?path=${encodeURIComponent(path)}`,
+    ),
+  workspaceFile: (id: string, path: string) =>
+    request<WorkspaceFile>(
+      "GET",
+      `/investigations/${id}/workspace/file?path=${encodeURIComponent(path)}`,
+    ),
+  workspaceDownloadUrl: (id: string, path: string) =>
+    `/api/v1/investigations/${id}/workspace/file?path=${encodeURIComponent(path)}&download=true`,
 };
 
 export const adminApi = {
@@ -433,6 +577,7 @@ export const adminApi = {
   createModel: (body: {
     name: string;
     deployment: string;
+    provider: ModelProvider;
     context_window: number;
     soft_limit_tokens: number | null;
     hard_limit_tokens: number | null;
@@ -441,6 +586,21 @@ export const adminApi = {
   }) => request<LlmModel>("POST", "/admin/models", body, true),
   updateModel: (id: string, body: Partial<Omit<LlmModel, "id" | "created_at" | "updated_at">>) =>
     request<LlmModel>("PATCH", `/admin/models/${id}`, body, true),
+
+  proxy: () => request<ProxySettings>("GET", "/admin/llm-proxy", undefined, true),
+  saveProxy: (
+    body: Partial<Omit<ProxySettings, "has_key">> & { key?: string | null; clear_key?: boolean },
+  ) => request<ProxySettings>("PUT", "/admin/llm-proxy", body, true),
+  testProxy: (modelId: string) =>
+    request<{ ok: boolean; message: string }>(
+      "POST",
+      "/admin/llm-proxy/test",
+      { model_id: modelId },
+      true,
+    ),
+  harness: () => request<HarnessSettings>("GET", "/admin/harness", undefined, true),
+  saveHarness: (body: HarnessSettings) =>
+    request<HarnessSettings>("PUT", "/admin/harness", body, true),
 
   audit: (params: { entity?: string; actor?: string; before_id?: number }) => {
     const q = new URLSearchParams();

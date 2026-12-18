@@ -3,6 +3,7 @@
 Phase 1: settings, admin sessions, models, projects, audit log, releases.
 Phase 2: tracker connections, tickets, attachments, stored files, uploads,
 investigations and their input files, background jobs.
+Phase 3: agent turns, the trace (events), chat messages, questions, model calls.
 """
 
 import uuid
@@ -18,6 +19,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     func,
@@ -41,6 +43,11 @@ class AgentType(StrEnum):
 
     rca = "rca"
     rca_fta = "rca_fta"
+
+
+class ModelProvider(StrEnum):
+    proxy = "proxy"
+    demo = "demo"
 
 
 class ProjectStatus(StrEnum):
@@ -95,6 +102,10 @@ class LlmModel(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(80), unique=True, nullable=False)
     deployment: Mapped[str] = mapped_column(String(200), nullable=False)
+    # "proxy": the company's LLM proxy. "demo": scripted steps without an LLM, to try LUMINA.
+    provider: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=ModelProvider.proxy, server_default="proxy"
+    )
     context_window: Mapped[int] = mapped_column(Integer, nullable=False)
     # Context compaction limits (H-4): soft = ask the agent to compact, hard = compact anyway.
     soft_limit_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -221,7 +232,7 @@ class InventoryStatus(StrEnum):
 
 class InvestigationStatus(StrEnum):
     preparing = "preparing"  # copying and unpacking the selected files
-    queued = "queued"  # ready for the agent (the agent arrives in phase 3)
+    queued = "queued"  # waiting for a free agent slot
     running = "running"
     waiting = "waiting"  # waiting for the user's answer
     completed = "completed"
@@ -414,6 +425,18 @@ class Investigation(Base):
     status_detail: Mapped[str] = mapped_column(Text, nullable=False, default="")
     input_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     started_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    # Running totals over every model call of every turn (M-1), and the tool-call counter.
+    cost: Mapped[Any] = mapped_column(Numeric(14, 6), nullable=False, default=0, server_default="0")
+    cost_missing: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    input_tokens: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
+    )
+    output_tokens: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
+    )
+    tool_calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     created_at: Mapped[datetime] = _now_col()
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
@@ -474,3 +497,124 @@ class Job(Base):
     created_at: Mapped[datetime] = _now_col()
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TurnStatus(StrEnum):
+    queued = "queued"
+    running = "running"
+    waiting = "waiting"  # paused on a question; its worker slot is free
+    done = "done"
+    failed = "failed"
+    cancelled = "cancelled"
+
+
+class TurnKind(StrEnum):
+    start = "start"  # the investigation's first turn
+    message = "message"  # someone sent a chat message
+    retry = "retry"  # run again after a failure
+
+
+class Turn(Base):
+    """One run of the agent in an investigation, from a message to the agent's reply.
+
+    Turns of one investigation run one at a time, in order; up to ``agent_workers``
+    investigations run at once. A turn that asks a question waits without holding a slot.
+    """
+
+    __tablename__ = "turns"
+    __table_args__ = (
+        Index("ix_turns_status_id", "status", "id"),
+        Index("uq_turns_investigation_number", "investigation_id", "number", unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False
+    )
+    number: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default=TurnStatus.queued)
+    channel: Mapped[str] = mapped_column(String(8), nullable=False, default="ui")  # ui | mcp
+    requested_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    model_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("llm_models.id", ondelete="SET NULL"), nullable=True
+    )
+    model_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    # Set when the answer to a question arrives: the turn continues from where it paused.
+    resume: Mapped[Any] = mapped_column(JsonType, nullable=True)
+    cancel_requested_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    worker: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = _now_col()
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Event(Base):
+    """One step of the trace: messages, model calls, tool calls and results, questions.
+
+    Users and admins see the same full trace (AD-6). It never leaves LUMINA (M-4).
+    """
+
+    __tablename__ = "events"
+    __table_args__ = (Index("ix_events_investigation_id", "investigation_id", "id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False
+    )
+    turn_id: Mapped[int | None] = mapped_column(
+        ForeignKey("turns.id", ondelete="CASCADE"), nullable=True
+    )
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    data: Mapped[Any] = mapped_column(JsonType, nullable=False, default=dict)
+    created_at: Mapped[datetime] = _now_col()
+
+
+class QuestionStatus(StrEnum):
+    open = "open"
+    answered = "answered"
+    skipped = "skipped"
+
+
+class Question(Base):
+    """Questions the agent asked in a UI turn (``ask_user``); the turn waits for the answer."""
+
+    __tablename__ = "questions"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False
+    )
+    turn_id: Mapped[int] = mapped_column(ForeignKey("turns.id", ondelete="CASCADE"), nullable=False)
+    questions: Mapped[Any] = mapped_column(JsonType, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default=QuestionStatus.open)
+    answer: Mapped[Any] = mapped_column(JsonType, nullable=True)
+    answered_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    created_at: Mapped[datetime] = _now_col()
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ModelCall(Base):
+    """Tokens and cost of one model call, from the main agent or a sub-agent (M-1)."""
+
+    __tablename__ = "model_calls"
+    __table_args__ = (Index("ix_model_calls_investigation", "investigation_id", "id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False
+    )
+    turn_id: Mapped[int] = mapped_column(ForeignKey("turns.id", ondelete="CASCADE"), nullable=False)
+    agent_name: Mapped[str] = mapped_column(String(80), nullable=False, default="main")
+    model_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cached_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    reasoning_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # None when the proxy didn't report a cost for this call.
+    cost: Mapped[Any] = mapped_column(Numeric(14, 6), nullable=True)
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = _now_col()

@@ -34,6 +34,29 @@
 > visible, evidence rules in one skill, and tool lists that enforce the rules.
 > No per-sub-agent tool-call or word limits (Siddhu, 18 Dec).
 
+> **As built in phase 3 (18 Dec 2026): H1, H2 and H4.** Where the code differs
+> from the plan below:
+>
+> - The checkpointer is **SQLite per investigation**
+>   (`data/investigations/<id>/.lumina/checkpoints.sqlite`), not Postgres. It
+>   keeps each investigation's agent state with its workspace, and PostgreSQL
+>   holds the turns, trace events, questions and model calls.
+> - The log index is SQLite **without FTS**: a literal prefilter (`instr`) then
+>   a regex. Not yet measured on large real logs; FTS can come back if they are
+>   too slow.
+>   Signatures, boot sessions and uptime clocks are in; DLT and other binary
+>   logs are listed but not indexed yet (they need the sandbox decoders, H5).
+> - Deep Agents' general-purpose sub-agent and `execute` (shell) are off. The
+>   agent can write only under `/notes/`; `.lumina/` is hidden from it.
+> - The cost of each call is read from the proxy's response (a field, looked up
+>   in `usage` first, or a header); the place is an Admin setting until the
+>   F-26 sample shows where it is.
+> - A **Demo** model provider runs scripted steps with the real tools (and one
+>   question in UI turns), so the whole flow can be tried without the proxy.
+> - Not built yet: compaction (H3), sandbox and scripts (H5), Admin agent files,
+>   skills and sub-agents (H6). Adding files to an investigation after it has
+>   started comes later; for now a new investigation takes new files.
+
 ## What the harness must do
 
 | Capability (Siddhu, 17 Dec) | How | Section |

@@ -335,7 +335,7 @@ def test_from_ticket_to_prepared_investigation(client, demo_project, run_jobs, s
     tomb = next(m for m in manifest if m["member"].endswith("tombstone_00"))
     assert tomb["path"].endswith("/tombstones.tar.gz/tombstone_00")
     assert (inputs / tomb["path"]).read_bytes().startswith(b"*** ***")
-    md = (root / "ticket.md").read_text()
+    md = (root / "inputs" / "ticket.md").read_text()
     assert "Check the scheduler first." in md
     assert ticket["comments"][1]["body"] in md and ticket["comments"][0]["body"] not in md
 

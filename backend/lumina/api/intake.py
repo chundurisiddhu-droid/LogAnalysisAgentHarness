@@ -10,6 +10,7 @@ from lumina import jobs
 from lumina.config import Settings
 from lumina.errors import Conflict
 from lumina.files.rules import Classifier, FileRules, attachment_hint
+from lumina.harness import turns
 from lumina.identity import AppSettings, Db, UserName
 from lumina.models import (
     DownloadStatus,
@@ -18,9 +19,11 @@ from lumina.models import (
     InvestigationFile,
     Project,
     ProjectStatus,
+    Question,
     StoredFile,
     Ticket,
     TicketAttachment,
+    Turn,
     Upload,
 )
 from lumina.schemas import (
@@ -33,8 +36,11 @@ from lumina.schemas import (
     InvestigationFileOut,
     InvestigationOut,
     Limits,
+    QuestionItem,
+    QuestionOut,
     TicketFetch,
     TicketOut,
+    TurnOut,
     UploadCreate,
     UploadOut,
 )
@@ -101,6 +107,10 @@ def _brief(db: Db, inv: Investigation) -> InvestigationBrief:
         created_at=inv.created_at,
         input_bytes=inv.input_bytes,
         file_count=count or 0,
+        cost=float(inv.cost or 0),
+        cost_missing=inv.cost_missing,
+        input_tokens=inv.input_tokens,
+        output_tokens=inv.output_tokens,
     )
 
 
@@ -306,6 +316,26 @@ def _investigation_out(db: Db, inv: Investigation) -> InvestigationOut:
         comment_ids=list(inv.comment_ids or []),
         updated_at=inv.updated_at,
         files=[InvestigationFileOut.model_validate(f) for f in inv.files],
+        model_id=inv.model_id,
+        turns=[
+            TurnOut.model_validate(t)
+            for t in db.scalars(
+                select(Turn).where(Turn.investigation_id == inv.id).order_by(Turn.number)
+            )
+        ],
+        question=_question_out(turns.open_question(db, inv)),
+    )
+
+
+def _question_out(q: Question | None) -> QuestionOut | None:
+    if q is None:
+        return None
+    return QuestionOut(
+        id=q.id,
+        turn_id=q.turn_id,
+        status=q.status,
+        questions=[QuestionItem(**i) for i in q.questions.get("items", [])],
+        created_at=q.created_at,
     )
 
 

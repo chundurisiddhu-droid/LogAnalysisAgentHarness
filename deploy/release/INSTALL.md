@@ -89,6 +89,12 @@ running `install.sh`.
    LUMINA answers on port 8000. Remove `LUMINA_ADMIN_PASSWORD` from the config file
    once you have signed in to LUMINA Admin.
 
+6. **Connect the LLM proxy** in LUMINA Admin, Models and limits: address, key, API
+   style and where the cost is in each response, then **Test** with a model. The key
+   is stored encrypted with `config/secret.key`. Until then, a model with the
+   provider **Demo** shows the agent's steps without an LLM. The agent's workspace
+   for each investigation is `data/investigations/<id>/` in the central folder.
+
 ## Upgrade (for example 0.1.0 to 0.2.0)
 
 ```bash

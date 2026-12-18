@@ -1,0 +1,178 @@
+"""The trace: every step of an investigation stored as an event and pushed to the UI.
+
+Events are written in their own short transactions, so the page sees each step as it
+happens. Listeners in this process (the live stream) are woken at once; others poll.
+"""
+
+import threading
+import uuid
+from collections.abc import Iterable
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session, sessionmaker
+
+from lumina.models import Event, Investigation, ModelCall
+
+_changed = threading.Condition()
+_version = 0
+
+
+def notify() -> None:
+    global _version
+    with _changed:
+        _version += 1
+        _changed.notify_all()
+
+
+def wait_for_change(seen: int, timeout: float) -> int:
+    """Block until something was recorded after ``seen`` (or the timeout); returns the
+    new version to pass next time."""
+    with _changed:
+        if _version == seen:
+            _changed.wait(timeout)
+        return _version
+
+
+def current_version() -> int:
+    return _version
+
+
+def short(value: Any, limit: int = 400) -> Any:
+    """Arguments for the trace: long strings are cut, so a script body doesn't fill it."""
+    if isinstance(value, str):
+        return value if len(value) <= limit else value[:limit] + f"… ({len(value):,} chars)"
+    if isinstance(value, dict):
+        return {k: short(v, limit) for k, v in value.items()}
+    if isinstance(value, list):
+        items = [short(v, limit) for v in value[:50]]
+        return items + ([f"… {len(value) - 50} more"] if len(value) > 50 else [])
+    return value
+
+
+def record(
+    sessions: sessionmaker[Session],
+    investigation_id: uuid.UUID,
+    turn_id: int | None,
+    kind: str,
+    data: dict[str, Any],
+) -> int:
+    with sessions() as db:
+        event = Event(investigation_id=investigation_id, turn_id=turn_id, kind=kind, data=data)
+        db.add(event)
+        db.commit()
+        event_id = event.id
+    notify()
+    return event_id
+
+
+def add(
+    db: Session, investigation_id: uuid.UUID, turn_id: int | None, kind: str, data: dict[str, Any]
+) -> None:
+    """Add an event inside the caller's transaction (call :func:`notify` after commit)."""
+    db.add(Event(investigation_id=investigation_id, turn_id=turn_id, kind=kind, data=data))
+
+
+def record_model_call(
+    sessions: sessionmaker[Session],
+    investigation_id: uuid.UUID,
+    turn_id: int,
+    *,
+    agent_name: str,
+    model_name: str,
+    input_tokens: int,
+    cached_tokens: int,
+    output_tokens: int,
+    reasoning_tokens: int,
+    cost: Decimal | None,
+    duration_ms: int,
+    text: str,
+    tool_calls: list[str],
+) -> None:
+    """Store one model call and add it to the investigation's running totals (M-1)."""
+    with sessions() as db:
+        db.add(
+            ModelCall(
+                investigation_id=investigation_id,
+                turn_id=turn_id,
+                agent_name=agent_name,
+                model_name=model_name,
+                input_tokens=input_tokens,
+                cached_tokens=cached_tokens,
+                output_tokens=output_tokens,
+                reasoning_tokens=reasoning_tokens,
+                cost=cost,
+                duration_ms=duration_ms,
+            )
+        )
+        values: dict[str, Any] = {
+            "input_tokens": Investigation.input_tokens + input_tokens,
+            "output_tokens": Investigation.output_tokens + output_tokens,
+        }
+        if cost is not None:
+            values["cost"] = Investigation.cost + cost
+        else:
+            values["cost_missing"] = True
+        db.execute(
+            update(Investigation).where(Investigation.id == investigation_id).values(**values)
+        )
+        totals = db.execute(
+            select(
+                Investigation.cost,
+                Investigation.cost_missing,
+                Investigation.input_tokens,
+                Investigation.output_tokens,
+            ).where(Investigation.id == investigation_id)
+        ).one()
+        db.add(
+            Event(
+                investigation_id=investigation_id,
+                turn_id=turn_id,
+                kind="model_call",
+                data={
+                    "agent": agent_name,
+                    "model": model_name,
+                    "input_tokens": input_tokens,
+                    "cached_tokens": cached_tokens,
+                    "output_tokens": output_tokens,
+                    "reasoning_tokens": reasoning_tokens,
+                    "cost": float(cost) if cost is not None else None,
+                    "ms": duration_ms,
+                    "text": short(text, 4000),
+                    "tool_calls": tool_calls,
+                    "totals": {
+                        "cost": float(totals[0]),
+                        "cost_missing": bool(totals[1]),
+                        "input_tokens": int(totals[2]),
+                        "output_tokens": int(totals[3]),
+                    },
+                },
+            )
+        )
+        db.commit()
+    notify()
+
+
+def next_tool_number(sessions: sessionmaker[Session], investigation_id: uuid.UUID) -> int:
+    """Tool calls are numbered per investigation (#1, #2, ...), across all turns."""
+    with sessions() as db:
+        number = db.execute(
+            update(Investigation)
+            .where(Investigation.id == investigation_id)
+            .values(tool_calls=Investigation.tool_calls + 1)
+            .returning(Investigation.tool_calls)
+        ).scalar_one()
+        db.commit()
+    return int(number)
+
+
+def events_after(
+    db: Session, investigation_id: uuid.UUID, after: int, limit: int = 2000
+) -> Iterable[Event]:
+    return db.scalars(
+        select(Event)
+        .where(Event.investigation_id == investigation_id, Event.id > after)
+        .order_by(Event.id)
+        .limit(limit)
+    ).all()
