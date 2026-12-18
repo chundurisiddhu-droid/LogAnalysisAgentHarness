@@ -1,0 +1,218 @@
+"""Projects: created, changed, locked and deleted by the LUMINA Admin."""
+
+import uuid
+from datetime import UTC, datetime
+
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from lumina import audit
+from lumina.errors import Conflict, Invalid, NotFound
+from lumina.identity import AdminContext
+from lumina.models import LlmModel, Project, ProjectStatus
+from lumina.schemas import ProjectAdminOut, ProjectCreate, ProjectUpdate
+
+
+def _snapshot(project: Project) -> dict:
+    return ProjectAdminOut.model_validate(project).model_dump(
+        mode="json", exclude={"created_at", "updated_at", "created_by"}
+    )
+
+
+def _enabled_model(db: Session, model_id: uuid.UUID) -> LlmModel:
+    model = db.get(LlmModel, model_id)
+    if model is None:
+        raise Invalid("That model doesn't exist.")
+    if not model.enabled:
+        raise Invalid(f"{model.name} is disabled, so it can't be a project's default model.")
+    return model
+
+
+def _name_taken(db: Session, name: str, *, except_id: uuid.UUID | None = None) -> bool:
+    query = select(Project.id).where(
+        func.lower(Project.name) == name.lower(), Project.deleted_at.is_(None)
+    )
+    if except_id is not None:
+        query = query.where(Project.id != except_id)
+    return db.scalar(query) is not None
+
+
+def list_projects(db: Session, *, include_deleted: bool = False) -> list[Project]:
+    query = select(Project).order_by(func.lower(Project.name))
+    if not include_deleted:
+        query = query.where(Project.deleted_at.is_(None))
+    return list(db.scalars(query))
+
+
+def get_project(db: Session, project_id: uuid.UUID) -> Project:
+    project = db.get(Project, project_id)
+    if project is None:
+        raise NotFound("Project not found.")
+    return project
+
+
+def get_live_project_by_key(db: Session, key: str) -> Project:
+    project = db.scalar(
+        select(Project).where(Project.key == key.upper(), Project.deleted_at.is_(None))
+    )
+    if project is None:
+        raise NotFound(f"No project with key {key.upper()}.")
+    return project
+
+
+def _require_live(project: Project) -> None:
+    if project.deleted_at is not None:
+        raise Conflict(f"{project.name} was deleted and can't be changed.")
+
+
+def create_project(db: Session, body: ProjectCreate, admin: AdminContext) -> Project:
+    if db.scalar(select(Project.id).where(Project.key == body.key, Project.deleted_at.is_(None))):
+        raise Conflict(f"The key {body.key} is already used by another project.")
+    if _name_taken(db, body.name):
+        raise Conflict(f"A project named “{body.name}” already exists.")
+    if body.default_model_id is not None:
+        _enabled_model(db, body.default_model_id)
+    project = Project(
+        key=body.key,
+        name=body.name,
+        description=body.description,
+        tracker_type=body.tracker_type,
+        default_agent=body.default_agent,
+        default_model_id=body.default_model_id,
+        status=ProjectStatus.active,
+        created_by=admin.actor,
+    )
+    db.add(project)
+    try:
+        db.flush()
+    except IntegrityError as exc:  # lost a race with another create
+        raise Conflict("A project with that key or name already exists.") from exc
+    db.refresh(project)
+    audit.record(
+        db,
+        actor=admin.actor,
+        actor_role=admin.role,
+        action="project.create",
+        entity="project",
+        entity_id=str(project.id),
+        summary=f"Created project {project.name} ({project.key})",
+        after=_snapshot(project),
+    )
+    return project
+
+
+def update_project(
+    db: Session, project_id: uuid.UUID, body: ProjectUpdate, admin: AdminContext
+) -> Project:
+    project = get_project(db, project_id)
+    _require_live(project)
+    before = _snapshot(project)
+    if body.name is not None and body.name != project.name:
+        if _name_taken(db, body.name, except_id=project.id):
+            raise Conflict(f"A project named “{body.name}” already exists.")
+        project.name = body.name
+    if body.description is not None:
+        project.description = body.description
+    if body.tracker_type is not None:
+        project.tracker_type = body.tracker_type
+    if body.default_agent is not None:
+        project.default_agent = body.default_agent
+    if body.clear_default_model:
+        project.default_model_id = None
+    elif body.default_model_id is not None:
+        _enabled_model(db, body.default_model_id)
+        project.default_model_id = body.default_model_id
+    db.flush()
+    db.refresh(project)
+    after = _snapshot(project)
+    if after != before:
+        audit.record(
+            db,
+            actor=admin.actor,
+            actor_role=admin.role,
+            action="project.update",
+            entity="project",
+            entity_id=str(project.id),
+            summary=f"Changed project {project.name}",
+            before=before,
+            after=after,
+        )
+    return project
+
+
+def lock_project(db: Session, project_id: uuid.UUID, reason: str, admin: AdminContext) -> Project:
+    project = get_project(db, project_id)
+    _require_live(project)
+    if project.status == ProjectStatus.locked:
+        return project
+    before = _snapshot(project)
+    project.status = ProjectStatus.locked
+    project.locked_reason = reason.strip()
+    db.flush()
+    audit.record(
+        db,
+        actor=admin.actor,
+        actor_role=admin.role,
+        action="project.lock",
+        entity="project",
+        entity_id=str(project.id),
+        summary=f"Locked project {project.name}"
+        + (f": {reason.strip()}" if reason.strip() else ""),
+        before=before,
+        after=_snapshot(project),
+    )
+    return project
+
+
+def unlock_project(db: Session, project_id: uuid.UUID, admin: AdminContext) -> Project:
+    project = get_project(db, project_id)
+    _require_live(project)
+    if project.status == ProjectStatus.active:
+        return project
+    before = _snapshot(project)
+    project.status = ProjectStatus.active
+    project.locked_reason = ""
+    db.flush()
+    audit.record(
+        db,
+        actor=admin.actor,
+        actor_role=admin.role,
+        action="project.unlock",
+        entity="project",
+        entity_id=str(project.id),
+        summary=f"Unlocked project {project.name}",
+        before=before,
+        after=_snapshot(project),
+    )
+    return project
+
+
+def delete_project(
+    db: Session, project_id: uuid.UUID, keep_reports: bool, admin: AdminContext
+) -> Project:
+    """Soft delete (P-4). The admin chooses whether the reports stay readable.
+
+    Investigations and reports arrive in later phases; deleting them when
+    keep_reports is false is added there.
+    """
+    project = get_project(db, project_id)
+    _require_live(project)
+    before = _snapshot(project)
+    project.status = ProjectStatus.deleted
+    project.deleted_at = datetime.now(UTC)
+    project.keep_reports = keep_reports
+    db.flush()
+    audit.record(
+        db,
+        actor=admin.actor,
+        actor_role=admin.role,
+        action="project.delete",
+        entity="project",
+        entity_id=str(project.id),
+        summary=f"Deleted project {project.name}, "
+        + ("kept its reports" if keep_reports else "deleted its reports"),
+        before=before,
+        after=_snapshot(project),
+    )
+    return project

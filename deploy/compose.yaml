@@ -1,0 +1,45 @@
+# Development and pilot setup with Podman (or Docker):
+#   cd deploy && cp .env.example .env   # then edit .env
+#   podman-compose up -d --build
+# LUMINA is then at http://localhost:8000. The real RHEL install (Quadlet, TLS,
+# backups) is planned in docs/14-roadmap.md, phase 9.
+name: lumina
+
+services:
+  postgres:
+    image: docker.io/library/postgres:16
+    environment:
+      POSTGRES_USER: lumina
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      POSTGRES_DB: lumina
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lumina -d lumina"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  lumina:
+    build:
+      context: ..
+      dockerfile: deploy/Containerfile
+    image: localhost/lumina:dev
+    environment:
+      LUMINA_DATABASE_URL: postgresql+psycopg://lumina:${POSTGRES_PASSWORD}@postgres:5432/lumina
+      # Used only on the very first start; afterwards change it in LUMINA Admin
+      # or with `podman exec -it lumina_lumina_1 lumina set-admin-password`.
+      LUMINA_ADMIN_PASSWORD: ${LUMINA_ADMIN_PASSWORD:-}
+    ports:
+      - "${LUMINA_PORT:-8000}:8000"
+    volumes:
+      - lumina-data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  lumina-data:

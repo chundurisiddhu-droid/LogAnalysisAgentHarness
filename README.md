@@ -13,8 +13,39 @@ their own.
 - **LUMINA MCP**: the same capabilities as tools for AI assistants (Claude, IDE agents).
 - **LUMINA Admin**: per-project setup (agent files, skills, tools, tracker connection, Graphify graphs).
 
-> **Status:** Planning. Documentation only, no code yet.
-> Start with the [plan](docs/00-plan.md), then answer the [open questions](docs/15-open-questions.md).
+> **Status:** Building, phase 1 of 9 (foundation). The phases are in the
+> [implementation plan](docs/14-roadmap.md). Start with the [plan](docs/00-plan.md)
+> and the [open questions](docs/15-open-questions.md).
+
+## Run it
+
+| Part | Folder | Stack |
+|------|--------|-------|
+| API, workers, migrations | [`backend/`](backend/) | Python 3.12, FastAPI, SQLAlchemy, Alembic, PostgreSQL 16 |
+| Web app (UI + LUMINA Admin) | [`frontend/`](frontend/) | React, TypeScript, Vite |
+| Containers | [`deploy/`](deploy/) | Podman (or Docker), `podman-compose` |
+
+**With Podman** (everything in containers):
+
+```bash
+cd deploy && cp .env.example .env    # set both passwords
+podman-compose up -d --build         # http://localhost:8000
+```
+
+**For development** (needs PostgreSQL 16 with a `lumina` database and user):
+
+```bash
+cd backend && python -m venv .venv && . .venv/bin/activate && pip install -e ".[dev]"
+LUMINA_ADMIN_PASSWORD="at least 10 characters" lumina serve   # API on :8000, migrates on start
+cd frontend && npm install && npm run dev                      # UI on :5173, forwards /api to :8000
+```
+
+Tests: `pytest` in `backend/` (uses `LUMINA_TEST_DATABASE_URL`, default
+`postgresql+psycopg://lumina:lumina@localhost:5432/lumina_test`), and `npm test` in `frontend/`.
+
+Settings are environment variables: `LUMINA_DATABASE_URL`, `LUMINA_DATA_DIR`,
+`LUMINA_ADMIN_PASSWORD` (first start only), `LUMINA_WEB_DIR` (serve the built UI).
+To reset a lost admin password on the server: `lumina set-admin-password`.
 
 ## Documentation
 
@@ -34,7 +65,7 @@ their own.
 | 11 | [MCP server](docs/11-mcp-server.md) | MCP tools for AI assistants |
 | 12 | [REST API](docs/12-api.md) | Endpoints behind the UI and MCP |
 | 13 | [Security & operations](docs/13-security-and-operations.md) | Auth, permissions, secrets, retention, monitoring |
-| 14 | [Roadmap](docs/14-roadmap.md) | Phases and milestones |
+| 14 | [Implementation plan](docs/14-roadmap.md) | Phases 1–9, build stack, what each phase delivers |
 | 15 | [**Open questions**](docs/15-open-questions.md) | Everything we need you to confirm |
 | 16 | [Analysis types](docs/16-analysis-types.md) | RCA, or RCA + FTA: how users pick, how the agent runs each, report templates, admin |
 | — | [Deep Agents features](docs/deep-agents-features.md) | Research on the agent framework (v0.7.53) |
