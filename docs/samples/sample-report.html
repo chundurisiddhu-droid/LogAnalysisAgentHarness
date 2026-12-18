@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LUMINA Report · SUZ-4821 (sample)</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#ffffff; --ink:#1d2330; --muted:#5d6678; --line:#e3e6ec;
+    --accent:#3b5bdb; --accent-soft:#e8edff; --ok:#2b8a3e; --ok-soft:#e6f4ea;
+    --warn:#b35c00; --warn-soft:#fff3e0; --bad:#c92a2a; --bad-soft:#fdecec;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:1040px;margin:0 auto;padding:24px 20px 64px}
+  .sample{background:var(--warn-soft);color:var(--warn);border:1px solid #f5c58a;border-radius:8px;padding:8px 12px;font-size:13px;margin-bottom:16px}
+  header.top{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px 24px;display:grid;grid-template-columns:1fr auto;gap:12px}
+  .brand{font-weight:700;letter-spacing:.12em;color:var(--accent);font-size:12px}
+  h1{font-size:22px;margin:4px 0 6px}
+  .meta{color:var(--muted);font-size:13px;display:flex;flex-wrap:wrap;gap:6px 16px}
+  .meta a{color:var(--accent)}
+  .badges{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+  .badge{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600}
+  .b-confirmed{background:var(--ok-soft);color:var(--ok)}
+  .b-done{background:var(--accent-soft);color:var(--accent)}
+  .actions{display:flex;gap:8px;margin-top:4px}
+  .btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 10px;font-size:13px;color:var(--ink);text-decoration:none}
+  nav.toc{margin:16px 0;display:flex;flex-wrap:wrap;gap:6px}
+  nav.toc a{font-size:12px;color:var(--muted);text-decoration:none;border:1px solid var(--line);background:#fff;padding:4px 9px;border-radius:999px}
+  section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px 24px;margin-top:16px}
+  h2{font-size:16px;margin:0 0 12px;display:flex;align-items:center;gap:8px}
+  h2 .n{font-size:11px;color:#fff;background:var(--accent);border-radius:6px;padding:1px 7px}
+  .summary{font-size:16px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .box{border-radius:10px;padding:14px 16px}
+  .exp{background:var(--ok-soft);border:1px solid #bfe3c8}
+  .act{background:var(--bad-soft);border:1px solid #f3c1c1}
+  .box h3{margin:0 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.06em}
+  .exp h3{color:var(--ok)} .act h3{color:var(--bad)}
+  dl.kv{display:grid;grid-template-columns:150px 1fr;gap:6px 14px;margin:0}
+  dl.kv dt{color:var(--muted);font-size:13px}
+  dl.kv dd{margin:0}
+  code,.mono{font-family:var(--mono);font-size:12.5px}
+  code{background:#f1f3f7;padding:1px 5px;border-radius:4px}
+  .conf{display:flex;align-items:center;gap:10px;margin:10px 0}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+  tr.fail td{background:var(--bad-soft)}
+  .ref{font-family:var(--mono);font-size:12px;color:var(--accent);white-space:nowrap}
+  .log{background:#0f1320;color:#d6dbe6;border-radius:10px;padding:10px 0;overflow-x:auto;font-family:var(--mono);font-size:12.5px;line-height:1.6}
+  .log .l{display:grid;grid-template-columns:64px 1fr;padding:0 14px;white-space:pre}
+  .log .ln{color:#6b7390;user-select:none}
+  .log .hl{background:rgba(255,92,92,.18);border-left:3px solid #ff6b6b}
+  .log .wn{background:rgba(255,184,77,.14);border-left:3px solid #ffb84d}
+  .log .dim{color:#8a93ab}
+  .evh{display:flex;justify-content:space-between;align-items:baseline;margin:14px 0 6px}
+  .evh b{font-size:14px}
+  .why{color:var(--muted);font-size:13px;margin:6px 0 0}
+  details{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-top:10px}
+  summary{cursor:pointer;font-weight:600;font-size:14px}
+  .tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:6px;background:#eef1f6;color:var(--muted);margin-left:6px}
+  .t-ex{background:var(--ok-soft);color:var(--ok)} .t-inf{background:var(--warn-soft);color:var(--warn)}
+  ul.clean{margin:0;padding-left:18px} ul.clean li{margin:4px 0}
+  .diagram{border:1px dashed var(--line);border-radius:10px;padding:10px;margin-top:12px;background:#fbfcfe}
+  footer{color:var(--muted);font-size:12px;margin-top:20px;text-align:center}
+  @media (max-width:760px){.grid2{grid-template-columns:1fr}header.top{grid-template-columns:1fr}.badges{align-items:flex-start}dl.kv{grid-template-columns:1fr}}
+  @media print{body{background:#fff}.actions,nav.toc,.sample{display:none}section,header.top{border:none;padding:8px 0}details{border:none}details>*{display:block}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="sample">SAMPLE REPORT: all data below is fictional and only shows the planned layout and content of a LUMINA report.</div>
+
+<header class="top">
+  <div>
+    <div class="brand">LUMINA · INVESTIGATION REPORT</div>
+    <h1>SUZ-4821 · Telematics upload stops after ignition cycle</h1>
+    <div class="meta">
+      <span>Project: <b>Suzuki</b></span>
+      <span>Ticket: <a href="#">SUZ-4821 ↗</a> (Jira · Open · High)</span>
+      <span>Analysis #A-1093 · Run 2 (continued from run 1)</span>
+      <span>Started by A. Rao · 12 Dec 2026 10:14</span>
+      <span>Duration 6 m 41 s</span>
+    </div>
+  </div>
+  <div class="badges">
+    <span class="badge b-done">✔ Completed</span>
+    <span class="badge b-confirmed">Root cause: Confirmed</span>
+    <div class="actions">
+      <a class="btn" href="#">🔗 Copy link</a>
+      <a class="btn" href="#">⬇ Download</a>
+    </div>
+  </div>
+</header>
+
+<nav class="toc">
+  <a href="#summary">Summary</a><a href="#behaviour">Expected vs actual</a><a href="#failure">Failure point</a>
+  <a href="#cause">Root cause</a><a href="#timeline">Timeline</a><a href="#logs">Log lines</a>
+  <a href="#code">Code involved</a><a href="#ruled">Ruled out</a><a href="#next">Next steps</a>
+  <a href="#gaps">Gaps</a><a href="#appendix">Appendix</a>
+</nav>
+
+<section id="summary">
+  <h2><span class="n">1</span>Summary</h2>
+  <p class="summary">After the ignition cycle at <b>09:41:07</b>, the TCU woke up through the <b>CAN wake-up path</b>
+  instead of the ignition path. On this path <code>UplinkScheduler.onWake()</code> skips the auth-token check, so the
+  expired token was never refreshed. Every upload after that got <b>HTTP 401</b>. The client treats 401 as a retryable
+  error and loops without refreshing, so uploads never resume.</p>
+</section>
+
+<section id="behaviour">
+  <h2><span class="n">2</span>Expected vs. actual behaviour</h2>
+  <div class="grid2">
+    <div class="box exp">
+      <h3>Expected</h3>
+      <ul class="clean">
+        <li>After ignition ON, uploads resume within <b>30 s</b> (project AGENTS.md; ticket "Expected result").</li>
+        <li>An expired token (lifetime 60 min) is refreshed before the first upload.</li>
+      </ul>
+    </div>
+    <div class="box act">
+      <h3>Actual</h3>
+      <ul class="clean">
+        <li>No successful upload for <b>2 h 06 min</b> after ignition ON (09:41 → 11:47, end of log).</li>
+        <li>1,284 upload attempts, all rejected with <code>401 Unauthorized</code>. No token refresh logged.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="failure">
+  <h2><span class="n">3</span>Failure point</h2>
+  <dl class="kv">
+    <dt>When</dt><dd>12 Dec 2026 09:41:09.212 (2 s after wake-up)</dd>
+    <dt>Component</dt><dd>UPLINK · <code>com.example.tcu.uplink</code></dd>
+    <dt>Log line</dt><dd><span class="ref">tcu_main_2026-12-10.log:184,233</span>: <code>WARN [UPLINK] token check skipped (wake source=CAN)</code></dd>
+    <dt>Code location</dt><dd><code>UplinkScheduler.onWake()</code> · <span class="ref">uplink/UplinkScheduler.java:88</span> <span class="tag">graph node n_4417</span></dd>
+    <dt>Firmware</dt><dd>3.4.1 (from BOOT line)</dd>
+  </dl>
+</section>
+
+<section id="cause">
+  <h2><span class="n">4</span>Root cause</h2>
+  <p><b>The CAN wake-up path in <code>UplinkScheduler.onWake()</code> skips <code>TokenManager.isValid()</code>/<code>refresh()</code>.
+  As a result, uploads after a long sleep use an expired token. <code>HttpUplinkClient</code> retries 401 responses without
+  triggering a refresh, which turns this into a permanent loop.</b></p>
+  <div class="conf"><span>Evidence label</span><span class="badge b-confirmed">Confirmed</span></div>
+  <p class="why"><b>Evidence for:</b> (1) the log explicitly shows the skipped check with wake source CAN; (2) the previous
+  ignition cycle (wake source IGN) refreshed the token and uploaded fine; (3) the Graphify graph shows no call path
+  from the CAN branch of <code>onWake</code> to <code>TokenManager.refresh</code>; (4) the token issue time + 60 min falls before the wake-up.</p>
+  <p class="why"><b>Evidence against:</b> none found.</p>
+  <p class="why"><b>How to confirm:</b> on a bench unit, let it sleep for more than 60 minutes, wake it through CAN, and check that no token refresh is logged before the first upload.</p>
+  <details>
+    <summary>Other hypotheses</summary>
+    <ul class="clean">
+      <li><b>Backend auth outage</b>: ruled out. Other vehicles' uploads in the same window succeed (comment by K. Lee), and the response body is <code>token_expired</code>, not a server error.</li>
+      <li><b>Clock drift invalidating the token</b>: ruled out. NTP sync at 09:41:03 shows a 0.4 s offset.</li>
+    </ul>
+  </details>
+</section>
+
+<section id="timeline">
+  <h2><span class="n">5</span>Timeline</h2>
+  <table>
+    <thead><tr><th>Time</th><th>Component</th><th>Event</th><th>Evidence</th></tr></thead>
+    <tbody>
+      <tr><td>08:02:15</td><td>PWRMGR</td><td>Ignition ON (wake source IGN), boot, firmware 3.4.1</td><td class="ref">tcu_main:12</td></tr>
+      <tr><td>08:02:31</td><td>UPLINK</td><td>Token refreshed (valid until 09:02:31); uploads OK</td><td class="ref">tcu_main:1,204</td></tr>
+      <tr><td>08:38:50</td><td>PWRMGR</td><td>Ignition OFF → sleep</td><td class="ref">tcu_main:96,410</td></tr>
+      <tr><td>09:02:31</td><td>UPLINK</td><td>Token expires (while asleep)</td><td class="ref">derived</td></tr>
+      <tr><td>09:41:07</td><td>CANIF</td><td>Wake-up by CAN frame 0x1A0 (wake source CAN)</td><td class="ref">can_trace:5,882 · tcu_main:184,229</td></tr>
+      <tr class="fail"><td>09:41:09</td><td>UPLINK</td><td><b>Token check skipped</b> on CAN wake path</td><td class="ref">tcu_main:184,233</td></tr>
+      <tr><td>09:41:19</td><td>UPLINK</td><td>First upload → 401 token_expired; retry scheduled</td><td class="ref">uplink_debug/http.log:77</td></tr>
+      <tr><td>09:41 – 11:47</td><td>UPLINK</td><td>1,284 retries, all 401, no refresh</td><td class="ref">error group E-03</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="logs">
+  <h2><span class="n">6</span>Log lines involved</h2>
+
+  <div class="evh"><b>F1 · Token check skipped on CAN wake-up</b><span class="ref">tcu_main_2026-12-10.log:184,227–184,236</span></div>
+  <div class="log">
+    <div class="l"><span class="ln">184227</span><span class="dim">2026-12-10 09:41:07.004 INFO  [CANIF] [can-rx] wake frame id=0x1A0 dlc=8</span></div>
+    <div class="l"><span class="ln">184228</span><span class="dim">2026-12-10 09:41:07.010 INFO  [PWRMGR] [pm] state SLEEP -&gt; ACTIVE</span></div>
+    <div class="l"><span class="ln">184229</span><span>2026-12-10 09:41:07.011 INFO  [PWRMGR] [pm] wake source=CAN</span></div>
+    <div class="l"><span class="ln">184230</span><span class="dim">2026-12-10 09:41:07.020 INFO  [UPLINK] [sched] onWake()</span></div>
+    <div class="l wn"><span class="ln">184233</span><span>2026-12-10 09:41:09.212 WARN  [UPLINK] [sched] token check skipped (wake source=CAN)</span></div>
+    <div class="l"><span class="ln">184236</span><span class="dim">2026-12-10 09:41:09.230 INFO  [UPLINK] [sched] upload loop started interval=10s</span></div>
+  </div>
+  <p class="why">Shows the CAN wake path and the skipped token check. Compare the IGN wake at line 1,198, which logs <code>token refresh OK</code>.</p>
+
+  <div class="evh"><b>F2 · 401 loop without refresh</b><span class="ref">uplink_debug/http.log:77–83</span></div>
+  <div class="log">
+    <div class="l hl"><span class="ln">77</span><span>09:41:19.551 POST /v2/trips -&gt; 401 Unauthorized body={"error":"token_expired"}</span></div>
+    <div class="l"><span class="ln">78</span><span class="dim">09:41:19.552 HttpUplinkClient: retryable status 401, backoff=10s attempt=1</span></div>
+    <div class="l hl"><span class="ln">81</span><span>09:41:29.604 POST /v2/trips -&gt; 401 Unauthorized body={"error":"token_expired"}</span></div>
+    <div class="l"><span class="ln">82</span><span class="dim">09:41:29.605 HttpUplinkClient: retryable status 401, backoff=10s attempt=2</span></div>
+  </div>
+  <p class="why">401 is treated as retryable. No <code>TokenManager.refresh</code> call appears anywhere after 09:41 (searched all 14 files).</p>
+
+  <details>
+    <summary>Error groups (top 5 of 23)</summary>
+    <table>
+      <thead><tr><th>ID</th><th>Signature</th><th>Count</th><th>First</th><th>Related?</th></tr></thead>
+      <tbody>
+        <tr><td>E-03</td><td class="mono">POST /v2/trips -&gt; 401 Unauthorized</td><td>1,284</td><td>09:41:19</td><td>✔ yes (F2)</td></tr>
+        <tr><td>E-01</td><td class="mono">WARN [CANIF] Frame 0x3E1 timeout</td><td>212</td><td>08:02:16</td><td>✘ known noise</td></tr>
+        <tr><td>E-07</td><td class="mono">ERROR [STORE] fsync slow (&gt;&lt;n&gt;ms)</td><td>41</td><td>08:15:02</td><td>✘ unrelated</td></tr>
+        <tr><td>E-09</td><td class="mono">WARN [UPLINK] token check skipped (wake source=&lt;s&gt;)</td><td>1</td><td>09:41:09</td><td>✔ yes (F1)</td></tr>
+        <tr><td>E-12</td><td class="mono">WARN [STORE] trip buffer &gt; &lt;n&gt;% full</td><td>6</td><td>10:58:40</td><td>~ consequence</td></tr>
+      </tbody>
+    </table>
+  </details>
+</section>
+
+<section id="code">
+  <h2><span class="n">7</span>Code involved <span class="tag">Graphify graph v7 · commit a1b2c3d</span></h2>
+  <table>
+    <thead><tr><th>Node</th><th>Location</th><th>Role in this bug</th></tr></thead>
+    <tbody>
+      <tr><td><code>UplinkScheduler.onWake</code></td><td class="ref">uplink/UplinkScheduler.java:88</td><td>Branches on wake source. The CAN branch skips the token check.</td></tr>
+      <tr><td><code>TokenManager.refresh</code></td><td class="ref">uplink/TokenManager.java:142</td><td>Never reached on the CAN path</td></tr>
+      <tr><td><code>HttpUplinkClient.send</code></td><td class="ref">uplink/HttpUplinkClient.java:203</td><td>Treats 401 as retryable, no refresh hook</td></tr>
+      <tr><td><code>PowerManager.notifyWake</code></td><td class="ref">power/PowerManager.java:57</td><td>Passes wake source CAN/IGN to listeners</td></tr>
+    </tbody>
+  </table>
+  <div class="diagram">
+    <svg viewBox="0 0 900 150" width="100%" role="img" aria-label="Call path diagram">
+      <defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5d6678"/></marker></defs>
+      <g font-family="system-ui,sans-serif" font-size="13">
+        <rect x="10" y="50" width="180" height="44" rx="8" fill="#e8edff" stroke="#3b5bdb"/><text x="100" y="77" text-anchor="middle">PowerManager.notifyWake</text>
+        <rect x="250" y="50" width="180" height="44" rx="8" fill="#fdecec" stroke="#c92a2a"/><text x="340" y="77" text-anchor="middle">UplinkScheduler.onWake</text>
+        <rect x="500" y="8" width="180" height="44" rx="8" fill="#fff" stroke="#adb5bd" stroke-dasharray="5 4"/><text x="590" y="35" text-anchor="middle">TokenManager.refresh</text>
+        <rect x="500" y="96" width="180" height="44" rx="8" fill="#e8edff" stroke="#3b5bdb"/><text x="590" y="123" text-anchor="middle">HttpUplinkClient.send</text>
+        <rect x="740" y="96" width="150" height="44" rx="8" fill="#fdecec" stroke="#c92a2a"/><text x="815" y="123" text-anchor="middle">401 retry loop</text>
+        <line x1="190" y1="72" x2="248" y2="72" stroke="#5d6678" marker-end="url(#a)"/><text x="219" y="64" text-anchor="middle" fill="#5d6678" font-size="11">calls</text>
+        <line x1="430" y1="62" x2="498" y2="34" stroke="#adb5bd" stroke-dasharray="5 4" marker-end="url(#a)"/><text x="470" y="36" text-anchor="middle" fill="#c92a2a" font-size="11">IGN only</text>
+        <line x1="430" y1="84" x2="498" y2="116" stroke="#5d6678" marker-end="url(#a)"/><text x="468" y="118" text-anchor="middle" fill="#5d6678" font-size="11">calls</text>
+        <line x1="680" y1="118" x2="738" y2="118" stroke="#5d6678" marker-end="url(#a)"/>
+      </g>
+    </svg>
+  </div>
+  <p class="why">Relations come from the graph with confidence <span class="tag t-ex">EXTRACTED</span>, except "IGN only", which the agent <span class="tag t-inf">INFERRED</span> from logs plus the branch in <code>onWake</code>.</p>
+</section>
+
+<section id="ruled">
+  <h2><span class="n">8</span>Ruled out</h2>
+  <ul class="clean">
+    <li><b>CANIF frame 0x3E1 timeouts (E-01):</b> present in every boot including healthy cycles; listed as known noise in project AGENTS.md.</li>
+    <li><b>STORE fsync slow (E-07):</b> starts 1.5 h before the failure and does not change around 09:41.</li>
+    <li><b>Backend outage:</b> the response body says <code>token_expired</code>; other vehicles uploaded fine (ticket comment #5).</li>
+  </ul>
+</section>
+
+<section id="next">
+  <h2><span class="n">9</span>Recommended next steps</h2>
+  <table>
+    <thead><tr><th>#</th><th>Action</th><th>Owner component</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>Call <code>TokenManager.isValid()/refresh()</code> on every wake source in <code>UplinkScheduler.onWake()</code>.</td><td>UPLINK</td></tr>
+      <tr><td>2</td><td>On 401 <code>token_expired</code>, refresh the token once before retrying, and stop retrying blind 401s.</td><td>UPLINK</td></tr>
+      <tr><td>3</td><td>Add a test: sleep &gt; 60 min, wake via CAN, expect upload within 30 s.</td><td>QA</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="gaps">
+  <h2><span class="n">10</span>Gaps</h2>
+  <ul class="clean">
+    <li>Backend-side auth logs were not attached. They would confirm the exact token expiry time.</li>
+    <li>Not confirmed whether firmware 3.3.x has the same CAN wake branch (the graph covers 3.4.1 only).</li>
+  </ul>
+</section>
+
+<section id="appendix">
+  <h2><span class="n">11</span>Appendix</h2>
+  <dl class="kv">
+    <dt>Inputs analysed</dt><dd>tcu_main_2026-12-10.log (12.4 MB) · uplink_debug.zip (48.0 MB, 8 files) · can_trace.txt (3.1 MB) · adb_logcat_local.txt (2.2 MB, local upload) · ticket description + 7 comments</dd>
+    <dt>Not analysed</dt><dd>screenshot_dashboard.png, test_report.pdf (not selected)</dd>
+    <dt>Log coverage</dt><dd>14 files · 2.1 M lines · 08:02:15 – 11:47:40</dd>
+    <dt>Agent config</dt><dd>Suzuki config v5 (published 05 Dec 2026)</dd>
+    <dt>Graph</dt><dd>Graphify graph v7 · commit a1b2c3d · 18,422 nodes</dd>
+    <dt>Model</dt><dd>(model name) · 412k input / 18k output tokens</dd>
+    <dt>Quality check</dt><dd>Rubric passed (attempt 1 of 3) · 11/11 citations verified</dd>
+    <dt>Previous run</dt><dd>Run 1 (09 Dec): same root cause, as a hypothesis. Run 2 added can_trace.txt and the local logcat, which confirmed it.</dd>
+  </dl>
+</section>
+
+<footer>Generated by LUMINA · Report ID R-1093-2 · 12 Dec 2026 10:21 · Share link: https://lumina.example.com/r/6f3K…</footer>
+</div>
+</body>
+</html>
