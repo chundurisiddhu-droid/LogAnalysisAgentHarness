@@ -74,10 +74,10 @@ CI builds the zip on every push (download it from the run's artifacts).
 
 ## Phases
 
-**Status (18 Dec 2026):** Phases 1, 2 and 3 are built and tested (pull request #2,
-not merged yet). The agent has run only with a scripted test model and the demo
-model; the real model waits for a sample proxy request and response (F-26).
-Next is phase 4.
+**Status (20 Dec 2026):** Phases 1 to 4 are built and tested (pull request #2,
+not merged yet; release 0.4.0). The agent has run only with a scripted test model
+and the demo model; the real model waits for a sample proxy request and response
+(F-26). Next is phase 5 (Graphify).
 
 | # | Phase | Main contents | Siddhu can check | Waiting on |
 |---|-------|---------------|------------------|------------|
@@ -149,4 +149,21 @@ Not in phase 2: the real Jira and RTC are untested until their details arrive
 Not in phase 3: compaction, sub-agents, skills and the Python sandbox come in
 phase 6; reports in phase 4; graph tools in phase 5. The real model is untested
 until the proxy sample arrives (F-26).
+
+## Phase 4 in detail
+
+| Step | Scope |
+|------|-------|
+| 4.1 | **RCA template** (`lumina-rca`, version 1), defined in code: summary, expected vs actual, failure point, root cause (Confirmed or Hypothesis, evidence for and against, how to confirm), findings (Confirmed, Hypothesis or Ruled out, each with references), timeline, log evidence, ruled out, next steps, gaps, assumptions. Admin-editable HTML templates come in phase 6, "Code involved" in phase 5, the FTA sections in phase 7 |
+| 4.2 | **Report tools.** `report_fill_section`, `report_clear_section` and `submit_report`. The draft is `/notes/report-draft.json`; the agent can't write it with its file tools. A reference is `/inputs/<file>:<line>` or `:<first>-<last>` (at most 200 lines), `#<n>` for a tool result, or `engineer: <who said what>` |
+| 4.3 | **Checks at submit:** every section has the right shape; every reference exists; no confidence words (percent, likely, high/medium/low and similar); a finding can't be ruled out only because a line is missing; a hypothesis says how to confirm it; log evidence cites log lines. Problems go back to the agent to fix. If a turn ends with no report, LUMINA asks the agent once more |
+| 4.4 | **Versions.** Each turn that submits makes the next version (v1, v2…); submitting again in the same turn replaces that turn's version. LUMINA copies the cited log lines and tool output into the report when it is made, so a report never changes afterwards |
+| 4.5 | **HTML report.** One self-contained file in LUMINA's own style: no scripts, no outside links, everything escaped, citations jump to the copied evidence, and an appendix lists the input files with their SHA-256 |
+| 4.6 | **Report page** `/investigations/<id>/report/<n>`: version picker, copy link, download, and the list of who viewed or downloaded it (by the typed name, as there is no login yet). **Review:** the engineer changes labels (with a reason) and adds a comment; "Send to agent" starts the next turn, which makes the next version |
+| 4.7 | **Dashboard.** Per-project tiles (running, investigations, Confirmed and Hypothesis root causes, no report yet, cost, last activity) and one search for the Dashboard, Investigations and project pages: ticket, title or root cause text, project, agent, status (including Active), root cause label, period, started by. The "Investigated before" banner shows the last root cause with its report |
+
+The link is the report page in LUMINA, not a separate `/r/<token>` address: with
+no login yet (F-33), anyone who can open LUMINA can open the report, and the link
+never expires. The template follows LUMINA's own style until Siddhu's sample report
+arrives (R-1).
 

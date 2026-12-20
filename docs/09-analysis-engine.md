@@ -57,6 +57,15 @@
 >   skills and sub-agents (H6). Adding files to an investigation after it has
 >   started comes later; for now a new investigation takes new files.
 
+> **As built in phase 4 (20 Dec 2026): H8.** The RCA template is defined in code
+> (`backend/lumina/reports/template.py`); admin HTML templates and the team's
+> template come with phases 6 and 7. `submit_report` runs the checks listed in
+> [Report versions](#report-versions) except the rubric (that needs the golden set,
+> H10). The draft lives in `/notes/report-draft.json`, written only by the report
+> tools. LUMINA copies the cited evidence into the report at submit and renders the
+> HTML once. If a turn ends without a report, LUMINA asks the agent once more.
+> An engineer's review in the report page becomes the next chat turn.
+
 ## What the harness must do
 
 | Capability (Siddhu, 17 Dec) | How | Section |

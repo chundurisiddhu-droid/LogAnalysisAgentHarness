@@ -54,6 +54,23 @@ describe("buildFeed", () => {
   });
 });
 
+describe("report events", () => {
+  it("shows the report card after the turn's reply, once per version", () => {
+    const feed = buildFeed([
+      ev("turn_started", { number: 1, model: "m", kind: "start" }, 7),
+      ev("tool_call", { n: 1, name: "submit_report", args: {} }, 7),
+      ev("report", { version: 1, label: "hypothesis", root_cause: "a", summary: "s", replaced: false }, 7),
+      ev("tool_call", { n: 2, name: "submit_report", args: {} }, 7),
+      ev("report", { version: 1, label: "confirmed", root_cause: "b", summary: "s", replaced: true }, 7),
+      ev("message", { role: "agent", author: "LUMINA", text: "Done.", turn: 1 }, 7),
+      ev("turn_finished", { number: 1, status: "done", error: "" }, 7),
+    ]);
+    expect(feed.items.map((x) => x.type)).toEqual(["activity", "agent", "report"]);
+    const r = feed.items[2];
+    expect(r.type === "report" && r.label).toBe("confirmed");
+  });
+});
+
 describe("argSummary", () => {
   it("says what a log tool looked at", () => {
     expect(argSummary("log_search", { pattern: "FATAL", files: "a.log", min_level: "E" })).toBe(

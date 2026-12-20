@@ -67,7 +67,11 @@ ul.ev{margin:0;padding-left:18px}ul.ev li{margin-bottom:6px}
 .refs{font:12px var(--mono);color:var(--muted)}
 .refs a{color:var(--red);text-decoration:none;border-bottom:1px dotted var(--red)}
 table{border-collapse:collapse;width:100%;font-size:14px}
-th,td{text-align:left;vertical-align:top;padding:7px 10px;border-bottom:1px solid #ececec}
+th,td{text-align:left;vertical-align:top;padding:7px 10px;border-bottom:1px solid #ececec;
+overflow-wrap:anywhere}
+table.inputs{table-layout:fixed}table.inputs th:nth-child(1){width:46%}
+table.inputs th:nth-child(2){width:12%}table.inputs th:nth-child(4){width:14%}
+details:target{outline:2px solid var(--red);outline-offset:1px}
 th{font-size:12px;color:var(--muted);font-weight:600;background:#fafafa}
 td.mono,.mono{font-family:var(--mono);font-size:12.5px}
 tr.ro td:not(:last-child){color:var(--grey)}
@@ -304,8 +308,8 @@ def _appendix(meta: Meta) -> str:
         f'{meta.output_tokens:,} out</dd><dt>Cost so far</dt><dd class="mono">{cost}</dd>'
         f"<dt>Code graph</dt><dd>Not used yet (it comes with the code graph)</dd>"
         f'<dt>LUMINA</dt><dd class="mono">{esc(meta.lumina_version)}</dd></dl>'
-        f"<table><thead><tr><th>Input file</th><th>Size</th><th>From</th><th>SHA-256</th></tr>"
-        f"</thead>{rows}</table>"
+        f'<table class="inputs"><thead><tr><th>Input file</th><th>Size</th><th>From</th>'
+        f"<th>SHA-256</th></tr></thead>{rows}</table>"
     )
 
 
@@ -336,7 +340,7 @@ def render(content: dict[str, Any], excerpts: dict[str, Any], meta: Meta) -> str
         if ex is None:
             continue
         ev.append(
-            f'<details id="ev-{i}"><summary><span class="mono">[{i}] {esc(ref)}</span>'
+            f'<details open id="ev-{i}"><summary><span class="mono">[{i}] {esc(ref)}</span>'
             f"</summary>{_excerpt(ex)}</details>"
         )
     n += 1

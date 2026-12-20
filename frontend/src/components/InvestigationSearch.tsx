@@ -79,7 +79,7 @@ export function InvestigationSearch({
         </select>
         <select aria-label="Status" value={f.status ?? ""} onChange={(e) => set({ status: e.target.value })}>
           <option value="">Any status</option>
-          <option value="active">Active (preparing, queued, running, waiting)</option>
+          <option value="active">Active</option>
           {Object.entries(STATUS_LABELS).map(([k, v]) => (
             <option key={k} value={k}>
               {v}

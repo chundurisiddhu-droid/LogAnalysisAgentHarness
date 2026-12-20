@@ -11,6 +11,14 @@ See the **[sample report](samples/sample-report.html)**: open it in a browser.
 > can review events and **send their feedback to the agent** from the report
 > ([16](16-analysis-types.md#engineer-review-in-the-report)).
 
+> **As built in phase 4 (20 Dec 2026):** the RCA template is in code, version
+> `lumina-rca` 1 (admin HTML templates come in phase 6, the RCA + FTA layout in
+> phase 7). Reports are HTML only. The share link is the report page in LUMINA,
+> `/investigations/<id>/report/<n>`, not a `/r/<token>` address: there is no login
+> yet (F-33), so anyone who can open LUMINA can open it, and it never expires.
+> Views and downloads are recorded with the typed name. Details in
+> [14](14-roadmap.md#phase-4-in-detail).
+
 ## Evidence labels, not confidence
 
 **Decision (Siddhu, 18 Dec 2026):** reports never show a confidence score: no

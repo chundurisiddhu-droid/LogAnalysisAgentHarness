@@ -350,7 +350,9 @@ function ReportCard({ item }: { item: Extract<FeedItem, { type: "report" }> }) {
         <LabelChip label={item.label} prefix="Root cause" />
         <span>{item.rootCause}</span>
       </div>
-      <p className="msg-t muted">{item.summary}</p>
+      <div className="rcard-sum">
+        <Md text={item.summary} />
+      </div>
       <Link className="ebtn sm" to={`/investigations/${id}/report/${item.version}`}>
         Open report v{item.version}
       </Link>

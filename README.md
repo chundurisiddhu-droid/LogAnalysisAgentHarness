@@ -13,11 +13,12 @@ their own.
 - **LUMINA MCP**: the same capabilities as tools for AI assistants (Claude, IDE agents).
 - **LUMINA Admin**: per-project setup (agent files, skills, tools, tracker connection, Graphify graphs).
 
-> **Status:** Building. Phases 1 (foundation), 2 (ticket intake) and 3 (the agent
-> harness) are built; phase 4 (reports and dashboard) is next. Without real Jira or
-> RTC details, set a project's tracker to **Demo** in LUMINA Admin to try the intake.
-> Without the LLM proxy, add a model with the provider **Demo** to see the agent's
-> steps, questions, notes and cost (no LLM behind it). The phases are in the
+> **Status:** Building. Phases 1 (foundation), 2 (ticket intake), 3 (the agent
+> harness) and 4 (reports and dashboard) are built; phase 5 (Graphify) is next.
+> Without real Jira or RTC details, set a project's tracker to **Demo** in LUMINA
+> Admin to try the intake. Without the LLM proxy, add a model with the provider
+> **Demo** to see the agent's steps, questions, notes, cost and report, and to send
+> a review that makes report v2 (no LLM behind it). The phases are in the
 > [implementation plan](docs/14-roadmap.md). Start with the [plan](docs/00-plan.md)
 > and the [open questions](docs/15-open-questions.md).
 

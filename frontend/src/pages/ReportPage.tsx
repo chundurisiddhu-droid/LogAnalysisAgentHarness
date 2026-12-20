@@ -108,12 +108,7 @@ export function ReportPage() {
           {htmlError && <div className="error pad">{htmlError}</div>}
           {html === null && !htmlError && <p className="muted pad">Loading the report…</p>}
           {html !== null && (
-            <iframe
-              title={`Report v${r.version}`}
-              srcDoc={html}
-              // No scripts in reports; links to the ticket may open a new tab.
-              sandbox="allow-popups allow-popups-to-escape-sandbox"
-            />
+            <ReportFrame title={`Report v${r.version}`} html={html} />
           )}
         </section>
         <aside className="ecard review" aria-label="Review">
@@ -131,21 +126,40 @@ export function ReportPage() {
   );
 }
 
+/** The report in a sandboxed frame without scripts. ``about:srcdoc`` as the base keeps the
+ * report's own #links (citations, evidence) inside the frame. */
+function ReportFrame({ title, html }: { title: string; html: string }) {
+  const doc = useMemo(() => html.replace("<head>", '<head><base href="about:srcdoc">'), [html]);
+  return (
+    <iframe
+      title={title}
+      srcDoc={doc}
+      // Links to the ticket may open a new tab.
+      sandbox="allow-popups allow-popups-to-escape-sandbox"
+    />
+  );
+}
+
+function copyText(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text);
+  return Promise.reject(new Error("no clipboard"));
+}
+
 function CopyLink({ id, version }: { id: string; version: number }) {
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<"copied" | "failed" | null>(null);
   const url = `${window.location.origin}/investigations/${id}/report/${version}`;
   return (
     <button
       className="ebtn"
       title={url}
       onClick={() => {
-        void navigator.clipboard?.writeText(url).then(() => {
-          setDone(true);
-          window.setTimeout(() => setDone(false), 2000);
-        });
+        copyText(url)
+          .then(() => setDone("copied"))
+          .catch(() => setDone("failed"))
+          .finally(() => window.setTimeout(() => setDone(null), 4000));
       }}
     >
-      {done ? "Link copied" : "Copy link"}
+      {done === "copied" ? "Link copied" : done === "failed" ? "Copy failed: see the address bar" : "Copy link"}
     </button>
   );
 }
