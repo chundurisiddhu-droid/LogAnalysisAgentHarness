@@ -22,6 +22,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -437,6 +438,10 @@ class Investigation(Base):
         BigInteger, nullable=False, default=0, server_default="0"
     )
     tool_calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    # The latest report version and its root cause, for lists, filters and banners (phase 4).
+    report_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    root_cause_label: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    root_cause: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = _now_col()
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
@@ -617,4 +622,53 @@ class ModelCall(Base):
     # None when the proxy didn't report a cost for this call.
     cost: Mapped[Any] = mapped_column(Numeric(14, 6), nullable=True)
     duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = _now_col()
+
+
+class Report(Base):
+    """One report version of an investigation: v1, v2... Never edited after it is made.
+
+    ``content`` holds the checked sections; ``excerpts`` the cited lines, copied so the
+    report stays readable without the investigation's files. The HTML is rendered once,
+    when the version is made, into ``reports/v<n>.html`` in the investigation's folder.
+    """
+
+    __tablename__ = "reports"
+    __table_args__ = (UniqueConstraint("investigation_id", "version", name="uq_reports_version"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    turn_id: Mapped[int | None] = mapped_column(
+        ForeignKey("turns.id", ondelete="SET NULL"), nullable=True
+    )
+    turn_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    requested_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    agent: Mapped[str] = mapped_column(String(16), nullable=False)
+    model_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    template_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    template_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    content: Mapped[Any] = mapped_column(JsonType, nullable=False)
+    excerpts: Mapped[Any] = mapped_column(JsonType, nullable=False)
+    root_cause_label: Mapped[str] = mapped_column(String(16), nullable=False)
+    root_cause: Mapped[str] = mapped_column(Text, nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    html_path: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = _now_col()
+
+
+class ReportView(Base):
+    """Who opened or downloaded a report version, and when (audit of report views)."""
+
+    __tablename__ = "report_views"
+    __table_args__ = (Index("ix_report_views_report", "report_id", "id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    report_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("reports.id", ondelete="CASCADE"), nullable=False
+    )
+    viewer: Mapped[str] = mapped_column(String(80), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # view | download
     created_at: Mapped[datetime] = _now_col()

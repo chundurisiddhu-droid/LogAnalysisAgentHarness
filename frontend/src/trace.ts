@@ -39,6 +39,16 @@ export type FeedItem =
       answer?: TraceEvent["data"];
     }
   | { type: "end"; key: string; status: string; error: string; at: string; turn: number }
+  | {
+      type: "report";
+      key: string;
+      version: number;
+      label: "confirmed" | "hypothesis";
+      rootCause: string;
+      summary: string;
+      replaced: boolean;
+      at: string;
+    }
   | { type: "note"; key: string; text: string; at: string };
 
 export interface Feed {
@@ -83,6 +93,14 @@ export function buildFeed(events: TraceEvent[]): Feed {
   const steps = new Map<number, ToolStep>();
   const questions = new Map<string, Extract<FeedItem, { type: "question" }>>();
   const turnNumbers = new Map<number, number>();
+  const pending = new Map<number | null, FeedItem>();
+  const flush = (turnId: number | null) => {
+    const item = pending.get(turnId);
+    if (item) {
+      items.push(item);
+      pending.delete(turnId);
+    }
+  };
   let plan: Feed["plan"] = [];
   let totals: Feed["totals"] = null;
 
@@ -124,6 +142,7 @@ export function buildFeed(events: TraceEvent[]): Feed {
         } else {
           closeBlocks(e.turn_id, e.created_at);
           items.push({ type: "agent", key: `m${e.id}`, text: d.text, at: e.created_at, turn: d.turn });
+          flush(e.turn_id);
         }
         break;
       case "turn_started": {
@@ -178,6 +197,7 @@ export function buildFeed(events: TraceEvent[]): Feed {
       }
       case "turn_finished":
         closeBlocks(e.turn_id, e.created_at);
+        flush(e.turn_id);
         if (d.status === "failed" || d.status === "cancelled") {
           items.push({
             type: "end",
@@ -189,10 +209,30 @@ export function buildFeed(events: TraceEvent[]): Feed {
           });
         }
         break;
+      case "report": {
+        // A second submit in the same turn replaces that turn's version: show it once.
+        const same = items.findIndex((x) => x.type === "report" && x.version === d.version);
+        const item: FeedItem = {
+          type: "report",
+          key: `r${e.id}`,
+          version: d.version,
+          label: d.label,
+          rootCause: d.root_cause,
+          summary: d.summary,
+          replaced: !!d.replaced,
+          at: e.created_at,
+        };
+        if (same >= 0) items.splice(same, 1);
+        block(e).rows.push({ kind: "status", text: `Report v${d.version} made.`, id: e.id });
+        // Shown after the turn's reply, so the activity of the turn stays in one block.
+        pending.set(e.turn_id, item);
+        break;
+      }
       case "cancel_requested":
         items.push({ type: "note", key: `c${e.id}`, text: `${d.by} pressed Cancel.`, at: e.created_at });
         break;
     }
   }
+  for (const item of pending.values()) items.push(item); // a turn still running
   return { items, plan, totals };
 }

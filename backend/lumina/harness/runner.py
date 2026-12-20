@@ -29,6 +29,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from lumina.config import Settings
@@ -36,15 +37,18 @@ from lumina.harness import config as hconfig
 from lumina.harness import llm, logindex, prompt, trace
 from lumina.harness.config import ProxyConfig
 from lumina.harness.middleware import LuminaTrace, TurnCancelled, TurnState, _text
+from lumina.harness.report_tools import make_report_tools
 from lumina.harness.tools import ToolContext, make_ask_user, make_log_tools
 from lumina.models import (
     Investigation,
     LlmModel,
     Question,
+    Report,
     Turn,
     TurnKind,
     TurnStatus,
 )
+from lumina.reports import service as reports
 from lumina.services.investigations import workspace
 
 log = logging.getLogger("lumina.harness")
@@ -56,6 +60,8 @@ os.environ["LANGCHAIN_TRACING_V2"] = "false"
 INTERNAL = ".lumina"
 PERMISSIONS = [
     FilesystemPermission(operations=["read", "write"], paths=[f"/{INTERNAL}/**"], mode="deny"),
+    # Only the report tools write the draft, so it always has the template's shape.
+    FilesystemPermission(operations=["write"], paths=["/notes/report-draft.json"], mode="deny"),
     FilesystemPermission(operations=["write"], paths=["/notes/**"], mode="allow"),
     FilesystemPermission(operations=["write"], paths=["/**"], mode="deny"),
 ]
@@ -73,6 +79,16 @@ register_harness_profile(
 ModelFactory = Callable[[LlmModel, ProxyConfig, str | None], BaseChatModel]
 # Tests put a scripted model here.
 model_factory: ModelFactory = llm.make_model
+# Remind the agent once if its first turn ends without a report (tests of other parts
+# switch it off so their scripts stay short).
+remind_report = True
+
+
+def _has_report(sessions: sessionmaker[Session], investigation_id: uuid.UUID) -> bool:
+    with sessions() as db:
+        return bool(
+            db.scalar(select(Report.id).where(Report.investigation_id == investigation_id).limit(1))
+        )
 
 
 def internal_dir(root: Path) -> Path:
@@ -224,7 +240,16 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         ui = channel == "ui"
         key = hconfig.proxy_key(settings, proxy) if proxy.key_encrypted else None
         chat = model_factory(model, proxy, key)
-        tools = make_log_tools(tools_ctx) + ([make_ask_user()] if ui else [])
+        tools = (
+            make_log_tools(tools_ctx)
+            + make_report_tools(
+                root,
+                lambda checked: (
+                    reports.make_version(sessions, root, inv_id, turn_id, checked).version
+                ),
+            )
+            + ([make_ask_user()] if ui else [])
+        )
         conn = sqlite3.connect(internal_dir(root) / "checkpoints.sqlite", check_same_thread=False)
         agent = create_deep_agent(
             model=chat,
@@ -280,6 +305,16 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
                 ]
             }
         result = agent.invoke(agent_input, cfg)
+        if (
+            remind_report
+            and not result.get("__interrupt__")
+            and kind in (TurnKind.start, TurnKind.retry)
+            and not _has_report(sessions, inv_id)
+        ):
+            # The first turn always ends with a report: remind the agent once.
+            st.event("status", {"text": "No report yet: LUMINA asks the agent for one."})
+            reminder = HumanMessage(content=prompt.REPORT_REMINDER, id=f"{marker}-report")
+            result = agent.invoke({"messages": [reminder]}, cfg)
         interrupts = result.get("__interrupt__") or []
         if interrupts:
             value = interrupts[0].value if hasattr(interrupts[0], "value") else {}

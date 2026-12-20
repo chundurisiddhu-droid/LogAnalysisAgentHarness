@@ -18,6 +18,9 @@ from lumina.config import Settings  # noqa: E402
 from lumina.db import Base, get_engine, get_sessionmaker  # noqa: E402
 from lumina.main import create_app  # noqa: E402
 
+# Fixtures for tests that run the agent (``model``, ``project``).
+pytest_plugins = ["agent_helpers"]
+
 ADMIN_PASSWORD = "correct horse battery"
 USER = {"X-Lumina-User": "Test%20User"}
 

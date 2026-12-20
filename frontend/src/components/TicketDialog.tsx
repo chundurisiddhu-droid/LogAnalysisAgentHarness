@@ -11,6 +11,7 @@ import {
 } from "../api";
 import { fmtBytes, fmtDate, minutesAgo } from "../format";
 import { FileTreeView, defaultTicks, leaves, pickKey } from "./FileTree";
+import { LabelChip } from "./LabelChip";
 
 export const ACTIVE = new Set(["preparing", "queued", "running", "waiting"]);
 
@@ -65,14 +66,28 @@ export function InvestigatedBefore({
   const running = items.filter((i) => ACTIVE.has(i.status));
   const done = items.filter((i) => !ACTIVE.has(i.status));
   if (!items.length) return null;
-  const last = done[0];
+  const last = done.find((i) => i.report_version) ?? done[0];
   return (
     <div className={`before${compact ? " compact" : ""}`} role="status">
       <strong>Investigated before</strong>
       {last && (
         <span>
           {fmtDate(last.created_at)} · {last.started_by} · {AGENT_LABELS[last.agent]} ·{" "}
-          {last.model_name} · {last.status}. <Link to={`/investigations/${last.id}`}>Open</Link>
+          {last.model_name} ·{" "}
+          {last.root_cause_label ? (
+            <>
+              root cause <LabelChip label={last.root_cause_label} />{" "}
+              <span className="before-rc">{last.root_cause}</span>{" "}
+              <Link to={`/investigations/${last.id}/report/${last.report_version}`}>
+                Report v{last.report_version}
+              </Link>{" "}
+              · <Link to={`/investigations/${last.id}`}>Open the investigation</Link>
+            </>
+          ) : (
+            <>
+              {last.status}, no report. <Link to={`/investigations/${last.id}`}>Open</Link>
+            </>
+          )}
         </span>
       )}
       {running.map((r) => (

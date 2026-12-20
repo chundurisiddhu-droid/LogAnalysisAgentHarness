@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { AGENT_LABELS, api, type Investigation, type TraceEvent } from "../api";
 import { useShell } from "../components/AppShell";
 import { StatusChip } from "../components/InvestigationsTable";
+import { LabelChip } from "../components/LabelChip";
 import { Md } from "../components/Md";
 import { QuestionForm } from "../components/QuestionForm";
 import { money, RunPanels, type PanelTab } from "../components/RunPanels";
@@ -13,7 +14,15 @@ import { useAsync } from "../useAsync";
 import { useTrace } from "../useTrace";
 
 const ACTIVE = new Set(["queued", "running", "waiting"]);
-const RELOAD_ON = new Set(["turn_queued", "turn_started", "turn_finished", "question", "answer", "cancel_requested"]);
+const RELOAD_ON = new Set([
+  "turn_queued",
+  "turn_started",
+  "turn_finished",
+  "question",
+  "answer",
+  "cancel_requested",
+  "report",
+]);
 
 /** One investigation: the conversation with the agent, its activity, and its panels. */
 export function InvestigationPage() {
@@ -95,6 +104,11 @@ export function InvestigationPage() {
           </span>
           <StatusChip status={i.status} />
           <RunButtons inv={i} reload={inv.reload} />
+          {i.report_version && (
+            <Link className="ebtn dark" to={`/investigations/${i.id}/report/${i.report_version}`}>
+              Report v{i.report_version}
+            </Link>
+          )}
         </div>
       </div>
       <div className="run-grid">
@@ -319,7 +333,29 @@ function FeedRow({
       );
     case "note":
       return <div className="endnote">{item.text}</div>;
+    case "report":
+      return <ReportCard item={item} />;
   }
+}
+
+function ReportCard({ item }: { item: Extract<FeedItem, { type: "report" }> }) {
+  const { id = "" } = useParams();
+  return (
+    <div className="msg agent rcard">
+      <div className="msg-h">
+        <strong>Report v{item.version}</strong>
+        <span className="muted">{fmtWhen(item.at)}</span>
+      </div>
+      <div className="rcard-rc">
+        <LabelChip label={item.label} prefix="Root cause" />
+        <span>{item.rootCause}</span>
+      </div>
+      <p className="msg-t muted">{item.summary}</p>
+      <Link className="ebtn sm" to={`/investigations/${id}/report/${item.version}`}>
+        Open report v{item.version}
+      </Link>
+    </div>
+  );
 }
 
 function Activity({

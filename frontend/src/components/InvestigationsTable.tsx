@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { AGENT_LABELS, type InvestigationBrief, type InvestigationStatus } from "../api";
 import { fmtBytes, fmtWhen } from "../format";
+import { LabelChip } from "./LabelChip";
 
 export const STATUS_LABELS: Record<InvestigationStatus, string> = {
   preparing: "Preparing files",
@@ -44,11 +45,11 @@ export function InvestigationsTable({
           <tr>
             <th scope="col">Investigation</th>
             <th scope="col">Status</th>
+            <th scope="col">Root cause</th>
             {showProject && <th scope="col">Project</th>}
             <th scope="col">Started by</th>
             <th scope="col">Started</th>
             <th scope="col">Agent</th>
-            <th scope="col">Model</th>
             <th scope="col" className="num">
               Inputs
             </th>
@@ -66,13 +67,23 @@ export function InvestigationsTable({
               <td>
                 <StatusChip status={i.status} />
               </td>
+              <td className="rc-cell">
+                {i.root_cause_label ? (
+                  <Link to={`/investigations/${i.id}/report/${i.report_version}`} className="rc-link">
+                    <LabelChip label={i.root_cause_label} />
+                    <span title={i.root_cause ?? ""}>{i.root_cause}</span>
+                    <span className="mono muted">v{i.report_version}</span>
+                  </Link>
+                ) : (
+                  <span className="muted">No report yet</span>
+                )}
+              </td>
               {showProject && <td>{i.project_name}</td>}
               <td>{i.started_by}</td>
               <td className="mono">{fmtWhen(i.created_at)}</td>
               <td>
                 <span className="tag-ag">{AGENT_LABELS[i.agent]}</span>
               </td>
-              <td>{i.model_name}</td>
               <td className="num mono">
                 {i.file_count} · {fmtBytes(i.input_bytes)}
               </td>

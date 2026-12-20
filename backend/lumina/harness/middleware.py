@@ -26,6 +26,7 @@ from lumina.harness.tools import ToolContext
 from lumina.models import Turn
 
 NOTE_TOOLS = {"write_file", "edit_file"}
+REPORT_DRAFT_TOOLS = {"report_fill_section", "report_clear_section"}
 
 
 class TurnCancelled(Exception):
@@ -210,4 +211,6 @@ class LuminaTrace(AgentMiddleware):
             path = str(args.get("file_path") or args.get("path") or "")
             if path.startswith("/notes/"):
                 st.event("notes", {"n": number, "path": path})
+        if name in REPORT_DRAFT_TOOLS and not error:
+            st.event("notes", {"n": number, "path": "/notes/report-draft.json"})
         return result

@@ -6,6 +6,7 @@ import { InvestigationPage } from "./pages/InvestigationPage";
 import { InvestigationsPage } from "./pages/InvestigationsPage";
 import { NewInvestigation } from "./pages/NewInvestigation";
 import { ProjectPage } from "./pages/ProjectPage";
+import { ReportPage } from "./pages/ReportPage";
 import { Welcome } from "./pages/Welcome";
 import { AdminAudit } from "./pages/admin/AdminAudit";
 import { AdminLayout } from "./pages/admin/AdminLayout";
@@ -28,6 +29,8 @@ export function App() {
           <Route path="new" element={<NewInvestigation />} />
           <Route path="investigations" element={<InvestigationsPage active={false} />} />
           <Route path="investigations/:id" element={<InvestigationPage />} />
+          <Route path="investigations/:id/report" element={<ReportPage />} />
+          <Route path="investigations/:id/report/:version" element={<ReportPage />} />
           <Route path="active" element={<InvestigationsPage active />} />
         </Route>
         <Route path="admin" element={<AdminLayout />}>

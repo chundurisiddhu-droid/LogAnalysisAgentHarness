@@ -1,0 +1,337 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import {
+  AGENT_LABELS,
+  api,
+  LABEL_TEXT,
+  type EvidenceLabel,
+  type Report,
+  type ReviewChange,
+} from "../api";
+import { LabelChip } from "../components/LabelChip";
+import { fmtWhen } from "../format";
+import { useAsync } from "../useAsync";
+
+/** One report version: the report itself, the links, and the engineers' review. */
+export function ReportPage() {
+  const { id = "", version: v } = useParams();
+  const wanted = Number(v ?? 0) || 0; // 0 = the latest
+  const inv = useAsync(() => api.investigation(id), [id]);
+  const report = useAsync(() => api.report(id, wanted), [id, wanted]);
+  const [html, setHtml] = useState<string | null>(null);
+  const [htmlError, setHtmlError] = useState<string | null>(null);
+  const [viewsTick, setViewsTick] = useState(0);
+  const navigate = useNavigate();
+  const version = report.data?.version ?? 0;
+
+  useEffect(() => {
+    if (!version) return;
+    let live = true;
+    setHtml(null);
+    setHtmlError(null);
+    api
+      .reportHtml(id, version)
+      .then((h) => {
+        if (live) {
+          setHtml(h);
+          setViewsTick((t) => t + 1);
+        }
+      })
+      .catch((e: Error) => live && setHtmlError(e.message));
+    return () => {
+      live = false;
+    };
+  }, [id, version]);
+
+  if (report.error || inv.error) {
+    return (
+      <main className="page">
+        <div className="notice">{report.error ?? inv.error}</div>
+        <p>
+          <Link to={`/investigations/${id}`}>Back to the investigation</Link>
+        </p>
+      </main>
+    );
+  }
+  if (!report.data || !inv.data) {
+    return (
+      <main className="page">
+        <p className="muted">Loading…</p>
+      </main>
+    );
+  }
+  const r = report.data;
+  const i = inv.data;
+  const latest = i.reports.length ? i.reports[i.reports.length - 1].version : r.version;
+
+  return (
+    <main className="page inv-page">
+      <div className="page-head">
+        <div style={{ minWidth: 0 }}>
+          <div className="mono" style={{ fontSize: 13, color: "var(--red)", fontWeight: 500 }}>
+            {i.ticket_key ?? "Local files"} · {i.project_name}
+          </div>
+          <h1 className="inv-title">{i.title}</h1>
+          <p>
+            Report <strong style={{ color: "var(--ink)" }}>v{r.version}</strong>
+            {r.version === latest ? " (latest)" : ` of ${latest}`} · {fmtWhen(r.created_at)} · turn{" "}
+            {r.turn_number}, asked by {r.requested_by} ·{" "}
+            <span className="tag-ag">{AGENT_LABELS[r.agent]}</span> · {r.model_name}
+          </p>
+        </div>
+        <div className="inv-actions">
+          <LabelChip label={r.label} prefix="Root cause" />
+          <label className="sr" htmlFor="rv">
+            Report version
+          </label>
+          <select
+            id="rv"
+            className="vsel"
+            value={r.version}
+            onChange={(e) => navigate(`/investigations/${id}/report/${e.target.value}`)}
+          >
+            {[...i.reports].reverse().map((b) => (
+              <option key={b.version} value={b.version}>
+                v{b.version} · {LABEL_TEXT[b.label]} · {fmtWhen(b.created_at)}
+              </option>
+            ))}
+          </select>
+          <CopyLink id={id} version={r.version} />
+          <DownloadButton id={id} version={r.version} name={`lumina-${i.ticket_key ?? i.project_key}-v${r.version}.html`} onDone={() => setViewsTick((t) => t + 1)} />
+          <Link className="ebtn" to={`/investigations/${id}`}>
+            Investigation
+          </Link>
+        </div>
+      </div>
+      <div className="report-grid">
+        <section className="ecard report-frame" aria-label={`Report v${r.version}`}>
+          {htmlError && <div className="error pad">{htmlError}</div>}
+          {html === null && !htmlError && <p className="muted pad">Loading the report…</p>}
+          {html !== null && (
+            <iframe
+              title={`Report v${r.version}`}
+              srcDoc={html}
+              // No scripts in reports; links to the ticket may open a new tab.
+              sandbox="allow-popups allow-popups-to-escape-sandbox"
+            />
+          )}
+        </section>
+        <aside className="ecard review" aria-label="Review">
+          <ReviewForm
+            report={r}
+            investigationId={id}
+            isLatest={r.version === latest}
+            latest={latest}
+            blocked={i.question ? "Answer or skip the agent's question first." : null}
+          />
+          <Views id={id} version={r.version} tick={viewsTick} />
+        </aside>
+      </div>
+    </main>
+  );
+}
+
+function CopyLink({ id, version }: { id: string; version: number }) {
+  const [done, setDone] = useState(false);
+  const url = `${window.location.origin}/investigations/${id}/report/${version}`;
+  return (
+    <button
+      className="ebtn"
+      title={url}
+      onClick={() => {
+        void navigator.clipboard?.writeText(url).then(() => {
+          setDone(true);
+          window.setTimeout(() => setDone(false), 2000);
+        });
+      }}
+    >
+      {done ? "Link copied" : "Copy link"}
+    </button>
+  );
+}
+
+function DownloadButton({
+  id,
+  version,
+  name,
+  onDone,
+}: {
+  id: string;
+  version: number;
+  name: string;
+  onDone: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <>
+      {error && <span className="error">{error}</span>}
+      <button
+        className="ebtn dark"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setError(null);
+          try {
+            const text = await api.reportHtml(id, version, true);
+            const url = URL.createObjectURL(new Blob([text], { type: "text/html" }));
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = name;
+            a.click();
+            window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+            onDone();
+          } catch (e) {
+            setError((e as Error).message);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        Download HTML
+      </button>
+    </>
+  );
+}
+
+const LABELS: EvidenceLabel[] = ["confirmed", "hypothesis", "ruled_out"];
+
+function ReviewForm({
+  report,
+  investigationId,
+  isLatest,
+  latest,
+  blocked,
+}: {
+  report: Report;
+  investigationId: string;
+  isLatest: boolean;
+  latest: number;
+  blocked: string | null;
+}) {
+  const navigate = useNavigate();
+  const [labels, setLabels] = useState<Record<string, EvidenceLabel>>({});
+  const [why, setWhy] = useState<Record<string, string>>({});
+  const [comment, setComment] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    setLabels({});
+    setWhy({});
+    setComment("");
+  }, [report.version]);
+
+  const changes: ReviewChange[] = useMemo(
+    () =>
+      report.items
+        .filter((it) => labels[it.item] && labels[it.item] !== it.label)
+        .map((it) => ({ item: it.item, label: labels[it.item], why: why[it.item] ?? "" })),
+    [report.items, labels, why],
+  );
+  const canSend = (changes.length > 0 || comment.trim().length > 0) && !busy && !blocked;
+
+  async function send() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.review(investigationId, report.version, changes, comment.trim());
+      navigate(`/investigations/${investigationId}`);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="review-form">
+      <div className="review-h">
+        <h2>Review</h2>
+        <p className="muted">
+          Change a label where you know better, say why, and send it to the agent. It checks your
+          review against the evidence and writes the next version.
+        </p>
+        {!isLatest && (
+          <p className="notice">
+            This is v{report.version}; the latest is{" "}
+            <Link to={`/investigations/${investigationId}/report/${latest}`}>v{latest}</Link>.
+          </p>
+        )}
+      </div>
+      <ol className="review-items">
+        {report.items.map((it) => {
+          const current = labels[it.item] ?? it.label;
+          const changed = current !== it.label;
+          return (
+            <li key={it.item} className={changed ? "changed" : ""}>
+              <div className="ri-h">
+                <span className="ri-t">{it.title}</span>
+                <LabelChip label={it.label} />
+              </div>
+              <div className="ri-seg" role="radiogroup" aria-label={`Label for ${it.title}`}>
+                {LABELS.map((o) => (
+                  <button
+                    key={o}
+                    type="button"
+                    role="radio"
+                    aria-checked={current === o}
+                    className={`seg ${o}${current === o ? " on" : ""}`}
+                    onClick={() => setLabels((p) => ({ ...p, [it.item]: o }))}
+                  >
+                    {LABEL_TEXT[o]}
+                  </button>
+                ))}
+              </div>
+              {changed && (
+                <input
+                  className="qtext"
+                  aria-label={`Why: ${it.title}`}
+                  placeholder="Why? (for example: reproduced on the bench)"
+                  value={why[it.item] ?? ""}
+                  onChange={(e) => setWhy((p) => ({ ...p, [it.item]: e.target.value }))}
+                />
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      <div className="review-f">
+        <textarea
+          aria-label="Comment for the agent"
+          rows={3}
+          placeholder="Anything else the agent should check or know…"
+          value={comment}
+          onChange={(e) => setComment(e.target.value)}
+        />
+        {blocked && <p className="muted">{blocked}</p>}
+        {error && <p className="error">{error}</p>}
+        <button className="btn-red" disabled={!canSend} onClick={send}>
+          Send to agent{changes.length ? ` (${changes.length} ${changes.length === 1 ? "label" : "labels"})` : ""}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Views({ id, version, tick }: { id: string; version: number; tick: number }) {
+  const views = useAsync(() => api.reportViews(id, version), [id, version, tick]);
+  const list = views.data ?? [];
+  const people = new Set(list.map((v) => v.viewer)).size;
+  return (
+    <details className="views">
+      <summary>
+        Opened {list.length} {list.length === 1 ? "time" : "times"} by {people}{" "}
+        {people === 1 ? "person" : "people"}
+      </summary>
+      <ul>
+        {list.slice(0, 50).map((v, n) => (
+          <li key={n}>
+            <span>{v.viewer}</span>
+            <span className="muted">
+              {v.kind === "download" ? "downloaded" : "opened"} · {fmtWhen(v.created_at)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}

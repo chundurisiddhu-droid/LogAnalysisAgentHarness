@@ -16,10 +16,11 @@ import os
 import shutil
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 from lumina import jobs
@@ -272,6 +273,97 @@ def create(
     db.flush()
     jobs.enqueue(db, "prepare_investigation", {"investigation_id": str(inv.id)})
     return inv
+
+
+@dataclass
+class Filters:
+    q: str = ""
+    project: Project | None = None
+    agent: str | None = None
+    status: str | None = None  # a status, or "active"
+    label: str | None = None  # confirmed | hypothesis | none
+    started_by: str | None = None
+    days: int | None = None
+
+
+def search(
+    db: Session, f: Filters, limit: int = 50, offset: int = 0
+) -> tuple[list[Investigation], int]:
+    """The dashboard's filters and search, newest first, with the total count."""
+    query = select(Investigation)
+    if f.project is not None:
+        query = query.where(Investigation.project_id == f.project.id)
+    if f.agent:
+        query = query.where(Investigation.agent == f.agent)
+    if f.status == "active":
+        query = query.where(Investigation.status.in_(ACTIVE))
+    elif f.status:
+        query = query.where(Investigation.status == f.status)
+    if f.label == "none":
+        query = query.where(Investigation.report_version.is_(None))
+    elif f.label:
+        query = query.where(Investigation.root_cause_label == f.label)
+    if f.started_by:
+        query = query.where(func.lower(Investigation.started_by) == f.started_by.strip().lower())
+    if f.days:
+        query = query.where(Investigation.created_at >= datetime.now(UTC) - timedelta(days=f.days))
+    for word in f.q.split()[:8]:
+        like = f"%{word.replace('%', '').replace('_', '')}%"
+        query = query.where(
+            or_(
+                Investigation.ticket_key.ilike(like),
+                Investigation.title.ilike(like),
+                Investigation.root_cause.ilike(like),
+                Investigation.description.ilike(like),
+                Investigation.started_by.ilike(like),
+            )
+        )
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    rows = db.scalars(
+        query.order_by(Investigation.created_at.desc()).limit(limit).offset(offset)
+    ).unique()
+    return list(rows), total
+
+
+def stats(db: Session) -> list[dict[str, Any]]:
+    """Per-project counts for the dashboard (live projects, with or without investigations)."""
+    inv = Investigation
+    rows = db.execute(
+        select(
+            Project.key,
+            Project.name,
+            Project.status,
+            func.count(inv.id),
+            func.count(case((inv.status.in_(ACTIVE), 1))),
+            func.count(case((inv.status == InvestigationStatus.completed, 1))),
+            func.count(case((inv.status == InvestigationStatus.failed, 1))),
+            func.count(case((inv.root_cause_label == "confirmed", 1))),
+            func.count(case((inv.root_cause_label == "hypothesis", 1))),
+            func.count(case(((inv.id.is_not(None)) & (inv.report_version.is_(None)), 1))),
+            func.coalesce(func.sum(inv.cost), 0),
+            func.max(inv.created_at),
+        )
+        .select_from(Project)
+        .outerjoin(inv, inv.project_id == Project.id)
+        .where(Project.deleted_at.is_(None))
+        .group_by(Project.id)
+        .order_by(Project.name)
+    )
+    keys = (
+        "key",
+        "name",
+        "status",
+        "total",
+        "active",
+        "completed",
+        "failed",
+        "confirmed",
+        "hypothesis",
+        "no_report",
+        "cost",
+        "last_at",
+    )
+    return [dict(zip(keys, r, strict=True)) | {"cost": float(r[10])} for r in rows]
 
 
 def previous_for_ticket(db: Session, project: Project, ticket_key: str) -> list[Investigation]:

@@ -1,13 +1,12 @@
 import { Link, useParams } from "react-router-dom";
 import { AGENT_LABELS, TRACKER_LABELS } from "../api";
 import { useShell } from "../components/AppShell";
-import { InvestigationsTable } from "../components/InvestigationsTable";
+import { InvestigationSearch } from "../components/InvestigationSearch";
 
 export function ProjectPage() {
   const { key } = useParams();
-  const { projects, investigations } = useShell();
+  const { projects } = useShell();
   const p = projects.data?.find((x) => x.key === key);
-  const items = (investigations.data ?? []).filter((i) => i.project_key === key);
 
   if (!p) {
     return (
@@ -48,11 +47,7 @@ export function ProjectPage() {
         </div>
       )}
       {p.description && <p style={{ margin: 0, maxWidth: 760 }}>{p.description}</p>}
-      <InvestigationsTable
-        items={items}
-        showProject={false}
-        empty={`No investigations in ${p.name} yet.`}
-      />
+      <InvestigationSearch key={p.key} lockProject={p.key} showProject={false} />
     </main>
   );
 }

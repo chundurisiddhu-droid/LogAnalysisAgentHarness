@@ -83,7 +83,7 @@ class DemoModel(BaseChatModel):
         first_turn = "## Bug description" in human or "Start the investigation" in human
 
         if not first_turn:
-            return self._follow_up(human, done, results, n)
+            return self._follow_up(human, done, results, n, messages[: last_human + 1])
         if "write_todos" not in done:
             plan = [
                 {"content": "List the inputs and their time ranges", "status": "in_progress"},
@@ -169,23 +169,65 @@ class DemoModel(BaseChatModel):
                     ),
                 ],
             )
+        if "submit_report" in self.tool_names and "report_fill_section" not in done:
+            sections = _demo_report(results.get("error_groups", ""), human)
+            if sections:
+                return AIMessage(
+                    content="Demo model: filling the report template.",
+                    tool_calls=[
+                        _call("report_fill_section", {"section": k, "content": v}, n)
+                        for k, v in sections.items()
+                    ],
+                )
+        if "report_fill_section" in done and "submit_report" not in done:
+            return AIMessage(content="", tool_calls=[_call("submit_report", {}, n)])
         first = _LOC.search(results.get("error_groups", ""))
         where = (
             f" The most frequent error first appears at {first.group(1)}:{first.group(2)}."
             if first
             else ""
         )
+        made = results.get("submit_report", "")
+        report = f" {made.split('.')[0]}." if made.startswith("Report v") else ""
         return AIMessage(
             content=(
                 "**Demo model, no LLM.** I listed the inputs, grouped the errors and read around "
-                f"the first one.{where} My notes are in /notes/findings.md.\n\n"
+                f"the first one.{where} My notes are in /notes/findings.md.{report}\n\n"
                 "Label: **Hypothesis**. A real model would now build the expected path, place "
                 "the failure fence and try to disprove its own explanation. Choose a model behind "
                 "the LLM proxy for a real investigation."
             )
         )
 
-    def _follow_up(self, human: str, done: set[str], results: dict[str, str], n: int) -> AIMessage:
+    def _follow_up(
+        self,
+        human: str,
+        done: set[str],
+        results: dict[str, str],
+        n: int,
+        history: list[BaseMessage] | None = None,
+    ) -> AIMessage:
+        if "Review of report v" in human and "submit_report" in self.tool_names:
+            if "report_fill_section" not in done:
+                sections = _apply_review(human, _last_sections(history or []))
+                if sections:
+                    return AIMessage(
+                        content="Demo model: applying the review to the report.",
+                        tool_calls=[
+                            _call("report_fill_section", {"section": k, "content": v}, n)
+                            for k, v in sections.items()
+                        ],
+                    )
+            elif "submit_report" not in done:
+                return AIMessage(content="", tool_calls=[_call("submit_report", {}, n)])
+            made = results.get("submit_report", "No report was made.")
+            return AIMessage(
+                content=(
+                    "**Demo model, no LLM.** I took your review over as it is and cited it as an "
+                    f"engineer's statement. {made.split(' The engineers')[0]} A real model would "
+                    "check each change against the evidence first."
+                )
+            )
         if "read_file" not in done:
             return AIMessage(
                 content="",
@@ -199,3 +241,141 @@ class DemoModel(BaseChatModel):
                 "searches and update the notes."
             )
         )
+
+
+_GROUP = re.compile(
+    r"(\d[\d,]*) × \[(\w)\] ([^\n]+)\n\s+first ([^(\n]+?) \((/inputs/[^()\s]+):(\d+)\)"
+)
+
+
+def _demo_report(groups: str, ticket: str) -> dict[str, Any]:
+    """A report from the error groups alone: honest about being the demo."""
+    found = _GROUP.findall(groups)[:4]
+    if not found:
+        return {}
+    count, level, sig, when, path, line = found[0]
+    ref = f"{path}:{line}"
+    first_line = int(line)
+    title = ticket.split("\n", 1)[0].lstrip("# ").strip() or "the reported problem"
+    if title.startswith("Start the investigation"):
+        title = next(
+            (ln.lstrip("# ").strip() for ln in ticket.splitlines() if ln.startswith("# ")),
+            "the reported problem",
+        )
+    findings = [
+        {
+            "id": f"F{i}",
+            "title": f"{c} × [{lv}] {sg.strip()[:120]}",
+            "detail": f"This error group starts at {w.strip()} ({p}:{ln}). The demo model only "
+            "counts it; it doesn't know whether it causes the problem.",
+            "label": "hypothesis",
+            "refs": [f"{p}:{ln}"],
+        }
+        for i, (c, lv, sg, w, p, ln) in enumerate(found, start=1)
+    ]
+    return {
+        "summary": f"Demo report, made without an LLM, for: {title[:200].rstrip('.')}. The most "
+        "frequent "
+        f"error group ({sig.strip()[:80]}) is a **Hypothesis** for the cause; nothing here "
+        "is confirmed.",
+        "expected_actual": {
+            "expected": "As described in the ticket (/inputs/ticket.md). The demo model doesn't "
+            "read it.",
+            "actual": f"The logs show {count} lines of the error group '{sig.strip()[:80]}', the "
+            f"first at {when.strip()}.",
+            "refs": [ref],
+        },
+        "failure_point": {
+            "component": sig.split(":", 1)[0].strip()[:80] or "unknown",
+            "time": when.strip(),
+            "description": "The first line of the most frequent error group. A real model would "
+            "place the failure fence from the expected sequence of events.",
+            "refs": [ref],
+        },
+        "root_cause": {
+            "statement": f"The condition behind '{sig.strip()[:100]}' may cause the problem.",
+            "label": "hypothesis",
+            "evidence_for": [
+                {"text": f"It is the most frequent error group ({count} lines).", "refs": [ref]}
+            ],
+            "evidence_against": [],
+            "how_to_confirm": "Run the investigation with a model behind the LLM proxy, or check "
+            "whether this error also appears in a good run.",
+        },
+        "findings": findings,
+        "timeline": [
+            {
+                "time": w.strip(),
+                "component": sg.split(":", 1)[0].strip()[:80] or "-",
+                "event": f"First '{sg.strip()[:100]}'",
+                "refs": [f"{p}:{ln}"],
+            }
+            for (c, lv, sg, w, p, ln) in sorted(found, key=lambda g: g[3])
+        ],
+        "log_evidence": [
+            {
+                "ref": f"{path}:{max(1, first_line - 3)}-{first_line + 3}",
+                "why": "The lines around the first error of the most frequent group.",
+            }
+        ],
+        "next_steps": [
+            {"action": "Run this investigation with a real model.", "owner": "LUMINA Admin"}
+        ],
+        "gaps": [
+            {
+                "missing": "A good-run log of the same scenario.",
+                "would_decide": "Whether these errors also occur when everything works.",
+            }
+        ],
+        "assumptions": ["Demo model: the most frequent error group is taken as the suspect."],
+    }
+
+
+def _last_sections(history: list[BaseMessage]) -> dict[str, Any]:
+    """The latest content the demo gave each section, from its earlier tool calls."""
+    sections: dict[str, Any] = {}
+    for m in history:
+        if isinstance(m, AIMessage):
+            for c in m.tool_calls:
+                if c["name"] == "report_fill_section":
+                    sections[c["args"]["section"]] = c["args"]["content"]
+    return sections
+
+
+_CHANGE = re.compile(
+    r"^- (Root cause|Finding (F\d+)[^\n]*?): (\w[\w ]*) -> (\w[\w ]*?)(?: \(|$)", re.M
+)
+_LABELS = {"Confirmed": "confirmed", "Hypothesis": "hypothesis", "Ruled out": "ruled_out"}
+
+
+def _apply_review(human: str, sections: dict[str, Any]) -> dict[str, Any]:
+    if "root_cause" not in sections:
+        return {}
+    who = human.split(" wrote:", 1)[0].strip() or "an engineer"
+    version = re.search(r"Review of report (v\d+)", human)
+    cite = f"engineer: {who}, review of report {version.group(1) if version else ''}".strip()
+    out: dict[str, Any] = {}
+    for m in _CHANGE.finditer(human):
+        new = _LABELS.get(m.group(4).strip())
+        if new is None:
+            continue
+        if m.group(1) == "Root cause":
+            rc = json.loads(json.dumps(sections["root_cause"]))
+            rc["label"] = "confirmed" if new == "confirmed" else "hypothesis"
+            rc["evidence_for" if new == "confirmed" else "evidence_against"].append(
+                {"text": f"{who} reviewed it as {m.group(4).strip()}.", "refs": [cite]}
+            )
+            out["root_cause"] = rc
+        elif m.group(2):
+            items = json.loads(json.dumps(out.get("findings", sections.get("findings", []))))
+            for f in items:
+                if f["id"] == m.group(2):
+                    f["label"] = new
+                    f["detail"] += f" {who} reviewed it as {m.group(4).strip()}."
+                    f["refs"].append(cite)
+            out["findings"] = items
+    note = human.split("Review of report", 1)[-1].strip()[:500]
+    assumptions = list(sections.get("assumptions", []))
+    assumptions.append(f"Engineer review taken over as given: {note}")
+    out["assumptions"] = assumptions
+    return out

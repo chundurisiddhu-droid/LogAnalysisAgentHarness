@@ -2,150 +2,25 @@
 
 import json
 import uuid
-from collections.abc import Callable
 from decimal import Decimal
-from typing import Any, ClassVar
 
 import httpx
 import pytest
+from agent_helpers import (
+    call,
+    events,
+    kinds,
+    last_tool_message,
+    run_turns,
+    start,
+)
 from conftest import USER
-from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.messages import AIMessage, BaseMessage, SystemMessage
 from sqlalchemy import select, update
 
 from lumina.db import get_sessionmaker
 from lumina.harness import llm, runner, turns
 from lumina.models import AuditEvent, Investigation, Turn
-
-LOG = (
-    b"12-10 08:02:11.402  1234  1250 I UPLINK  : session start id=42\n"
-    b"12-10 08:02:12.000  1234  1250 W UPLINK  : retry 1 after 500 ms\n"
-    + b"".join(
-        b"12-10 09:%02d:%02d.000  1234  1250 I UPLINK  : heartbeat ok\n" % (i // 60, i % 60)
-        for i in range(300)
-    )
-    + b"12-10 10:14:02.100  1234  1251 E UPLINK  : HTTP 401 token expired 0xdeadbeef\n"
-    b"12-10 10:14:03.100  1234  1251 E AndroidRuntime: FATAL EXCEPTION: main\n"
-    b"12-10 10:14:03.101  1234  1251 E AndroidRuntime: java.lang.IllegalStateException: no token\n"
-    b"12-10 10:14:03.102  1234  1251 E AndroidRuntime: \tat com.demo.Token.check(Token.java:212)\n"
-    b"12-10 10:15:02.100  1234  1251 E UPLINK  : HTTP 401 token expired 0xfeedbeef\n"
-)
-
-Step = AIMessage | Callable[[list[BaseMessage]], AIMessage] | Exception
-
-
-def call(name: str, args: dict[str, Any] | None = None, i: int = 0) -> dict[str, Any]:
-    return {"name": name, "args": args or {}, "id": f"call-{name}-{i}", "type": "tool_call"}
-
-
-class Scripted(BaseChatModel):
-    """A model that answers from a script; it records what it was given."""
-
-    script: ClassVar[list[Any]] = []
-    seen: ClassVar[list[list[BaseMessage]]] = []
-    tool_names: ClassVar[list[str]] = []
-    cost: ClassVar[str | None] = "0.01"
-
-    @property
-    def _llm_type(self) -> str:
-        return "scripted"
-
-    def _get_ls_params(self, stop=None, **kwargs):  # noqa: ANN001, ANN003, ANN202
-        params = super()._get_ls_params(stop=stop, **kwargs)
-        params["ls_provider"] = llm.PROVIDER
-        return params
-
-    def bind_tools(self, tools, **kwargs):  # noqa: ANN001, ANN003, ANN201
-        Scripted.tool_names[:] = [getattr(t, "name", None) or t.get("name") for t in tools]
-        return self
-
-    def _generate(self, messages, stop=None, run_manager=None, **kwargs):  # noqa: ANN001, ANN003, ANN202
-        Scripted.seen.append(list(messages))
-        if not Scripted.script:
-            step: Step = AIMessage(content="Nothing left in the script.")
-        else:
-            step = Scripted.script.pop(0)
-        if isinstance(step, Exception):
-            raise step
-        message = step(messages) if callable(step) else step.model_copy()
-        message.usage_metadata = {"input_tokens": 1000, "output_tokens": 50, "total_tokens": 1050}
-        if self.cost is not None:
-            message.response_metadata = {"lumina_cost": self.cost}
-        return ChatResult(generations=[ChatGeneration(message=message)])
-
-
-@pytest.fixture
-def model(monkeypatch) -> type[Scripted]:
-    Scripted.script = []
-    Scripted.seen = []
-    Scripted.tool_names = []
-    monkeypatch.setattr(runner, "model_factory", lambda m, cfg, key: Scripted())
-    return Scripted
-
-
-@pytest.fixture
-def project(client, admin_headers):
-    m = client.post(
-        "/api/v1/admin/models",
-        json={"name": "Model A", "deployment": "gpt-a", "context_window": 400_000},
-        headers=admin_headers,
-    ).json()
-    r = client.post(
-        "/api/v1/admin/projects",
-        json={"key": "SUZ", "name": "Suzuki", "tracker_type": "jira", "default_model_id": m["id"]},
-        headers=admin_headers,
-    )
-    assert r.status_code == 201, r.text
-    return {**r.json(), "model": m}
-
-
-def upload(client, name: str, data: bytes) -> dict:
-    r = client.post(
-        "/api/v1/uploads",
-        json={"project_key": "SUZ", "filename": name, "size": len(data)},
-        headers=USER,
-    ).json()
-    client.put(f"/api/v1/uploads/{r['id']}?offset=0", content=data, headers=USER)
-    return client.post(f"/api/v1/uploads/{r['id']}/complete", headers=USER).json()
-
-
-def start(client, run_jobs, data: bytes = LOG, name: str = "tcu_main.log", **extra) -> dict:
-    up = upload(client, name, data)
-    run_jobs()
-    r = client.post(
-        "/api/v1/investigations",
-        json={
-            "project_key": "SUZ",
-            "description": "Upload stops after the token expires.",
-            "agent": "rca",
-            "files": [{"source": "upload", "id": up["id"]}],
-            **extra,
-        },
-        headers=USER,
-    )
-    assert r.status_code == 201, r.text
-    run_jobs()  # prepares the inputs and queues the first turn
-    inv = client.get(f"/api/v1/investigations/{r.json()['id']}").json()
-    assert inv["status"] == "queued", inv["status_detail"]
-    assert [t["kind"] for t in inv["turns"]] == ["start"]
-    return inv
-
-
-def run_turns(settings) -> int:
-    return turns.run_all(get_sessionmaker(), settings)
-
-
-def events(client, inv_id: str) -> list[dict]:
-    return client.get(f"/api/v1/investigations/{inv_id}/events").json()["events"]
-
-
-def kinds(evts: list[dict]) -> list[str]:
-    return [e["kind"] for e in evts]
-
-
-def last_tool_message(messages: list[BaseMessage]) -> str:
-    return next(str(m.content) for m in reversed(messages) if isinstance(m, ToolMessage))
 
 
 def test_a_turn_uses_tools_keeps_notes_and_records_the_trace(
@@ -211,7 +86,9 @@ def test_a_turn_uses_tools_keeps_notes_and_records_the_trace(
     calls = [e["data"] for e in evts if e["kind"] == "tool_call"]
     assert [c["n"] for c in calls] == [1, 2, 3, 4, 5]
     results = {e["data"]["n"]: e["data"] for e in evts if e["kind"] == "tool_result"}
-    assert results[5]["error"] is True and "permission denied" in results[5]["preview"]
+    # The two writes run in parallel, so either may be #4.
+    sneaky = next(c["n"] for c in calls if "sneaky" in str(c["args"]))
+    assert results[sneaky]["error"] is True and "permission denied" in results[sneaky]["preview"]
     reply = [e["data"] for e in evts if e["kind"] == "message"]
     assert reply == [
         {
@@ -466,6 +343,7 @@ def test_the_demo_model_runs_a_whole_investigation(client, admin_headers, run_jo
 def test_proxy_settings_and_a_real_turn_through_a_fake_proxy(
     client, admin_headers, project, run_jobs, settings, monkeypatch, db
 ):
+    monkeypatch.setattr(runner, "remind_report", False)
     calls: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:

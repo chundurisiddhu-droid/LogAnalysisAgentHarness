@@ -13,6 +13,7 @@ from lumina.files.rules import Classifier, FileRules, attachment_hint
 from lumina.harness import turns
 from lumina.identity import AppSettings, Db, UserName
 from lumina.models import (
+    AgentType,
     DownloadStatus,
     InventoryStatus,
     Investigation,
@@ -20,12 +21,14 @@ from lumina.models import (
     Project,
     ProjectStatus,
     Question,
+    Report,
     StoredFile,
     Ticket,
     TicketAttachment,
     Turn,
     Upload,
 )
+from lumina.reports import service as reports
 from lumina.schemas import (
     AttachmentOut,
     CommentOut,
@@ -34,10 +37,13 @@ from lumina.schemas import (
     InvestigationBrief,
     InvestigationCreate,
     InvestigationFileOut,
+    InvestigationList,
     InvestigationOut,
     Limits,
+    ProjectStats,
     QuestionItem,
     QuestionOut,
+    ReportBrief,
     TicketFetch,
     TicketOut,
     TurnOut,
@@ -111,6 +117,9 @@ def _brief(db: Db, inv: Investigation) -> InvestigationBrief:
         cost_missing=inv.cost_missing,
         input_tokens=inv.input_tokens,
         output_tokens=inv.output_tokens,
+        report_version=inv.report_version,
+        root_cause_label=inv.root_cause_label,
+        root_cause=inv.root_cause,
     )
 
 
@@ -324,7 +333,29 @@ def _investigation_out(db: Db, inv: Investigation) -> InvestigationOut:
             )
         ],
         question=_question_out(turns.open_question(db, inv)),
+        reports=report_briefs(db, inv),
     )
+
+
+def report_brief(report: Report, views: int = 0) -> ReportBrief:
+    return ReportBrief(
+        version=report.version,
+        created_at=report.created_at,
+        turn_number=report.turn_number,
+        requested_by=report.requested_by,
+        agent=report.agent,
+        model_name=report.model_name,
+        label=report.root_cause_label,
+        root_cause=report.root_cause,
+        summary=report.summary,
+        views=views,
+    )
+
+
+def report_briefs(db: Db, inv: Investigation) -> list[ReportBrief]:
+    items = reports.list_reports(db, inv)
+    counts = reports.view_counts(db, [r.id for r in items])
+    return [report_brief(r, counts.get(r.id, 0)) for r in items]
 
 
 def _question_out(q: Question | None) -> QuestionOut | None:
@@ -362,6 +393,45 @@ def start_investigation(
     db.commit()
     jobs.wake()
     return _investigation_out(db, inv)
+
+
+@router.get("/investigations/search", response_model=InvestigationList)
+def search_investigations(
+    db: Db,
+    q: str = "",
+    project: str | None = None,
+    agent: AgentType | None = None,
+    status: Annotated[
+        str | None,
+        Query(pattern="^(active|preparing|queued|running|waiting|completed|failed|cancelled)$"),
+    ] = None,
+    label: Annotated[str | None, Query(pattern="^(confirmed|hypothesis|none)$")] = None,
+    started_by: str | None = None,
+    days: Annotated[int | None, Query(ge=1, le=3650)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> InvestigationList:
+    proj = projects.get_live_project_by_key(db, project) if project else None
+    rows, total = investigations.search(
+        db,
+        investigations.Filters(
+            q=q[:200],
+            project=proj,
+            agent=agent,
+            status=status,
+            label=label,
+            started_by=started_by,
+            days=days,
+        ),
+        limit=limit,
+        offset=offset,
+    )
+    return InvestigationList(items=[_brief(db, r) for r in rows], total=total)
+
+
+@router.get("/stats", response_model=list[ProjectStats])
+def project_stats(db: Db) -> list[ProjectStats]:
+    return [ProjectStats(**row) for row in investigations.stats(db)]
 
 
 @router.get("/investigations", response_model=list[InvestigationBrief])

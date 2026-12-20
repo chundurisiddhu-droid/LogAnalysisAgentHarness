@@ -288,6 +288,29 @@ class InvestigationBrief(BaseModel):
     cost_missing: bool = False
     input_tokens: int = 0
     output_tokens: int = 0
+    report_version: int | None = None
+    root_cause_label: str | None = None
+    root_cause: str | None = None
+
+
+class InvestigationList(BaseModel):
+    items: list[InvestigationBrief]
+    total: int
+
+
+class ProjectStats(BaseModel):
+    key: str
+    name: str
+    status: str
+    total: int
+    active: int
+    completed: int
+    failed: int
+    confirmed: int
+    hypothesis: int
+    no_report: int
+    cost: float
+    last_at: datetime | None
 
 
 class TicketOut(BaseModel):
@@ -410,6 +433,53 @@ class InvestigationOut(InvestigationBrief):
     model_id: uuid.UUID | None = None
     turns: list[TurnOut] = []
     question: QuestionOut | None = None
+    reports: list["ReportBrief"] = []
+
+
+class ReportBrief(BaseModel):
+    version: int
+    created_at: datetime
+    turn_number: int
+    requested_by: str
+    agent: str
+    model_name: str
+    label: str
+    root_cause: str
+    summary: str
+    views: int = 0
+
+
+class ReviewItem(BaseModel):
+    item: str
+    title: str
+    label: str
+
+
+class ReportOut(ReportBrief):
+    template_id: str
+    template_version: str
+    content: dict[str, Any]
+    items: list[ReviewItem]
+
+
+class ReportViewOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    viewer: str
+    kind: str
+    created_at: datetime
+
+
+class ReviewChange(BaseModel):
+    item: str = Field(min_length=1, max_length=40)
+    label: Literal["confirmed", "hypothesis", "ruled_out"]
+    why: str = Field(default="", max_length=2_000)
+
+
+class ReviewIn(BaseModel):
+    changes: list[ReviewChange] = Field(default_factory=list, max_length=100)
+    comment: str = Field(default="", max_length=20_000)
+    model_id: uuid.UUID | None = None
 
 
 class MessageIn(BaseModel):

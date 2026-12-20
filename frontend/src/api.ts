@@ -136,6 +136,9 @@ export interface InvestigationBrief {
   cost_missing: boolean;
   input_tokens: number;
   output_tokens: number;
+  report_version: number | null;
+  root_cause_label: RootLabel | null;
+  root_cause: string | null;
 }
 
 export interface InvestigationFile {
@@ -157,6 +160,84 @@ export interface Investigation extends InvestigationBrief {
   model_id: string | null;
   turns: Turn[];
   question: QuestionCard | null;
+  reports: ReportBrief[];
+}
+
+// --- Phase 4: reports, review, search, stats ------------------------------------------------
+
+export type EvidenceLabel = "confirmed" | "hypothesis" | "ruled_out";
+export type RootLabel = "confirmed" | "hypothesis";
+
+export const LABEL_TEXT: Record<EvidenceLabel, string> = {
+  confirmed: "Confirmed",
+  hypothesis: "Hypothesis",
+  ruled_out: "Ruled out",
+};
+
+export interface ReportBrief {
+  version: number;
+  created_at: string;
+  turn_number: number;
+  requested_by: string;
+  agent: AgentType;
+  model_name: string;
+  label: RootLabel;
+  root_cause: string;
+  summary: string;
+  views: number;
+}
+
+export interface ReviewItem {
+  item: string;
+  title: string;
+  label: EvidenceLabel;
+}
+
+export interface Report extends ReportBrief {
+  template_id: string;
+  template_version: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  content: Record<string, any>;
+  items: ReviewItem[];
+}
+
+export interface ReportView {
+  viewer: string;
+  kind: "view" | "download";
+  created_at: string;
+}
+
+export interface ReviewChange {
+  item: string;
+  label: EvidenceLabel;
+  why: string;
+}
+
+export interface SearchParams {
+  q?: string;
+  project?: string;
+  agent?: AgentType | "";
+  status?: string;
+  label?: "confirmed" | "hypothesis" | "none" | "";
+  started_by?: string;
+  days?: number | null;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ProjectStats {
+  key: string;
+  name: string;
+  status: string;
+  total: number;
+  active: number;
+  completed: number;
+  failed: number;
+  confirmed: number;
+  hypothesis: number;
+  no_report: number;
+  cost: number;
+  last_at: string | null;
 }
 
 // --- Phase 3: turns, trace, questions, usage, workspace -------------------------------------
@@ -469,6 +550,40 @@ export const api = {
     return request<InvestigationBrief[]>("GET", `/investigations?${q}`);
   },
   investigation: (id: string) => request<Investigation>("GET", `/investigations/${id}`),
+  search: (p: SearchParams) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(p)) {
+      if (v !== undefined && v !== null && v !== "") q.set(k, String(v));
+    }
+    return request<{ items: InvestigationBrief[]; total: number }>(
+      "GET",
+      `/investigations/search?${q}`,
+    );
+  },
+  stats: () => request<ProjectStats[]>("GET", "/stats"),
+
+  reports: (id: string) => request<ReportBrief[]>("GET", `/investigations/${id}/reports`),
+  report: (id: string, version: number) =>
+    request<Report>("GET", `/investigations/${id}/reports/${version}`),
+  reportViews: (id: string, version: number) =>
+    request<ReportView[]>("GET", `/investigations/${id}/reports/${version}/views`),
+  review: (id: string, version: number, changes: ReviewChange[], comment: string) =>
+    request<Turn>("POST", `/investigations/${id}/reports/${version}/review`, { changes, comment }),
+  /** The report's HTML (records a view, or a download, under the typed name). */
+  reportHtml: async (id: string, version: number, download = false): Promise<string> => {
+    const headers: Record<string, string> = {};
+    const name = getUserName();
+    if (name) headers["X-Lumina-User"] = encodeURIComponent(name);
+    const res = await fetch(
+      `/api/v1/investigations/${id}/reports/${version}/html${download ? "?download=true" : ""}`,
+      { headers },
+    );
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new ApiError(res.status, detailText(data.detail));
+    }
+    return res.text();
+  },
 
   events: (id: string, after = 0) =>
     request<{ events: TraceEvent[]; last_id: number }>(

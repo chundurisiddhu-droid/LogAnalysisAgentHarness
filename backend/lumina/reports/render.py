@@ -1,0 +1,372 @@
+"""The report as one self-contained HTML file in LUMINA's own style.
+
+No scripts, no external requests: styles are inline, the mark is inline SVG, fonts fall
+back to the system's. Every text from the agent, the ticket or a log is escaped, so log
+content can't inject HTML. ``**bold**`` and ``code`` in the agent's text are kept.
+Cited references link to their excerpts in the Evidence section at the end.
+"""
+
+import html
+import re
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from lumina.reports import template
+from lumina.reports.checks import LINE_REF
+
+AGENT_TEXT = {"rca": "RCA", "rca_fta": "RCA + FTA"}
+
+SUN = (
+    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#d1001f" '
+    'stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" '
+    'r="4.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 '
+    '2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>'
+)
+
+CSS = """
+:root{--red:#d1001f;--ink:#1a1a1a;--muted:#555b66;--line:#dcdcdc;--bg:#f3f3f3;
+--ok:#1f6e35;--ok-bg:#e4f3e8;--warn:#8a4200;--warn-bg:#fff0dc;--grey:#4a4a4a;--grey-bg:#ececec;
+--mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+font:15px/1.55 "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:20px 24px 56px}
+.bar{display:flex;align-items:center;gap:10px;padding:0 0 12px}
+.bar b{font-size:17px;letter-spacing:.04em}.bar span{font:12.5px var(--mono);color:var(--muted)}
+.head{background:#fff;border:1px solid var(--line);border-left:4px solid var(--ink);
+border-radius:3px;padding:18px 22px;display:grid;grid-template-columns:1fr auto;gap:12px}
+.key{font:500 13px var(--mono);color:var(--red)}
+h1{font-size:23px;margin:4px 0 8px;line-height:1.25}
+.meta{color:var(--muted);font-size:13px;display:flex;flex-wrap:wrap;gap:4px 16px}
+.meta a{color:var(--red)}
+.badges{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.tag{font:500 12px var(--mono);border:1px solid #cfcfcf;border-radius:2px;padding:2px 7px;
+background:#fff;white-space:nowrap}
+.lbl{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;
+white-space:nowrap}
+.lbl.confirmed{background:var(--ok-bg);color:var(--ok)}
+.lbl.hypothesis{background:var(--warn-bg);color:var(--warn)}
+.lbl.ruled_out{background:var(--grey-bg);color:var(--grey);text-decoration:line-through}
+.rc-badge{font-size:13px;display:flex;align-items:center;gap:8px}
+section.s{background:#fff;border:1px solid var(--line);border-radius:3px;margin-top:14px;
+padding:16px 22px}
+section.s>h2{margin:0 0 10px;font-size:16px;display:flex;gap:10px;align-items:baseline}
+section.s>h2 .n{font:600 12.5px var(--mono);color:var(--red)}
+p{margin:0 0 8px}p:last-child{margin-bottom:0}
+.ea{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.ea>div{border:1px solid #e6e6e6;border-radius:3px;padding:10px 14px}
+.ea h3,.rc h3{margin:0 0 6px;font-size:13px;color:var(--muted);text-transform:uppercase;
+letter-spacing:.05em}
+.kv{display:grid;grid-template-columns:120px 1fr;gap:4px 12px;font-size:14px;margin-bottom:8px}
+.kv dt{color:var(--muted)}.kv dd{margin:0}
+.rc{border-left:3px solid var(--ink);padding-left:14px}
+.rc .st{font-size:16px;font-weight:600;margin:6px 0 10px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:8px 0}
+ul.ev{margin:0;padding-left:18px}ul.ev li{margin-bottom:6px}
+.refs{font:12px var(--mono);color:var(--muted)}
+.refs a{color:var(--red);text-decoration:none;border-bottom:1px dotted var(--red)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:7px 10px;border-bottom:1px solid #ececec}
+th{font-size:12px;color:var(--muted);font-weight:600;background:#fafafa}
+td.mono,.mono{font-family:var(--mono);font-size:12.5px}
+tr.ro td:not(:last-child){color:var(--grey)}
+details{border:1px solid #e6e6e6;border-radius:3px;margin-bottom:10px;background:#fff}
+details>summary{cursor:pointer;padding:8px 12px;font-size:14px;list-style-position:inside}
+details>summary .mono{color:var(--red)}
+pre.x{margin:0;padding:8px 0;background:#fbfbfb;border-top:1px solid #eee;overflow-x:auto;
+font:12px/1.5 var(--mono)}
+pre.x .ln{display:inline-block;min-width:64px;padding:0 10px;color:#8a8a8a;text-align:right;
+user-select:none}
+.note{font-size:12.5px;color:var(--muted);padding:4px 12px 8px}
+code{font:12.5px var(--mono);background:#f1f1f1;padding:1px 4px;border-radius:2px}
+.foot{margin-top:18px;font-size:12px;color:var(--muted);text-align:center}
+.none{color:var(--muted);font-style:italic}
+@media print{body{background:#fff}.wrap{max-width:none;padding:0}
+section.s,.head{break-inside:avoid-page;border-color:#bbb}details{border:0}}
+"""
+
+
+@dataclass
+class Meta:
+    project_key: str
+    project_name: str
+    ticket_key: str | None
+    ticket_url: str | None
+    title: str
+    started_by: str
+    started_at: datetime
+    version: int
+    created_at: datetime
+    agent: str
+    model_name: str
+    turn_number: int
+    requested_by: str
+    lumina_version: str
+    cost: float
+    cost_missing: bool
+    input_tokens: int
+    output_tokens: int
+    inputs: list[dict[str, Any]] = field(default_factory=list)
+
+
+def esc(value: Any) -> str:
+    return html.escape(str(value), quote=True)
+
+
+_INLINE = re.compile(r"\*\*(.+?)\*\*|`([^`]+)`")
+
+
+def text(value: str) -> str:
+    """Escaped text with **bold** and `code` kept, paragraphs on blank lines."""
+    out = []
+    for para in re.split(r"\n\s*\n", value.strip()):
+        safe = esc(para)
+        safe = _INLINE.sub(
+            lambda m: f"<b>{m.group(1)}</b>" if m.group(1) else f"<code>{m.group(2)}</code>",
+            safe,
+        )
+        out.append("<p>" + safe.replace("\n", "<br>") + "</p>")
+    return "".join(out)
+
+
+def label(value: str) -> str:
+    return f'<span class="lbl {esc(value)}">{esc(template.LABEL_TEXT.get(value, value))}</span>'
+
+
+class _Refs:
+    """Numbers each cited reference once, for links to the Evidence section."""
+
+    def __init__(self, excerpts: dict[str, Any]) -> None:
+        self.excerpts = excerpts
+        self.order: list[str] = []
+
+    def anchor(self, ref: str) -> str:
+        ref = ref.strip()
+        if ref not in self.order:
+            self.order.append(ref)
+        return f"ev-{self.order.index(ref) + 1}"
+
+    def short(self, ref: str) -> str:
+        m = LINE_REF.match(ref.strip())
+        if m:
+            name = m["path"].rsplit("/", 1)[-1]
+            return f"{name}:{m['a']}" + (f"-{m['b']}" if m["b"] else "")
+        return ref.strip()
+
+    def links(self, refs: list[str]) -> str:
+        if not refs:
+            return ""
+        parts = [
+            f'<a href="#{self.anchor(r)}" title="{esc(r.strip())}">{esc(self.short(r))}</a>'
+            for r in refs
+        ]
+        return f'<div class="refs">{" · ".join(parts)}</div>'
+
+
+def _excerpt(ex: dict[str, Any]) -> str:
+    if ex.get("kind") == "lines":
+        rows = "\n".join(
+            f'<span class="ln">{ex["first"] + i}</span>{esc(line)}'
+            for i, line in enumerate(ex["lines"])
+        )
+        cut = (
+            f'<div class="note">Lines {ex["first"]}–{ex["last"]}; the first '
+            f"{len(ex['lines'])} are shown.</div>"
+            if ex.get("cut")
+            else ""
+        )
+        return f'<pre class="x">{rows}</pre>{cut}'
+    if ex.get("kind") == "tool":
+        rows = "\n".join(f'<span class="ln"></span>{esc(line)}' for line in ex["lines"])
+        cut = '<div class="note">The start of the result is shown.</div>' if ex.get("cut") else ""
+        return f'<pre class="x">{rows}</pre>{cut}'
+    if ex.get("kind") == "engineer":
+        return f'<div class="note">Engineer: {esc(ex.get("text", ""))}</div>'
+    return ""
+
+
+def _table(headers: tuple[str, ...], rows: str) -> str:
+    head = "".join(f"<th>{esc(h)}</th>" for h in headers)
+    return f"<table><thead><tr>{head}</tr></thead>{rows}</table>"
+
+
+def _when(dt: datetime) -> str:
+    return dt.strftime("%d %b %Y, %H:%M UTC")
+
+
+def _evidence_list(items: list[dict[str, Any]], refs: _Refs) -> str:
+    if not items:
+        return '<p class="none">None given.</p>'
+    lis = "".join(f"<li>{text(e['text'])}{refs.links(e['refs'])}</li>" for e in items)
+    return f'<ul class="ev">{lis}</ul>'
+
+
+def _section_body(sid: str, value: Any, refs: _Refs) -> str:
+    if sid == "summary":
+        return text(value)
+    if sid == "expected_actual":
+        return (
+            f'<div class="ea"><div><h3>Expected</h3>{text(value["expected"])}</div>'
+            f"<div><h3>Actual</h3>{text(value['actual'])}{refs.links(value['refs'])}</div></div>"
+        )
+    if sid == "failure_point":
+        return (
+            f'<dl class="kv"><dt>Component</dt><dd>{esc(value["component"])}</dd>'
+            f'<dt>Time</dt><dd class="mono">{esc(value["time"])}</dd></dl>'
+            f"{text(value['description'])}{refs.links(value['refs'])}"
+        )
+    if sid == "root_cause":
+        confirm = (
+            f"<h3>How to confirm</h3>{text(value['how_to_confirm'])}"
+            if value.get("how_to_confirm")
+            else ""
+        )
+        return (
+            f'<div class="rc">{label(value["label"])}<div class="st">{text(value["statement"])}'
+            f'</div><div class="cols"><div><h3>Evidence for</h3>'
+            f"{_evidence_list(value['evidence_for'], refs)}</div><div><h3>Evidence against</h3>"
+            f"{_evidence_list(value.get('evidence_against') or [], refs)}</div></div>"
+            f"{confirm}</div>"
+        )
+    if sid == "findings":
+        rows = "".join(
+            f'<tr class="{"ro" if f["label"] == "ruled_out" else ""}"><td class="mono">'
+            f"{esc(f['id'])}</td><td><b>{esc(f['title'])}</b>{text(f['detail'])}"
+            f"{refs.links(f['refs'])}</td><td>{label(f['label'])}</td></tr>"
+            for f in value
+        )
+        return _table(("ID", "Finding", "Label"), rows)
+    if sid == "timeline":
+        rows = "".join(
+            f'<tr><td class="mono">{esc(t["time"])}</td><td>{esc(t["component"])}</td>'
+            f"<td>{text(t['event'])}{refs.links(t['refs'])}</td></tr>"
+            for t in value
+        )
+        return (
+            "<table><thead><tr><th>Time</th><th>Component</th><th>Event</th></tr></thead>"
+            f"{rows}</table>"
+        )
+    if sid == "log_evidence":
+        out = []
+        for item in value:
+            ref = item["ref"].strip()
+            ex = refs.excerpts.get(ref, {})
+            out.append(
+                f'<details open><summary><span class="mono">{esc(ref)}</span></summary>'
+                f'<div class="note">{text(item["why"])}</div>{_excerpt(ex)}</details>'
+            )
+        return "".join(out)
+    if sid == "ruled_out":
+        rows = "".join(
+            f"<tr><td><b>{esc(r['what'])}</b></td><td>{text(r['why'])}{refs.links(r['refs'])}</td></tr>"
+            for r in value
+        )
+        return _table(("What", "Why it is ruled out"), rows)
+    if sid == "next_steps":
+        rows = "".join(
+            f"<tr><td>{text(n['action'])}</td><td>{esc(n['owner'])}</td></tr>" for n in value
+        )
+        return f"<table><thead><tr><th>Action</th><th>Owner</th></tr></thead>{rows}</table>"
+    if sid == "gaps":
+        rows = "".join(
+            f"<tr><td>{text(g['missing'])}</td><td>{text(g['would_decide'])}</td></tr>"
+            for g in value
+        )
+        return f"<table><thead><tr><th>Missing</th><th>Would decide</th></tr></thead>{rows}</table>"
+    if sid == "assumptions":
+        return '<ul class="ev">' + "".join(f"<li>{text(a)}</li>" for a in value) + "</ul>"
+    return f"<pre>{esc(value)}</pre>"
+
+
+def _appendix(meta: Meta) -> str:
+    def size(n: int) -> str:
+        value = float(n)
+        for unit in ("B", "KB", "MB", "GB"):
+            if value < 1024 or unit == "GB":
+                return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
+            value /= 1024
+        return str(n)
+
+    rows = "".join(
+        f'<tr><td class="mono">{esc(f["path"])}</td><td class="mono">{size(int(f["size"]))}</td>'
+        f"<td>{esc(f.get('from', ''))}</td>"
+        f'<td class="mono">{esc(f.get("sha256", "")[:12])}</td></tr>'
+        for f in meta.inputs
+    )
+    cost = f"{meta.cost:,.4f}" + (" (some calls reported no cost)" if meta.cost_missing else "")
+    return (
+        f'<dl class="kv"><dt>Agent</dt><dd>{esc(AGENT_TEXT.get(meta.agent, meta.agent))}</dd>'
+        f'<dt>Template</dt><dd class="mono">{template.TEMPLATE_ID} v{template.TEMPLATE_VERSION}'
+        f"</dd><dt>Model</dt><dd>{esc(meta.model_name)}</dd>"
+        f"<dt>Turn</dt><dd>{meta.turn_number}, asked by {esc(meta.requested_by)}</dd>"
+        f'<dt>Tokens so far</dt><dd class="mono">{meta.input_tokens:,} in · '
+        f'{meta.output_tokens:,} out</dd><dt>Cost so far</dt><dd class="mono">{cost}</dd>'
+        f"<dt>Code graph</dt><dd>Not used yet (it comes with the code graph)</dd>"
+        f'<dt>LUMINA</dt><dd class="mono">{esc(meta.lumina_version)}</dd></dl>'
+        f"<table><thead><tr><th>Input file</th><th>Size</th><th>From</th><th>SHA-256</th></tr>"
+        f"</thead>{rows}</table>"
+    )
+
+
+def render(content: dict[str, Any], excerpts: dict[str, Any], meta: Meta) -> str:
+    refs = _Refs(excerpts)
+    rc = content["root_cause"]
+    ticket = esc(meta.ticket_key) if meta.ticket_key else "Local files"
+    ticket_link = (
+        f' · <a href="{esc(meta.ticket_url)}" target="_blank" rel="noopener">open the ticket</a>'
+        if meta.ticket_url and meta.ticket_url.startswith(("http://", "https://"))
+        else ""
+    )
+    sections = []
+    n = 0
+    for s in template.SECTIONS:
+        if s.id not in content or content[s.id] in (None, "", []):
+            continue
+        n += 1
+        body = _section_body(s.id, content[s.id], refs)
+        sections.append(
+            f'<section class="s" id="s-{s.id}"><h2><span class="n">{n:02d}</span>'
+            f"{esc(s.title)}</h2>{body}</section>"
+        )
+    # The evidence appendix: every cited reference, in the order of first citation.
+    ev = []
+    for i, ref in enumerate(refs.order, start=1):
+        ex = excerpts.get(ref)
+        if ex is None:
+            continue
+        ev.append(
+            f'<details id="ev-{i}"><summary><span class="mono">[{i}] {esc(ref)}</span>'
+            f"</summary>{_excerpt(ex)}</details>"
+        )
+    n += 1
+    sections.append(
+        f'<section class="s" id="s-evidence"><h2><span class="n">{n:02d}</span>Evidence'
+        f'<span class="refs">every cited line, as it was in the inputs</span></h2>'
+        f"{''.join(ev) or '<p class=none>None.</p>'}</section>"
+    )
+    n += 1
+    sections.append(
+        f'<section class="s" id="s-appendix"><h2><span class="n">{n:02d}</span>Appendix</h2>'
+        f"{_appendix(meta)}</section>"
+    )
+    title = f"LUMINA report · {meta.ticket_key or meta.title[:60]} · v{meta.version}"
+    return (
+        '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; '
+        "style-src 'unsafe-inline'; img-src data:\">"
+        f'<title>{esc(title)}</title><style>{CSS}</style></head><body><div class="wrap">'
+        f'<div class="bar">{SUN}<b>LUMINA</b><span>Investigation report</span></div>'
+        f'<header class="head"><div><div class="key">{ticket} · {esc(meta.project_name)}</div>'
+        f'<h1>{esc(meta.title)}</h1><div class="meta"><span>Report <b>v{meta.version}</b> · '
+        f"{_when(meta.created_at)}</span><span>Investigation started by "
+        f"{esc(meta.started_by)} · {_when(meta.started_at)}</span>"
+        f"<span>Model {esc(meta.model_name)}</span>{ticket_link}</div></div>"
+        f'<div class="badges"><span class="tag">{esc(AGENT_TEXT.get(meta.agent, meta.agent))}'
+        f'</span><span class="rc-badge">Root cause {label(rc["label"])}</span></div></header>'
+        f"{''.join(sections)}"
+        '<div class="foot">Made by LUMINA. Labels say what the evidence shows: Confirmed '
+        "(direct proof cited), Hypothesis (fits, not proven), Ruled out (cited evidence it "
+        "didn't happen). No confidence ratings.</div></div></body></html>"
+    )
