@@ -74,10 +74,11 @@ CI builds the zip on every push (download it from the run's artifacts).
 
 ## Phases
 
-**Status (20 Dec 2026):** Phases 1 to 4 are built and tested (pull request #2,
-not merged yet; release 0.4.0). The agent has run only with a scripted test model
+**Status (21 Dec 2026):** Phases 1 to 5 are built and tested (pull request #2,
+not merged yet; release 0.5.0). The agent has run only with a scripted test model
 and the demo model; the real model waits for a sample proxy request and response
-(F-26). Next is phase 5 (Graphify).
+(F-26). The graph checks have run on Graphify 0.9.111 output for made-up code, not
+yet on a graph from the pinned build. Next is phase 6 (agent setup in Admin).
 
 | # | Phase | Main contents | Siddhu can check | Waiting on |
 |---|-------|---------------|------------------|------------|
@@ -113,8 +114,8 @@ come as soon as Phase 4 is done.
 | 1.8 | **UI:** name entry, app shell (sidebar, header, empty dashboard, projects with status), Admin password page, Admin Projects, Models and limits, Audit log |
 
 Project Admin and Graph Manager sign-in comes with the phases that need them
-(5 and 6). How they sign in (their own password per project, F-33 proposal)
-is confirmed then.
+(5 and 6). The Graph Manager now signs in with a password per project (5.5);
+the Project Admin follows the same pattern in phase 6 unless F-33 says otherwise.
 
 ## Phase 2 in detail
 
@@ -179,7 +180,17 @@ arrives (R-1).
 | 5.6 | **Index and `graph.md`:** nodes, edges, log statements (merged log nodes split, level, tag and literal text parsed), name and file lookups, folder counts, communities. `graph.md` is the map from G-10: header, folder tree with counts, main components, logging calls found, and the Graph Manager's notes |
 | 5.7 | **Agent:** an investigation keeps the graph version that was live when it started. Tools `graph_locate` (log line, stack frame, `file:line` or name → the log statements that print it and their functions), `graph_search`, `graph_node`, `graph_neighbors`, `graph_path`, `graph_tree`, `graph_community`; `/graph/graph.md` in the workspace. If its graph is deleted, the next turn uses the live one and says so |
 | 5.8 | **Report:** "Code involved" section: the functions and log statements cited as `graph:<node>` with their role, and a call path whose every step must be an edge in the graph. LUMINA copies the cited nodes into the report (F-3). The report says which graph it used, and the report page says when that graph was later deleted |
-| 5.9 | **UI:** graph page (versions, upload with progress, check results, `graph.md` with notes, make live, roll back, delete), Graph Manager password in Admin, the live graph's code date on the project page and when starting an investigation, the investigation's graph in its header |
+| 5.9 | **UI:** graph page `/graphs/<project key>` in the Admin look (versions, upload with progress and resume, checks by area, changes against the live version, `graph.md`, notes, make live, roll back, delete), Graph Manager password in Admin (project setup), the live graph on the project page and when starting an investigation, the investigation's graph in its header, the report's graph and a note when it was deleted |
+
+Built as planned, with these choices made while building (not yet confirmed by
+Siddhu): the Graph Manager password is set by the LUMINA Admin per project and
+changing it ends every Graph Manager sign-in of that project; a Graph Manager can't
+delete a version or override a failed check; the live version can't be deleted
+(make another one live first); a deleted version keeps its row (who, when, checks)
+but its files are removed. Search in the index uses word tables, not SQLite FTS5,
+because the SQLite on RHEL may not have FTS5. Measured here: a 430 MB `graph.json`
+(300,000 functions, 1 million edges, 200,000 log statements) is checked and indexed
+in about 25 seconds; the index is about as big as the JSON.
 
 The graph format follows Graphify 0.9.111 (a sample built here from made-up code)
 and the log nodes of PR #1875 as described in [08](08-graphify.md). LUMINA has not

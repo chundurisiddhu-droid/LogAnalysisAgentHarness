@@ -14,7 +14,8 @@ their own.
 - **LUMINA Admin**: per-project setup (agent files, skills, tools, tracker connection, Graphify graphs).
 
 > **Status:** Building. Phases 1 (foundation), 2 (ticket intake), 3 (the agent
-> harness) and 4 (reports and dashboard) are built; phase 5 (Graphify) is next.
+> harness), 4 (reports and dashboard) and 5 (Graphify code graph) are built;
+> phase 6 (agent setup in Admin) is next.
 > Without real Jira or RTC details, set a project's tracker to **Demo** in LUMINA
 > Admin to try the intake. Without the LLM proxy, add a model with the provider
 > **Demo** to see the agent's steps, questions, notes, cost and report, and to send

@@ -147,6 +147,14 @@ def graph_sign_in(
     return _access_out(project, ctx, token)
 
 
+@router.post("/projects/{key}/graphs/sign-out", status_code=status.HTTP_204_NO_CONTENT)
+def graph_sign_out(key: str, db: Db, ctx: OptionalSignIn) -> None:
+    """End a Graph Manager sign-in. (The LUMINA Admin signs out in LUMINA Admin.)"""
+    if ctx is not None and ctx.role == AdminRole.graph_manager:
+        graphs.sign_out(db, ctx.session_id, actor=ctx.actor)
+        db.commit()
+
+
 @router.post(
     "/projects/{key}/graphs", response_model=GraphVersionOut, status_code=status.HTTP_201_CREATED
 )

@@ -40,3 +40,14 @@ export function minutesAgo(iso: string, now = Date.now()): string {
   const h = Math.round(m / 60);
   return `${h} h ago`;
 }
+
+/** A date without a time ("2026-12-12") as "12 Dec 2026", with no time-zone shift. */
+export function fmtDay(isoDate: string | null | undefined): string {
+  if (!isoDate) return "";
+  const [y, m, d] = isoDate.slice(0, 10).split("-").map(Number);
+  return DATE.format(new Date(y, m - 1, d));
+}
+
+export function fmtCount(n: number | null | undefined): string {
+  return n == null ? "–" : n.toLocaleString("en-GB");
+}

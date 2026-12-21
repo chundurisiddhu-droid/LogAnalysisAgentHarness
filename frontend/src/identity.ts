@@ -1,5 +1,6 @@
 // The typed name (no login, F-21) lives in localStorage so this browser remembers it.
 // The LUMINA Admin token lives in sessionStorage, so it ends when the tab closes.
+// A Graph Manager's token is kept the same way, one per project.
 
 import { useSyncExternalStore } from "react";
 
@@ -35,6 +36,18 @@ export function setAdminToken(token: string | null) {
   emit();
 }
 
+const graphKey = (project: string) => `lumina.graphToken.${project}`;
+
+export function getGraphToken(project: string): string | null {
+  return sessionStorage.getItem(graphKey(project));
+}
+
+export function setGraphToken(project: string, token: string | null) {
+  if (token) sessionStorage.setItem(graphKey(project), token);
+  else sessionStorage.removeItem(graphKey(project));
+  emit();
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   window.addEventListener("storage", listener);
@@ -50,4 +63,8 @@ export function useUserName(): string | null {
 
 export function useAdminToken(): string | null {
   return useSyncExternalStore(subscribe, getAdminToken);
+}
+
+export function useGraphToken(project: string): string | null {
+  return useSyncExternalStore(subscribe, () => getGraphToken(project));
 }

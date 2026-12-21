@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { useUserName } from "./identity";
 import { Dashboard } from "./pages/Dashboard";
+import { GraphPage } from "./pages/GraphPage";
 import { InvestigationPage } from "./pages/InvestigationPage";
 import { InvestigationsPage } from "./pages/InvestigationsPage";
 import { NewInvestigation } from "./pages/NewInvestigation";
@@ -33,6 +34,7 @@ export function App() {
           <Route path="investigations/:id/report/:version" element={<ReportPage />} />
           <Route path="active" element={<InvestigationsPage active />} />
         </Route>
+        <Route path="graphs/:key" element={<GraphPage />} />
         <Route path="admin" element={<AdminLayout />}>
           <Route index element={<AdminProjects />} />
           <Route path="projects/:id" element={<AdminProjectSetup />} />

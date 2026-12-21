@@ -190,6 +190,22 @@ def sign_in(
     return token, session
 
 
+def sign_out(db: Session, session_id: str, *, actor: str) -> None:
+    session = db.get(AdminSession, uuid.UUID(session_id))
+    if session is None or session.revoked_at is not None:
+        return
+    session.revoked_at = datetime.now(UTC)
+    audit.record(
+        db,
+        actor=actor,
+        actor_role=AdminRole.graph_manager,
+        action="graph.sign_out",
+        entity="project",
+        entity_id=str(session.project_id),
+        summary="Signed out as Graph Manager",
+    )
+
+
 # -- upload ------------------------------------------------------------------------------
 def create(
     db: Session,

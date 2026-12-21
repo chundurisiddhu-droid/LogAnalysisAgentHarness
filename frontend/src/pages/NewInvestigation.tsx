@@ -13,6 +13,7 @@ import {
 } from "../api";
 import { useShell } from "../components/AppShell";
 import { FileTreeView, KindIcon, defaultTicks, leaves, parsePickKey, pickKey } from "../components/FileTree";
+import { graphText } from "../components/GraphLine";
 import { InvestigatedBefore, TicketDialog, type TicketSelection } from "../components/TicketDialog";
 import { fmtBytes } from "../format";
 import { useUserName } from "../identity";
@@ -335,7 +336,9 @@ export function NewInvestigation() {
                 </option>
               ))}
             </select>
-            <span className="hint">Code graph: none yet (graph uploads come in phase 5)</span>
+            <span className="hint" title={project?.graph?.label}>
+              {graphText(project?.graph, "No code graph yet: the agent works from the logs only")}
+            </span>
           </div>
           <div className="ncol">
             <label className="lbl" htmlFor="bug">

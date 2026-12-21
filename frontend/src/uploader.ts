@@ -1,7 +1,7 @@
 // Resumable uploads: the file goes up in chunks. After a network error the browser asks the
 // server how much has arrived and continues from there, so a 2 GB log doesn't start over.
 
-import { ApiError, api, type Upload } from "./api";
+import { ApiError, api, graphApi, type GraphVersion, type Upload } from "./api";
 
 const RETRIES = 6;
 
@@ -43,4 +43,42 @@ export async function uploadFile(
     }
   }
   return api.completeUpload(upload.id);
+}
+
+/** Send a code graph (zip or graph.json) for a version that was just created, or continue
+ * one that stopped part way: it carries on from what the server already has. */
+export async function uploadGraph(
+  projectKey: string,
+  start: GraphVersion,
+  file: File,
+  chunk: number,
+  onProgress: (p: UploadProgress) => void,
+  isCancelled: () => boolean = () => false,
+): Promise<GraphVersion> {
+  let version = start;
+  let offset = version.received;
+  let failures = 0;
+  onProgress({ sent: offset, size: file.size });
+  while (offset < file.size) {
+    if (isCancelled()) throw new Error("Cancelled");
+    try {
+      version = await graphApi.putChunk(
+        projectKey,
+        version.id,
+        offset,
+        file.slice(offset, offset + chunk),
+      );
+      offset = version.received;
+      failures = 0;
+      onProgress({ sent: offset, size: file.size });
+    } catch (err) {
+      const conflict = err instanceof ApiError && err.status === 409;
+      const network = err instanceof TypeError;
+      if (!(conflict || network) || ++failures > RETRIES) throw err;
+      if (network) await wait(Math.min(30_000, 1000 * 2 ** failures));
+      version = await graphApi.version(projectKey, version.id);
+      offset = version.received;
+    }
+  }
+  return graphApi.complete(projectKey, version.id);
 }

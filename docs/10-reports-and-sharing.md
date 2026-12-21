@@ -19,6 +19,13 @@ See the **[sample report](samples/sample-report.html)**: open it in a browser.
 > Views and downloads are recorded with the typed name. Details in
 > [14](14-roadmap.md#phase-4-in-detail).
 
+> **Phase 5 (21 Dec 2026):** `lumina-rca` version 2 adds the optional section
+> **Code involved**: each cited function or log statement (`graph:<node id>`,
+> `graph:<node id>:L<line>`) with its role and why it matters, and a call path
+> whose every step must be an edge in the graph (inferred edges are marked). The
+> cited nodes are copied into the report, the appendix names the graph version,
+> and the report page says so when that version was deleted later.
+
 ## Evidence labels, not confidence
 
 **Decision (Siddhu, 18 Dec 2026):** reports never show a confidence score: no

@@ -76,7 +76,8 @@ export function ReportPage() {
             Report <strong style={{ color: "var(--ink)" }}>v{r.version}</strong>
             {r.version === latest ? " (latest)" : ` of ${latest}`} · {fmtWhen(r.created_at)} · turn{" "}
             {r.turn_number}, asked by {r.requested_by} ·{" "}
-            <span className="tag-ag">{AGENT_LABELS[r.agent]}</span> · {r.model_name}
+            <span className="tag-ag">{AGENT_LABELS[r.agent]}</span> · {r.model_name} ·{" "}
+            {r.graph_label ? <span title={r.graph_label}>code graph {r.graph_label.split(" · commit")[0]}</span> : "no code graph"}
           </p>
         </div>
         <div className="inv-actions">
@@ -103,6 +104,11 @@ export function ReportPage() {
           </Link>
         </div>
       </div>
+      {r.graph_replaced && (
+        <div className="banner-old" role="note">
+          {r.graph_replaced}
+        </div>
+      )}
       <div className="report-grid">
         <section className="ecard report-frame" aria-label={`Report v${r.version}`}>
           {htmlError && <div className="error pad">{htmlError}</div>}

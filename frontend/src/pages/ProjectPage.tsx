@@ -1,6 +1,7 @@
 import { Link, useParams } from "react-router-dom";
 import { AGENT_LABELS, TRACKER_LABELS } from "../api";
 import { useShell } from "../components/AppShell";
+import { graphText } from "../components/GraphLine";
 import { InvestigationSearch } from "../components/InvestigationSearch";
 
 export function ProjectPage() {
@@ -32,12 +33,20 @@ export function ProjectPage() {
             agent <span className="tag-ag">{AGENT_LABELS[p.default_agent]}</span>
             {p.default_model && <> · runs with {p.default_model.name}</>}
           </p>
+          <p title={p.graph?.label}>
+            {graphText(p.graph, "No code graph yet: investigations work from the logs only")}
+          </p>
         </div>
-        {p.status !== "locked" && (
-          <Link className="btn-red" to={`/new?project=${p.key}`}>
-            + New investigation
+        <div className="inv-actions">
+          <Link className="ebtn" to={`/graphs/${p.key}`} title="For the project's Graph Manager">
+            Code graph
           </Link>
-        )}
+          {p.status !== "locked" && (
+            <Link className="btn-red" to={`/new?project=${p.key}`}>
+              + New investigation
+            </Link>
+          )}
+        </div>
       </div>
       {p.status === "locked" && (
         <div className="notice">

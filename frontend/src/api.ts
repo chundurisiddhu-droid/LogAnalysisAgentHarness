@@ -1,8 +1,14 @@
 // Small client for the LUMINA REST API (/api/v1).
 // Every request carries the typed name (there is no login); admin requests also carry the
-// LUMINA Admin token.
+// LUMINA Admin token, and a project's graph page the LUMINA Admin's or its Graph Manager's.
 
-import { getAdminToken, getUserName, setAdminToken } from "./identity";
+import {
+  getAdminToken,
+  getGraphToken,
+  getUserName,
+  setAdminToken,
+  setGraphToken,
+} from "./identity";
 
 export type TrackerType = "jira" | "rtc";
 export type AgentType = "rca" | "rca_fta";
@@ -26,9 +32,12 @@ export interface Project {
   default_model: ModelRef | null;
   status: ProjectStatus;
   locked_reason: string;
+  /** The live code graph, if there is one. */
+  graph: GraphBrief | null;
 }
 
 export interface AdminProject extends Project {
+  graph_password_set: boolean;
   deleted_at: string | null;
   keep_reports: boolean | null;
   created_by: string;
@@ -161,6 +170,8 @@ export interface Investigation extends InvestigationBrief {
   turns: Turn[];
   question: QuestionCard | null;
   reports: ReportBrief[];
+  /** The code graph its turns use (the one that was live when it started). */
+  graph: GraphBrief | null;
 }
 
 // --- Phase 4: reports, review, search, stats ------------------------------------------------
@@ -185,6 +196,7 @@ export interface ReportBrief {
   root_cause: string;
   summary: string;
   views: number;
+  graph_label: string;
 }
 
 export interface ReviewItem {
@@ -199,6 +211,8 @@ export interface Report extends ReportBrief {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   content: Record<string, any>;
   items: ReviewItem[];
+  /** Set when the code graph it cited was deleted later; the cited code stays in the report. */
+  graph_replaced: string;
 }
 
 export interface ReportView {
@@ -443,6 +457,114 @@ export interface FileRulesState extends FileRules {
   defaults: FileRules;
 }
 
+// --- Phase 5: code graphs ------------------------------------------------------------------
+
+export type GraphStatus =
+  | "receiving"
+  | "checking"
+  | "checked"
+  | "live"
+  | "retired"
+  | "failed"
+  | "deleted";
+export type CheckResult = "pass" | "warn" | "fail" | "info";
+
+export interface GraphBrief {
+  id: string;
+  number: number;
+  status: GraphStatus;
+  code_date: string;
+  software_version: string;
+  built_at_commit: string;
+  graphify_version: string;
+  live_at: string | null;
+  deleted_at: string | null;
+  /** "v2 · code date 2026-12-12 · software 24.12.1 · commit 49e4eb8" */
+  label: string;
+}
+
+export interface GraphCheck {
+  area: string;
+  name: string;
+  result: CheckResult;
+  detail: string;
+}
+
+export interface DiffCount {
+  before: number;
+  after: number;
+  added: number;
+  removed: number;
+  changed?: number;
+}
+
+export interface GraphDiff {
+  nodes: DiffCount;
+  edges: DiffCount;
+  log_statements: DiffCount;
+  files: DiffCount;
+  changed_files: { path: string; change: "added" | "removed" | "changed" }[];
+}
+
+export interface GraphStats {
+  nodes?: number;
+  edges?: number;
+  files?: number;
+  functions?: number;
+  functions_logging?: number;
+  log_nodes?: number;
+  log_statements?: number;
+  kinds?: Record<string, number>;
+  langs?: Record<string, number>;
+  log_langs?: Record<string, number>;
+  relations?: Record<string, number>;
+  log_levels?: Record<string, number>;
+}
+
+export interface GraphVersion extends GraphBrief {
+  filename: string;
+  upload_size: number;
+  received: number;
+  json_size: number | null;
+  sha256: string;
+  notes: string;
+  make_live_if_pass: boolean;
+  uploaded_by: string;
+  uploaded_role: string;
+  created_at: string;
+  checked_at: string | null;
+  result: "pass" | "warn" | "fail" | null;
+  checks: GraphCheck[];
+  stats: GraphStats;
+  diff: GraphDiff | null;
+  progress: { stage?: string; done?: number; total?: number };
+  error: string;
+  override_reason: string;
+  live_by: string;
+  retired_at: string | null;
+  deleted_by: string;
+  /** Investigations that use (or used) this version. */
+  investigations: number;
+}
+
+export interface GraphAccess {
+  role: "lumina_admin" | "graph_manager";
+  actor: string;
+  project_key: string;
+  expires_at: string;
+  can_delete: boolean;
+  can_override: boolean;
+  token?: string | null;
+}
+
+export interface GraphPage {
+  project_key: string;
+  project_name: string;
+  password_set: boolean;
+  access: GraphAccess | null;
+  versions: GraphVersion[];
+}
+
 export const AGENT_LABELS: Record<AgentType, string> = { rca: "RCA", rca_fta: "RCA + FTA" };
 export const TRACKER_LABELS: Record<TrackerType, string> = { jira: "Jira", rtc: "RTC" };
 
@@ -469,15 +591,41 @@ function detailText(detail: unknown): string {
   return "Something went wrong.";
 }
 
-async function request<T>(method: string, path: string, body?: unknown, admin = false): Promise<T> {
+/** Which sign-in a request carries: none, the LUMINA Admin's, or the one a project's graph
+ * page uses (see graphSignIn). */
+type Auth = boolean | { graph: string };
+
+interface SignIn {
+  token: string | null;
+  /** Forget the token after the server says it is no longer valid. */
+  forget: () => void;
+}
+
+/** A project's graph page uses the LUMINA Admin's sign-in when there is one (it may do
+ * more), otherwise the project's Graph Manager sign-in. */
+export function graphSignIn(projectKey: string): SignIn & { admin: boolean } {
+  const admin = getAdminToken();
+  if (admin) return { token: admin, admin: true, forget: () => setAdminToken(null) };
+  return {
+    token: getGraphToken(projectKey),
+    admin: false,
+    forget: () => setGraphToken(projectKey, null),
+  };
+}
+
+function signIn(auth: Auth): SignIn | null {
+  if (auth === true) return { token: getAdminToken(), forget: () => setAdminToken(null) };
+  if (auth) return graphSignIn(auth.graph);
+  return null;
+}
+
+async function request<T>(method: string, path: string, body?: unknown, auth: Auth = false): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   const name = getUserName();
   if (name) headers["X-Lumina-User"] = encodeURIComponent(name);
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  if (admin) {
-    const token = getAdminToken();
-    if (token) headers.Authorization = `Bearer ${token}`;
-  }
+  const who = signIn(auth);
+  if (who?.token) headers.Authorization = `Bearer ${who.token}`;
   const res = await fetch(`/api/v1${path}`, {
     method,
     headers,
@@ -486,23 +634,28 @@ async function request<T>(method: string, path: string, body?: unknown, admin = 
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (admin && res.status === 401) setAdminToken(null);
+    if (who?.token && res.status === 401) who.forget();
     throw new ApiError(res.status, detailText(data.detail));
   }
   return data as T;
 }
 
 /** Send raw bytes (an upload chunk). Network errors throw a TypeError, like fetch. */
-async function putBytes<T>(path: string, data: Blob): Promise<T> {
+async function putBytes<T>(path: string, data: Blob, auth: Auth = false): Promise<T> {
   const headers: Record<string, string> = {
     Accept: "application/json",
     "Content-Type": "application/octet-stream",
   };
   const name = getUserName();
   if (name) headers["X-Lumina-User"] = encodeURIComponent(name);
+  const who = signIn(auth);
+  if (who?.token) headers.Authorization = `Bearer ${who.token}`;
   const res = await fetch(`/api/v1${path}`, { method: "PUT", headers, body: data });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, detailText(body.detail));
+  if (!res.ok) {
+    if (who?.token && res.status === 401) who.forget();
+    throw new ApiError(res.status, detailText(body.detail));
+  }
   return body as T;
 }
 
@@ -724,4 +877,68 @@ export const adminApi = {
     if (params.before_id) q.set("before_id", String(params.before_id));
     return request<AuditPage>("GET", `/admin/audit?${q}`, undefined, true);
   },
+};
+
+const g = (key: string) => `/projects/${encodeURIComponent(key)}/graphs`;
+
+/** A project's code graph page (phase 5): its Graph Manager or the LUMINA Admin. */
+export const graphApi = {
+  page: (key: string) => request<GraphPage>("GET", g(key), undefined, { graph: key }),
+  /** Graph Manager sign-in; the token is kept for this project in this tab. */
+  signIn: async (key: string, password: string) => {
+    const access = await request<GraphAccess>("POST", `${g(key)}/sign-in`, { password });
+    setGraphToken(key, access.token ?? null);
+    return access;
+  },
+  signOut: async (key: string) => {
+    await request<void>("POST", `${g(key)}/sign-out`, undefined, { graph: key }).catch(
+      () => undefined,
+    );
+    setGraphToken(key, null);
+  },
+  create: (
+    key: string,
+    body: {
+      filename: string;
+      size: number;
+      code_date: string;
+      software_version: string;
+      notes: string;
+      make_live_if_pass: boolean;
+    },
+  ) => request<GraphVersion>("POST", g(key), body, { graph: key }),
+  version: (key: string, id: string) =>
+    request<GraphVersion>("GET", `${g(key)}/${id}`, undefined, { graph: key }),
+  putChunk: (key: string, id: string, offset: number, data: Blob) =>
+    putBytes<GraphVersion>(`${g(key)}/${id}/content?offset=${offset}`, data, { graph: key }),
+  complete: (key: string, id: string) =>
+    request<GraphVersion>("POST", `${g(key)}/${id}/complete`, undefined, { graph: key }),
+  graphMd: async (key: string, id: string): Promise<string> => {
+    const who = graphSignIn(key);
+    const headers: Record<string, string> = {};
+    const name = getUserName();
+    if (name) headers["X-Lumina-User"] = encodeURIComponent(name);
+    if (who.token) headers.Authorization = `Bearer ${who.token}`;
+    const res = await fetch(`/api/v1${g(key)}/${id}/graph.md`, { headers });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (who.token && res.status === 401) who.forget();
+      throw new ApiError(res.status, detailText(data.detail));
+    }
+    return res.text();
+  },
+  setNotes: (key: string, id: string, notes: string) =>
+    request<GraphVersion>("PUT", `${g(key)}/${id}/notes`, { notes }, { graph: key }),
+  makeLive: (key: string, id: string, confirmWarnings: boolean, overrideReason = "") =>
+    request<GraphVersion>(
+      "POST",
+      `${g(key)}/${id}/live`,
+      { confirm_warnings: confirmWarnings, override_reason: overrideReason },
+      { graph: key },
+    ),
+  remove: (key: string, id: string) =>
+    request<GraphVersion>("DELETE", `${g(key)}/${id}`, undefined, { graph: key }),
+  /** LUMINA Admin: set the project's Graph Manager password, or turn it off with null. */
+  setPassword: (projectId: string, password: string | null) =>
+    request<void>("PUT", `/admin/projects/${projectId}/graph-password`, { password }, true),
 };

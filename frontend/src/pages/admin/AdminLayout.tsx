@@ -65,8 +65,8 @@ function AdminSignIn() {
                 Open LUMINA Admin
               </button>
               <p className="note">
-                Full access: projects, models and limits, and the audit log. Project Admin and Graph
-                Manager sign-in come later.
+                Full access: projects, models and limits, code graphs and the audit log. A
+                project's Graph Manager signs in on that project's code graph page instead.
               </p>
             </>
           )}

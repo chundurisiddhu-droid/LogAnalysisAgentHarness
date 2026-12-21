@@ -175,6 +175,7 @@ h2 { margin: 0; font-size: 15px; }
 .adm-login .error { color: #a81f1f; font-size: 14px; }
 .adm-login .note { margin: 0; font-size: 13px; color: #566074; line-height: 1.55; }
 .adm-login code { background: #eef1fb; padding: 1px 6px; border-radius: 4px; }
+.adm-login .note a { color: #3451d1; }
 
 /* ---------- Phase 2: new investigation, ticket pop-up, file tree ---------- */
 .ps-new.active { border-color: var(--red); box-shadow: inset 3px 0 0 var(--red); }
@@ -541,3 +542,61 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .tile-rc { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 12px; }
 .tile-rc .lchip { font-size: 11.5px; padding: 1px 7px; }
 .before-rc { font-weight: 500; }
+
+/* ---------- Phase 5: code graph page (Graph Manager and LUMINA Admin, admin look) ---------- */
+.gm-main { flex: 1 1 auto; min-height: 0; width: 100%; max-width: 1376px; margin: 0 auto; padding: 18px 32px; display: flex; flex-direction: column; gap: 14px; }
+.gm-grid { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 16px; }
+.gm-list { min-height: 0; }
+.gm-list tbody tr { cursor: pointer; }
+.gm-list tbody tr:hover td, .gm-list tbody tr:hover th { background: #fafbff; }
+.gm-list tbody tr.on td, .gm-list tbody tr.on th { background: #eef1ff; }
+.gm-list tbody th { font-weight: 400; white-space: nowrap; }
+.gm-list .nowrap { white-space: nowrap; }
+.gm-pick { border: 0; background: none; padding: 0; font: 700 14px Inter, sans-serif; color: var(--a-ink); cursor: pointer; margin-right: 4px; }
+.gm-empty { padding: 28px 24px; display: flex; flex-direction: column; gap: 6px; }
+.gm-empty p { margin: 0; color: var(--a-muted); font-size: 14px; line-height: 1.55; max-width: 460px; }
+.gm-detail { min-height: 0; overflow: hidden; }
+.gm-dh { flex: 0 0 auto; display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.gm-dh h2 { font-size: 16.5px; }
+.gm-sub { margin: 3px 0 0; font-size: 13px; color: var(--a-muted); }
+.gm-tiles { flex: 0 0 auto; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.gm-tiles > div { border: 1px solid var(--a-line); border-radius: 10px; padding: 7px 10px; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.gm-tiles span { font-size: 12px; color: var(--a-muted); }
+.gm-tiles strong { font-size: 17px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gm-tiles small { font-size: 11.5px; color: var(--a-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gm-tabs { flex: 0 0 auto; display: flex; gap: 2px; border-bottom: 1px solid var(--a-line); }
+.gm-tab { border: 0; background: transparent; padding: 0 12px; min-height: 38px; font: 600 13.5px Inter, sans-serif; color: var(--a-muted); cursor: pointer; box-shadow: inset 0 -2px 0 transparent; }
+.gm-tab:hover { color: var(--a-ink); }
+.gm-tab.on { color: var(--indigo); box-shadow: inset 0 -3px 0 var(--indigo); }
+.gm-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; }
+.gm-body > p { margin: 0; }
+.gm-area h3, .gm-h3 { margin: 4px 0 2px; font-size: 12px; font-weight: 600; color: var(--a-muted); text-transform: uppercase; letter-spacing: .05em; display: flex; gap: 8px; }
+.gm-check { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 10px; padding: 6px 0; border-bottom: 1px solid #eef0f4; font-size: 13.5px; }
+.gm-check b { font-weight: 600; }
+.gm-check p, .gm-flagged p { margin: 2px 0 0; color: #3b4456; font-size: 13px; line-height: 1.45; white-space: pre-wrap; }
+.gm-flagged { display: flex; flex-direction: column; gap: 8px; max-height: 220px; overflow-y: auto; border: 1px solid var(--a-line); border-radius: 10px; padding: 10px 12px; font-size: 13.5px; }
+.gm-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; }
+.gm-files li { display: flex; gap: 8px; align-items: center; }
+.gm-files .tag { min-width: 66px; justify-content: center; }
+.gm-pre { margin: 0; font: 12.5px/1.5 "IBM Plex Mono", ui-monospace, monospace; white-space: pre-wrap; word-break: break-word; background: #fafbfc; border: 1px solid var(--a-line); border-radius: 10px; padding: 10px 12px; }
+.gm-notes { display: flex; flex-direction: column; gap: 10px; }
+.gm-notes textarea { resize: vertical; min-height: 180px; }
+.gm-actions { flex: 0 0 auto; display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; border-top: 1px solid var(--a-line); padding-top: 10px; }
+.gm-actions > .muted { margin-right: auto; font-size: 13px; flex: 1 1 240px; }
+.gm-bar { height: 6px; background: #e3e6ec; border-radius: 99px; overflow: hidden; }
+.gm-bar > div { height: 100%; background: var(--indigo); border-radius: 99px; }
+.dlg .field textarea { border: 1px solid #c9ceda; border-radius: 10px; padding: 8px 12px; font-family: Inter, sans-serif; resize: vertical; }
+
+/* admin: project setup, code graph card */
+.gcard { flex: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 24px; align-items: center; }
+.gcard p { margin: 2px 0 0; font-size: 13.5px; }
+.gcard .btn { white-space: nowrap; }
+.gcard-r { display: flex; gap: 8px; align-items: flex-end; }
+.gcard-r .field { flex: 1 1 auto; font-size: 13.5px; }
+.gcard-r .field input { min-height: 38px; padding: 6px 10px; font-size: 13.5px; }
+.gcard-msg { grid-column: 1 / -1; font-size: 13.5px; }
+
+/* engineer screens: the code graph line */
+.graph-line { display: inline-flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.graph-line .mono { font-size: 12.5px; }
+.banner-old { background: #fff8ec; border: 1px solid #f1d4a6; border-radius: 3px; padding: 7px 12px; font-size: 13.5px; color: #6b3400; }

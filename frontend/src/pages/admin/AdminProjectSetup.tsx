@@ -3,6 +3,8 @@ import { Link, useParams } from "react-router-dom";
 import {
   TRACKER_LABELS,
   adminApi,
+  graphApi,
+  type AdminProject,
   type FileRules,
   type FileRulesState,
   type TrackerConnection,
@@ -308,6 +310,90 @@ function RulesCard({ projectId, rules, onSaved }: { projectId: string; rules: Fi
   );
 }
 
+/** The project's live code graph, a link to its graph page, and the Graph Manager password. */
+function GraphCard({ project, onSaved }: { project: AdminProject; onSaved: () => void }) {
+  const [password, setPassword] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function save(value: string | null, ok: string) {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await graphApi.setPassword(project.id, value);
+      setPassword("");
+      setMsg({ ok: true, text: ok });
+      onSaved();
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card gcard" aria-labelledby="graph-h">
+      <div>
+        <h2 id="graph-h">Code graph</h2>
+        <p className="muted">
+          {project.graph ? <>Live: {project.graph.label}. </> : "No graph is live yet. "}
+          <Link to={`/graphs/${project.key}`}>Open the code graph page</Link>
+        </p>
+        <p className="muted">
+          {project.graph_password_set
+            ? "The Graph Manager signs in there with the password you set."
+            : "No Graph Manager password: only you can upload and manage graphs."}
+        </p>
+      </div>
+      <form
+        className="gcard-r"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save(
+            password,
+            project.graph_password_set
+              ? "Changed. Earlier Graph Manager sign-ins have ended."
+              : "Set. Give it to the project's Graph Manager.",
+          );
+        }}
+      >
+        <label className="field">
+          Graph Manager password
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={
+              project.graph_password_set
+                ? "Set. Type a new one to change it"
+                : "Not set (at least 10 characters)"
+            }
+            autoComplete="new-password"
+          />
+        </label>
+        <button type="submit" className="btn pri" disabled={busy || password.length < 10}>
+          {project.graph_password_set ? "Change" : "Set password"}
+        </button>
+        {project.graph_password_set && (
+          <button
+            type="button"
+            className="btn"
+            disabled={busy}
+            onClick={() => save(null, "Turned off. Only you can upload graphs for this project now.")}
+          >
+            Turn off
+          </button>
+        )}
+      </form>
+      {msg && (
+        <div className={`gcard-msg ${msg.ok ? "ok" : "error"}`} role="status">
+          {msg.text}
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** A project's tracker connection and file rules (LUMINA Admin). */
 export function AdminProjectSetup() {
   const { id = "" } = useParams();
@@ -323,12 +409,16 @@ export function AdminProjectSetup() {
           <h1>
             <Link to="/admin">Projects</Link> / {project.data?.name ?? "…"}
           </h1>
-          <p>Where LUMINA fetches this project's tickets, and which of their files go to the agent.</p>
+          <p>
+            Where LUMINA fetches this project's tickets, which of their files go to the agent, and
+            who manages its code graph.
+          </p>
         </div>
       </div>
       {(project.error || tracker.error || rules.error) && (
         <div className="error">{project.error || tracker.error || rules.error}</div>
       )}
+      {project.data && <GraphCard project={project.data} onSaved={project.reload} />}
       <div className="setup-grid">
         {tracker.data && <TrackerCard projectId={id} conn={tracker.data} onSaved={tracker.reload} />}
         {(rulesState ?? rules.data) && (

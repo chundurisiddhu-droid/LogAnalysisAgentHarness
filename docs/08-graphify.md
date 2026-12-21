@@ -203,6 +203,46 @@ All outputs are **capped** (e.g. 50 nodes) and always include the node ID and
 Edges marked `INFERRED` or `AMBIGUOUS` are shown as such and are never used as
 the only evidence for a conclusion.
 
+## As built (phase 5, 21 Dec 2026)
+
+Where the build differs from, or settles, the proposals above:
+
+- **Storage.** Each version lives in `data/graphs/<project>/<version>/` in the
+  central folder: `graph.json.gz` (the graph, kept compressed so a later LUMINA
+  can index it again), `index.sqlite` and `graph.md`. Only `graph.json` is read
+  from the zip, as a stream; nothing else in the zip is kept. No object storage,
+  no Postgres graph tables.
+- **Index.** One SQLite file per version: nodes, edges, log statements (merged log
+  nodes split at ` | `, level, tag and literal text parsed from the call), word
+  tables for search, folder and file counts, communities, degree. Search uses word
+  tables instead of FTS5 or trigrams, because the SQLite on RHEL may lack FTS5.
+  Measured here: a 430 MB `graph.json` with 300,000 functions, 1 million edges and
+  200,000 log statements is read, checked and indexed in about 25 seconds.
+- **Checks.** File, Build, Structure, Content, Logging and "Compared with live",
+  each pass, warning, fail or info. Tested builds are a list in the code
+  (`lumina/graphs/checks.py`): today Graphify 0.9.111 with PR #1875 at e357907.
+  A failed check blocks going live; only the LUMINA Admin can override it, with a
+  reason in the audit log. Warnings need a confirmation. "Make it live if every
+  check passes" does it without a click when nothing warns.
+- **Who.** The LUMINA Admin sets a Graph Manager password per project (Admin,
+  Projects, the project). It opens only that project's graph page
+  (`/graphs/<key>`): upload, checks, notes, make live, roll back. Delete and
+  override stay with the LUMINA Admin. A new password ends the old sign-ins.
+- **Versions.** Make live, roll back (make an older one live), delete (never the
+  live one; the files go, the row stays). An investigation keeps the version that
+  was live when it started; if that version is deleted, its next turn uses the
+  live one and the agent is told.
+- **Tools.** `graph_locate`, `graph_search`, `graph_node`, `graph_neighbors`,
+  `graph_path`, `graph_tree`, `graph_community` (no `graph_overview`: the agent
+  reads `/graph/graph.md` instead). A code reference is `graph:<node id>`, a log
+  statement `graph:<node id>:L<line>`.
+- **Report.** "Code involved" (template version 2): cited code with its role, and
+  a call path whose every step must be an edge in the graph; inferred edges are
+  marked. Cited nodes are copied into the report (F-3).
+- **Not yet tried on a real graph.** The format follows Graphify 0.9.111 output
+  for made-up code and PR #1875's log nodes as described above. Run the checks on
+  a real graph before relying on it; graphs stay on the company server.
+
 ## Open points
 
 Q G-1 … G-8 in [15-open-questions.md](15-open-questions.md): which Graphify,

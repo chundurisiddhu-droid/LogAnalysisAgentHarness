@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AGENT_LABELS, api, type Investigation, type TraceEvent } from "../api";
 import { useShell } from "../components/AppShell";
+import { GraphLine } from "../components/GraphLine";
 import { StatusChip } from "../components/InvestigationsTable";
 import { LabelChip } from "../components/LabelChip";
 import { Md } from "../components/Md";
@@ -90,7 +91,7 @@ export function InvestigationPage() {
           <p>
             Started by <strong style={{ color: "var(--ink)" }}>{i.started_by}</strong> · {fmtWhen(i.created_at)}{" "}
             · <span className="tag-ag">{AGENT_LABELS[i.agent]}</span> · {i.model_name} · {i.file_count} files,{" "}
-            {fmtBytes(i.input_bytes)}
+            {fmtBytes(i.input_bytes)} · <GraphLine graph={i.graph} />
           </p>
         </div>
         <div className="inv-actions">

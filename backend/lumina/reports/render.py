@@ -79,6 +79,9 @@ font-family:var(--mono);font-size:12px;max-width:360px;overflow-wrap:anywhere}
 .code-path .ar{color:var(--muted);font-size:12px;white-space:nowrap}
 .code-path .ar.inf{color:var(--warn)}
 .code-x{margin:6px 0 0;font-size:13px}.code-x .mono{overflow-wrap:anywhere}
+table.code{table-layout:fixed}table.code th:nth-child(1){width:52%}
+table.code th:nth-child(2){width:16%}
+table.code pre.x{white-space:pre-wrap;overflow-wrap:anywhere;padding:6px 10px;margin:6px 0}
 th{font-size:12px;color:var(--muted);font-weight:600;background:#fafafa}
 td.mono,.mono{font-family:var(--mono);font-size:12.5px}
 tr.ro td:not(:last-child){color:var(--grey)}
@@ -250,9 +253,10 @@ def _code_where(ex: dict[str, Any]) -> str:
     return f"{node['file']}:{node['line']}" if node.get("line") else node.get("file", "")
 
 
-def _table(headers: tuple[str, ...], rows: str) -> str:
+def _table(headers: tuple[str, ...], rows: str, cls: str = "") -> str:
     head = "".join(f"<th>{esc(h)}</th>" for h in headers)
-    return f"<table><thead><tr>{head}</tr></thead>{rows}</table>"
+    attr = f' class="{cls}"' if cls else ""
+    return f"<table{attr}><thead><tr>{head}</tr></thead>{rows}</table>"
 
 
 def _when(dt: datetime) -> str:
@@ -339,7 +343,7 @@ def _section_body(sid: str, value: Any, refs: _Refs) -> str:
             )
         path = _code_path((refs.excerpts.get(CODE_PATH) or {}).get("steps") or [])
         note = text(value["path_note"]) if value.get("path_note") else ""
-        return _table(("Code", "Role", "Why it matters"), "".join(rows)) + (
+        return _table(("Code", "Role", "Why it matters"), "".join(rows), "code") + (
             f"<h3>Call path</h3>{path}{note}" if path else ""
         )
     if sid == "ruled_out":

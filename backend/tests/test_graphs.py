@@ -296,6 +296,13 @@ def test_graph_manager_sign_in_is_limited(client, admin_headers, project) -> Non
     assert other["key"] == "CLU"
     p = client.get(f"/api/v1/admin/projects/{project['id']}", headers=admin_headers).json()
     assert p["graph_password_set"] is True
+    # Signing out ends the sign-in on the server too; the LUMINA Admin's sign-out is elsewhere.
+    gm = manager(client, admin_headers, project, password="another long one")
+    assert client.get("/api/v1/projects/SUZ/graphs", headers=gm).json()["access"]
+    assert client.post("/api/v1/projects/SUZ/graphs/sign-out", headers=gm).status_code == 204
+    assert client.get("/api/v1/projects/SUZ/graphs", headers=gm).json()["access"] is None
+    client.post("/api/v1/projects/SUZ/graphs/sign-out", headers=admin_headers)
+    assert client.get("/api/v1/projects/SUZ/graphs", headers=admin_headers).json()["access"]
 
 
 def test_investigation_keeps_its_graph(client, run_jobs, admin_headers, project, settings) -> None:
