@@ -39,7 +39,7 @@ function AdminSignIn() {
         <form onSubmit={submit}>
           <div>
             <h1>LUMINA Admin</h1>
-            <p>Projects, models and limits, and the audit log</p>
+            <p>Projects, models and limits, the agent setup, and the audit log</p>
           </div>
           {status.data && !status.data.password_set ? (
             <p className="note">
@@ -65,8 +65,9 @@ function AdminSignIn() {
                 Open LUMINA Admin
               </button>
               <p className="note">
-                Full access: projects, models and limits, code graphs and the audit log. A
-                project's Graph Manager signs in on that project's code graph page instead.
+                Full access: projects, models and limits, code graphs, agent setups, script
+                approvals and the audit log. A project's Graph Manager signs in on that project's
+                code graph page instead, and its Project Admin on its agent setup page.
               </p>
             </>
           )}
@@ -124,6 +125,15 @@ export function AdminLayout() {
           </NavLink>
           <NavLink className="side" to="/admin/models">
             Models and limits
+          </NavLink>
+          <NavLink className="side" to="/admin/agent-setup">
+            Agent setup
+          </NavLink>
+          <NavLink className="side" to="/admin/scripts">
+            Script approvals
+          </NavLink>
+          <NavLink className="side" to="/admin/sandbox">
+            Python sandbox
           </NavLink>
           <NavLink className="side" to="/admin/audit">
             Audit log

@@ -9,6 +9,7 @@ from fastapi.responses import PlainTextResponse
 from sqlalchemy import func, select
 
 from lumina import jobs
+from lumina.agentsetup import access
 from lumina.api.admin import sign_in_throttle
 from lumina.graphs import service as graphs
 from lumina.identity import Admin, AdminContext, AppSettings, Db, OptionalSignIn, UserName
@@ -40,9 +41,16 @@ def _access(project: Project, ctx: AdminContext | None) -> AdminContext:
         )
     if ctx.role == AdminRole.lumina_admin:
         return ctx
-    if ctx.role == AdminRole.graph_manager and ctx.project_id == str(project.id):
+    if _manages(ctx, project):
         return ctx
     raise HTTPException(status.HTTP_403_FORBIDDEN, "This sign-in is for another project.")
+
+
+def _manages(ctx: AdminContext, project: Project) -> bool:
+    """A Graph Manager or Project Admin sign-in of this project (both run its graphs)."""
+    return ctx.role in (AdminRole.graph_manager, AdminRole.project_admin) and ctx.project_id == str(
+        project.id
+    )
 
 
 def _access_out(project: Project, ctx: AdminContext, token: str | None = None) -> GraphAccessOut:
@@ -103,10 +111,7 @@ def graph_page(key: str, db: Db, ctx: OptionalSignIn) -> GraphPage:
     """The project's graph versions, or (without a sign-in) whether one is possible."""
     project = _project(db, key)
     allowed = None
-    if ctx is not None and (
-        ctx.role == AdminRole.lumina_admin
-        or (ctx.role == AdminRole.graph_manager and ctx.project_id == str(project.id))
-    ):
+    if ctx is not None and (ctx.role == AdminRole.lumina_admin or _manages(ctx, project)):
         allowed = ctx
     return GraphPage(
         project_key=project.key,
@@ -149,9 +154,13 @@ def graph_sign_in(
 
 @router.post("/projects/{key}/graphs/sign-out", status_code=status.HTTP_204_NO_CONTENT)
 def graph_sign_out(key: str, db: Db, ctx: OptionalSignIn) -> None:
-    """End a Graph Manager sign-in. (The LUMINA Admin signs out in LUMINA Admin.)"""
+    """End a Graph Manager or Project Admin sign-in. (The LUMINA Admin signs out in LUMINA
+    Admin.)"""
     if ctx is not None and ctx.role == AdminRole.graph_manager:
         graphs.sign_out(db, ctx.session_id, actor=ctx.actor)
+        db.commit()
+    elif ctx is not None and ctx.role == AdminRole.project_admin:
+        access.sign_out(db, ctx.session_id, actor=ctx.actor)
         db.commit()
 
 

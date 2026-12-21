@@ -6,6 +6,8 @@ investigations and their input files, background jobs.
 Phase 3: agent turns, the trace (events), chat messages, questions, model calls.
 Phase 4: report versions and report views.
 Phase 5: code graph versions, the Graph Manager password per project.
+Phase 6: agent setup bundles and their versions, script approvals, the Project Admin
+password, test runs.
 """
 
 import uuid
@@ -63,7 +65,7 @@ class ProjectStatus(StrEnum):
 class AdminRole(StrEnum):
     lumina_admin = "lumina_admin"
     graph_manager = "graph_manager"  # one project's graph page only (phase 5)
-    # project_admin comes with phase 6.
+    project_admin = "project_admin"  # one project's agent setup and graph page (phase 6)
 
 
 def _now_col() -> Mapped[datetime]:
@@ -162,6 +164,8 @@ class Project(Base):
     file_rules: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
     # The Graph Manager's password for this project's graph page (F-4, F-33). None = off.
     graph_password_hash: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # The Project Admin's password: the project's agent setup and graph page (phase 6).
+    admin_password_hash: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
     default_model: Mapped[LlmModel | None] = relationship(lazy="joined")
 
@@ -452,6 +456,17 @@ class Investigation(Base):
     graph_version_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("graph_versions.id", ondelete="SET NULL"), nullable=True
     )
+    # A test run of an agent setup (phase 6): a copy of another investigation's inputs, run
+    # with a draft or an older version. Left out of lists, the dashboard and stats.
+    test_run: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    test_of_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("investigations.id", ondelete="SET NULL"), nullable=True
+    )
+    test_config_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("agent_config_versions.id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = _now_col()
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
@@ -562,6 +577,8 @@ class Turn(Base):
     worker: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     error: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # The agent setup versions this turn ran with: {"global": 3, "project": 5} (phase 6).
+    config_versions: Mapped[Any] = mapped_column(JsonType, nullable=True)
     created_at: Mapped[datetime] = _now_col()
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -751,3 +768,77 @@ class GraphVersion(Base):
     retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     deleted_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+
+
+# -- phase 6: agent setup ------------------------------------------------------------------
+class AgentConfig(Base):
+    """An agent setup bundle: the global one (``scope`` "global") or a project's (its id).
+
+    Files are text: ``AGENTS.md``, ``skills/<name>/...``, ``subagents/<name>.md``,
+    ``docs/...``, ``scripts/<name>/...``. Edits go into ``draft`` (path -> text); publishing
+    makes the next version live.
+    """
+
+    __tablename__ = "agent_configs"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    scope: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=True
+    )
+    draft: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
+    draft_base: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    draft_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    draft_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    live_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = _now_col()
+
+
+class AgentConfigVersion(Base):
+    """A published version (v1, v2...) of a bundle, or a frozen copy for one test run."""
+
+    __tablename__ = "agent_config_versions"
+    __table_args__ = (
+        Index(
+            "uq_agent_config_versions_number",
+            "config_id",
+            "number",
+            unique=True,
+            postgresql_where=text("number IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    config_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("agent_configs.id", ondelete="CASCADE"), nullable=False
+    )
+    number: Mapped[int | None] = mapped_column(Integer, nullable=True)  # None: a test copy
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # published | test
+    files: Mapped[Any] = mapped_column(JsonType, nullable=False)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_role: Mapped[str] = mapped_column(String(32), nullable=False)
+    created_at: Mapped[datetime] = _now_col()
+
+
+class ScriptApproval(Base):
+    """The LUMINA Admin's decision on one exact script (by SHA-256) of a bundle (F-23)."""
+
+    __tablename__ = "script_approvals"
+    __table_args__ = (
+        UniqueConstraint("config_id", "path", "sha256", name="uq_script_approvals_content"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    config_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("agent_configs.id", ondelete="CASCADE"), nullable=False
+    )
+    path: Mapped[str] = mapped_column(Text, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    requested_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    requested_at: Mapped[datetime] = _now_col()
+    decided_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")

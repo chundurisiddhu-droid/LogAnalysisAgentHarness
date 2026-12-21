@@ -28,6 +28,12 @@ from lumina.reports.checks import Checked
 REVIEW_LABELS = set(template.LABEL_TEXT)
 
 
+def setup_label(record: Any) -> str:
+    from lumina.agentsetup.service import label  # noqa: PLC0415
+
+    return label(record) if isinstance(record, dict) else ""
+
+
 def html_file(root: Path, version: int) -> Path:
     return root / "reports" / f"v{version}.html"
 
@@ -115,6 +121,7 @@ def make_version(
                 for f in files
             ],
             graph_label=graph_label,
+            setup_label=setup_label(turn.config_versions),
         )
         page = render.render(checked.content, checked.excerpts, meta)
         path.parent.mkdir(parents=True, exist_ok=True)

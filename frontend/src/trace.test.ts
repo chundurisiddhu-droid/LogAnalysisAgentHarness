@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TraceEvent } from "./api";
-import { argSummary, buildFeed } from "./trace";
+import { argSummary, buildFeed, compactionText, type Compaction } from "./trace";
 
 let id = 0;
 const ev = (kind: string, data: Record<string, unknown>, turn_id: number | null = 1): TraceEvent => ({
@@ -79,5 +79,56 @@ describe("argSummary", () => {
     expect(argSummary("log_lines", { file: "a.log", first_line: 10, last_line: 20 })).toBe("a.log:10–20");
     expect(argSummary("write_file", { file_path: "/notes/x.md" })).toBe("/notes/x.md");
     expect(argSummary("other", { q: "x".repeat(200) }).length).toBe(141);
+  });
+});
+
+describe("phase 6: sub-agents, skills and compaction", () => {
+  it("names a sub-agent's calls, the skills opened and each compaction", () => {
+    const c: Compaction = {
+      number: 1,
+      kind: "hard",
+      before: 251_400,
+      after: 58_200,
+      soft: 250_000,
+      notes_added: ["/notes/findings.md"],
+      calls_used: 3,
+      grace: 5,
+      file: "/history/compaction-1.md",
+    };
+    const feed = buildFeed([
+      ev("turn_started", { number: 1, model: "m", kind: "start" }, 9),
+      ev("tool_call", { n: 1, name: "task", args: { subagent_type: "log-deep-dive", description: "Read the uplink log" } }, 9),
+      ev("tool_call", { n: 2, name: "log_search", args: { pattern: "FATAL" }, agent: "log-deep-dive" }, 9),
+      ev("skill", { path: "/skills/project/uplink-sessions/SKILL.md", agent: "log-deep-dive" }, 9),
+      ev("compaction_due", { tokens: 252_000, soft: 250_000 }, 9),
+      ev("compaction", c as unknown as Record<string, unknown>, 9),
+    ]);
+    const block = feed.items[0];
+    expect(block.type).toBe("activity");
+    if (block.type !== "activity") return;
+    const steps = block.rows.filter((r) => r.kind === "tool");
+    expect(steps.map((r) => r.kind === "tool" && r.step.agent)).toEqual([undefined, "log-deep-dive"]);
+    const texts = block.rows.filter((r) => r.kind === "status").map((r) => r.kind === "status" && r.text);
+    expect(texts[0]).toBe("Opened the skill uplink-sessions (log-deep-dive)");
+    expect(texts[1]).toContain("over the soft limit of 250k");
+    expect(block.rows.at(-1)?.kind).toBe("compaction");
+    expect(compactionText(c)).toBe(
+      "Compacted #1 (hard) at 251k → 58k tokens; notes added: findings.md; 3 of 5 calls used",
+    );
+    expect(compactionText({ ...c, kind: "turn start", notes_added: [] })).toBe(
+      "Compacted #1 (turn start) at 251k → 58k tokens",
+    );
+  });
+
+  it("says what a sub-agent, a script and a compaction were asked", () => {
+    expect(argSummary("task", { subagent_type: "reviewer", description: "Check the findings" })).toBe(
+      "reviewer: Check the findings",
+    );
+    expect(argSummary("run_python", { script: "/scripts/session/count.py", arguments: ["a.log", "--top", 5] })).toBe(
+      "/scripts/session/count.py a.log --top 5",
+    );
+    expect(argSummary("compact_context", { handoff: "Next: read the CAN trace" })).toBe(
+      "Next: read the CAN trace",
+    );
   });
 });

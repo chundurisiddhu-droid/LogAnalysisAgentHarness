@@ -1,0 +1,8 @@
+# The libraries a sandboxed script can import (H-3 proposal, docs/09 "Python scripts").
+# Pinned: a new set is a new image tag (lumina-sandbox:2), set in LUMINA Admin.
+pandas==3.1.2
+numpy==2.5.5
+regex==2026.12.19
+python-dateutil==4.0.0
+pyyaml==6.0.5
+python-can==4.7.0

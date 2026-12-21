@@ -2,8 +2,8 @@
 every full tool result, shortens big ones, and stops a turn that was cancelled.
 
 It wraps every model call and every tool call of the agent (Deep Agents builds on
-LangChain's agent middleware). Sub-agents get the same middleware when they arrive
-(phases 6 and 7), with their own ``agent_name``.
+LangChain's agent middleware). Sub-agents get the same middleware, with their own
+``agent_name``, so their calls show in the trace under their name.
 """
 
 import time
@@ -50,6 +50,8 @@ class TurnState:
     resumed_call: tuple[str, int] | None = None
     # The ask_user call that paused this turn, for the question card.
     asked: tuple[str, int, list[dict[str, Any]]] | None = None
+    # True until the turn's first model call (compaction checks the context then).
+    turn_start: bool = True
     _cancelled_by: str | None = None
     _plan: list[Any] = field(default_factory=list)
 
@@ -92,13 +94,64 @@ def _text(message: AIMessage) -> str:
     return "".join(parts)
 
 
+def record_call(
+    st: "TurnState", agent_name: str, message: AIMessage, ms: int, model_name: str | None = None
+) -> None:
+    """Store one model call: tokens, cost (from the response or the proxy), duration."""
+    reported = (message.response_metadata or {}).get("lumina_cost")
+    cost: Decimal | None = Decimal(str(reported)) if reported is not None else llm.take_cost()
+    tokens_in, cached, tokens_out, reasoning = _usage(message)
+    trace.record_model_call(
+        st.sessions,
+        st.investigation_id,
+        st.turn_id,
+        agent_name=agent_name,
+        model_name=model_name or st.model_name,
+        input_tokens=tokens_in,
+        cached_tokens=cached,
+        output_tokens=tokens_out,
+        reasoning_tokens=reasoning,
+        cost=cost,
+        duration_ms=ms,
+        text=_text(message),
+        tool_calls=[c["name"] for c in message.tool_calls],
+    )
+
+
+def record_refused(st: "TurnState", call: dict[str, Any], text: str, agent_name: str) -> int:
+    """Number and trace a tool call that LUMINA answered without running it."""
+    call_id, name, args = call.get("id") or "", call.get("name") or "?", call.get("args") or {}
+    st.check_cancel()
+    number = trace.next_tool_number(st.sessions, st.investigation_id)
+    st.tools.numbers[call_id] = number
+    st.event(
+        "tool_call", {"n": number, "name": name, "args": trace.short(args), "agent": agent_name}
+    )
+    st.event(
+        "tool_result",
+        {
+            "n": number,
+            "name": name,
+            "ms": 0,
+            "chars": len(text),
+            "tokens": output.estimate_tokens(text),
+            "preview": text[:2000],
+            "error": True,
+        },
+    )
+    return number
+
+
 class LuminaTrace(AgentMiddleware):
     name = "LuminaTrace"
 
-    def __init__(self, state: TurnState, agent_name: str = "main") -> None:
+    def __init__(
+        self, state: TurnState, agent_name: str = "main", model_name: str | None = None
+    ) -> None:
         super().__init__()
         self.state = state
         self.agent_name = agent_name
+        self.model_name = model_name  # a sub-agent's own model, else the turn's
 
     # ---- model calls ----------------------------------------------------------------
 
@@ -110,28 +163,11 @@ class LuminaTrace(AgentMiddleware):
         response = handler(request)
         ms = int((time.monotonic() - started) * 1000)
         result = getattr(response, "result", None) or []
+        if not result and hasattr(response, "model_response"):  # ExtendedModelResponse
+            result = getattr(response.model_response, "result", None) or []
         message = next((m for m in result if isinstance(m, AIMessage)), None)
         if message is not None:
-            reported = (message.response_metadata or {}).get("lumina_cost")
-            cost: Decimal | None = (
-                Decimal(str(reported)) if reported is not None else llm.take_cost()
-            )
-            tokens_in, cached, tokens_out, reasoning = _usage(message)
-            trace.record_model_call(
-                st.sessions,
-                st.investigation_id,
-                st.turn_id,
-                agent_name=self.agent_name,
-                model_name=st.model_name,
-                input_tokens=tokens_in,
-                cached_tokens=cached,
-                output_tokens=tokens_out,
-                reasoning_tokens=reasoning,
-                cost=cost,
-                duration_ms=ms,
-                text=_text(message),
-                tool_calls=[c["name"] for c in message.tool_calls],
-            )
+            record_call(st, self.agent_name, message, ms, self.model_name)
         return response
 
     # ---- tool calls -----------------------------------------------------------------
@@ -213,4 +249,9 @@ class LuminaTrace(AgentMiddleware):
                 st.event("notes", {"n": number, "path": path})
         if name in REPORT_DRAFT_TOOLS and not error:
             st.event("notes", {"n": number, "path": "/notes/report-draft.json"})
+        if name == "read_file" and not error:
+            path = str(args.get("file_path") or args.get("path") or "")
+            if path.startswith("/skills/") and path.endswith("/SKILL.md"):
+                # Admins see which skills the agent opens (docs/09).
+                st.event("skill", {"n": number, "path": path, "agent": self.agent_name})
         return result

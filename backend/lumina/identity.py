@@ -3,7 +3,8 @@
 There is no login (F-21): the browser asks for a name once and sends it, URL-encoded,
 in the ``X-Lumina-User`` header. LUMINA Admin pages also need a password (F-33),
 which gives a bearer token for ``/api/v1/admin/*``. A project's Graph Manager has a
-password of its own (set by the LUMINA Admin) that opens only that project's graphs.
+password of its own (set by the LUMINA Admin) that opens only that project's graphs, and
+its Project Admin one that opens its agent setup and graphs (phase 6).
 """
 
 from dataclasses import dataclass
@@ -54,7 +55,8 @@ class AdminContext:
     role: str
     actor: str
     expires_at: datetime
-    project_id: str | None = None  # set for a Graph Manager: the one project they manage
+    # Set for a Graph Manager or a Project Admin: the one project they manage.
+    project_id: str | None = None
 
 
 def signed_in(db: Session, authorization: str | None) -> AdminContext | None:

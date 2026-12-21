@@ -32,11 +32,13 @@ from langgraph.types import Command
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from lumina.agentsetup import service as agentsetup
 from lumina.config import Settings
 from lumina.graphs import service as graphs
 from lumina.graphs.query import GraphIndex
+from lumina.harness import agent_setup, llm, logindex, prompt, sandbox, trace
 from lumina.harness import config as hconfig
-from lumina.harness import llm, logindex, prompt, trace
+from lumina.harness.compaction import LuminaCompaction
 from lumina.harness.config import ProxyConfig
 from lumina.harness.graph_tools import make_graph_tools
 from lumina.harness.middleware import LuminaTrace, TurnCancelled, TurnState, _text
@@ -67,14 +69,16 @@ PERMISSIONS = [
     # Only the report tools write the draft, so it always has the template's shape.
     FilesystemPermission(operations=["write"], paths=["/notes/report-draft.json"], mode="deny"),
     FilesystemPermission(operations=["write"], paths=["/notes/**"], mode="allow"),
+    # Scripts the agent writes for run_python (phase 6).
+    FilesystemPermission(operations=["write"], paths=["/scripts/session/**"], mode="allow"),
     FilesystemPermission(operations=["write"], paths=["/**"], mode="deny"),
 ]
 
 register_harness_profile(
     llm.PROVIDER,
     HarnessProfile(
-        # No shell: code runs only in the sandbox (phase 6). Sub-agents are LUMINA's own
-        # (phases 6 and 7), so Deep Agents' general-purpose one is off for now.
+        # No shell: code runs only in the sandbox (run_python). Sub-agents are LUMINA's own
+        # (the agent setup's, and phase 7's), so Deep Agents' general-purpose one is off.
         excluded_tools=frozenset({"execute"}),
         general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
     ),
@@ -208,6 +212,14 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         graph_label = graphs.label(graph_version) if graph_version else ""
         graph_index_path = graphs.index_path(settings, graph_version) if graph_version else None
         graph_map = graphs.graph_md(settings, graph_version) if graph_version else ""
+        # The agent setup this turn runs with (phase 6): the live global and project
+        # versions, or the copy a test run was started with. The turn records which.
+        setup = agentsetup.for_turn(db, inv)
+        turn.config_versions = setup.record
+        sandbox_cfg = sandbox.get_sandbox(db)
+        sub_models = {
+            m.name: m for m in db.scalars(select(LlmModel).where(LlmModel.enabled.is_(True)))
+        }
         db.commit()
         resumed_question = None
         if resume is not None:
@@ -218,6 +230,8 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
                     int(q.questions.get("n") or 0),
                 )
 
+    soft_limit = model.soft_limit_tokens if model else 0
+    hard_limit = model.hard_limit_tokens if model else 0
     if model is None or not model.enabled:
         _finish(
             sessions,
@@ -259,9 +273,31 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         key = hconfig.proxy_key(settings, proxy) if proxy.key_encrypted else None
         chat = model_factory(model, proxy, key)
         reader = EvidenceReader(root, graph, graph_label)
+        agent_setup.materialize(root, setup)
+        python_tools = (
+            agent_setup.make_python_tools(tools_ctx, sandbox_cfg, setup) if sandbox_cfg.on else []
+        )
+
+        def model_for(name: str | None) -> tuple[BaseChatModel | None, str | None, str]:
+            """A sub-agent's own model, if its header names one that is enabled."""
+            if not name or name == model_name:
+                return None, None, ""
+            m = sub_models.get(name)
+            if m is None:
+                return (
+                    None,
+                    None,
+                    (
+                        f"The model {name} of a sub-agent isn't available; it runs with "
+                        f"{model_name}."
+                    ),
+                )
+            return model_factory(m, proxy, key), m.name, ""
+
         tools = (
             make_log_tools(tools_ctx)
             + (make_graph_tools(graph, tools_ctx.fit, graph_label) if graph else [])
+            + python_tools
             + make_report_tools(
                 root,
                 lambda checked: (
@@ -273,12 +309,29 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             )
             + ([make_ask_user()] if ui else [])
         )
+        subagents = agent_setup.subagent_specs(
+            setup, tools, st, model_for, graph_label=graph_label or None
+        )
+        setup_text = agent_setup.setup_prompt(
+            setup,
+            python_on=sandbox_cfg.on,
+            script_tools=[t.name for t in python_tools if t.name != "run_python"],
+            has_subagents=bool(subagents),
+        )
         conn = sqlite3.connect(internal_dir(root) / "checkpoints.sqlite", check_same_thread=False)
         agent = create_deep_agent(
             model=chat,
             tools=tools,
-            system_prompt=prompt.system_prompt(agent_type, ui, graph_label or None),
-            middleware=[TodoListMiddleware(), LuminaTrace(st)],
+            system_prompt=prompt.system_prompt(
+                agent_type, ui, graph_label or None, setup=setup_text
+            ),
+            middleware=[
+                # Replaces Deep Agents' summarisation in the main agent (same name).
+                LuminaCompaction(st, soft=soft_limit, hard=hard_limit, grace=harness.grace_calls),
+                TodoListMiddleware(),
+                LuminaTrace(st),
+            ],
+            subagents=subagents,
             backend=FilesystemBackend(root_dir=root, virtual_mode=True),
             permissions=PERMISSIONS,
             checkpointer=SqliteSaver(conn),

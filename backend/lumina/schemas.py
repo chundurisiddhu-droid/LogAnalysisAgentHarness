@@ -103,6 +103,7 @@ class ProjectOut(Orm):
 
 class ProjectAdminOut(ProjectOut):
     graph_password_set: bool = False
+    admin_password_set: bool = False  # the Project Admin's password (phase 6)
     deleted_at: datetime | None
     keep_reports: bool | None
     created_by: str
@@ -308,6 +309,7 @@ class InvestigationBrief(BaseModel):
     report_version: int | None = None
     root_cause_label: str | None = None
     root_cause: str | None = None
+    test_run: bool = False  # a test run of an agent setup (phase 6)
 
 
 class InvestigationList(BaseModel):
@@ -452,6 +454,9 @@ class InvestigationOut(InvestigationBrief):
     question: QuestionOut | None = None
     reports: list["ReportBrief"] = []
     graph: GraphBrief | None = None  # the code graph its turns use
+    test_of_id: uuid.UUID | None = None  # a test run: the investigation it copies
+    test_of_title: str | None = None
+    test_setup: str | None = None  # what it tests: 'project draft (test run)'
 
 
 class ReportBrief(BaseModel):
@@ -602,6 +607,9 @@ class ProxyTestIn(BaseModel):
 class HarnessSettings(BaseModel):
     large_output_tokens: int = Field(ge=1000, le=50_000)
     preview_tokens: int = Field(ge=500, le=49_000)
+    # Context compaction (phase 6): model calls the agent gets to save its notes after the
+    # soft limit, before LUMINA compacts anyway.
+    grace_calls: int = Field(default=5, ge=1, le=20)
 
 
 class Limits(BaseModel):
@@ -702,3 +710,213 @@ class GraphPage(BaseModel):
     password_set: bool
     access: GraphAccessOut | None
     versions: list[GraphVersionOut]
+
+
+# --- Agent setup (phase 6) ----------------------------------------------------------------
+
+
+class SetupProblem(BaseModel):
+    path: str
+    message: str
+    level: str  # error | warning
+
+
+class SetupFile(BaseModel):
+    path: str
+    bytes: int
+    sha256: str
+    change: str  # same | added | changed (against the live version)
+    approval: str | None = None  # Python files: approved | pending | rejected
+
+
+class SetupSkill(BaseModel):
+    name: str
+    description: str
+    scope: str  # global | project
+    pinned: bool
+    overrides_global: bool = False
+
+
+class SetupSubagent(BaseModel):
+    name: str
+    description: str
+    model: str | None
+    tools: list[str] | None
+    skills: list[str]
+
+
+class SetupScriptArg(BaseModel):
+    name: str
+    type: str
+    required: bool
+    description: str
+
+
+class SetupScript(BaseModel):
+    name: str
+    description: str
+    script: str
+    args: list[SetupScriptArg]
+    approval: str
+
+
+class SetupContents(BaseModel):
+    """What a set of files gives the agent."""
+
+    files: list[SetupFile]
+    problems: list[SetupProblem]
+    bytes: int
+    agents_md: bool
+    skills: list[SetupSkill]
+    subagents: list[SetupSubagent]
+    scripts: list[SetupScript]
+    docs: int
+
+
+class SetupVersionOut(BaseModel):
+    number: int
+    note: str
+    created_by: str
+    created_role: str
+    created_at: datetime
+    live: bool
+    files: int
+    bytes: int
+    added: list[str] = []
+    removed: list[str] = []
+    changed: list[str] = []
+
+
+class SetupAccess(BaseModel):
+    role: str
+    actor: str
+    project_key: str | None
+    expires_at: datetime
+    can_approve: bool  # the LUMINA Admin approves scripts
+    token: str | None = None
+
+
+class SetupTestRunOut(BaseModel):
+    id: uuid.UUID
+    title: str
+    status: str
+    created_at: datetime
+    started_by: str
+    source: str  # draft | v3
+    of_id: uuid.UUID | None
+    of_title: str | None
+    of_ticket_key: str | None
+    of_root_cause_label: str | None
+    of_root_cause: str | None
+    report_version: int | None
+    root_cause_label: str | None
+    root_cause: str | None
+    cost: float
+
+
+class SetupPage(BaseModel):
+    scope: str  # global | project
+    project_key: str | None = None
+    project_name: str | None = None
+    password_set: bool = False  # the Project Admin password
+    access: SetupAccess | None = None
+    live_number: int | None = None
+    has_draft: bool = False
+    draft_base: int | None = None
+    draft_by: str = ""
+    draft_at: datetime | None = None
+    draft_changed: bool = False
+    contents: SetupContents | None = None  # the draft (or the live files)
+    versions: list[SetupVersionOut] = []
+    test_runs: list[SetupTestRunOut] = []
+    tools: list[str] = []  # names a sub-agent header may list
+    models: list[str] = []
+    global_skills: list[str] = []
+    sandbox_on: bool = False
+    max_file_bytes: int = 0
+    max_bundle_bytes: int = 0
+
+
+class SetupFileText(BaseModel):
+    path: str
+    content: str
+    sha256: str
+    approval: str | None = None
+
+
+class SetupFileIn(BaseModel):
+    content: str = Field(max_length=1_100_000)
+
+
+class SetupPublishIn(BaseModel):
+    note: str = Field(default="", max_length=2000)
+
+
+class SetupDiffFile(BaseModel):
+    path: str
+    status: str
+    diff: str
+    cut: bool
+
+
+class SetupDiff(BaseModel):
+    old: str
+    new: str
+    files: list[SetupDiffFile]
+
+
+class SetupUploadOut(BaseModel):
+    paths: list[str]
+
+
+class SetupTestRunIn(BaseModel):
+    investigation_id: uuid.UUID
+    source: str = "draft"  # draft | live | <version number>
+
+
+class ProjectAdminSignIn(BaseModel):
+    password: str = Field(min_length=1, max_length=200)
+
+
+class ScriptApprovalOut(BaseModel):
+    id: uuid.UUID
+    path: str
+    sha256: str
+    status: str
+    requested_by: str
+    requested_at: datetime
+    decided_by: str
+    decided_at: datetime | None
+    reason: str
+    bytes: int
+    scope: str
+    project_key: str | None
+    project_name: str | None
+    in_live: bool
+    in_draft: bool
+    content: str | None = None
+
+
+class ScriptDecisionIn(BaseModel):
+    reason: str = Field(default="", max_length=2000)
+
+
+class SandboxSettings(BaseModel):
+    engine: str
+    command: str = ""
+    image: str = ""
+    timeout_seconds: int = Field(ge=10, le=3600)
+    memory_mb: int = Field(ge=256, le=65_536)
+    cpus: float = Field(ge=0.5, le=32)
+    pids_limit: int = Field(ge=16, le=4096)
+    tmp_mb: int = Field(ge=16, le=8192)
+    selinux_relabel: bool = True
+
+
+class SandboxOut(SandboxSettings):
+    engines: list[str] = []
+
+
+class SandboxTestOut(BaseModel):
+    ok: bool
+    text: str

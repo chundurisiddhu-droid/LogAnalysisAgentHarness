@@ -1,0 +1,704 @@
+"""Agent setup (phase 6): the global bundle and one per project, their drafts and versions,
+publishing and rolling back, diffs, script approvals, test runs, and what a turn gets.
+
+Edits go into the bundle's draft; publishing makes the next version (v1, v2...) live. A
+turn always uses the live versions (a test run uses the copy it was started with) and
+records which ones (``Turn.config_versions``).
+"""
+
+import difflib
+import shutil
+import uuid
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from lumina import audit
+from lumina.agentsetup import bundle as bb
+from lumina.config import Settings
+from lumina.errors import Conflict, Forbidden, Invalid, NotFound
+from lumina.files import archives
+from lumina.models import (
+    AdminRole,
+    AgentConfig,
+    AgentConfigVersion,
+    Investigation,
+    InvestigationFile,
+    InvestigationStatus,
+    LlmModel,
+    Project,
+    ScriptApproval,
+    TurnKind,
+)
+
+GLOBAL = "global"
+MAX_DIFF_CHARS = 200_000
+
+
+# -- bundles -------------------------------------------------------------------------------
+def scope_of(project: Project | None) -> str:
+    return GLOBAL if project is None else str(project.id)
+
+
+def get_config(db: Session, project: Project | None) -> AgentConfig:
+    """The bundle of the project (or the global one), made on first use."""
+    scope = scope_of(project)
+    cfg = db.scalar(select(AgentConfig).where(AgentConfig.scope == scope))
+    if cfg is not None:
+        return cfg
+    try:
+        with db.begin_nested():
+            cfg = AgentConfig(scope=scope, project_id=project.id if project else None)
+            db.add(cfg)
+    except IntegrityError:  # made at the same moment by another request
+        cfg = db.scalar(select(AgentConfig).where(AgentConfig.scope == scope))
+        assert cfg is not None
+    return cfg
+
+
+def find_config(db: Session, project_id: uuid.UUID | None) -> AgentConfig | None:
+    scope = GLOBAL if project_id is None else str(project_id)
+    return db.scalar(select(AgentConfig).where(AgentConfig.scope == scope))
+
+
+def versions(db: Session, cfg: AgentConfig) -> list[AgentConfigVersion]:
+    return list(
+        db.scalars(
+            select(AgentConfigVersion)
+            .where(AgentConfigVersion.config_id == cfg.id, AgentConfigVersion.kind == "published")
+            .order_by(AgentConfigVersion.number.desc())
+        )
+    )
+
+
+def get_version(db: Session, cfg: AgentConfig, number: int) -> AgentConfigVersion:
+    v = db.scalar(
+        select(AgentConfigVersion).where(
+            AgentConfigVersion.config_id == cfg.id, AgentConfigVersion.number == number
+        )
+    )
+    if v is None:
+        raise NotFound(f"There is no version v{number}.")
+    return v
+
+
+def live_files(db: Session, cfg: AgentConfig) -> dict[str, str]:
+    if cfg.live_number is None:
+        return {}
+    return dict(get_version(db, cfg, cfg.live_number).files or {})
+
+
+def draft_files(db: Session, cfg: AgentConfig) -> dict[str, str]:
+    """The draft, or the live files when there is no draft."""
+    return dict(cfg.draft) if cfg.draft is not None else live_files(db, cfg)
+
+
+def files_of(db: Session, cfg: AgentConfig, which: str) -> dict[str, str]:
+    """``draft``, ``live`` or a version number (``3`` or ``v3``)."""
+    if which == "draft":
+        return draft_files(db, cfg)
+    if which == "live":
+        return live_files(db, cfg)
+    try:
+        number = int(which.lstrip("v"))
+    except ValueError:
+        raise Invalid("Pick the draft, live or a version number.") from None
+    return dict(get_version(db, cfg, number).files or {})
+
+
+def check_context(db: Session, cfg: AgentConfig, tools: frozenset[str]) -> bb.CheckContext:
+    """What a bundle's headers may name: LUMINA's tools, the enabled models, and for a
+    project the live global skills and scripts."""
+    models = frozenset(db.scalars(select(LlmModel.name).where(LlmModel.enabled.is_(True))))
+    other_skills: frozenset[str] = frozenset()
+    other_scripts: frozenset[str] = frozenset()
+    if cfg.scope != GLOBAL:
+        glob = find_config(db, None)
+        if glob is not None:
+            parsed = bb.parse(live_files(db, glob))
+            other_skills, other_scripts = frozenset(parsed.skills), frozenset(parsed.scripts)
+    return bb.CheckContext(
+        tools=tools, models=models, other_skills=other_skills, other_scripts=other_scripts
+    )
+
+
+# -- who may edit --------------------------------------------------------------------------
+def require_editor(cfg: AgentConfig, role: str, project_id: str | None) -> None:
+    if role == AdminRole.lumina_admin:
+        return
+    if (
+        role == AdminRole.project_admin
+        and cfg.scope != GLOBAL
+        and project_id is not None
+        and str(cfg.project_id) == project_id
+    ):
+        return
+    raise Forbidden("Only the LUMINA Admin or this project's Project Admin can change this.")
+
+
+def _where(cfg: AgentConfig, project: Project | None) -> str:
+    return "the global agent setup" if cfg.scope == GLOBAL or project is None else project.key
+
+
+# -- the draft -----------------------------------------------------------------------------
+def _save_draft(
+    db: Session,
+    cfg: AgentConfig,
+    files: dict[str, str],
+    actor: str,
+    role: str,
+    changed: list[str],
+) -> None:
+    bb.check_sizes(files)
+    if cfg.draft is None:
+        cfg.draft_base = cfg.live_number
+    cfg.draft = files
+    cfg.draft_by = actor
+    cfg.draft_at = datetime.now(UTC)
+    for path in changed:
+        if bb.is_python(path) and path in files:
+            request_approval(db, cfg, path, files[path], actor, role)
+
+
+def put_file(
+    db: Session,
+    cfg: AgentConfig,
+    project: Project | None,
+    path: str,
+    text: str,
+    *,
+    actor: str,
+    role: str,
+) -> str:
+    path = bb.clean_path(path)
+    text = bb.decode_text(text.encode("utf-8"), path)
+    files = draft_files(db, cfg)
+    is_new = path not in files
+    if not is_new and files[path] == text and cfg.draft is not None:
+        return path
+    files[path] = text
+    _save_draft(db, cfg, files, actor, role, [path])
+    audit.record(
+        db,
+        actor=actor,
+        actor_role=role,
+        action="agent_setup.file_saved",
+        entity="agent_setup",
+        entity_id=cfg.scope,
+        summary=f"{'Added' if is_new else 'Changed'} {path} in the draft of {_where(cfg, project)}",
+        after={"path": path, "bytes": len(text.encode("utf-8")), "sha256": bb.sha256(text)},
+    )
+    return path
+
+
+def put_files(
+    db: Session,
+    cfg: AgentConfig,
+    project: Project | None,
+    new: dict[str, str],
+    *,
+    actor: str,
+    role: str,
+) -> list[str]:
+    """Add or replace several files (an upload)."""
+    files = draft_files(db, cfg)
+    changed = [p for p, t in new.items() if files.get(p) != t]
+    files.update(new)
+    _save_draft(db, cfg, files, actor, role, changed)
+    audit.record(
+        db,
+        actor=actor,
+        actor_role=role,
+        action="agent_setup.uploaded",
+        entity="agent_setup",
+        entity_id=cfg.scope,
+        summary=f"Uploaded {len(new)} files into the draft of {_where(cfg, project)}",
+        after={"paths": sorted(new)[:200], "changed": len(changed)},
+    )
+    return sorted(new)
+
+
+def delete_path(
+    db: Session,
+    cfg: AgentConfig,
+    project: Project | None,
+    path: str,
+    *,
+    actor: str,
+    role: str,
+) -> list[str]:
+    """Delete a file, or every file under a folder (``skills/x/``)."""
+    folder = path.endswith("/")
+    target = path.replace("\\", "/").strip().strip("/")
+    files = draft_files(db, cfg)
+    gone = [p for p in files if p == target or (folder and p.startswith(target + "/"))]
+    if not gone:
+        raise NotFound(f"There is no {path} in the draft.")
+    for p in gone:
+        del files[p]
+    _save_draft(db, cfg, files, actor, role, [])
+    audit.record(
+        db,
+        actor=actor,
+        actor_role=role,
+        action="agent_setup.deleted",
+        entity="agent_setup",
+        entity_id=cfg.scope,
+        summary=f"Deleted {path} from the draft of {_where(cfg, project)}",
+        before={"paths": gone[:200]},
+    )
+    return gone
+
+
+def discard_draft(
+    db: Session, cfg: AgentConfig, project: Project | None, *, actor: str, role: str
+) -> None:
+    if cfg.draft is None:
+        return
+    cfg.draft = None
+    cfg.draft_base = None
+    cfg.draft_by = ""
+    cfg.draft_at = None
+    audit.record(
+        db,
+        actor=actor,
+        actor_role=role,
+        action="agent_setup.draft_discarded",
+        entity="agent_setup",
+        entity_id=cfg.scope,
+        summary=f"Discarded the draft of {_where(cfg, project)}",
+    )
+
+
+def restore_into_draft(
+    db: Session,
+    cfg: AgentConfig,
+    project: Project | None,
+    number: int,
+    *,
+    actor: str,
+    role: str,
+) -> None:
+    """Start the draft from an older version (to change it before publishing)."""
+    files = dict(get_version(db, cfg, number).files or {})
+    _save_draft(db, cfg, files, actor, role, [])
+    cfg.draft_base = cfg.live_number
+    audit.record(
+        db,
+        actor=actor,
+        actor_role=role,
+        action="agent_setup.draft_from_version",
+        entity="agent_setup",
+        entity_id=cfg.scope,
+        summary=f"Started the draft of {_where(cfg, project)} from v{number}",
+    )
+
+
+# -- versions ------------------------------------------------------------------------------
+def changes(old: dict[str, str], new: dict[str, str]) -> dict[str, list[str]]:
+    return {
+        "added": sorted(set(new) - set(old)),
+        "removed": sorted(set(old) - set(new)),
+        "changed": sorted(p for p in set(old) & set(new) if old[p] != new[p]),
+    }
+
+
+def publish(
+    db: Session,
+    cfg: AgentConfig,
+    project: Project | None,
+    note: str,
+    ctx: bb.CheckContext,
+    *,
+    actor: str,
+    role: str,
+) -> AgentConfigVersion:
+    if cfg.draft is None:
+        raise Conflict("There is no draft to publish. Change a file first.")
+    files = dict(cfg.draft)
+    old = live_files(db, cfg)
+    if files == old and cfg.live_number is not None:
+        raise Conflict("The draft is the same as the live version.")
+    parsed = bb.parse(files, ctx)
+    if parsed.errors:
+        first = "; ".join(f"{p.path}: {p.message}" for p in parsed.errors[:3])
+        more = f" (and {len(parsed.errors) - 3} more)" if len(parsed.errors) > 3 else ""
+        raise Invalid(f"Fix these first: {first}{more}.")
+    number = (
+        db.scalar(
+            select(func.max(AgentConfigVersion.number)).where(
+                AgentConfigVersion.config_id == cfg.id
+            )
+        )
+        or 0
+    ) + 1
+    version = AgentConfigVersion(
+        config_id=cfg.id,
+        number=number,
+        kind="published",
+        files=files,
+        note=note.strip()[:2000],
+        created_by=actor,
+        created_role=role,
+    )
+    db.add(version)
+    before = cfg.live_number
+    cfg.live_number = number
+    cfg.draft = None
+    cfg.draft_base = None
+    cfg.draft_by = ""
+    cfg.draft_at = None
+    for path, text in files.items():
+        if bb.is_python(path):
+            request_approval(db, cfg, path, text, actor, AdminRole.project_admin)
+    diff = changes(old, files)
+    audit.record(
+        db,
+        actor=actor,
+        actor_role=role,
+        action="agent_setup.published",
+        entity="agent_setup",
+        entity_id=cfg.scope,
+        summary=f"Published v{number} of {_where(cfg, project)}"
+        + (f": {note.strip()[:120]}" if note.strip() else ""),
+        before={"live": before},
+        after={"live": number, **{k: v[:100] for k, v in diff.items()}},
+    )
+    db.flush()
+    return version
+
+
+def make_live(
+    db: Session,
+    cfg: AgentConfig,
+    project: Project | None,
+    number: int,
+    *,
+    actor: str,
+    role: str,
+) -> AgentConfigVersion:
+    """Make an older (or newer) published version live again: a rollback."""
+    version = get_version(db, cfg, number)
+    if cfg.live_number == number:
+        raise Conflict(f"v{number} is already live.")
+    before = cfg.live_number
+    cfg.live_number = number
+    audit.record(
+        db,
+        actor=actor,
+        actor_role=role,
+        action="agent_setup.made_live",
+        entity="agent_setup",
+        entity_id=cfg.scope,
+        summary=f"Made v{number} of {_where(cfg, project)} live again (was v{before})",
+        before={"live": before},
+        after={"live": number},
+    )
+    return version
+
+
+def diff(old: dict[str, str], new: dict[str, str]) -> list[dict[str, Any]]:
+    """Per changed file: added, removed or changed, and a unified diff."""
+    out: list[dict[str, Any]] = []
+    budget = MAX_DIFF_CHARS
+    for path in sorted(set(old) | set(new)):
+        a, b = old.get(path), new.get(path)
+        if a == b:
+            continue
+        status = "added" if a is None else "removed" if b is None else "changed"
+        text = "".join(
+            difflib.unified_diff(
+                (a or "").splitlines(keepends=True),
+                (b or "").splitlines(keepends=True),
+                fromfile=f"a/{path}",
+                tofile=f"b/{path}",
+                n=3,
+            )
+        )
+        cut = len(text) > budget
+        out.append({"path": path, "status": status, "diff": text[: max(budget, 0)], "cut": cut})
+        budget -= len(text)
+    return out
+
+
+# -- script approvals (F-23) ---------------------------------------------------------------
+def request_approval(
+    db: Session, cfg: AgentConfig, path: str, text: str, actor: str, role: str
+) -> ScriptApproval:
+    """The approval row for this exact content. A script the LUMINA Admin saves is
+    approved by that save; anyone else's waits for the LUMINA Admin."""
+    sha = bb.sha256(text)
+    row = db.scalar(
+        select(ScriptApproval).where(
+            ScriptApproval.config_id == cfg.id,
+            ScriptApproval.path == path,
+            ScriptApproval.sha256 == sha,
+        )
+    )
+    if row is not None:
+        return row
+    now = datetime.now(UTC)
+    by_admin = role == AdminRole.lumina_admin
+    row = ScriptApproval(
+        config_id=cfg.id,
+        path=path,
+        sha256=sha,
+        content=text,
+        status="approved" if by_admin else "pending",
+        requested_by=actor,
+        requested_at=now,
+        decided_by=actor if by_admin else "",
+        decided_at=now if by_admin else None,
+        reason="Saved by the LUMINA Admin" if by_admin else "",
+    )
+    db.add(row)
+    db.flush()
+    return row
+
+
+def approval_statuses(db: Session, cfg: AgentConfig, files: dict[str, str]) -> dict[str, str]:
+    """``{path: approved | pending | rejected}`` for the bundle's Python files."""
+    py = {p: bb.sha256(t) for p, t in files.items() if bb.is_python(p)}
+    if not py:
+        return {}
+    rows = db.scalars(select(ScriptApproval).where(ScriptApproval.config_id == cfg.id))
+    found = {(r.path, r.sha256): r.status for r in rows}
+    return {p: found.get((p, sha), "pending") for p, sha in py.items()}
+
+
+def list_approvals(db: Session, status: str | None = None) -> list[ScriptApproval]:
+    query = select(ScriptApproval).order_by(ScriptApproval.requested_at.desc()).limit(200)
+    if status:
+        query = query.where(ScriptApproval.status == status)
+    return list(db.scalars(query))
+
+
+def decide(
+    db: Session, approval_id: uuid.UUID, approve: bool, reason: str, *, actor: str
+) -> ScriptApproval:
+    row = db.get(ScriptApproval, approval_id)
+    if row is None:
+        raise NotFound("That script approval doesn't exist.")
+    if not approve and not reason.strip():
+        raise Invalid("Say why the script is rejected, for the Project Admin.")
+    before = row.status
+    row.status = "approved" if approve else "rejected"
+    row.decided_by = actor
+    row.decided_at = datetime.now(UTC)
+    row.reason = reason.strip()[:2000]
+    cfg = db.get(AgentConfig, row.config_id)
+    where = "global" if cfg is None or cfg.scope == GLOBAL else _project_key(db, cfg)
+    audit.record(
+        db,
+        actor=actor,
+        actor_role=AdminRole.lumina_admin,
+        action="script.approved" if approve else "script.rejected",
+        entity="script",
+        entity_id=str(row.id),
+        summary=f"{'Approved' if approve else 'Rejected'} {row.path} ({where})",
+        before={"status": before},
+        after={"status": row.status, "sha256": row.sha256, "reason": row.reason},
+    )
+    return row
+
+
+def _project_key(db: Session, cfg: AgentConfig) -> str:
+    project = db.get(Project, cfg.project_id) if cfg.project_id else None
+    return project.key if project else "?"
+
+
+def approval_place(db: Session, row: ScriptApproval) -> dict[str, Any]:
+    """Where the script is: which bundle, and whether the draft or live version has it."""
+    cfg = db.get(AgentConfig, row.config_id)
+    project = db.get(Project, cfg.project_id) if cfg and cfg.project_id else None
+    live = live_files(db, cfg) if cfg else {}
+    draft = dict(cfg.draft) if cfg and cfg.draft is not None else None
+    return {
+        "scope": "global" if project is None else "project",
+        "project_key": project.key if project else None,
+        "project_name": project.name if project else None,
+        "in_live": live.get(row.path) is not None and bb.sha256(live[row.path]) == row.sha256,
+        "in_draft": draft is not None
+        and draft.get(row.path) is not None
+        and bb.sha256(draft[row.path]) == row.sha256,
+    }
+
+
+# -- what a turn gets ----------------------------------------------------------------------
+@dataclass
+class TurnSetup:
+    """The global and project bundles a turn runs with, and their approved scripts."""
+
+    global_bundle: bb.Bundle = field(default_factory=lambda: bb.Bundle(files={}))
+    project_bundle: bb.Bundle = field(default_factory=lambda: bb.Bundle(files={}))
+    record: dict[str, Any] = field(default_factory=dict)
+    # Approved Python files: {("global" | "project", bundle path): sha256}
+    approved: dict[tuple[str, str], str] = field(default_factory=dict)
+
+    def label(self) -> str:
+        return label(self.record)
+
+
+def label(record: dict[str, Any] | None) -> str:
+    """'global v3, project v5' (or 'project draft (test run)')."""
+    if not record:
+        return ""
+    parts = []
+    test = record.get("test") or {}
+    for scope in ("global", "project"):
+        if test.get("scope") == scope:
+            parts.append(f"{scope} {test.get('of', 'draft')} (test run)")
+        elif record.get(scope) is not None:
+            parts.append(f"{scope} v{record[scope]}")
+        else:
+            parts.append(f"{scope}: none")
+    return ", ".join(parts)
+
+
+def _approved(db: Session, cfg: AgentConfig, files: dict[str, str], scope: str) -> dict:
+    statuses = approval_statuses(db, cfg, files)
+    return {
+        (scope, p): bb.sha256(files[p]) for p, status in statuses.items() if status == "approved"
+    }
+
+
+def for_turn(db: Session, inv: Investigation) -> TurnSetup:
+    setup = TurnSetup()
+    test: AgentConfigVersion | None = (
+        db.get(AgentConfigVersion, inv.test_config_version_id)
+        if inv.test_run and inv.test_config_version_id
+        else None
+    )
+    for scope, project_id in (("global", None), ("project", inv.project_id)):
+        cfg = find_config(db, project_id)
+        if cfg is None:
+            setup.record[scope] = None
+            continue
+        if test is not None and test.config_id == cfg.id:
+            files = dict(test.files or {})
+            setup.record["test"] = {"scope": scope, "of": test.note or "draft"}
+            setup.record[scope] = None
+        else:
+            files = live_files(db, cfg)
+            setup.record[scope] = cfg.live_number
+        parsed = bb.parse(files)
+        if scope == "global":
+            setup.global_bundle = parsed
+        else:
+            setup.project_bundle = parsed
+        setup.approved.update(_approved(db, cfg, files, scope))
+    return setup
+
+
+# -- test runs -----------------------------------------------------------------------------
+def start_test_run(
+    db: Session,
+    settings: Settings,
+    cfg: AgentConfig,
+    source: str,
+    of: Investigation,
+    *,
+    actor: str,
+    role: str,
+) -> Investigation:
+    """Run the draft (or a version) on a copy of an investigation's inputs. The copy is a
+    test run: left out of lists, the dashboard and stats."""
+    from lumina.harness import turns  # noqa: PLC0415
+    from lumina.services.investigations import workspace  # noqa: PLC0415
+
+    if cfg.scope != GLOBAL and of.project_id != cfg.project_id:
+        raise Invalid("Pick an investigation of this project.")
+    if of.status in (InvestigationStatus.preparing,):
+        raise Conflict("That investigation's files are still being prepared.")
+    src = workspace(settings, of.id) / "inputs"
+    if not (src / "ticket.md").is_file():
+        raise Conflict("That investigation has no inputs to copy.")
+    files = files_of(db, cfg, source)
+    what = "the draft" if source == "draft" else f"v{source.lstrip('v')}"
+    snapshot = AgentConfigVersion(
+        config_id=cfg.id,
+        number=None,
+        kind="test",
+        files=files,
+        note="draft" if source == "draft" else f"v{source.lstrip('v')}",
+        created_by=actor,
+        created_role=role,
+    )
+    db.add(snapshot)
+    db.flush()
+    model_id = of.model_id
+    model = db.get(LlmModel, model_id) if model_id else None
+    if model is None or not model.enabled:
+        model = of.project.default_model
+    if model is None or not model.enabled:
+        raise Invalid("The investigation's model is no longer available, nor is a default.")
+    inv = Investigation(
+        project_id=of.project_id,
+        ticket_id=of.ticket_id,
+        ticket_key=of.ticket_key,
+        title=f"Test run: {of.title}"[:200],
+        description=of.description,
+        additional_request=of.additional_request,
+        agent=of.agent,
+        model_id=model.id,
+        model_name=model.name,
+        comment_ids=list(of.comment_ids or []),
+        input_bytes=of.input_bytes,
+        started_by=actor,
+        status=InvestigationStatus.queued,
+        status_detail=f"Test run of {what} of the agent setup.",
+        graph_version_id=of.graph_version_id,
+        test_run=True,
+        test_of_id=of.id,
+        test_config_version_id=snapshot.id,
+    )
+    for f in of.files:
+        inv.files.append(
+            InvestigationFile(
+                position=f.position,
+                source=f.source,
+                source_id=f.source_id,
+                source_name=f.source_name,
+                sha256=f.sha256,
+                member=f.member,
+                size=f.size,
+                input_path=f.input_path,
+                why=f.why,
+            )
+        )
+    db.add(inv)
+    db.flush()
+    dest = workspace(settings, inv.id) / "inputs"
+    if dest.exists():
+        shutil.rmtree(dest)
+    for path in src.rglob("*"):
+        if path.is_file():
+            archives.link_or_copy(path, dest / path.relative_to(src))
+    turns.enqueue(db, inv, TurnKind.start, actor)
+    audit.record(
+        db,
+        actor=actor,
+        actor_role=role,
+        action="agent_setup.test_run",
+        entity="agent_setup",
+        entity_id=cfg.scope,
+        summary=f"Started a test run of {what} on {of.ticket_key or of.title[:60]}",
+        after={"investigation": str(inv.id), "of": str(of.id)},
+    )
+    return inv
+
+
+def test_runs(db: Session, cfg: AgentConfig, limit: int = 30) -> list[Investigation]:
+    return list(
+        db.scalars(
+            select(Investigation)
+            .join(AgentConfigVersion, AgentConfigVersion.id == Investigation.test_config_version_id)
+            .where(Investigation.test_run.is_(True), AgentConfigVersion.config_id == cfg.id)
+            .order_by(Investigation.created_at.desc())
+            .limit(limit)
+        ).unique()
+    )

@@ -74,11 +74,12 @@ CI builds the zip on every push (download it from the run's artifacts).
 
 ## Phases
 
-**Status (21 Dec 2026):** Phases 1 to 5 are built and tested (pull request #2,
-not merged yet; release 0.5.0). The agent has run only with a scripted test model
+**Status (21 Dec 2026):** Phases 1 to 6 are built and tested (pull request #2,
+not merged yet; release 0.6.0). The agent has run only with a scripted test model
 and the demo model; the real model waits for a sample proxy request and response
 (F-26). The graph checks have run on Graphify 0.9.111 output for made-up code, not
-yet on a graph from the pinned build. Next is phase 6 (agent setup in Admin).
+yet on a graph from the pinned build. The Python sandbox ran in Docker here, not yet
+in Podman on RHEL (SV-2, SV-7). Next is phase 7 (RCA + FTA).
 
 | # | Phase | Main contents | Siddhu can check | Waiting on |
 |---|-------|---------------|------------------|------------|
@@ -196,3 +197,21 @@ The graph format follows Graphify 0.9.111 (a sample built here from made-up code
 and the log nodes of PR #1875 as described in [08](08-graphify.md). LUMINA has not
 seen a graph from the pinned build yet: the checks are the way to try one safely.
 
+
+## Phase 6 in detail
+
+| Step | Scope |
+|------|-------|
+| 6.1 | **Agent setup bundles:** one global (LUMINA Admin) and one per project (Project Admin or LUMINA Admin). Files: `AGENTS.md`, `skills/<name>/SKILL.md` plus helper files, `subagents/<name>.md`, `docs/…` (specs and notes the agent reads when needed), `scripts/<name>/` (a Python script and its `manifest.yaml`). Text files only, up to 1 MB each and 20 MB per bundle. Edit in the browser, or upload files or a zip |
+| 6.2 | **Draft, publish, versions:** every edit goes into the bundle's draft; publishing makes the next version (v1, v2…) live with a note; rolling back makes an older version live again; a diff between any two. Checked on save and publish: skill and sub-agent headers (`name`, `description`), tool names that exist, script manifests, sizes. Everything in the audit log |
+| 6.3 | **What the agent gets:** each turn uses the live global and project versions and records them (the report's appendix names them). Both `AGENTS.md` files are always in the prompt (the project adds to the global one). Skills: name and description in the prompt, the agent opens `SKILL.md` when it fits (Deep Agents skills); a project skill replaces a global one of the same name. Docs under `/docs/`. Sub-agents through the `task` tool, each with its own context, only the tools its header lists (never `ask_user` or the report tools) and its skills; their calls show in the trace under their name |
+| 6.4 | **Project Admin:** a password per project, set by the LUMINA Admin. Their page `/manage/<key>`: the project's agent setup, scripts and their approval, test runs; the same sign-in opens the project's code graph page. The tracker connection and file rules stay with the LUMINA Admin for now (they hold the service account) |
+| 6.5 | **Scripts:** a project script becomes a tool named after it once the LUMINA Admin approves that exact content (SHA-256); a changed script needs a new approval. Python files in skills are approved the same way and run with `run_python`. Script approvals page for the LUMINA Admin |
+| 6.6 | **Sandbox:** `run_python(script, args)` runs scripts the agent writes in `/scripts/session/` and approved ones, one short-lived Podman container per run: no network, read-only root and inputs, writes only to `/out/<call>/`, no capabilities, time, memory, CPU and process limits (H-2: 10 minutes, 4 GB, 2 CPUs), a fixed image with the H-3 libraries (`deploy/sandbox/`). Off until the LUMINA Admin turns it on (Podman on the server, SV-2 and SV-7) |
+| 6.7 | **Context compaction** as designed in [09](09-analysis-engine.md#context-compaction): soft and hard limits per model, grace calls (5), `compact_context`, only note tools while compaction is due, hard compaction with a note-saving call first, the full transcript kept in `/history/`, a new context with every user message and answer word for word, the notes, the cited log lines, the tool-call ledger, the coverage map, the plan and the hand-off. Shown in the trace. A turn that starts over the soft limit compacts first |
+| 6.8 | **Test runs:** run the draft (or any version) on a copy of an existing investigation's inputs. Test runs are left out of lists, the dashboard and stats, and say so on their page. The agent setup page lists them next to the original's root cause |
+| 6.9 | **UI:** Admin pages for the global agent setup, script approvals, sandbox and compaction settings, the Project Admin password; the Project Admin's page; the investigation page shows compactions, sub-agent calls and script runs |
+
+Not in phase 6: LUMINA's own method sub-agents and skills (`scope`, `reviewer`,
+`evidence-rules`…) come with phase 7; editing report templates per analysis type
+later; source snapshots for code deep dive (H-7) are still open.

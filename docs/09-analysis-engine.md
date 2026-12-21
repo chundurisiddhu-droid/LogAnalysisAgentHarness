@@ -53,9 +53,10 @@
 >   F-26 sample shows where it is.
 > - A **Demo** model provider runs scripted steps with the real tools (and one
 >   question in UI turns), so the whole flow can be tried without the proxy.
-> - Not built yet: compaction (H3), sandbox and scripts (H5), Admin agent files,
->   skills and sub-agents (H6). Adding files to an investigation after it has
->   started comes later; for now a new investigation takes new files.
+> - Compaction (H3), sandbox and scripts (H5), agent files, skills and
+>   sub-agents (H6) came with phase 6 (note below). Adding files to an
+>   investigation after it has started comes later; for now a new investigation
+>   takes new files.
 
 > **As built in phase 4 (20 Dec 2026): H8.** The RCA template is defined in code
 > (`backend/lumina/reports/template.py`); admin HTML templates and the team's
@@ -65,6 +66,42 @@
 > tools. LUMINA copies the cited evidence into the report at submit and renders the
 > HTML once. If a turn ends without a report, LUMINA asks the agent once more.
 > An engineer's review in the report page becomes the next chat turn.
+
+> **As built in phase 6 (21 Dec 2026): H3, H5, H6.**
+> - **Agent setup:** a global bundle and one per project, each with a draft and
+>   numbered versions (code in `backend/lumina/agentsetup/`). A turn uses the live
+>   versions when it starts and records them; the report appendix names them
+>   ("global v3, project v5"). The bundle is written read-only into the workspace
+>   under `/config/`, `/skills/global|project/`, `/docs/global|project/` and
+>   `/scripts/global|project/`.
+> - **Skills** are listed in LUMINA's own system prompt, rebuilt every turn,
+>   instead of Deep Agents' `SkillsMiddleware` and `MemoryMiddleware`, which keep
+>   the listing in the agent state from the first turn (a new version would not
+>   show). The agent opens a `SKILL.md` with `read_file`; the trace shows it.
+>   Pinned skills (`metadata.pinned: true`) are in the prompt in full.
+>   `metadata.include_tools` is checked, but every approved script is a tool from
+>   the start; tying a tool to its skill comes later.
+> - **Sub-agents** (`subagents/<name>.md`) go to Deep Agents' `task` tool with
+>   their own prompt, only the tools in their header (never `ask_user`, the report
+>   tools, `task`, `compact_context` or `write_todos`), their skills and optionally
+>   another model. Their calls are numbered and traced under their name. They keep
+>   Deep Agents' default summarisation; LUMINA's compaction runs in the main agent.
+> - **Python:** `run_python(script, arguments, timeout_s)` (the parameter is
+>   `arguments`, not `args`: LangChain tools can't take a parameter named `args`).
+>   Approved project scripts are tools named after their manifest, called with
+>   `--name value`. Each run is one container (`backend/lumina/harness/sandbox.py`,
+>   image in `deploy/sandbox/`), off until the LUMINA Admin picks Podman or Docker.
+>   Checked with Docker here (no network, inputs read-only, timeout kills the
+>   container); Podman and the UBI base image are not tested yet.
+> - **Compaction** (`backend/lumina/harness/compaction.py`) replaces Deep Agents'
+>   summarisation in the main agent: soft and hard limits from the model's
+>   settings, grace calls (5, an Admin setting), only note tools while it is due,
+>   `compact_context(handoff)`, a note-saving model call before a hard compaction,
+>   `/history/compaction-N.md`, and a new context as described below. The ledger
+>   and coverage come from the trace events, so refused calls are listed but
+>   don't count as coverage.
+> - **Test runs** copy an investigation's inputs and run them with a draft or a
+>   version; they are left out of lists, search and stats.
 
 ## What the harness must do
 
@@ -370,7 +407,7 @@ example to decode a binary log, count events per minute, or compare two
 timelines. It runs them with:
 
 ```
-run_python(script="/scripts/session/count_wakeups.py", args=["--since", "10:14"], timeout_s=600)
+run_python(script="/scripts/session/count_wakeups.py", arguments=["--since", "10:14"], timeout_s=600)
 → exit code, stdout/stderr (capped), list of files written to /out/<call-id>/
 ```
 

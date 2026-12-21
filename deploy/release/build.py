@@ -9,6 +9,7 @@ Produces ``dist/lumina-<version>-linux-x86_64.zip`` holding one folder,
     INSTALL.md       first install, upgrade and rollback steps
     install.sh       creates ./venv from ./wheels, offline
     lumina.service   systemd unit (install once; it runs whatever "current" points to)
+    sandbox/         Containerfile and build script of the Python sandbox image (phase 6)
     wheels/          LUMINA (with the web app inside) and every dependency
 
 The release holds code only. All data lives in the central folder (LUMINA_HOME).
@@ -102,6 +103,7 @@ def main() -> int:
     for file in ("install.sh", "lumina.service", "INSTALL.md"):
         shutil.copy2(HERE / file, stage / file)
     (stage / "install.sh").chmod(0o755)
+    shutil.copytree(ROOT / "deploy" / "sandbox", stage / "sandbox")
 
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)

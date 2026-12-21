@@ -78,6 +78,12 @@ function ResultTag({ v }: { v: GraphVersion }) {
 }
 
 /** Top bar of the graph page, in LUMINA Admin's look. */
+const ROLE_TEXT: Record<GraphAccess["role"], string> = {
+  lumina_admin: "LUMINA Admin",
+  graph_manager: "Graph Manager",
+  project_admin: "Project Admin",
+};
+
 function Frame({
   projectKey,
   access,
@@ -100,13 +106,14 @@ function Frame({
           <div className="adm-top-r">
             {access && (
               <span>
-                Signed in as{" "}
-                <strong>{access.role === "lumina_admin" ? "LUMINA Admin" : "Graph Manager"}</strong> (
-                {access.actor})
+                Signed in as <strong>{ROLE_TEXT[access.role]}</strong> ({access.actor})
               </span>
             )}
-            {access?.role === "graph_manager" && onSignOut && (
+            {access && access.role !== "lumina_admin" && onSignOut && (
               <button onClick={onSignOut}>Sign out</button>
+            )}
+            {access?.role === "project_admin" && (
+              <Link to={`/manage/${projectKey}`}>Agent setup</Link>
             )}
             {access?.role === "lumina_admin" && <Link to="/admin">LUMINA Admin</Link>}
             <Link to={`/projects/${projectKey}`}>Back to the project</Link>
@@ -172,7 +179,9 @@ function SignIn({ page, onDone }: { page: Page; onDone: () => void }) {
               <p className="note">
                 You sign in as <strong>{name}</strong>; uploads and changes are recorded under that
                 name. A Graph Manager uploads graphs, reads the checks and makes a version live.
-                Deleting a version, or using one whose checks failed, is for the LUMINA Admin.
+                Deleting a version, or using one whose checks failed, is for the LUMINA Admin. The
+                Project Admin signs in on the <Link to={`/manage/${page.project_key}`}>agent setup
+                page</Link>; that sign-in opens this page too.
               </p>
             </>
           ) : (

@@ -101,7 +101,12 @@ def list_investigations(
     statuses: tuple[str, ...] | None = None,
     limit: int = 50,
 ) -> list[Investigation]:
-    query = select(Investigation).order_by(Investigation.created_at.desc()).limit(limit)
+    query = (
+        select(Investigation)
+        .where(Investigation.test_run.is_(False))  # test runs stay on the agent setup page
+        .order_by(Investigation.created_at.desc())
+        .limit(limit)
+    )
     if statuses:
         query = query.where(Investigation.status.in_(statuses))
     if project is not None:
@@ -297,8 +302,9 @@ class Filters:
 def search(
     db: Session, f: Filters, limit: int = 50, offset: int = 0
 ) -> tuple[list[Investigation], int]:
-    """The dashboard's filters and search, newest first, with the total count."""
-    query = select(Investigation)
+    """The dashboard's filters and search, newest first, with the total count. Test runs
+    of an agent setup are left out."""
+    query = select(Investigation).where(Investigation.test_run.is_(False))
     if f.project is not None:
         query = query.where(Investigation.project_id == f.project.id)
     if f.agent:
@@ -352,7 +358,7 @@ def stats(db: Session) -> list[dict[str, Any]]:
             func.max(inv.created_at),
         )
         .select_from(Project)
-        .outerjoin(inv, inv.project_id == Project.id)
+        .outerjoin(inv, (inv.project_id == Project.id) & inv.test_run.is_(False))
         .where(Project.deleted_at.is_(None))
         .group_by(Project.id)
         .order_by(Project.name)

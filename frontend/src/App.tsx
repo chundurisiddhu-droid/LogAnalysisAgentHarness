@@ -5,16 +5,20 @@ import { Dashboard } from "./pages/Dashboard";
 import { GraphPage } from "./pages/GraphPage";
 import { InvestigationPage } from "./pages/InvestigationPage";
 import { InvestigationsPage } from "./pages/InvestigationsPage";
+import { ManagePage } from "./pages/ManagePage";
 import { NewInvestigation } from "./pages/NewInvestigation";
 import { ProjectPage } from "./pages/ProjectPage";
 import { ReportPage } from "./pages/ReportPage";
 import { Welcome } from "./pages/Welcome";
+import { AdminAgentSetup } from "./pages/admin/AdminAgentSetup";
 import { AdminAudit } from "./pages/admin/AdminAudit";
 import { AdminLayout } from "./pages/admin/AdminLayout";
 import { AdminModels } from "./pages/admin/AdminModels";
 import { AdminPassword } from "./pages/admin/AdminPassword";
 import { AdminProjectSetup } from "./pages/admin/AdminProjectSetup";
 import { AdminProjects } from "./pages/admin/AdminProjects";
+import { AdminSandbox } from "./pages/admin/AdminSandbox";
+import { AdminScripts } from "./pages/admin/AdminScripts";
 
 export function App() {
   const name = useUserName();
@@ -35,10 +39,14 @@ export function App() {
           <Route path="active" element={<InvestigationsPage active />} />
         </Route>
         <Route path="graphs/:key" element={<GraphPage />} />
+        <Route path="manage/:key" element={<ManagePage />} />
         <Route path="admin" element={<AdminLayout />}>
           <Route index element={<AdminProjects />} />
           <Route path="projects/:id" element={<AdminProjectSetup />} />
           <Route path="models" element={<AdminModels />} />
+          <Route path="agent-setup" element={<AdminAgentSetup />} />
+          <Route path="scripts" element={<AdminScripts />} />
+          <Route path="sandbox" element={<AdminSandbox />} />
           <Route path="audit" element={<AdminAudit />} />
           <Route path="password" element={<AdminPassword />} />
         </Route>

@@ -38,6 +38,8 @@ export interface Project {
 
 export interface AdminProject extends Project {
   graph_password_set: boolean;
+  /** The Project Admin's password (phase 6). */
+  admin_password_set: boolean;
   deleted_at: string | null;
   keep_reports: boolean | null;
   created_by: string;
@@ -148,6 +150,8 @@ export interface InvestigationBrief {
   report_version: number | null;
   root_cause_label: RootLabel | null;
   root_cause: string | null;
+  /** A test run of an agent setup (left out of lists). */
+  test_run?: boolean;
 }
 
 export interface InvestigationFile {
@@ -172,6 +176,10 @@ export interface Investigation extends InvestigationBrief {
   reports: ReportBrief[];
   /** The code graph its turns use (the one that was live when it started). */
   graph: GraphBrief | null;
+  /** A test run of an agent setup: the investigation it copies, and what it tests. */
+  test_of_id?: string | null;
+  test_of_title?: string | null;
+  test_setup?: string | null;
 }
 
 // --- Phase 4: reports, review, search, stats ------------------------------------------------
@@ -353,6 +361,8 @@ export interface ProxySettings {
 export interface HarnessSettings {
   large_output_tokens: number;
   preview_tokens: number;
+  /** Model calls the agent gets to save its notes after the soft limit (phase 6). */
+  grace_calls: number;
 }
 
 export interface Ticket {
@@ -548,7 +558,7 @@ export interface GraphVersion extends GraphBrief {
 }
 
 export interface GraphAccess {
-  role: "lumina_admin" | "graph_manager";
+  role: "lumina_admin" | "graph_manager" | "project_admin";
   actor: string;
   project_key: string;
   expires_at: string;
@@ -601,8 +611,9 @@ interface SignIn {
   forget: () => void;
 }
 
-/** A project's graph page uses the LUMINA Admin's sign-in when there is one (it may do
- * more), otherwise the project's Graph Manager sign-in. */
+/** A project's graph page (and its agent setup page) uses the LUMINA Admin's sign-in when
+ * there is one (it may do more), otherwise the project's own sign-in: its Graph Manager's or
+ * its Project Admin's (one slot per project). */
 export function graphSignIn(projectKey: string): SignIn & { admin: boolean } {
   const admin = getAdminToken();
   if (admin) return { token: admin, admin: true, forget: () => setAdminToken(null) };
@@ -642,6 +653,10 @@ async function request<T>(method: string, path: string, body?: unknown, auth: Au
 
 /** Send raw bytes (an upload chunk). Network errors throw a TypeError, like fetch. */
 async function putBytes<T>(path: string, data: Blob, auth: Auth = false): Promise<T> {
+  return sendBytes<T>("PUT", path, data, auth);
+}
+
+async function sendBytes<T>(method: string, path: string, data: Blob, auth: Auth = false): Promise<T> {
   const headers: Record<string, string> = {
     Accept: "application/json",
     "Content-Type": "application/octet-stream",
@@ -650,7 +665,7 @@ async function putBytes<T>(path: string, data: Blob, auth: Auth = false): Promis
   if (name) headers["X-Lumina-User"] = encodeURIComponent(name);
   const who = signIn(auth);
   if (who?.token) headers.Authorization = `Bearer ${who.token}`;
-  const res = await fetch(`/api/v1${path}`, { method: "PUT", headers, body: data });
+  const res = await fetch(`/api/v1${path}`, { method, headers, body: data });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (who?.token && res.status === 401) who.forget();
@@ -941,4 +956,297 @@ export const graphApi = {
   /** LUMINA Admin: set the project's Graph Manager password, or turn it off with null. */
   setPassword: (projectId: string, password: string | null) =>
     request<void>("PUT", `/admin/projects/${projectId}/graph-password`, { password }, true),
+};
+
+// --- Phase 6: agent setup, script approvals, the Python sandbox ------------------------------
+
+export type ApprovalStatus = "approved" | "pending" | "rejected";
+
+export interface SetupProblem {
+  path: string;
+  message: string;
+  level: "error" | "warning";
+}
+
+export interface SetupFile {
+  path: string;
+  bytes: number;
+  sha256: string;
+  /** Against the live version. */
+  change: "same" | "added" | "changed";
+  approval: ApprovalStatus | null;
+}
+
+export interface SetupSkill {
+  name: string;
+  description: string;
+  scope: "global" | "project";
+  pinned: boolean;
+  overrides_global: boolean;
+}
+
+export interface SetupSubagent {
+  name: string;
+  description: string;
+  model: string | null;
+  tools: string[] | null;
+  skills: string[];
+}
+
+export interface SetupScript {
+  name: string;
+  description: string;
+  script: string;
+  args: { name: string; type: string; required: boolean; description: string }[];
+  approval: ApprovalStatus;
+}
+
+export interface SetupContents {
+  files: SetupFile[];
+  problems: SetupProblem[];
+  bytes: number;
+  agents_md: boolean;
+  skills: SetupSkill[];
+  subagents: SetupSubagent[];
+  scripts: SetupScript[];
+  docs: number;
+}
+
+export interface SetupVersion {
+  number: number;
+  note: string;
+  created_by: string;
+  created_role: string;
+  created_at: string;
+  live: boolean;
+  files: number;
+  bytes: number;
+  added: string[];
+  removed: string[];
+  changed: string[];
+}
+
+export interface SetupAccess {
+  role: "lumina_admin" | "project_admin";
+  actor: string;
+  project_key: string | null;
+  expires_at: string;
+  can_approve: boolean;
+  token?: string | null;
+}
+
+export interface SetupTestRun {
+  id: string;
+  title: string;
+  status: InvestigationStatus;
+  created_at: string;
+  started_by: string;
+  source: string;
+  of_id: string | null;
+  of_title: string | null;
+  of_ticket_key: string | null;
+  of_root_cause_label: RootLabel | null;
+  of_root_cause: string | null;
+  report_version: number | null;
+  root_cause_label: RootLabel | null;
+  root_cause: string | null;
+  cost: number;
+}
+
+export interface SetupPage {
+  scope: "global" | "project";
+  project_key: string | null;
+  project_name: string | null;
+  password_set: boolean;
+  access: SetupAccess | null;
+  live_number: number | null;
+  has_draft: boolean;
+  draft_base: number | null;
+  draft_by: string;
+  draft_at: string | null;
+  draft_changed: boolean;
+  contents: SetupContents | null;
+  versions: SetupVersion[];
+  test_runs: SetupTestRun[];
+  tools: string[];
+  models: string[];
+  global_skills: string[];
+  sandbox_on: boolean;
+  max_file_bytes: number;
+  max_bundle_bytes: number;
+}
+
+export interface SetupFileText {
+  path: string;
+  content: string;
+  sha256: string;
+  approval: ApprovalStatus | null;
+}
+
+export interface SetupDiff {
+  old: string;
+  new: string;
+  files: { path: string; status: "added" | "removed" | "changed"; diff: string; cut: boolean }[];
+}
+
+export interface ScriptApproval {
+  id: string;
+  path: string;
+  sha256: string;
+  status: ApprovalStatus;
+  requested_by: string;
+  requested_at: string;
+  decided_by: string;
+  decided_at: string | null;
+  reason: string;
+  bytes: number;
+  scope: "global" | "project";
+  project_key: string | null;
+  project_name: string | null;
+  in_live: boolean;
+  in_draft: boolean;
+  content?: string | null;
+}
+
+export interface SandboxSettings {
+  engine: string;
+  command: string;
+  image: string;
+  timeout_seconds: number;
+  memory_mb: number;
+  cpus: number;
+  pids_limit: number;
+  tmp_mb: number;
+  selinux_relabel: boolean;
+  engines?: string[];
+}
+
+/** "global" (LUMINA Admin) or a project key (its Project Admin, or the LUMINA Admin). */
+export type SetupScope = string;
+
+const sp = (scope: SetupScope) =>
+  `/agent-setup/${scope === "global" ? "global" : encodeURIComponent(scope)}`;
+const who = (scope: SetupScope): Auth => (scope === "global" ? true : { graph: scope });
+
+export const setupApi = {
+  page: (scope: SetupScope) => request<SetupPage>("GET", sp(scope), undefined, who(scope)),
+  file: (scope: SetupScope, path: string, which = "draft") =>
+    request<SetupFileText>(
+      "GET",
+      `${sp(scope)}/file?${new URLSearchParams({ path, which })}`,
+      undefined,
+      who(scope),
+    ),
+  saveFile: (scope: SetupScope, path: string, content: string) =>
+    request<SetupPage>(
+      "PUT",
+      `${sp(scope)}/draft/file?${new URLSearchParams({ path })}`,
+      { content },
+      who(scope),
+    ),
+  remove: (scope: SetupScope, path: string) =>
+    request<SetupPage>(
+      "DELETE",
+      `${sp(scope)}/draft/file?${new URLSearchParams({ path })}`,
+      undefined,
+      who(scope),
+    ),
+  /** A zip (into prefix), or one text file at path. */
+  upload: (scope: SetupScope, data: Blob, opts: { path?: string; prefix?: string }) => {
+    const q = new URLSearchParams();
+    if (opts.path) q.set("path", opts.path);
+    if (opts.prefix) q.set("prefix", opts.prefix);
+    return sendBytes<SetupPage>("POST", `${sp(scope)}/draft/upload?${q}`, data, who(scope));
+  },
+  discard: (scope: SetupScope) =>
+    request<SetupPage>("POST", `${sp(scope)}/draft/discard`, undefined, who(scope)),
+  draftFrom: (scope: SetupScope, number: number) =>
+    request<SetupPage>("POST", `${sp(scope)}/draft/from/${number}`, undefined, who(scope)),
+  publish: (scope: SetupScope, note: string) =>
+    request<SetupPage>("POST", `${sp(scope)}/publish`, { note }, who(scope)),
+  makeLive: (scope: SetupScope, number: number) =>
+    request<SetupPage>("POST", `${sp(scope)}/versions/${number}/live`, undefined, who(scope)),
+  diff: (scope: SetupScope, old: string, next: string) =>
+    request<SetupDiff>(
+      "GET",
+      `${sp(scope)}/diff?${new URLSearchParams({ old, new: next })}`,
+      undefined,
+      who(scope),
+    ),
+  /** The files as a zip, downloaded by the browser. */
+  download: async (scope: SetupScope, which: string) => {
+    const s = scope === "global" ? { token: getAdminToken() } : graphSignIn(scope);
+    const headers: Record<string, string> = {};
+    const name = getUserName();
+    if (name) headers["X-Lumina-User"] = encodeURIComponent(name);
+    if (s.token) headers.Authorization = `Bearer ${s.token}`;
+    const res = await fetch(`/api/v1${sp(scope)}/download?which=${encodeURIComponent(which)}`, {
+      headers,
+    });
+    if (!res.ok) throw new ApiError(res.status, "The download failed.");
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `lumina-agent-setup-${scope}-${which}.zip`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  },
+  candidates: (scope: SetupScope, q = "") =>
+    request<InvestigationBrief[]>(
+      "GET",
+      `${sp(scope)}/investigations?${new URLSearchParams({ q })}`,
+      undefined,
+      who(scope),
+    ),
+  startTestRun: (scope: SetupScope, investigationId: string, source: string) =>
+    request<SetupTestRun>(
+      "POST",
+      `${sp(scope)}/test-runs`,
+      { investigation_id: investigationId, source },
+      who(scope),
+    ),
+  /** Project Admin sign-in; the token is kept for this project in this tab. */
+  signIn: async (key: string, password: string) => {
+    const page = await request<SetupPage>(
+      "POST",
+      `/projects/${encodeURIComponent(key)}/manage/sign-in`,
+      { password },
+    );
+    setGraphToken(key, page.access?.token ?? null);
+    return page;
+  },
+  signOut: async (key: string) => {
+    await request<void>(
+      "POST",
+      `/projects/${encodeURIComponent(key)}/manage/sign-out`,
+      undefined,
+      { graph: key },
+    ).catch(() => undefined);
+    setGraphToken(key, null);
+  },
+  /** LUMINA Admin: set the project's Project Admin password, or turn it off with null. */
+  setPassword: (projectId: string, password: string | null) =>
+    request<void>("PUT", `/admin/projects/${projectId}/admin-password`, { password }, true),
+};
+
+export const scriptsApi = {
+  list: (status?: ApprovalStatus) =>
+    request<ScriptApproval[]>(
+      "GET",
+      `/admin/scripts${status ? `?status=${status}` : ""}`,
+      undefined,
+      true,
+    ),
+  get: (id: string) => request<ScriptApproval>("GET", `/admin/scripts/${id}`, undefined, true),
+  approve: (id: string, reason = "") =>
+    request<ScriptApproval>("POST", `/admin/scripts/${id}/approve`, { reason }, true),
+  reject: (id: string, reason: string) =>
+    request<ScriptApproval>("POST", `/admin/scripts/${id}/reject`, { reason }, true),
+};
+
+export const sandboxApi = {
+  get: () => request<SandboxSettings>("GET", "/admin/sandbox", undefined, true),
+  save: (body: SandboxSettings) =>
+    request<SandboxSettings>("PUT", "/admin/sandbox", body, true),
+  test: () => request<{ ok: boolean; text: string }>("POST", "/admin/sandbox/test", undefined, true),
 };

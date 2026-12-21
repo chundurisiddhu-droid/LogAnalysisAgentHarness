@@ -3,6 +3,21 @@
 LUMINA Admin is the admin area of the same web app (separate menu, admin roles
 only). Each project carries its own knowledge for the agent.
 
+> **As built in phase 6 (21 Dec 2026).** LUMINA Admin has: Projects (each with
+> its tracker, file rules, code graph card with the Graph Manager password, and
+> agent setup card with the Project Admin password), Models and limits (with the
+> compaction setting), **Agent setup** (the global bundle), **Script approvals**,
+> **Python sandbox**, Audit log and Admin password. A project's Project Admin signs
+> in with that password at `/manage/<key>` (the same sign-in opens the project's
+> code graph page) and edits the project bundle there. Both bundles use one editor:
+> Files (tree, editor, new file from a template, upload a zip or a file), What the
+> agent gets, Versions (make live, changes, edit from here, download as zip) and
+> Test runs. Not built yet: Analysis types, Tool catalogue, Evaluation, Usage, the
+> create wizard. The tracker connection and file rules stay with the LUMINA Admin.
+> Choices made in phase 6 and not yet confirmed: text-only bundles (1 MB a file,
+> 20 MB and 1,000 files a bundle); a script the LUMINA Admin saves is approved by
+> that save; the sandbox is off until the LUMINA Admin turns it on.
+
 ## Screens
 
 ```
@@ -97,8 +112,10 @@ Examples for the catalogue:
 | Action | LUMINA Admin | Project Admin | User |
 |--------|:-:|:-:|:-:|
 | Create / delete project | ✔ | — | — |
-| Edit project settings, tracker | ✔ | ✔ (own) | — |
+| Edit project settings, tracker | ✔ | ✔ (own) (phase 6: LUMINA Admin only) | — |
 | Edit agent config, publish | ✔ | ✔ (own) | — |
+| Approve a Python script (exact content) | ✔ | — | — |
+| Python sandbox settings | ✔ | — | — |
 | Upload / activate graph | ✔ | ✔ (own) | — (Q G-6) |
 | Manage tool catalogue | ✔ | — | — |
 | Edit global analysis types and their templates | ✔ | — | — |

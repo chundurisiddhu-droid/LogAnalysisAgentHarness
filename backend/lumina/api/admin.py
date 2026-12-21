@@ -153,6 +153,7 @@ def change_password(body: AdminPasswordChange, admin: Admin, db: Db) -> None:
 def _project_out(db: Db, project: Project) -> ProjectAdminOut:
     out = ProjectAdminOut.model_validate(project)
     out.graph_password_set = project.graph_password_hash is not None
+    out.admin_password_set = project.admin_password_hash is not None
     from lumina.api.public import graph_brief  # noqa: PLC0415
     from lumina.graphs import service as graphs  # noqa: PLC0415
 

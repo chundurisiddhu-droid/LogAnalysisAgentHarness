@@ -95,6 +95,12 @@ running `install.sh`.
    provider **Demo** shows the agent's steps without an LLM. The agent's workspace
    for each investigation is `data/investigations/<id>/` in the central folder.
 
+7. **Python sandbox (optional, from 0.6.0).** The agent runs Python only in a
+   container: build the image once on a machine with internet access and load it
+   on the server, as `sandbox/README.md` in the release explains, then pick Podman
+   in LUMINA Admin, Python sandbox, and **Test the sandbox**. Until then the sandbox
+   is off and the agent works without Python.
+
 ## Upgrade (for example 0.1.0 to 0.2.0)
 
 ```bash

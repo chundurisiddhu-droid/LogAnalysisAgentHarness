@@ -1,7 +1,7 @@
 """Routes for starting an investigation: tickets, attachments, uploads, investigations."""
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Request, status
 from sqlalchemy import func, select
@@ -122,6 +122,7 @@ def _brief(db: Db, inv: Investigation) -> InvestigationBrief:
         report_version=inv.report_version,
         root_cause_label=inv.root_cause_label,
         root_cause=inv.root_cause,
+        test_run=inv.test_run,
     )
 
 
@@ -339,7 +340,25 @@ def _investigation_out(db: Db, inv: Investigation) -> InvestigationOut:
         graph=graph_brief(db.get(GraphVersion, inv.graph_version_id))
         if inv.graph_version_id
         else None,
+        **_test_fields(db, inv),
     )
+
+
+def _test_fields(db: Db, inv: Investigation) -> dict[str, Any]:
+    """What a test run of an agent setup copies and tests (phase 6)."""
+    if not inv.test_run:
+        return {}
+    from lumina.agentsetup.service import label  # noqa: PLC0415
+
+    of = db.get(Investigation, inv.test_of_id) if inv.test_of_id else None
+    turn = db.scalar(
+        select(Turn).where(Turn.investigation_id == inv.id).order_by(Turn.number.desc()).limit(1)
+    )
+    return {
+        "test_of_id": of.id if of else None,
+        "test_of_title": of.title if of else None,
+        "test_setup": label(turn.config_versions) if turn and turn.config_versions else None,
+    }
 
 
 def report_brief(report: Report, views: int = 0) -> ReportBrief:

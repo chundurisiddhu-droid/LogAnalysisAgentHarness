@@ -54,16 +54,21 @@ class ProxyConfig:
 @dataclass
 class HarnessConfig:
     """Tool results over ``large_output_tokens`` go to a file; the agent sees a preview of
-    about ``preview_tokens`` (H-6, Siddhu 18 Dec: 5,000 and 3,000)."""
+    about ``preview_tokens`` (H-6, Siddhu 18 Dec: 5,000 and 3,000). After the soft context
+    limit the agent gets ``grace_calls`` model calls to save its notes before LUMINA
+    compacts anyway (docs/09, phase 6)."""
 
     large_output_tokens: int = 5000
     preview_tokens: int = 3000
+    grace_calls: int = 5
 
     def check(self) -> None:
         if not 1000 <= self.large_output_tokens <= 50_000:
             raise Invalid("The size limit for tool results is between 1,000 and 50,000 tokens.")
         if not 500 <= self.preview_tokens < self.large_output_tokens:
             raise Invalid("The preview must be at least 500 tokens and below the size limit.")
+        if not 1 <= self.grace_calls <= 20:
+            raise Invalid("The calls to save notes before compaction are between 1 and 20.")
 
 
 def _get(db: Session, key: str) -> dict[str, Any]:
@@ -153,7 +158,7 @@ def save_harness(db: Session, values: dict[str, Any], actor: str, role: str) -> 
         action="harness.update",
         entity="settings",
         entity_id=HARNESS_KEY,
-        summary="Tool result size limits changed",
+        summary="Agent harness settings changed",
         before=before,
         after=asdict(cfg),
     )

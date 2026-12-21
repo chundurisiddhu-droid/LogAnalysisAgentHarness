@@ -123,6 +123,7 @@ class Meta:
     output_tokens: int
     inputs: list[dict[str, Any]] = field(default_factory=list)
     graph_label: str = ""
+    setup_label: str = ""  # the agent setup versions the turn ran with (phase 6)
 
 
 def esc(value: Any) -> str:
@@ -392,7 +393,8 @@ def _appendix(meta: Meta) -> str:
         f'<dt>Tokens so far</dt><dd class="mono">{meta.input_tokens:,} in · '
         f'{meta.output_tokens:,} out</dd><dt>Cost so far</dt><dd class="mono">{cost}</dd>'
         f"<dt>Code graph</dt><dd>{esc(meta.graph_label) if meta.graph_label else 'None'}</dd>"
-        f'<dt>LUMINA</dt><dd class="mono">{esc(meta.lumina_version)}</dd></dl>'
+        + (f"<dt>Agent setup</dt><dd>{esc(meta.setup_label)}</dd>" if meta.setup_label else "")
+        + f'<dt>LUMINA</dt><dd class="mono">{esc(meta.lumina_version)}</dd></dl>'
         f'<table class="inputs"><thead><tr><th>Input file</th><th>Size</th><th>From</th>'
         f"<th>SHA-256</th></tr></thead>{rows}</table>"
     )

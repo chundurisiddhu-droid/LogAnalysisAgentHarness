@@ -10,7 +10,7 @@ import { QuestionForm } from "../components/QuestionForm";
 import { money, RunPanels, type PanelTab } from "../components/RunPanels";
 import { fmtBytes, fmtWhen } from "../format";
 import { getUserName } from "../identity";
-import { argSummary, buildFeed, type ActivityBlock, type FeedItem } from "../trace";
+import { argSummary, buildFeed, compactionText, type ActivityBlock, type FeedItem } from "../trace";
 import { useAsync } from "../useAsync";
 import { useTrace } from "../useTrace";
 
@@ -112,6 +112,18 @@ export function InvestigationPage() {
           )}
         </div>
       </div>
+      {i.test_run && (
+        <div className="banner-old banner-test" role="note">
+          Test run on a copy of{" "}
+          {i.test_of_id ? (
+            <Link to={`/investigations/${i.test_of_id}`}>{i.test_of_title ?? "an investigation"}</Link>
+          ) : (
+            "an investigation"
+          )}
+          , with the agent setup {(i.test_setup ?? "draft").replace(/ \(test run\)$/, "")}. It
+          isn't in the lists, the dashboard or the stats.
+        </div>
+      )}
       <div className="run-grid">
         <Conversation
           inv={i}
@@ -402,6 +414,16 @@ function Activity({
                 </li>
               );
             }
+            if (r.kind === "compaction") {
+              return (
+                <li key={`c${r.id}`} className="act-status act-compact">
+                  {compactionText(r.data)}.{" "}
+                  <button className="lkr" onClick={() => showFile(r.data.file)}>
+                    The context before it
+                  </button>
+                </li>
+              );
+            }
             if (r.kind === "think") {
               return (
                 <li key={`t${r.id}`} className="act-think">
@@ -427,6 +449,7 @@ function Activity({
                   }
                 >
                   <span className="mono act-n">#{s.n}</span>
+                  {s.agent && <span className="act-agent">{s.agent}</span>}
                   <span className="mono act-name">{s.name}</span>
                   <span className="mono act-args">{argSummary(s.name, s.args)}</span>
                   <span className="muted act-meta">

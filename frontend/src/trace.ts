@@ -6,6 +6,20 @@ export interface ToolStep {
   name: string;
   args: Record<string, unknown>;
   result?: TraceEvent["data"];
+  /** A sub-agent's call: its name (the main agent's calls have none). */
+  agent?: string;
+}
+
+export interface Compaction {
+  number: number;
+  kind: string;
+  before: number;
+  after: number;
+  soft: number;
+  notes_added: string[];
+  calls_used: number;
+  grace: number;
+  file: string;
 }
 
 export interface ActivityBlock {
@@ -21,6 +35,7 @@ export interface ActivityBlock {
     | { kind: "tool"; step: ToolStep }
     | { kind: "think"; text: string; id: number }
     | { kind: "status"; text: string; id: number }
+    | { kind: "compaction"; data: Compaction; id: number }
   )[];
   modelCalls: number;
   done: boolean;
@@ -78,6 +93,13 @@ export function argSummary(name: string, args: Record<string, unknown>): string 
     parts.push(`${Array.isArray(a.todos) ? a.todos.length : 0} steps`);
   } else if (name === "ask_user") {
     parts.push(`${Array.isArray(a.questions) ? a.questions.length : 0} question(s)`);
+  } else if (name === "task") {
+    parts.push(`${s(a.subagent_type)}: ${s(a.description)}`);
+  } else if (name === "run_python") {
+    parts.push(s(a.script));
+    if (Array.isArray(a.arguments) && a.arguments.length) parts.push(a.arguments.map(s).join(" "));
+  } else if (name === "compact_context") {
+    parts.push(s(a.handoff));
   } else {
     const txt = Object.entries(a)
       .map(([k, v]) => `${k}=${s(v)}`)
@@ -155,6 +177,22 @@ export function buildFeed(events: TraceEvent[]): Feed {
       case "status":
         block(e).rows.push({ kind: "status", text: d.text, id: e.id });
         break;
+      case "skill": {
+        const name = String(d.path ?? "").split("/").slice(-2, -1)[0] ?? "";
+        const who = d.agent && d.agent !== "main" ? ` (${d.agent})` : "";
+        block(e).rows.push({ kind: "status", text: `Opened the skill ${name}${who}`, id: e.id });
+        break;
+      }
+      case "compaction_due":
+        block(e).rows.push({
+          kind: "status",
+          text: `Context at ${kTokens(d.tokens)} tokens, over the soft limit of ${kTokens(d.soft)}: the agent saves its notes, then compacts.`,
+          id: e.id,
+        });
+        break;
+      case "compaction":
+        block(e).rows.push({ kind: "compaction", data: d as Compaction, id: e.id });
+        break;
       case "model_call": {
         const b = block(e);
         b.modelCalls += 1;
@@ -165,6 +203,7 @@ export function buildFeed(events: TraceEvent[]): Feed {
       }
       case "tool_call": {
         const step: ToolStep = { n: d.n, name: d.name, args: d.args ?? {} };
+        if (d.agent && d.agent !== "main") step.agent = d.agent;
         steps.set(d.n, step);
         block(e).rows.push({ kind: "tool", step });
         break;
@@ -235,4 +274,20 @@ export function buildFeed(events: TraceEvent[]): Feed {
   }
   for (const item of pending.values()) items.push(item); // a turn still running
   return { items, plan, totals };
+}
+
+/** 251,400 -> "251k". */
+export function kTokens(n: number | undefined): string {
+  const v = Number(n ?? 0);
+  return v >= 10_000 ? `${Math.round(v / 1000)}k` : v.toLocaleString();
+}
+
+/** "Compacted #2 (hard) at 251k → 58k tokens; notes added: findings.md; 3 of 5 calls used". */
+export function compactionText(c: Compaction): string {
+  const kind = c.kind === "agent" ? "" : ` (${c.kind})`;
+  const notes = c.notes_added?.length
+    ? `; notes added: ${c.notes_added.map((p) => p.split("/").pop()).join(", ")}`
+    : "";
+  const calls = c.kind === "turn start" ? "" : `; ${c.calls_used} of ${c.grace} calls used`;
+  return `Compacted #${c.number}${kind} at ${kTokens(c.before)} → ${kTokens(c.after)} tokens${notes}${calls}`;
 }

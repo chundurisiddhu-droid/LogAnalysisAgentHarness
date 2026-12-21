@@ -4,6 +4,7 @@ import {
   TRACKER_LABELS,
   adminApi,
   graphApi,
+  setupApi,
   type AdminProject,
   type FileRules,
   type FileRulesState,
@@ -394,6 +395,90 @@ function GraphCard({ project, onSaved }: { project: AdminProject; onSaved: () =>
   );
 }
 
+/** The project's agent setup: a link to its page, and the Project Admin password. */
+function AgentSetupCard({ project, onSaved }: { project: AdminProject; onSaved: () => void }) {
+  const [password, setPassword] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function save(value: string | null, ok: string) {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await setupApi.setPassword(project.id, value);
+      setPassword("");
+      setMsg({ ok: true, text: ok });
+      onSaved();
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card gcard" aria-labelledby="setup-h">
+      <div>
+        <h2 id="setup-h">Agent setup</h2>
+        <p className="muted">
+          This project's instructions, skills, sub-agents, scripts and docs, on top of the global
+          setup. <Link to={`/manage/${project.key}`}>Open the agent setup page</Link>
+        </p>
+        <p className="muted">
+          {project.admin_password_set
+            ? "The Project Admin signs in there with the password you set; it opens the code graph page too."
+            : "No Project Admin password: only you can change this project's agent setup."}
+        </p>
+      </div>
+      <form
+        className="gcard-r"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save(
+            password,
+            project.admin_password_set
+              ? "Changed. Earlier Project Admin sign-ins have ended."
+              : "Set. Give it to the project's Project Admin.",
+          );
+        }}
+      >
+        <label className="field">
+          Project Admin password
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={
+              project.admin_password_set
+                ? "Set. Type a new one to change it"
+                : "Not set (at least 10 characters)"
+            }
+            autoComplete="new-password"
+          />
+        </label>
+        <button type="submit" className="btn pri" disabled={busy || password.length < 10}>
+          {project.admin_password_set ? "Change" : "Set password"}
+        </button>
+        {project.admin_password_set && (
+          <button
+            type="button"
+            className="btn"
+            disabled={busy}
+            onClick={() => save(null, "Turned off. Only you can change this project's agent setup now.")}
+          >
+            Turn off
+          </button>
+        )}
+      </form>
+      {msg && (
+        <div className={`gcard-msg ${msg.ok ? "ok" : "error"}`} role="status">
+          {msg.text}
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** A project's tracker connection and file rules (LUMINA Admin). */
 export function AdminProjectSetup() {
   const { id = "" } = useParams();
@@ -411,14 +496,19 @@ export function AdminProjectSetup() {
           </h1>
           <p>
             Where LUMINA fetches this project's tickets, which of their files go to the agent, and
-            who manages its code graph.
+            who manages its code graph and its agent setup.
           </p>
         </div>
       </div>
       {(project.error || tracker.error || rules.error) && (
         <div className="error">{project.error || tracker.error || rules.error}</div>
       )}
-      {project.data && <GraphCard project={project.data} onSaved={project.reload} />}
+      {project.data && (
+        <div className="gcards">
+          <GraphCard project={project.data} onSaved={project.reload} />
+          <AgentSetupCard project={project.data} onSaved={project.reload} />
+        </div>
+      )}
       <div className="setup-grid">
         {tracker.data && <TrackerCard projectId={id} conn={tracker.data} onSaved={tracker.reload} />}
         {(rulesState ?? rules.data) && (

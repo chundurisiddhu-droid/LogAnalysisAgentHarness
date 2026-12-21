@@ -368,6 +368,7 @@ function HarnessCard() {
   const h = useAsync(adminApi.harness);
   const [limit, setLimit] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [grace, setGrace] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   async function save(e: FormEvent) {
@@ -376,9 +377,11 @@ function HarnessCard() {
       await adminApi.saveHarness({
         large_output_tokens: Number(limit ?? h.data?.large_output_tokens),
         preview_tokens: Number(preview ?? h.data?.preview_tokens),
+        grace_calls: Number(grace ?? h.data?.grace_calls),
       });
       setLimit(null);
       setPreview(null);
+      setGrace(null);
       h.reload();
       setMsg({ ok: true, text: "Saved." });
     } catch (err) {
@@ -388,10 +391,11 @@ function HarnessCard() {
 
   return (
     <section className="card" aria-labelledby="h-harness">
-      <h2 id="h-harness">Big tool results</h2>
+      <h2 id="h-harness">Tool results and compaction</h2>
       <p className="muted" style={{ margin: 0, fontSize: 13 }}>
         A result over the limit is saved to a file; the agent sees a summary and a preview and
-        reads the rest when it needs it.
+        reads the rest when it needs it. Past a model's soft limit the agent gets a few more tool
+        calls to save its notes, then LUMINA compacts the context.
       </p>
       <form onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <label className="field">
@@ -408,6 +412,16 @@ function HarnessCard() {
             type="number"
             value={preview ?? h.data?.preview_tokens ?? ""}
             onChange={(e) => setPreview(e.target.value)}
+          />
+        </label>
+        <label className="field">
+          Tool calls before compaction, past the soft limit
+          <input
+            type="number"
+            min={1}
+            max={20}
+            value={grace ?? h.data?.grace_calls ?? ""}
+            onChange={(e) => setGrace(e.target.value)}
           />
         </label>
         <div className="proxy-actions">

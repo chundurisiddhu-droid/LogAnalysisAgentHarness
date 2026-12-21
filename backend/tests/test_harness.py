@@ -419,6 +419,7 @@ def test_harness_size_settings(client, admin_headers):
     assert client.get("/api/v1/admin/harness", headers=admin_headers).json() == {
         "large_output_tokens": 5000,
         "preview_tokens": 3000,
+        "grace_calls": 5,
     }
     bad = client.put(
         "/api/v1/admin/harness",
@@ -432,6 +433,13 @@ def test_harness_size_settings(client, admin_headers):
         headers=admin_headers,
     )
     assert ok.status_code == 200 and ok.json()["preview_tokens"] == 4000
+    assert ok.json()["grace_calls"] == 5
+    grace = client.put(
+        "/api/v1/admin/harness",
+        json={"large_output_tokens": 6000, "preview_tokens": 4000, "grace_calls": 25},
+        headers=admin_headers,
+    )
+    assert grace.status_code == 422
 
 
 def test_cost_lookup():

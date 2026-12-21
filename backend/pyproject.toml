@@ -1,6 +1,6 @@
 [project]
 name = "lumina"
-version = "0.5.0"
+version = "0.6.0"
 description = "LUMINA: shared bug investigation platform (API, workers, admin)"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -26,6 +26,8 @@ dependencies = [
     "anyio>=4",
     # Phase 5: reading graph.json (40 GB and more) as a stream
     "ijson>=3.6,<3.7",
+    # Phase 6: the headers of skills and sub-agents, script manifests
+    "pyyaml>=6.0,<7",
 ]
 
 [project.optional-dependencies]
