@@ -12,6 +12,8 @@ frontend/dist/
 
 # Local data and settings
 data/
+# ...but test fixtures (made-up code and its graph) are part of the repo
+!backend/tests/data/
 .env
 *.local
 
