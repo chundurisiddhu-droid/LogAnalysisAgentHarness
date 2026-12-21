@@ -33,9 +33,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from lumina.config import Settings
+from lumina.graphs import service as graphs
+from lumina.graphs.query import GraphIndex
 from lumina.harness import config as hconfig
 from lumina.harness import llm, logindex, prompt, trace
 from lumina.harness.config import ProxyConfig
+from lumina.harness.graph_tools import make_graph_tools
 from lumina.harness.middleware import LuminaTrace, TurnCancelled, TurnState, _text
 from lumina.harness.report_tools import make_report_tools
 from lumina.harness.tools import ToolContext, make_ask_user, make_log_tools
@@ -49,6 +52,7 @@ from lumina.models import (
     TurnStatus,
 )
 from lumina.reports import service as reports
+from lumina.reports.checks import EvidenceReader
 from lumina.services.investigations import workspace
 
 log = logging.getLogger("lumina.harness")
@@ -197,6 +201,14 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         number, kind, channel = turn.number, turn.kind, turn.channel
         requested_by, text, resume = turn.requested_by, turn.message, turn.resume
         model_name = turn.model_name
+        # The code graph this turn uses (the investigation's, or the live one if that was
+        # deleted), and its map for the workspace.
+        graph_version, graph_note = graphs.for_turn(db, settings, inv)
+        graph_id = graph_version.id if graph_version else None
+        graph_label = graphs.label(graph_version) if graph_version else ""
+        graph_index_path = graphs.index_path(settings, graph_version) if graph_version else None
+        graph_map = graphs.graph_md(settings, graph_version) if graph_version else ""
+        db.commit()
         resumed_question = None
         if resume is not None:
             q = db.get(Question, uuid.UUID(resume["question_id"]))
@@ -234,19 +246,30 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
     st.event("turn_started", {"number": number, "model": model_name, "kind": kind})
 
     conn: sqlite3.Connection | None = None
+    graph: GraphIndex | None = None
     try:
         _index_logs(st, inputs, index_path)
         st.check_cancel()
+        if graph_index_path is not None:
+            graph = GraphIndex(graph_index_path)
+            _write_graph_map(root, graph_map)
+        if graph_note:
+            st.event("status", {"text": graph_note})
         ui = channel == "ui"
         key = hconfig.proxy_key(settings, proxy) if proxy.key_encrypted else None
         chat = model_factory(model, proxy, key)
+        reader = EvidenceReader(root, graph, graph_label)
         tools = (
             make_log_tools(tools_ctx)
+            + (make_graph_tools(graph, tools_ctx.fit, graph_label) if graph else [])
             + make_report_tools(
                 root,
                 lambda checked: (
-                    reports.make_version(sessions, root, inv_id, turn_id, checked).version
+                    reports.make_version(
+                        sessions, root, inv_id, turn_id, checked, graph_id, graph_label
+                    ).version
                 ),
+                reader,
             )
             + ([make_ask_user()] if ui else [])
         )
@@ -254,7 +277,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         agent = create_deep_agent(
             model=chat,
             tools=tools,
-            system_prompt=prompt.system_prompt(agent_type, ui),
+            system_prompt=prompt.system_prompt(agent_type, ui, graph_label or None),
             middleware=[TodoListMiddleware(), LuminaTrace(st)],
             backend=FilesystemBackend(root_dir=root, virtual_mode=True),
             permissions=PERMISSIONS,
@@ -289,7 +312,12 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         elif kind == TurnKind.retry:
             agent_input = {
                 "messages": [
-                    HumanMessage(content="Continue the investigation where it stopped.", id=marker)
+                    HumanMessage(
+                        content=prompt.with_note(
+                            "Continue the investigation where it stopped.", graph_note
+                        ),
+                        id=marker,
+                    )
                 ]
             }
         elif kind == TurnKind.start:
@@ -301,7 +329,12 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         else:
             agent_input = {
                 "messages": [
-                    HumanMessage(content=prompt.chat_message(requested_by, text), id=marker)
+                    HumanMessage(
+                        content=prompt.with_note(
+                            prompt.chat_message(requested_by, text), graph_note
+                        ),
+                        id=marker,
+                    )
                 ]
             }
         result = agent.invoke(agent_input, cfg)
@@ -348,5 +381,15 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         _finish(sessions, turn_id, TurnStatus.failed, error=message[:2000])
     finally:
         tools_ctx.close()
+        if graph is not None:
+            graph.close()
         if conn is not None:
             conn.close()
+
+
+def _write_graph_map(root: Path, text: str) -> None:
+    """Put the graph's map where the agent reads it: /graph/graph.md (read-only to it)."""
+    target = root / "graph" / "graph.md"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.is_file() or target.read_text(encoding="utf-8") != text:
+        target.write_text(text, encoding="utf-8")

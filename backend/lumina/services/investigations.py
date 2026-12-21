@@ -32,6 +32,8 @@ from lumina.harness import trace, turns
 from lumina.models import (
     AgentType,
     DownloadStatus,
+    GraphStatus,
+    GraphVersion,
     InventoryStatus,
     Investigation,
     InvestigationFile,
@@ -246,6 +248,12 @@ def create(
         input_bytes=total,
         started_by=user,
         status_detail="Copying and unpacking the ticked files.",
+        # The graph that is live now stays this investigation's graph (docs/08).
+        graph_version_id=db.scalar(
+            select(GraphVersion.id).where(
+                GraphVersion.project_id == project.id, GraphVersion.status == GraphStatus.live
+            )
+        ),
     )
     tops: dict[tuple[str, uuid.UUID], str] = {}
     used: dict[str, set[str]] = {"ticket": set(), "uploads": set()}

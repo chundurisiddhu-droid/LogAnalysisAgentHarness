@@ -150,11 +150,20 @@ def change_password(body: AdminPasswordChange, admin: Admin, db: Db) -> None:
 # --- Projects -------------------------------------------------------------------------
 
 
+def _project_out(db: Db, project: Project) -> ProjectAdminOut:
+    out = ProjectAdminOut.model_validate(project)
+    out.graph_password_set = project.graph_password_hash is not None
+    from lumina.api.public import graph_brief  # noqa: PLC0415
+    from lumina.graphs import service as graphs  # noqa: PLC0415
+
+    out.graph = graph_brief(graphs.live(db, project.id))
+    return out
+
+
 @router.get("/projects", response_model=list[ProjectAdminOut])
 def list_projects(db: Db, _: Admin, include_deleted: bool = False) -> list[ProjectAdminOut]:
     return [
-        ProjectAdminOut.model_validate(p)
-        for p in projects.list_projects(db, include_deleted=include_deleted)
+        _project_out(db, p) for p in projects.list_projects(db, include_deleted=include_deleted)
     ]
 
 
@@ -162,12 +171,12 @@ def list_projects(db: Db, _: Admin, include_deleted: bool = False) -> list[Proje
 def create_project(body: ProjectCreate, admin: Admin, db: Db) -> ProjectAdminOut:
     project = projects.create_project(db, body, admin)
     db.commit()
-    return ProjectAdminOut.model_validate(project)
+    return _project_out(db, project)
 
 
 @router.get("/projects/{project_id}", response_model=ProjectAdminOut)
 def get_project(project_id: uuid.UUID, _: Admin, db: Db) -> ProjectAdminOut:
-    return ProjectAdminOut.model_validate(projects.get_project(db, project_id))
+    return _project_out(db, projects.get_project(db, project_id))
 
 
 @router.patch("/projects/{project_id}", response_model=ProjectAdminOut)
@@ -176,21 +185,21 @@ def update_project(
 ) -> ProjectAdminOut:
     project = projects.update_project(db, project_id, body, admin)
     db.commit()
-    return ProjectAdminOut.model_validate(project)
+    return _project_out(db, project)
 
 
 @router.post("/projects/{project_id}/lock", response_model=ProjectAdminOut)
 def lock_project(project_id: uuid.UUID, body: ProjectLock, admin: Admin, db: Db) -> ProjectAdminOut:
     project = projects.lock_project(db, project_id, body.reason, admin)
     db.commit()
-    return ProjectAdminOut.model_validate(project)
+    return _project_out(db, project)
 
 
 @router.post("/projects/{project_id}/unlock", response_model=ProjectAdminOut)
 def unlock_project(project_id: uuid.UUID, admin: Admin, db: Db) -> ProjectAdminOut:
     project = projects.unlock_project(db, project_id, admin)
     db.commit()
-    return ProjectAdminOut.model_validate(project)
+    return _project_out(db, project)
 
 
 @router.delete("/projects/{project_id}", response_model=ProjectAdminOut)
@@ -204,7 +213,7 @@ def delete_project(
 ) -> ProjectAdminOut:
     project = projects.delete_project(db, project_id, keep_reports, admin)
     db.commit()
-    return ProjectAdminOut.model_validate(project)
+    return _project_out(db, project)
 
 
 # --- Tracker connection and file rules -------------------------------------------------

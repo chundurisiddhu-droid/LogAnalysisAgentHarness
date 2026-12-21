@@ -19,3 +19,7 @@ class NotFound(LuminaError):
 
 class Conflict(LuminaError):
     status_code = 409
+
+
+class Forbidden(LuminaError):
+    status_code = 403

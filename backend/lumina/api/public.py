@@ -4,19 +4,26 @@ from fastapi import APIRouter
 from sqlalchemy import text
 
 from lumina import __version__
+from lumina.graphs import service as graphs
 from lumina.identity import Db, OptionalUserName
-from lumina.models import Project
-from lumina.schemas import Health, Me, ModelRef, ProjectOut
+from lumina.models import GraphVersion, Project
+from lumina.schemas import GraphBrief, Health, Me, ModelRef, ProjectOut
 from lumina.services import llm_models, projects
 
 router = APIRouter(prefix="/api/v1", tags=["public"])
 
 
-def _public(project: Project) -> ProjectOut:
+def graph_brief(version: GraphVersion | None) -> GraphBrief | None:
+    info = graphs.describe(version)
+    return GraphBrief.model_validate(info) if info else None
+
+
+def _public(project: Project, live: GraphVersion | None = None) -> ProjectOut:
     out = ProjectOut.model_validate(project)
     # Users only see a default model they can actually pick.
     if project.default_model is not None and not project.default_model.enabled:
         out.default_model = None
+    out.graph = graph_brief(live)
     return out
 
 
@@ -39,12 +46,15 @@ def me(name: OptionalUserName) -> Me:
 
 @router.get("/projects", response_model=list[ProjectOut])
 def list_projects(db: Db) -> list[ProjectOut]:
-    return [_public(p) for p in projects.list_projects(db)]
+    items = projects.list_projects(db)
+    live = graphs.live_by_project(db, [p.id for p in items])
+    return [_public(p, live.get(p.id)) for p in items]
 
 
 @router.get("/projects/{key}", response_model=ProjectOut)
 def get_project(key: str, db: Db) -> ProjectOut:
-    return _public(projects.get_live_project_by_key(db, key))
+    project = projects.get_live_project_by_key(db, key)
+    return _public(project, graphs.live(db, project.id))
 
 
 @router.get("/models", response_model=list[ModelRef])

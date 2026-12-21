@@ -7,6 +7,7 @@ from fastapi import APIRouter, Query, Request, status
 from sqlalchemy import func, select
 
 from lumina import jobs
+from lumina.api.public import graph_brief
 from lumina.config import Settings
 from lumina.errors import Conflict
 from lumina.files.rules import Classifier, FileRules, attachment_hint
@@ -15,6 +16,7 @@ from lumina.identity import AppSettings, Db, UserName
 from lumina.models import (
     AgentType,
     DownloadStatus,
+    GraphVersion,
     InventoryStatus,
     Investigation,
     InvestigationFile,
@@ -334,6 +336,9 @@ def _investigation_out(db: Db, inv: Investigation) -> InvestigationOut:
         ],
         question=_question_out(turns.open_question(db, inv)),
         reports=report_briefs(db, inv),
+        graph=graph_brief(db.get(GraphVersion, inv.graph_version_id))
+        if inv.graph_version_id
+        else None,
     )
 
 
@@ -349,6 +354,7 @@ def report_brief(report: Report, views: int = 0) -> ReportBrief:
         root_cause=report.root_cause,
         summary=report.summary,
         views=views,
+        graph_label=report.graph_label,
     )
 
 

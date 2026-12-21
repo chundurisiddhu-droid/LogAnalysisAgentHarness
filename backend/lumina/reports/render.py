@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Any
 
 from lumina.reports import template
-from lumina.reports.checks import LINE_REF
+from lumina.reports.checks import CODE_PATH, LINE_REF
 
 AGENT_TEXT = {"rca": "RCA", "rca_fta": "RCA + FTA"}
 
@@ -72,6 +72,13 @@ overflow-wrap:anywhere}
 table.inputs{table-layout:fixed}table.inputs th:nth-child(1){width:46%}
 table.inputs th:nth-child(2){width:12%}table.inputs th:nth-child(4){width:14%}
 details:target{outline:2px solid var(--red);outline-offset:1px}
+.code-path{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0 6px}
+.code-path .nd{border:1px solid var(--line);background:#fff;border-radius:6px;padding:6px 10px;
+font-family:var(--mono);font-size:12px;max-width:360px;overflow-wrap:anywhere}
+.code-path .nd small{display:block;color:var(--muted);font-size:11px}
+.code-path .ar{color:var(--muted);font-size:12px;white-space:nowrap}
+.code-path .ar.inf{color:var(--warn)}
+.code-x{margin:6px 0 0;font-size:13px}.code-x .mono{overflow-wrap:anywhere}
 th{font-size:12px;color:var(--muted);font-weight:600;background:#fafafa}
 td.mono,.mono{font-family:var(--mono);font-size:12.5px}
 tr.ro td:not(:last-child){color:var(--grey)}
@@ -112,6 +119,7 @@ class Meta:
     input_tokens: int
     output_tokens: int
     inputs: list[dict[str, Any]] = field(default_factory=list)
+    graph_label: str = ""
 
 
 def esc(value: Any) -> str:
@@ -152,6 +160,15 @@ class _Refs:
         return f"ev-{self.order.index(ref) + 1}"
 
     def short(self, ref: str) -> str:
+        ex = self.excerpts.get(ref.strip()) or {}
+        if ex.get("kind") == "code":
+            stmt = ex.get("statement")
+            name = (
+                ex["node"]["name"].rsplit(".", 1)[-1]
+                if "." in ex["node"]["name"]
+                else (ex["node"]["name"])
+            )
+            return f"{name}:L{stmt['line']}" if stmt else name
         m = LINE_REF.match(ref.strip())
         if m:
             name = m["path"].rsplit("/", 1)[-1]
@@ -187,7 +204,50 @@ def _excerpt(ex: dict[str, Any]) -> str:
         return f'<pre class="x">{rows}</pre>{cut}'
     if ex.get("kind") == "engineer":
         return f'<div class="note">Engineer: {esc(ex.get("text", ""))}</div>'
+    if ex.get("kind") == "code":
+        node, stmt = ex["node"], ex.get("statement")
+        where = f"{node['file']}:{node['line']}" if node.get("line") else node.get("file", "")
+        out = (
+            f'<div class="code-x">Code ({esc(node["kind"])}) <b>{esc(node["name"])}</b> · '
+            f'<span class="mono">{esc(where)}</span>'
+            + (f" · graph {esc(ex['graph'])}" if ex.get("graph") else "")
+            + "</div>"
+        )
+        if stmt:
+            out += (
+                f'<pre class="x"><span class="ln">{esc(stmt["line"] or "")}</span>'
+                f"{esc(stmt['text'])}</pre>"
+            )
+        return out
     return ""
+
+
+def _code_path(steps: list[dict[str, Any]]) -> str:
+    if not steps:
+        return ""
+
+    def box(n: dict[str, Any]) -> str:
+        where = f"{n['file'].rsplit('/', 1)[-1]}:{n['line']}" if n.get("line") else n["file"]
+        return f'<span class="nd">{esc(n["name"])}<small>{esc(where)}</small></span>'
+
+    parts = [box(steps[0]["from"])]
+    for st in steps:
+        inferred = st["confidence"] != "EXTRACTED"
+        rel = st["relation"] + (f" ({st['confidence'].lower()})" if inferred else "")
+        arrow = f"← {rel}" if st.get("reversed") else f"{rel} →"
+        parts.append(f'<span class="ar{" inf" if inferred else ""}">{esc(arrow)}</span>')
+        parts.append(box(st["to"]))
+    return f'<div class="code-path">{"".join(parts)}</div>'
+
+
+def _code_where(ex: dict[str, Any]) -> str:
+    if ex.get("kind") != "code":
+        return ""
+    stmt = ex.get("statement")
+    node = ex["node"]
+    if stmt:
+        return f"{stmt['file']}:{stmt['line']}"
+    return f"{node['file']}:{node['line']}" if node.get("line") else node.get("file", "")
 
 
 def _table(headers: tuple[str, ...], rows: str) -> str:
@@ -261,6 +321,27 @@ def _section_body(sid: str, value: Any, refs: _Refs) -> str:
                 f'<div class="note">{text(item["why"])}</div>{_excerpt(ex)}</details>'
             )
         return "".join(out)
+    if sid == "code_involved":
+        rows = []
+        for item in value["items"]:
+            ref = item["ref"].strip()
+            ex = refs.excerpts.get(ref, {})
+            node = ex.get("node", {})
+            stmt = ex.get("statement")
+            name = node.get("name", ref)
+            what = f"log statement in {name}" if stmt else f"{node.get('kind', 'code')} {name}"
+            rows.append(
+                f'<tr><td><b class="mono">{esc(what)}</b>'
+                f'<div class="mono">{esc(_code_where(ex))}</div>'
+                + (f'<pre class="x">{esc(stmt["text"])}</pre>' if stmt else "")
+                + f"{refs.links([ref])}</td><td>{esc(item['role'])}</td>"
+                f"<td>{text(item['why'])}</td></tr>"
+            )
+        path = _code_path((refs.excerpts.get(CODE_PATH) or {}).get("steps") or [])
+        note = text(value["path_note"]) if value.get("path_note") else ""
+        return _table(("Code", "Role", "Why it matters"), "".join(rows)) + (
+            f"<h3>Call path</h3>{path}{note}" if path else ""
+        )
     if sid == "ruled_out":
         rows = "".join(
             f"<tr><td><b>{esc(r['what'])}</b></td><td>{text(r['why'])}{refs.links(r['refs'])}</td></tr>"
@@ -306,7 +387,7 @@ def _appendix(meta: Meta) -> str:
         f"<dt>Turn</dt><dd>{meta.turn_number}, asked by {esc(meta.requested_by)}</dd>"
         f'<dt>Tokens so far</dt><dd class="mono">{meta.input_tokens:,} in · '
         f'{meta.output_tokens:,} out</dd><dt>Cost so far</dt><dd class="mono">{cost}</dd>'
-        f"<dt>Code graph</dt><dd>Not used yet (it comes with the code graph)</dd>"
+        f"<dt>Code graph</dt><dd>{esc(meta.graph_label) if meta.graph_label else 'None'}</dd>"
         f'<dt>LUMINA</dt><dd class="mono">{esc(meta.lumina_version)}</dd></dl>'
         f'<table class="inputs"><thead><tr><th>Input file</th><th>Size</th><th>From</th>'
         f"<th>SHA-256</th></tr></thead>{rows}</table>"
@@ -346,7 +427,8 @@ def render(content: dict[str, Any], excerpts: dict[str, Any], meta: Meta) -> str
     n += 1
     sections.append(
         f'<section class="s" id="s-evidence"><h2><span class="n">{n:02d}</span>Evidence'
-        f'<span class="refs">every cited line, as it was in the inputs</span></h2>'
+        f'<span class="refs">every cited line and code node, as it was when the report '
+        "was made</span></h2>"
         f"{''.join(ev) or '<p class=none>None.</p>'}</section>"
     )
     n += 1

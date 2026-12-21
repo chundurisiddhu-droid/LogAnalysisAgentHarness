@@ -2,7 +2,8 @@
 
 There is no login (F-21): the browser asks for a name once and sends it, URL-encoded,
 in the ``X-Lumina-User`` header. LUMINA Admin pages also need a password (F-33),
-which gives a bearer token for ``/api/v1/admin/*``.
+which gives a bearer token for ``/api/v1/admin/*``. A project's Graph Manager has a
+password of its own (set by the LUMINA Admin) that opens only that project's graphs.
 """
 
 from dataclasses import dataclass
@@ -16,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from lumina.config import Settings
 from lumina.db import get_db
-from lumina.models import AdminSession
+from lumina.models import AdminRole, AdminSession
 from lumina.security import token_hash
 
 USER_HEADER = "X-Lumina-User"
@@ -53,27 +54,42 @@ class AdminContext:
     role: str
     actor: str
     expires_at: datetime
+    project_id: str | None = None  # set for a Graph Manager: the one project they manage
+
+
+def signed_in(db: Session, authorization: str | None) -> AdminContext | None:
+    """Any valid sign-in (LUMINA Admin or Graph Manager) from a bearer token, else None."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return None
+    token = authorization.split(" ", 1)[1].strip()
+    session = db.scalar(select(AdminSession).where(AdminSession.token_hash == token_hash(token)))
+    now = datetime.now(UTC)
+    if session is None or session.revoked_at is not None or session.expires_at <= now:
+        return None
+    return AdminContext(
+        session_id=str(session.id),
+        role=session.role,
+        actor=session.actor_name,
+        expires_at=session.expires_at,
+        project_id=str(session.project_id) if session.project_id else None,
+    )
 
 
 def require_admin(
     db: Annotated[Session, Depends(get_db)],
     authorization: Annotated[str | None, Header()] = None,
 ) -> AdminContext:
+    """The LUMINA Admin. A Graph Manager's sign-in doesn't open LUMINA Admin."""
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to LUMINA Admin first.")
-    token = authorization.split(" ", 1)[1].strip()
-    session = db.scalar(select(AdminSession).where(AdminSession.token_hash == token_hash(token)))
-    now = datetime.now(UTC)
-    if session is None or session.revoked_at is not None or session.expires_at <= now:
+    ctx = signed_in(db, authorization)
+    if ctx is None:
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED, "Your admin sign-in has ended. Sign in again."
         )
-    return AdminContext(
-        session_id=str(session.id),
-        role=session.role,
-        actor=session.actor_name,
-        expires_at=session.expires_at,
-    )
+    if ctx.role != AdminRole.lumina_admin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This needs the LUMINA Admin password.")
+    return ctx
 
 
 def optional_admin(
@@ -81,12 +97,16 @@ def optional_admin(
     authorization: Annotated[str | None, Header()] = None,
 ) -> AdminContext | None:
     """The admin's sign-in when the request carries a valid one, else None."""
-    if not authorization:
-        return None
-    try:
-        return require_admin(db, authorization)
-    except HTTPException:
-        return None
+    ctx = signed_in(db, authorization)
+    return ctx if ctx is not None and ctx.role == AdminRole.lumina_admin else None
+
+
+def optional_sign_in(
+    db: Annotated[Session, Depends(get_db)],
+    authorization: Annotated[str | None, Header()] = None,
+) -> AdminContext | None:
+    """A LUMINA Admin's or a Graph Manager's sign-in, else None (graph pages check which)."""
+    return signed_in(db, authorization)
 
 
 def app_settings(request: Request) -> Settings:
@@ -99,4 +119,5 @@ AppSettings = Annotated[Settings, Depends(app_settings)]
 OptionalUserName = Annotated[str | None, Depends(optional_user)]
 Admin = Annotated[AdminContext, Depends(require_admin)]
 OptionalAdmin = Annotated[AdminContext | None, Depends(optional_admin)]
+OptionalSignIn = Annotated[AdminContext | None, Depends(optional_sign_in)]
 Db = Annotated[Session, Depends(get_db)]

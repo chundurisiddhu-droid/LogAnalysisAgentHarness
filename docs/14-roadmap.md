@@ -167,3 +167,21 @@ no login yet (F-33), anyone who can open LUMINA can open the report, and the lin
 never expires. The template follows LUMINA's own style until Siddhu's sample report
 arrives (R-1).
 
+## Phase 5 in detail
+
+| Step | Scope |
+|------|-------|
+| 5.1 | **Graph versions** per project (v1, v2…) in the central folder, `data/graphs/<project>/<version>/`: `graph.json` (kept gzip-compressed, so a later LUMINA can index it again), the SQLite index, `graph.md` and the check results. Each version has its code date and software version (typed at upload), Graphify version and `built_at_commit` (read from the graph), who uploaded it and when |
+| 5.2 | **Upload** of `graphify-out.zip` (or a bare `graph.json`) up to 5 GB, resumable like ticket uploads. Only `graph.json` is read from the zip, as a stream, so a 40 GB file never sits in memory. Option "Make it live if all checks pass" |
+| 5.3 | **Checks** (F-6), each pass, warning or fail: file, build (Graphify build on LUMINA's tested list), structure (required fields, duplicate IDs, edges to missing nodes), content (counts by kind, relation, language, `built_at_commit`, optional fields), logging (log statements per language and folder; none is a fail), compared with the live version (files, nodes, edges and log statements added, removed, changed; a drop of 20% or more is a warning) |
+| 5.4 | **Versions:** make live, roll back (make an older one live), delete (LUMINA Admin only, never the live one). A failed check blocks going live; only the LUMINA Admin can override it, with a reason in the audit log. Warnings need a confirmation |
+| 5.5 | **Graph Manager** per project: the LUMINA Admin sets a Graph Manager password for the project (no login yet, F-33). It opens that project's graph page only: upload, checks, notes, make live, roll back |
+| 5.6 | **Index and `graph.md`:** nodes, edges, log statements (merged log nodes split, level, tag and literal text parsed), name and file lookups, folder counts, communities. `graph.md` is the map from G-10: header, folder tree with counts, main components, logging calls found, and the Graph Manager's notes |
+| 5.7 | **Agent:** an investigation keeps the graph version that was live when it started. Tools `graph_locate` (log line, stack frame, `file:line` or name → the log statements that print it and their functions), `graph_search`, `graph_node`, `graph_neighbors`, `graph_path`, `graph_tree`, `graph_community`; `/graph/graph.md` in the workspace. If its graph is deleted, the next turn uses the live one and says so |
+| 5.8 | **Report:** "Code involved" section: the functions and log statements cited as `graph:<node>` with their role, and a call path whose every step must be an edge in the graph. LUMINA copies the cited nodes into the report (F-3). The report says which graph it used, and the report page says when that graph was later deleted |
+| 5.9 | **UI:** graph page (versions, upload with progress, check results, `graph.md` with notes, make live, roll back, delete), Graph Manager password in Admin, the live graph's code date on the project page and when starting an investigation, the investigation's graph in its header |
+
+The graph format follows Graphify 0.9.111 (a sample built here from made-up code)
+and the log nodes of PR #1875 as described in [08](08-graphify.md). LUMINA has not
+seen a graph from the pinned build yet: the checks are the way to try one safely.
+

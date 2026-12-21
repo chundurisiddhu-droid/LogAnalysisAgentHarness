@@ -38,6 +38,8 @@ def make_version(
     investigation_id: uuid.UUID,
     turn_id: int,
     checked: Checked,
+    graph_version_id: uuid.UUID | None = None,
+    graph_label: str = "",
 ) -> Report:
     """Turn a checked draft into the turn's report version, render it, record it."""
     with sessions() as db:
@@ -72,6 +74,8 @@ def make_version(
         report.root_cause_label = rc["label"]
         report.root_cause = rc["statement"]
         report.summary = checked.content["summary"]
+        report.graph_version_id = graph_version_id
+        report.graph_label = graph_label
         path = html_file(root, report.version)
         report.html_path = str(path.relative_to(root))
         db.flush()
@@ -110,6 +114,7 @@ def make_version(
                 }
                 for f in files
             ],
+            graph_label=graph_label,
         )
         page = render.render(checked.content, checked.excerpts, meta)
         path.parent.mkdir(parents=True, exist_ok=True)

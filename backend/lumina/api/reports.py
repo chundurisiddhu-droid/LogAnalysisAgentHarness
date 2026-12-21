@@ -12,7 +12,9 @@ from fastapi.responses import Response
 
 from lumina.api.intake import report_brief
 from lumina.errors import NotFound
+from lumina.graphs import service as graphs
 from lumina.identity import AppSettings, Db, UserName
+from lumina.models import GraphStatus, GraphVersion, Report
 from lumina.reports import service as reports
 from lumina.schemas import ReportBrief, ReportOut, ReportViewOut, ReviewIn, ReviewItem, TurnOut
 from lumina.services import investigations
@@ -46,7 +48,23 @@ def get_report(investigation_id: uuid.UUID, version: int, db: Db) -> ReportOut:
             ReviewItem(item=k, title=title, label=label)
             for k, (title, label) in reports.labelled_items(report).items()
         ],
+        graph_replaced=_graph_replaced(db, report),
     )
+
+
+def _graph_replaced(db: Db, report: Report) -> str:
+    """F-3: say so when the graph this report cited was deleted; its nodes stay copied."""
+    if report.graph_version_id is None:
+        return ""
+    version = db.get(GraphVersion, report.graph_version_id)
+    if version is None or version.status != GraphStatus.deleted:
+        return ""
+    current = graphs.live(db, version.project_id)
+    when = version.deleted_at.date().isoformat() if version.deleted_at else "?"
+    text = f"Graph v{version.number}, which this report cites, was deleted on {when}."
+    if current is not None:
+        text += f" The project now uses {graphs.label(current)}."
+    return text + " The code shown here was copied into the report when it was made."
 
 
 @router.get("/{investigation_id}/reports/{version}/html")

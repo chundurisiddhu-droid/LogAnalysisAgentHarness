@@ -24,6 +24,8 @@ dependencies = [
     "langchain-openai>=1.8,<1.9",
     "langgraph-checkpoint-sqlite>=3.2,<3.3",
     "anyio>=4",
+    # Phase 5: reading graph.json (40 GB and more) as a stream
+    "ijson>=3.6,<3.7",
 ]
 
 [project.optional-dependencies]

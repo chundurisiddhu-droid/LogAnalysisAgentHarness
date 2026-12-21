@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     archive_max_entries: int = 100_000
     # Nested archives are unpacked into the cache to list them; at most this big each.
     archive_max_inner_bytes: int = 8 * 1024**3
+    # Code graphs (phase 5): the uploaded zip, and graph.json inside it once unzipped.
+    max_graph_upload_bytes: int = 5 * 1024**3
+    max_graph_json_bytes: int = 200 * 1024**3
     # "Fetch details" reuses a ticket fetched less than this many seconds ago.
     ticket_cache_seconds: int = 300
 

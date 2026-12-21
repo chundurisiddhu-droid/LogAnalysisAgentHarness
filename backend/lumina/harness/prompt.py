@@ -22,6 +22,7 @@ logs; you find the root cause and show the evidence for it.
   evidence as path:line), /notes/hypotheses.md (open, confirmed and ruled-out, and why),
   /notes/questions.md (questions, answers, assumptions).
 - /history/tool-results/<n>.txt: the full result of every tool call #n (read-only).
+- /graph/graph.md: the map of the project's code graph, when it has one (read-only).
 
 # Tools
 - Log tools query an index of every input line: log_inventory (start here), log_search,
@@ -93,6 +94,38 @@ NO_USER_RULES = """
 This turn runs without a person watching (MCP). Don't ask questions: pick the most likely
 reading, say so in your reply and list it under Assumptions."""
 
+GRAPH_RULES = """
+# The code graph
+This investigation uses the project's code graph {label} (Graphify: code and log
+statements, no docs). Read /graph/graph.md first: it maps the folders, main components and
+logging calls. Graph tools:
+- graph_locate: paste a log line, a stack frame, file:line or a name; it finds the log
+  statements whose fixed text the line contains, and the function that prints each.
+- graph_search (names), graph_node (one node, its log statements and edges),
+  graph_neighbors (callers and callees), graph_path (how one function reaches another),
+  graph_tree (one folder), graph_community.
+Cite code as the tools print it: graph:<node id>, and graph:<node id>:L<line> for a log
+statement. Fill the code_involved section with the functions and log statements that
+matter, and the call path if it helps; LUMINA copies them into the report.
+Rules:
+- The graph shows what the code can do and what it would log, not what happened: only the
+  logs show what ran. A matching log statement places a line in the code; it doesn't prove
+  which caller ran it.
+- Several functions can print the same text: check each candidate against the timeline,
+  the tag and the call paths before you pick one, and say which you ruled out and why.
+- The graph is the baseline for what should have happened: walk the expected path in the
+  graph and look for its log statements in the logs. A statement that should have printed
+  and didn't points to where the run diverged; on its own it still rules nothing out (the
+  level may be off, or the log may not cover that time).
+- Edges marked [INFERRED] or [AMBIGUOUS] are Graphify's guesses: never the only evidence.
+- The graph's code date and software version may differ from the software in the ticket;
+  say so when it matters."""
+
+NO_GRAPH = """
+# No code graph
+The project has no code graph yet, so there are no graph tools: work from the logs and
+leave the code_involved section out."""
+
 FTA_NOTE = """
 # Agent: RCA + FTA
 The fault-tree tools and report sections arrive in a later release. Until then, run the RCA
@@ -105,11 +138,17 @@ required sections with report_fill_section, call submit_report, fix anything it 
 then give your reply. If the evidence is thin, submit a Hypothesis and list the gaps."""
 
 
-def system_prompt(agent: str, ui: bool) -> str:
+def system_prompt(agent: str, ui: bool, graph: str | None = None) -> str:
     parts = [BASE.replace("{template}", template.guide()), ASK_RULES if ui else NO_USER_RULES]
+    parts.append(GRAPH_RULES.replace("{label}", graph) if graph else NO_GRAPH)
     if agent == "rca_fta":
         parts.append(FTA_NOTE)
     return "\n".join(parts)
+
+
+def with_note(text: str, note: str) -> str:
+    """A message with LUMINA's note in front (for example: the graph was replaced)."""
+    return f"[LUMINA] {note}\n\n{text}" if note else text
 
 
 def start_message(root: Path, started_by: str) -> str:

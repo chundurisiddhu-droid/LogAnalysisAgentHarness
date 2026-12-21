@@ -54,9 +54,10 @@ def _status(draft: dict[str, Any]) -> str:
 def make_report_tools(
     root: Path,
     submit: Callable[[checks.Checked], int],
+    reader: checks.EvidenceReader | None = None,
 ) -> list[BaseTool]:
     """``submit`` makes the report version from a checked draft and returns its number."""
-    reader = checks.EvidenceReader(root)
+    reader = reader or checks.EvidenceReader(root)
     # The agent may fill several sections in parallel (tool calls run in threads).
     lock = threading.Lock()
 

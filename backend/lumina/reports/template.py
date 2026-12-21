@@ -5,8 +5,9 @@ The agent fills a draft section by section (``report_fill_section``) and submits
 must have (a pydantic model below), how the checks treat it and how the HTML shows it.
 
 Admins' own HTML templates (docs/16, "Report templates") come with the agent setup in
-Admin (phase 6); the fault-tree sections of RCA + FTA come in phase 7, and "Code
-involved" with the code graph in phase 5. Until then both agent types use this template.
+Admin (phase 6); the fault-tree sections of RCA + FTA come in phase 7. Until then both
+agent types use this template. Version 2 (phase 5) adds "Code involved", from the code
+graph.
 """
 
 import json
@@ -16,7 +17,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 TEMPLATE_ID = "lumina-rca"
-TEMPLATE_VERSION = "1"
+TEMPLATE_VERSION = "2"
 
 Label = Literal["confirmed", "hypothesis", "ruled_out"]
 RootLabel = Literal["confirmed", "hypothesis"]
@@ -76,6 +77,19 @@ class TimelineEntry(_M):
 class LogEvidence(_M):
     ref: Ref
     why: Text
+
+
+class CodeItem(_M):
+    ref: Ref  # graph:<node id>, or graph:<node id>:L<line> for a log statement
+    role: Short
+    why: Text
+
+
+class CodeInvolved(_M):
+    items: Annotated[list[CodeItem], Field(min_length=1, max_length=40)]
+    # A call path through the graph, in order; every step must be an edge of the graph.
+    path: Annotated[list[Ref], Field(max_length=20)] = []
+    path_note: str = Field(default="", max_length=2_000)
 
 
 class RuledOut(_M):
@@ -219,6 +233,29 @@ SECTIONS: tuple[Section, ...] = (
         "matters. LUMINA copies the lines into the report.",
         _list(LogEvidence, 1, 60),
         [{"ref": "/inputs/a.log:90-96", "why": "..."}],
+    ),
+    Section(
+        "code_involved",
+        "Code involved",
+        "code_involved",
+        False,
+        "From the code graph, when the project has one: the functions and log statements that "
+        "matter (cite them as the graph tools print them: graph:<node id>, and "
+        "graph:<node id>:L<line> for a log statement), each with its role and why; and "
+        "optionally the call path that connects them, in order (each step must be an edge in "
+        "the graph). LUMINA copies the nodes into the report.",
+        CodeInvolved,
+        {
+            "items": [
+                {
+                    "ref": "graph:<node id>:L<line>",
+                    "role": "prints the failing line",
+                    "why": "...",
+                }
+            ],
+            "path": ["graph:<caller id>", "graph:<node id>"],
+            "path_note": "...",
+        },
     ),
     Section(
         "ruled_out",

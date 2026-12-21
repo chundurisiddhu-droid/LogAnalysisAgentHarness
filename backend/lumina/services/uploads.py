@@ -56,25 +56,33 @@ def create(
     return upload
 
 
-async def write_chunk(
-    db: Session, settings: Settings, upload: Upload, offset: int, body: AsyncIterator[bytes]
-) -> Upload:
-    if upload.status != "receiving":
-        raise Conflict("This upload is already complete.")
-    if offset != upload.received:
-        raise Conflict(f"Continue at byte {upload.received}, not {offset}.")
-    path = part_path(settings, upload.id)
+async def append_chunk(
+    path: Path, received: int, size: int, offset: int, body: AsyncIterator[bytes]
+) -> int:
+    """Write a chunk at ``offset`` (which must be where the last one ended); returns the
+    new number of bytes received. Shared by ticket uploads and graph uploads."""
+    if offset != received:
+        raise Conflict(f"Continue at byte {received}, not {offset}.")
     written = 0
     with open(path, "r+b") as f:
         f.seek(offset)
         f.truncate()
         async for chunk in body:
             written += len(chunk)
-            if offset + written > upload.size:
+            if offset + written > size:
                 f.truncate(offset)
                 raise Invalid("More bytes arrived than the file size given at the start.")
             f.write(chunk)
-    upload.received = offset + written
+    return offset + written
+
+
+async def write_chunk(
+    db: Session, settings: Settings, upload: Upload, offset: int, body: AsyncIterator[bytes]
+) -> Upload:
+    if upload.status != "receiving":
+        raise Conflict("This upload is already complete.")
+    path = part_path(settings, upload.id)
+    upload.received = await append_chunk(path, upload.received, upload.size, offset, body)
     return upload
 
 

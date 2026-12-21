@@ -3,7 +3,9 @@
 ``conftest.py`` makes the fixtures (``model``, ``project``) available to every test.
 """
 
+import json
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
@@ -144,3 +146,62 @@ def kinds(evts: list[dict]) -> list[str]:
 
 def last_tool_message(messages: list[BaseMessage]) -> str:
     return next(str(m.content) for m in reversed(messages) if isinstance(m, ToolMessage))
+
+
+# -- code graphs (phase 5) -------------------------------------------------------------------
+
+GRAPH_SAMPLE = Path(__file__).parent / "data" / "graph-sample.json"
+
+
+def graph_data(**changes: Any) -> dict[str, Any]:
+    """The sample graph (Graphify 0.9.111 output for tests/data/graph-sample-src plus
+    PR #1875-style log nodes) as a dict, to change before uploading."""
+    data = json.loads(GRAPH_SAMPLE.read_text(encoding="utf-8"))
+    data.update(changes)
+    return data
+
+
+def graph_bytes(data: dict[str, Any] | None = None) -> bytes:
+    if data is None:
+        return GRAPH_SAMPLE.read_bytes()
+    return json.dumps(data, separators=(",", ":")).encode()
+
+
+def upload_graph(
+    client,
+    run_jobs,
+    headers: dict[str, str],
+    data: bytes | None = None,
+    name: str = "graph.json",
+    key: str = "SUZ",
+    make_live: bool = True,
+    code_date: str = "2026-12-12",
+    software: str = "24.12.1",
+    chunk: int = 0,
+) -> dict:
+    body = data if data is not None else graph_bytes()
+    r = client.post(
+        f"/api/v1/projects/{key}/graphs",
+        json={
+            "filename": name,
+            "size": len(body),
+            "code_date": code_date,
+            "software_version": software,
+            "make_live_if_pass": make_live,
+        },
+        headers=headers,
+    )
+    assert r.status_code == 201, r.text
+    vid = r.json()["id"]
+    step = chunk or len(body)
+    for offset in range(0, len(body), step):
+        r = client.put(
+            f"/api/v1/projects/{key}/graphs/{vid}/content?offset={offset}",
+            content=body[offset : offset + step],
+            headers=headers,
+        )
+        assert r.status_code == 200, r.text
+    r = client.post(f"/api/v1/projects/{key}/graphs/{vid}/complete", headers=headers)
+    assert r.status_code == 200, r.text
+    run_jobs()
+    return client.get(f"/api/v1/projects/{key}/graphs/{vid}", headers=headers).json()

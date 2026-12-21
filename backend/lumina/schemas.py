@@ -1,7 +1,7 @@
 """Request and response bodies of the REST API."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -71,6 +71,21 @@ class LlmModelUpdate(BaseModel):
 # --- Projects -------------------------------------------------------------------------
 
 
+class GraphBrief(BaseModel):
+    """A code graph version as users see it (G-8: the code date it was built from)."""
+
+    id: uuid.UUID
+    number: int
+    status: str
+    code_date: date
+    software_version: str
+    built_at_commit: str
+    graphify_version: str
+    live_at: datetime | None
+    deleted_at: datetime | None
+    label: str
+
+
 class ProjectOut(Orm):
     """What every user sees of a project."""
 
@@ -83,9 +98,11 @@ class ProjectOut(Orm):
     default_model: ModelRef | None
     status: str
     locked_reason: str
+    graph: GraphBrief | None = None  # the live code graph
 
 
 class ProjectAdminOut(ProjectOut):
+    graph_password_set: bool = False
     deleted_at: datetime | None
     keep_reports: bool | None
     created_by: str
@@ -434,6 +451,7 @@ class InvestigationOut(InvestigationBrief):
     turns: list[TurnOut] = []
     question: QuestionOut | None = None
     reports: list["ReportBrief"] = []
+    graph: GraphBrief | None = None  # the code graph its turns use
 
 
 class ReportBrief(BaseModel):
@@ -447,6 +465,7 @@ class ReportBrief(BaseModel):
     root_cause: str
     summary: str
     views: int = 0
+    graph_label: str = ""
 
 
 class ReviewItem(BaseModel):
@@ -460,6 +479,8 @@ class ReportOut(ReportBrief):
     template_version: str
     content: dict[str, Any]
     items: list[ReviewItem]
+    # Set when the graph this report cited was deleted later (F-3): its nodes stay copied.
+    graph_replaced: str = ""
 
 
 class ReportViewOut(BaseModel):
@@ -602,3 +623,82 @@ class Health(BaseModel):
 
 class Me(BaseModel):
     name: str | None
+
+
+# --- Code graphs (phase 5) ---------------------------------------------------------------
+
+
+class GraphCheck(BaseModel):
+    area: str
+    name: str
+    result: Literal["pass", "warn", "fail", "info"]
+    detail: str
+
+
+class GraphVersionOut(GraphBrief):
+    filename: str
+    upload_size: int
+    received: int
+    json_size: int | None
+    sha256: str
+    notes: str
+    make_live_if_pass: bool
+    uploaded_by: str
+    uploaded_role: str
+    created_at: datetime
+    checked_at: datetime | None
+    result: str | None
+    checks: list[GraphCheck]
+    stats: dict[str, Any]
+    diff: dict[str, Any] | None
+    progress: dict[str, Any]
+    error: str
+    override_reason: str
+    live_by: str
+    retired_at: datetime | None
+    deleted_by: str
+    investigations: int = 0
+
+
+class GraphCreate(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    size: int = Field(ge=1)
+    code_date: date
+    software_version: str = Field(min_length=1, max_length=80)
+    notes: str = Field(default="", max_length=20_000)
+    make_live_if_pass: bool = False
+
+
+class GraphLiveIn(BaseModel):
+    confirm_warnings: bool = False
+    override_reason: str = Field(default="", max_length=2_000)
+
+
+class GraphNotesIn(BaseModel):
+    notes: str = Field(default="", max_length=20_000)
+
+
+class GraphSignIn(BaseModel):
+    password: str = Field(min_length=1, max_length=200)
+
+
+class GraphPasswordIn(BaseModel):
+    password: str | None = Field(default=None, max_length=200)
+
+
+class GraphAccessOut(BaseModel):
+    role: str
+    actor: str
+    project_key: str
+    expires_at: datetime
+    can_delete: bool
+    can_override: bool
+    token: str | None = None
+
+
+class GraphPage(BaseModel):
+    project_key: str
+    project_name: str
+    password_set: bool
+    access: GraphAccessOut | None
+    versions: list[GraphVersionOut]

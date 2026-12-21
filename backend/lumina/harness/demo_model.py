@@ -123,6 +123,15 @@ class DemoModel(BaseChatModel):
                     ],
                 )
             done.add("log_lines")
+        if "graph_locate" in self.tool_names and "graph_locate" not in done:
+            first = _LOC.search(results.get("error_groups", ""))
+            text = _line_text(results.get("log_lines", ""), first) if first else ""
+            if text:
+                return AIMessage(
+                    content="Demo model: looking up the first error in the code graph.",
+                    tool_calls=[_call("graph_locate", {"text": text}, n)],
+                )
+            done.add("graph_locate")
         if "ask_user" in self.tool_names and "ask_user" not in done:
             q = {
                 "text": "Does the problem happen every time, or only sometimes?",
@@ -170,7 +179,12 @@ class DemoModel(BaseChatModel):
                 ],
             )
         if "submit_report" in self.tool_names and "report_fill_section" not in done:
-            sections = _demo_report(results.get("error_groups", ""), human)
+            sections = _demo_report(
+                results.get("error_groups", ""), human, results.get("log_inventory", "")
+            )
+            code = _code_involved(results.get("graph_locate", ""))
+            if sections and code:
+                sections["code_involved"] = code
             if sections:
                 return AIMessage(
                     content="Demo model: filling the report template.",
@@ -243,12 +257,37 @@ class DemoModel(BaseChatModel):
         )
 
 
+def _line_text(lines: str, loc: re.Match[str]) -> str:
+    """The text of the cited line in a log_lines result (path:line │ text)."""
+    m = re.search(rf"^{re.escape(loc.group(1))}:{loc.group(2)}\s*│\s?(.*)$", lines, re.M)
+    return m.group(1).strip() if m else ""
+
+
+_LOCATED = re.compile(r"^1\. (graph:\S+) · (\S+) (\S+) in (.+?) · (\S+)$", re.M)
+
+
+def _code_involved(located: str) -> dict[str, Any] | None:
+    m = _LOCATED.search(located)
+    if not m:
+        return None
+    return {
+        "items": [
+            {
+                "ref": m.group(1),
+                "role": "can print the first error line",
+                "why": f"graph_locate matched the line's fixed text to {m.group(3)} in "
+                f"{m.group(4)} ({m.group(5)}). The demo model doesn't check which caller ran it.",
+            }
+        ]
+    }
+
+
 _GROUP = re.compile(
     r"(\d[\d,]*) × \[(\w)\] ([^\n]+)\n\s+first ([^(\n]+?) \((/inputs/[^()\s]+):(\d+)\)"
 )
 
 
-def _demo_report(groups: str, ticket: str) -> dict[str, Any]:
+def _demo_report(groups: str, ticket: str, inventory: str = "") -> dict[str, Any]:
     """A report from the error groups alone: honest about being the demo."""
     found = _GROUP.findall(groups)[:4]
     if not found:
@@ -256,6 +295,8 @@ def _demo_report(groups: str, ticket: str) -> dict[str, Any]:
     count, level, sig, when, path, line = found[0]
     ref = f"{path}:{line}"
     first_line = int(line)
+    m = re.search(rf"^{re.escape(path)} · ([\d,]+) lines", inventory, re.M)
+    last_line = min(first_line + 3, int(m.group(1).replace(",", ""))) if m else first_line
     title = ticket.split("\n", 1)[0].lstrip("# ").strip() or "the reported problem"
     if title.startswith("Start the investigation"):
         title = next(
@@ -314,7 +355,7 @@ def _demo_report(groups: str, ticket: str) -> dict[str, Any]:
         ],
         "log_evidence": [
             {
-                "ref": f"{path}:{max(1, first_line - 3)}-{first_line + 3}",
+                "ref": f"{path}:{max(1, first_line - 3)}-{last_line}",
                 "why": "The lines around the first error of the most frequent group.",
             }
         ],

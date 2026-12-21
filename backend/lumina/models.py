@@ -4,10 +4,12 @@ Phase 1: settings, admin sessions, models, projects, audit log, releases.
 Phase 2: tracker connections, tickets, attachments, stored files, uploads,
 investigations and their input files, background jobs.
 Phase 3: agent turns, the trace (events), chat messages, questions, model calls.
+Phase 4: report versions and report views.
+Phase 5: code graph versions, the Graph Manager password per project.
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Any
 
@@ -15,6 +17,7 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -59,7 +62,8 @@ class ProjectStatus(StrEnum):
 
 class AdminRole(StrEnum):
     lumina_admin = "lumina_admin"
-    # project_admin and graph_manager come with phases 6 and 5.
+    graph_manager = "graph_manager"  # one project's graph page only (phase 5)
+    # project_admin comes with phase 6.
 
 
 def _now_col() -> Mapped[datetime]:
@@ -156,6 +160,8 @@ class Project(Base):
 
     # Which files in archives are ticked for the agent (F-16). None = LUMINA's defaults.
     file_rules: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
+    # The Graph Manager's password for this project's graph page (F-4, F-33). None = off.
+    graph_password_hash: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
     default_model: Mapped[LlmModel | None] = relationship(lazy="joined")
 
@@ -442,6 +448,10 @@ class Investigation(Base):
     report_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     root_cause_label: Mapped[str | None] = mapped_column(String(16), nullable=True)
     root_cause: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The code graph version its turns use: the live one when it started (phase 5).
+    graph_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("graph_versions.id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = _now_col()
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
@@ -656,6 +666,11 @@ class Report(Base):
     root_cause: Mapped[str] = mapped_column(Text, nullable=False)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
     html_path: Mapped[str] = mapped_column(Text, nullable=False)
+    # The graph version the report's "Code involved" came from, and how it read then.
+    graph_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("graph_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    graph_label: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     created_at: Mapped[datetime] = _now_col()
 
 
@@ -672,3 +687,67 @@ class ReportView(Base):
     viewer: Mapped[str] = mapped_column(String(80), nullable=False)
     kind: Mapped[str] = mapped_column(String(16), nullable=False)  # view | download
     created_at: Mapped[datetime] = _now_col()
+
+
+class GraphStatus(StrEnum):
+    receiving = "receiving"  # the upload is arriving
+    checking = "checking"  # read, indexed and checked by a background job
+    checked = "checked"  # results ready; waits for someone to make it live
+    live = "live"  # the version new investigations use (one per project)
+    retired = "retired"  # was live; can be made live again (roll back)
+    failed = "failed"  # the check job itself failed (the error says why)
+    deleted = "deleted"  # files removed by the LUMINA Admin; the row stays for reports
+
+
+class GraphVersion(Base):
+    """One uploaded code graph of a project: v1, v2... (docs/08, F-6).
+
+    Its files live in the central folder, ``data/graphs/<project id>/<version id>/``:
+    ``graph.json.gz`` (the uploaded graph.json, compressed), ``graph.sqlite`` (LUMINA's
+    index), ``graph.md`` (the map for the agent).
+    """
+
+    __tablename__ = "graph_versions"
+    __table_args__ = (
+        UniqueConstraint("project_id", "number", name="uq_graph_versions_number"),
+        Index(
+            "uq_graph_versions_live",
+            "project_id",
+            unique=True,
+            postgresql_where=text("status = 'live'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    number: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default=GraphStatus.receiving)
+    filename: Mapped[str] = mapped_column(Text, nullable=False)
+    upload_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    received: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    json_size: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    code_date: Mapped[date] = mapped_column(Date, nullable=False)
+    software_version: Mapped[str] = mapped_column(String(80), nullable=False)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    make_live_if_pass: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    uploaded_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    uploaded_role: Mapped[str] = mapped_column(String(32), nullable=False)
+    graphify_version: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    built_at_commit: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    result: Mapped[str | None] = mapped_column(String(8), nullable=True)  # pass | warn | fail
+    checks: Mapped[Any] = mapped_column(JsonType, nullable=False, default=list)
+    stats: Mapped[Any] = mapped_column(JsonType, nullable=False, default=dict)
+    diff: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
+    progress: Mapped[Any] = mapped_column(JsonType, nullable=False, default=dict)
+    error: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    override_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = _now_col()
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    live_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    live_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
