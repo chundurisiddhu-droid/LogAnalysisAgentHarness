@@ -1,27 +1,31 @@
 """The report as one self-contained HTML file in LUMINA's own style.
 
-No scripts, no external requests: styles are inline, the mark is inline SVG, fonts fall
+No scripts, no external requests: styles are inline, the logo is an inline PNG, fonts fall
 back to the system's. Every text from the agent, the ticket or a log is escaped, so log
 content can't inject HTML. ``**bold**`` and ``code`` in the agent's text are kept.
 Cited references link to their excerpts in the Evidence section at the end.
 """
 
+import base64
 import html
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
+from lumina.fta import svg as ft_svg
+from lumina.fta import tree as ft
 from lumina.reports import template
 from lumina.reports.checks import CODE_PATH, LINE_REF
 
 AGENT_TEXT = {"rca": "RCA", "rca_fta": "RCA + FTA"}
 
-SUN = (
-    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#d1001f" '
-    'stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" '
-    'r="4.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 '
-    '2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>'
+# The LUMINA logo, inline so the report stays one offline file (img-src data: only).
+LOGO = (
+    '<img src="data:image/png;base64,'
+    + base64.b64encode((Path(__file__).parent / "logo-48.png").read_bytes()).decode()
+    + '" width="30" height="30" alt="">'
 )
 
 CSS = """
@@ -48,6 +52,8 @@ white-space:nowrap}
 .lbl.confirmed{background:var(--ok-bg);color:var(--ok)}
 .lbl.hypothesis{background:var(--warn-bg);color:var(--warn)}
 .lbl.ruled_out{background:var(--grey-bg);color:var(--grey);text-decoration:line-through}
+.lbl.no_data{background:#eef3fb;color:#26395c}.lbl.open{background:#fff;color:var(--muted);
+border:1px dashed #b5b5b5}
 .rc-badge{font-size:13px;display:flex;align-items:center;gap:8px}
 section.s{background:#fff;border:1px solid var(--line);border-radius:3px;margin-top:14px;
 padding:16px 22px}
@@ -96,6 +102,25 @@ user-select:none}
 code{font:12.5px var(--mono);background:#f1f1f1;padding:1px 4px;border-radius:2px}
 .foot{margin-top:18px;font-size:12px;color:var(--muted);text-align:center}
 .none{color:var(--muted);font-style:italic}
+.ft-wrap{overflow-x:auto;border:1px solid #e6e6e6;border-radius:3px;background:#fcfcfc;
+margin:8px 0 12px}.ft-svg{display:block;font-family:"IBM Plex Sans",system-ui,sans-serif}
+.ft-svg a:hover rect{stroke-width:2.4}
+.ft-key{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--muted);
+margin:2px 0 6px}
+.ft-path{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px;margin:6px 0 10px}
+.ft-path .st{border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:12.5px;
+max-width:250px;background:#fff}.ft-path .st b{font-family:var(--mono);font-size:12px}
+.ft-path .st.healthy{border-color:#9ccaa8}.ft-path .st.diverged{border-color:var(--red);
+box-shadow:inset 0 0 0 1px var(--red)}.ft-path .st.no_data{border-style:dashed}
+.ft-path .st small{display:block;color:var(--muted)}
+.ft-path .fence{align-self:center;font:600 11px var(--mono);color:var(--red);padding:0 2px}
+table.ft-ev{table-layout:fixed}table.ft-ev th:nth-child(1){width:62px}
+table.ft-ev th:nth-child(3){width:150px}table.ft-ev th:nth-child(4){width:132px}
+table.ft-ev tr:target td{background:#fff7f8}
+tr.sp td:first-child{box-shadow:inset 3px 0 0 var(--red)}
+.ft-sub{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;
+margin:14px 0 6px}
+.ft-small{font-size:12.5px;color:var(--muted)}
 @media print{body{background:#fff}.wrap{max-width:none;padding:0}
 section.s,.head{break-inside:avoid-page;border-color:#bbb}details{border:0}}
 """
@@ -124,6 +149,8 @@ class Meta:
     inputs: list[dict[str, Any]] = field(default_factory=list)
     graph_label: str = ""
     setup_label: str = ""  # the agent setup versions the turn ran with (phase 6)
+    template_id: str = template.TEMPLATE_ID
+    template_version: str = template.TEMPLATE_VERSION
 
 
 def esc(value: Any) -> str:
@@ -286,6 +313,12 @@ def _section_body(sid: str, value: Any, refs: _Refs) -> str:
             f"{text(value['description'])}{refs.links(value['refs'])}"
         )
     if sid == "root_cause":
+        event = (
+            f'<div class="refs">Fault-tree event <a href="#ft-{esc(value["event"])}">'
+            f"{esc(value['event'])}</a></div>"
+            if value.get("event")
+            else ""
+        )
         confirm = (
             f"<h3>How to confirm</h3>{text(value['how_to_confirm'])}"
             if value.get("how_to_confirm")
@@ -296,7 +329,7 @@ def _section_body(sid: str, value: Any, refs: _Refs) -> str:
             f'</div><div class="cols"><div><h3>Evidence for</h3>'
             f"{_evidence_list(value['evidence_for'], refs)}</div><div><h3>Evidence against</h3>"
             f"{_evidence_list(value.get('evidence_against') or [], refs)}</div></div>"
-            f"{confirm}</div>"
+            f"{confirm}{event}</div>"
         )
     if sid == "findings":
         rows = "".join(
@@ -369,6 +402,186 @@ def _section_body(sid: str, value: Any, refs: _Refs) -> str:
     return f"<pre>{esc(value)}</pre>"
 
 
+def _ev_label(value: str) -> str:
+    return f'<span class="lbl {esc(value)}">{esc(ft.LABEL_TEXT.get(value, value))}</span>'
+
+
+def _ev_link(eid: str) -> str:
+    return f'<a class="mono" href="#ft-{esc(eid)}">{esc(eid)}</a>'
+
+
+def _fault_tree(value: dict[str, Any], refs: _Refs, root_cause: str | None) -> str:
+    tree = value.get("tree") or {}
+    analysis = value.get("analysis") or {}
+    events: dict[str, dict[str, Any]] = tree.get("events") or {}
+    suspect = analysis.get("suspect_path") or []
+    out: list[str] = []
+    stages = tree.get("stages") or []
+    fence = tree.get("fence") or {}
+    if stages:
+        chips = []
+        status_text = {"healthy": "healthy", "diverged": "diverged", "no_data": "no data"}
+        for st in stages:
+            st_refs = [*st.get("refs", []), *([st["graph_ref"]] if st.get("graph_ref") else [])]
+            chips.append(
+                f'<div class="st {esc(st.get("status", "no_data"))}"><b>{esc(st["id"])}</b> '
+                f"{esc(st.get('component', ''))}<small>{esc(st.get('function', ''))}</small>"
+                f"<small>{esc(status_text.get(st.get('status', ''), ''))}"
+                f"{(' · ' + esc(st['ipc'])) if st.get('ipc') else ''}</small>"
+                f"{refs.links(st_refs)}"
+                "</div>"
+            )
+            if fence.get("last_healthy") == st["id"]:
+                chips.append('<span class="fence" title="failure fence">┃ fence</span>')
+        out.append(
+            '<h3 class="ft-sub">Expected path</h3><div class="ft-path">' + "".join(chips) + "</div>"
+        )
+        if fence.get("summary") or fence.get("window_start"):
+            start, end = fence.get("window_start", ""), fence.get("window_end", "")
+            window = (
+                f"{esc(start)} – {esc(end)}. "
+                if start and end
+                else f"from {esc(start)}. "
+                if start
+                else ""
+            )
+            out.append(
+                f'<p class="ft-small">Failure fence: {window}{text(fence.get("summary", ""))}</p>'
+            )
+    picture = ft_svg.render(tree, analysis, root_cause)
+    if picture:
+        out.append(
+            '<h3 class="ft-sub">Tree</h3><div class="ft-key"><span>○ basic</span>'
+            "<span>◇ undeveloped</span><span>dashed: no data or not checked</span>"
+            '<span>struck through: ruled out</span><span style="color:var(--red)">red: the '
+            "suspect path</span><span>click an event for its evidence</span></div>"
+            f'<div class="ft-wrap">{picture}</div>'
+        )
+    # Events, top-down in tree order.
+    order: list[str] = []
+
+    def walk(eid: str, seen: frozenset[str]) -> None:
+        if eid not in events or eid in seen:
+            return
+        order.append(eid)
+        for c in events[eid].get("children", []):
+            walk(c, seen | {eid})
+
+    if tree.get("top"):
+        walk(tree["top"], frozenset())
+    rows = []
+    for eid in order:
+        e = events[eid]
+        what = e.get("kind", "")
+        if e.get("gate"):
+            what += f", {ft.GATE_TEXT.get(e['gate'], e['gate'])} gate"
+        extra = [x for x in (e.get("category"), e.get("stage")) if x]
+        detail = text(e["description"]) if e.get("description") else ""
+        reasoning = text(e["reasoning"]) if e.get("reasoning") else ""
+        decide = (
+            f"<p><b>Would decide it:</b> {esc(e['would_decide'])}</p>"
+            if e.get("would_decide")
+            else ""
+        )
+        ask = (
+            f"<p><b>For the reviewer:</b> {esc(e['review_prompt'])}</p>"
+            if e.get("review_prompt")
+            else ""
+        )
+        src = ft.SOURCE_TEXT.get(e.get("source", "none"), "")
+        src_html = (
+            f'<div class="ft-small">{esc(src)}</div>'
+            if e.get("label") not in ("open", "no_data")
+            else ""
+        )
+        rows.append(
+            f'<tr id="ft-{esc(eid)}" class="{"sp" if eid in suspect else ""}'
+            f'{" ro" if e.get("label") == "ruled_out" else ""}"><td class="mono">{esc(eid)}</td>'
+            f"<td><b>{esc(e.get('title', ''))}</b>{detail}{reasoning}{decide}{ask}"
+            f"{refs.links(e.get('refs') or [])}</td>"
+            f'<td>{esc(what)}<div class="ft-small">{esc(" · ".join(extra))}</div></td>'
+            f"<td>{_ev_label(e.get('label', 'open'))}"
+            f"{src_html}</td></tr>"
+        )
+    if rows:
+        out.append(
+            '<h3 class="ft-sub">Events</h3>'
+            + _table(("ID", "Event and evidence", "Kind", "Label"), "".join(rows), "ft-ev")
+        )
+    sets = analysis.get("cut_sets") or []
+    if sets:
+        status_text = {"confirmed": "Confirmed", "suspect": "Suspect", "eliminated": "Eliminated"}
+        ordered = '<div class="ft-small">in this order (priority-AND)</div>'
+        cs_rows = "".join(
+            f'<tr class="{"ro" if c["status"] == "eliminated" else ""}"><td class="mono">'
+            f"MCS{i}</td><td>"
+            + " + ".join(
+                _ev_link(x) + " " + esc(events.get(x, {}).get("title", "")[:80])
+                for x in c["events"]
+            )
+            + f"{ordered if c.get('ordered') else ''}</td>"
+            f"<td>{esc(status_text.get(c['status'], c['status']))}</td></tr>"
+            for i, c in enumerate(sets, start=1)
+        )
+        more = (
+            '<p class="ft-small">Only the first cut sets are listed: the tree has more.</p>'
+            if analysis.get("truncated")
+            else ""
+        )
+        out.append(
+            '<h3 class="ft-sub">Minimal cut sets</h3><p class="ft-small">The smallest sets of '
+            "events that together cause the top event, computed by LUMINA. Eliminated: one of "
+            "its events is ruled out. Confirmed: all of them are confirmed.</p>"
+            + _table(("Set", "Events", "Status"), cs_rows)
+            + more
+        )
+    undecided = [eid for eid in order if events[eid].get("label") in ("no_data", "hypothesis")]
+    if undecided:
+        items = "".join(
+            f"<li>{_ev_link(eid)} {esc(events[eid].get('title', ''))} "
+            f"({esc(ft.LABEL_TEXT[events[eid]['label']])})"
+            + (f": {esc(events[eid]['would_decide'])}" if events[eid].get("would_decide") else "")
+            + "</li>"
+            for eid in undecided
+        )
+        out.append(f'<h3 class="ft-sub">Still undecided</h3><ul class="ev">{items}</ul>')
+    review = value.get("review")
+    conflicts = [c for c in tree.get("conflicts") or [] if c.get("open")]
+    if review or conflicts:
+        parts = []
+        if review:
+            verdict = (
+                "approved the tree and the draft" if review.get("approved") else "has open points"
+            )
+            parts.append(f"<p><b>Reviewer</b> {verdict}. {text(review.get('summary', ''))}</p>")
+            if review.get("issues"):
+                parts.append(
+                    '<ul class="ev">'
+                    + "".join(
+                        f"<li><b>{esc(i['about'])}</b>: {esc(i['problem'])}"
+                        + (
+                            f" <span class=ft-small>({esc(i['owner'])})</span>"
+                            if i.get("owner")
+                            else ""
+                        )
+                        + "</li>"
+                        for i in review["issues"]
+                    )
+                    + "</ul>"
+                )
+        if conflicts:
+            parts.append(
+                '<p><b>Open conflicts</b></p><ul class="ev">'
+                + "".join(
+                    f"<li>{_ev_link(c['event'])}: kept {esc(c['kept'])}; {esc(c['other'])}</li>"
+                    for c in conflicts
+                )
+                + "</ul>"
+            )
+        out.append('<h3 class="ft-sub">Open points</h3>' + "".join(parts))
+    return "".join(out)
+
+
 def _appendix(meta: Meta) -> str:
     def size(n: int) -> str:
         value = float(n)
@@ -387,7 +600,7 @@ def _appendix(meta: Meta) -> str:
     cost = f"{meta.cost:,.4f}" + (" (some calls reported no cost)" if meta.cost_missing else "")
     return (
         f'<dl class="kv"><dt>Agent</dt><dd>{esc(AGENT_TEXT.get(meta.agent, meta.agent))}</dd>'
-        f'<dt>Template</dt><dd class="mono">{template.TEMPLATE_ID} v{template.TEMPLATE_VERSION}'
+        f'<dt>Template</dt><dd class="mono">{esc(meta.template_id)} v{esc(meta.template_version)}'
         f"</dd><dt>Model</dt><dd>{esc(meta.model_name)}</dd>"
         f"<dt>Turn</dt><dd>{meta.turn_number}, asked by {esc(meta.requested_by)}</dd>"
         f'<dt>Tokens so far</dt><dd class="mono">{meta.input_tokens:,} in · '
@@ -411,7 +624,7 @@ def render(content: dict[str, Any], excerpts: dict[str, Any], meta: Meta) -> str
     )
     sections = []
     n = 0
-    for s in template.SECTIONS:
+    for s in template.by_template_id(meta.template_id).sections:
         if s.id not in content or content[s.id] in (None, "", []):
             continue
         n += 1
@@ -420,6 +633,13 @@ def render(content: dict[str, Any], excerpts: dict[str, Any], meta: Meta) -> str
             f'<section class="s" id="s-{s.id}"><h2><span class="n">{n:02d}</span>'
             f"{esc(s.title)}</h2>{body}</section>"
         )
+        if s.id == "root_cause" and content.get("fault_tree"):
+            n += 1
+            sections.append(
+                f'<section class="s" id="s-fault_tree"><h2><span class="n">{n:02d}</span>'
+                f"Fault tree</h2>{_fault_tree(content['fault_tree'], refs, rc.get('event'))}"
+                "</section>"
+            )
     # The evidence appendix: every cited reference, in the order of first citation.
     ev = []
     for i, ref in enumerate(refs.order, start=1):
@@ -449,7 +669,7 @@ def render(content: dict[str, Any], excerpts: dict[str, Any], meta: Meta) -> str
         '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; '
         "style-src 'unsafe-inline'; img-src data:\">"
         f'<title>{esc(title)}</title><style>{CSS}</style></head><body><div class="wrap">'
-        f'<div class="bar">{SUN}<b>LUMINA</b><span>Investigation report</span></div>'
+        f'<div class="bar">{LOGO}<b>LUMINA</b><span>Investigation report</span></div>'
         f'<header class="head"><div><div class="key">{ticket} · {esc(meta.project_name)}</div>'
         f'<h1>{esc(meta.title)}</h1><div class="meta"><span>Report <b>v{meta.version}</b> · '
         f"{_when(meta.created_at)}</span><span>Investigation started by "

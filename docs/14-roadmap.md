@@ -74,12 +74,13 @@ CI builds the zip on every push (download it from the run's artifacts).
 
 ## Phases
 
-**Status (21 Dec 2026):** Phases 1 to 6 are built and tested (pull request #2,
-not merged yet; release 0.6.0). The agent has run only with a scripted test model
+**Status (21 Dec 2026):** Phases 1 to 7 are built and tested (pull request #2,
+not merged yet; release 0.7.0). The agent has run only with a scripted test model
 and the demo model; the real model waits for a sample proxy request and response
 (F-26). The graph checks have run on Graphify 0.9.111 output for made-up code, not
 yet on a graph from the pinned build. The Python sandbox ran in Docker here, not yet
-in Podman on RHEL (SV-2, SV-7). Next is phase 7 (RCA + FTA).
+in Podman on RHEL (SV-2, SV-7). The fault-tree download was checked against the
+team's format locally, not yet in the team's viewer. Next is phase 8 (MCP).
 
 | # | Phase | Main contents | Siddhu can check | Waiting on |
 |---|-------|---------------|------------------|------------|
@@ -89,7 +90,7 @@ in Podman on RHEL (SV-2, SV-7). Next is phase 7 (RCA + FTA).
 | **4** | **Reports and dashboard** (H8) | RCA report template, `report_fill_section`, `submit_report` and its checks (citations exist, evidence labels, no confidence). Report versions v1, v2… Self-contained HTML report in LUMINA's style, report page, download, link without expiry, audit of report views. Engineer changes a label and sends it to the agent. Dashboard (filters, search, per-project stats), Investigations list, Active runs. | One investigation with report v1 and v2. The link opens for another person. The dashboard finds the investigation by ticket ID. | Siddhu's sample report (R-1), to make LUMINA's better |
 | **5** | **Graphify** (H7) | Graph upload (zip up to 5 GB, only `graph.json` is kept), code date and software version, `built_at_commit`. Verification script (counts, log lines, structure, diff against the live graph); untested Graphify builds blocked; "make live if all checks pass". Versions: activate, roll back, delete. SQLite index per version, `graph.md`, graph tools, `graph_locate` from a log line to its log statement. Graph Manager role per project. "Code involved" section with copied nodes. | The agent cites the log-statement node for a log line. Rolling back a graph shows in new investigations, and old reports keep their nodes. | Siddhu runs the check on a real graph (graphs stay private). F-34 for other languages |
 | **6** | **Agent setup in Admin** (H3, H5, H6) | Global and project `AGENTS.md`, skills, sub-agents and docs. Config versions, rollback and test runs. Project Admin role. Python scripts: Project Admin uploads, LUMINA Admin approves, `run_python` and project scripts in the Podman sandbox. Context compaction: limits per model, grace calls, `compact_context`, tool-call ledger, hard compaction. | A project sub-agent and an approved script are used in a run. A long replayed investigation compacts without repeating tool calls. | Sandbox limits and libraries (H-2, H-3); Podman on the server (SV-2, SV-7) |
-| **7** | **RCA + FTA** (H9) | Fault-tree tools, LUMINA's own sub-agents (`scope`, `code-deep-dive`, `reviewer`) and `merge_results`, skills (`evidence-rules`, `fta-method`, `log-reading`). Two-phase method. Combined template, fault-tree JSON in the team's structure, tree viewer, engineer review back to the agent. Add FTA to an RCA investigation. | An RCA + FTA report whose tree cites real log lines, at least as good as the team's toolkit on the same bug. | Source snapshot per graph version for code deep dive (H-7) |
+| **7** | **RCA + FTA** (H9) | Fault-tree tools, LUMINA's own sub-agents (`scope`, `branch-checker`, `reviewer`) and `merge_results`, skills (`fta-method`, `log-reading`). Two-phase method. Combined template, fault-tree JSON in the team's structure, tree viewer, engineer review back to the agent. Add FTA to an RCA investigation. | An RCA + FTA report whose tree cites real log lines, at least as good as the team's toolkit on the same bug. | Source snapshot per graph version for code deep dive (H-7) |
 | **8** | **MCP server** | MCP tools over the same services, one key per user (created and revoked by the LUMINA Admin), no `ask_user` on MCP turns, no admin tools. | The whole flow from Claude through MCP. | — |
 | **9** | **Golden set, hardening, go-live** (H10) | Golden set of 3–5 solved bugs per agent type; test runs before a config or model change goes live. Admin overview analytics and cost per project. Windows install (service, PostgreSQL, sandbox), TLS, health page, nightly backup of the central folder and a restore test, load check with 6 investigations at once. All 8 projects onboarded. | Go-live. | Server answers SV-1..SV-9 |
 
@@ -213,5 +214,52 @@ seen a graph from the pinned build yet: the checks are the way to try one safely
 | 6.9 | **UI:** Admin pages for the global agent setup, script approvals, sandbox and compaction settings, the Project Admin password; the Project Admin's page; the investigation page shows compactions, sub-agent calls and script runs |
 
 Not in phase 6: LUMINA's own method sub-agents and skills (`scope`, `reviewer`,
-`evidence-rules`…) come with phase 7; editing report templates per analysis type
+`fta-method`…) come with phase 7; editing report templates per analysis type
 later; source snapshots for code deep dive (H-7) are still open.
+
+## Phase 7 in detail
+
+| Step | Scope |
+|------|-------|
+| 7.1 | **Fault tree in the notes:** `/notes/fault-tree.json`, written only by the fault-tree tools (like the report draft): `fault_tree_view`, `fault_tree_add_event`, `fault_tree_update_event`, `fault_tree_set_status`, `fault_tree_remove_event`, and `fault_tree_set_path` for the expected path (stages S1..Sn from the code graph, each checked against the logs) and the failure fence. Events: top, intermediate, basic, undeveloped; gates AND, OR and priority-AND; a software category (omission, commission, timing, sequence, value or state, resource or IPC, error handling, external); a label (confirmed, hypothesis, ruled out, no data) with its source (log line, good-run log diff, code, engineer, derived from the children) and evidence. Every change is checked, keeps event ids stable and shows live on the investigation page |
+| 7.2 | **Fixed work is code:** minimal cut sets (AND, OR and priority-AND, with undeveloped events as leaves), each cut set's status (confirmed, suspect, eliminated), the suspect path, what the children's labels say about each gate, and the tree checks of [16](16-analysis-types.md#fta-in-detail): one top event, no cycles, a gate on every event with children, evidence for confirmed and ruled out, no rule-out on a missing line, every no-data event says what would decide it |
+| 7.3 | **LUMINA's own sub-agents:** `scope` (problem statement, top event, seeds, failure window), `branch-checker` (expands and checks one branch, RCA + FTA only) and `reviewer` (always before an RCA + FTA report). They don't edit the tree: each writes a structured result to `/notes/subagents/`, with `complete` or `partial` and what it didn't check; `merge_results` applies them in a fixed order of evidence (engineer, code, good-run diff, log, derived) and lists conflicts instead of overwriting. A global or project sub-agent with the same name replaces LUMINA's |
+| 7.4 | **LUMINA's own skills:** `fta-method` and `log-reading`, written new for LUMINA. A global or project skill with the same name replaces LUMINA's. The evidence rules stay in LUMINA's own prompt (one copy, for the agent and every sub-agent), not in a skill, so no agent setup can replace them |
+| 7.5 | **Two-phase method** for RCA + FTA: the FTA phase builds and checks the tree, the RCA phase digs into the confirmed and hypothesis branches. The root cause is a basic event on the suspect path |
+| 7.6 | **Combined report template** `lumina-rca-fta` v1: the RCA sections plus the expected path and failure fence, the fault tree, the events, the minimal cut sets, undecided events and the reviewer's open points, taken from the tree when the report is submitted. Extra checks: the root cause names its event, the event is on the suspect path, and is labelled the same |
+| 7.7 | **Report:** the tree as inline SVG (gate symbols, events coloured by label, ruled-out events struck through, the suspect path highlighted, each event linked to its row and evidence), the events table and the cut sets. No scripts, still one offline file. The tree also downloads as JSON in the team's fault-tree structure, for the team's own viewer |
+| 7.8 | **Engineer review of the tree:** on the report page an engineer can relabel any event (a what-if), set a disposition (no defect, fix needed, more logs needed) and add a note; *Send to agent* starts the next turn with it |
+| 7.9 | **Add FTA to an RCA investigation:** one way; the next turn runs the FTA phase on what the RCA found, and the next report uses the combined template |
+| 7.10 | **UI:** a *Fault tree* panel on the investigation page (live), the review of events, *Add FTA*; the demo model runs RCA + FTA with the real tools and sub-agents |
+
+**As built (21 Dec 2026, release 0.7.0):**
+
+- Code: `backend/lumina/fta/` (`tree.py` the tree, its checks, cut sets and view;
+  `results.py` sub-agent results and `merge`; `report.py` the checks at submit and
+  the copy into the report; `svg.py` the picture; `export.py` the team's format;
+  `service.py` Add FTA and the download), `harness/fta_tools.py`,
+  `lumina/builtin/` (the skills and sub-agents), `api/fta.py`. No migration: the tree
+  lives in the workspace and the report's content.
+- LUMINA's skills and sub-agents are given to RCA + FTA only. RCA runs as before.
+- The tree's own JSON (`lumina-fault-tree/1`) is LUMINA's; the team's format is a
+  download from the report page (*Fault tree JSON*). The team's format has no
+  "hypothesis": a hypothesis, no data or not-checked event is *inconclusive* there,
+  and each node carries `luminaLabel` so nothing is lost.
+- Event ids (E1, E2…) are kept for the life of the tree; a removed event's id is not
+  reused.
+- `submit_report` for RCA + FTA refuses: an event not checked, confirmed or ruled out
+  without proof, a no-data event without what would decide it, a gate whose causes
+  contradict it, a root cause that isn't a leaf of an active cut set with the same
+  label and shared evidence, and a report without a review from this turn (when the
+  reviewer can run). A reviewer that doesn't approve doesn't block: its open points
+  are in the report.
+- Engineers' dispositions of events are kept in the tree, so the next report and the
+  download carry them.
+- The demo model builds a small tree from the error groups, hands one branch to
+  `branch-checker`, merges, labels, asks the `reviewer` (which never approves the
+  demo) and submits; after Add FTA it does the same on the next turn.
+
+Not in phase 7: `code-deep-dive` (needs a source snapshot per graph version, H-7);
+marking good-run logs at intake (the agent can still compare with one the engineer
+names); admin-editable analysis types and HTML report templates; the rubric (with the
+golden set, phase 9).

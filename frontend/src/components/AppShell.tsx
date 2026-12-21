@@ -5,7 +5,7 @@ import { fmtWhen } from "../format";
 import { setUserName, useUserName } from "../identity";
 import { useAsync, type AsyncState } from "../useAsync";
 import { STATUS_LABELS } from "./InvestigationsTable";
-import { Sun } from "./Sun";
+import { Logo } from "./Logo";
 import { ACTIVE } from "./TicketDialog";
 
 export interface ShellContext {
@@ -62,7 +62,7 @@ export function AppShell() {
     <div className="app">
       <aside className="ps" aria-label="LUMINA">
         <Link className="ps-brand" to="/">
-          <Sun />
+          <Logo size={34} />
           <span>
             <b>LUMINA</b>
             <small>Analysis workbench</small>

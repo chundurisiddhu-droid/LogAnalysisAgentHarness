@@ -4,10 +4,11 @@ The agent fills a draft section by section (``report_fill_section``) and submits
 (``submit_report``). Each section has a kind; the kind decides the shape the content
 must have (a pydantic model below), how the checks treat it and how the HTML shows it.
 
-Admins' own HTML templates (docs/16, "Report templates") come with the agent setup in
-Admin (phase 6); the fault-tree sections of RCA + FTA come in phase 7. Until then both
-agent types use this template. Version 2 (phase 5) adds "Code involved", from the code
-graph.
+Version 2 (phase 5) adds "Code involved", from the code graph. RCA + FTA (phase 7) has
+its own template, ``lumina-rca-fta``: the same sections, a root cause that names its
+fault-tree event, and the fault tree itself, which LUMINA takes from
+``/notes/fault-tree.json`` when the report is submitted (the agent doesn't fill it).
+Admins' own HTML templates (docs/16) are not in v1.
 """
 
 import json
@@ -57,6 +58,10 @@ class RootCause(_M):
     evidence_for: Annotated[list[Evidence], Field(min_length=1, max_length=30)]
     evidence_against: Annotated[list[Evidence], Field(max_length=30)] = []
     how_to_confirm: str = Field(default="", max_length=4_000)
+
+
+class RootCauseFta(RootCause):
+    event: Annotated[str, Field(pattern=r"^E\d+$")]  # the basic event of the fault tree
 
 
 class Finding(_M):
@@ -299,13 +304,73 @@ SECTIONS: tuple[Section, ...] = (
 BY_ID = {s.id: s for s in SECTIONS}
 
 
+@dataclass(frozen=True)
+class Template:
+    id: str
+    version: str
+    sections: tuple[Section, ...]
+    note: str = ""
+
+    @property
+    def by_id(self) -> dict[str, Section]:
+        return {s.id: s for s in self.sections}
+
+    def guide(self) -> str:
+        """The template as the agent sees it in its system prompt."""
+        lines = [
+            f"Template {self.id} v{self.version}. Sections (id, kind, required) and what "
+            "goes in each, with the shape of its content:"
+        ]
+        for s in self.sections:
+            req = "required" if s.required else "optional"
+            lines.append(f"- {s.id} ({req}): {s.guidance}\n  Shape: {json.dumps(s.example)}")
+        if self.note:
+            lines.append(self.note)
+        return "\n".join(lines)
+
+
+RCA = Template(TEMPLATE_ID, TEMPLATE_VERSION, SECTIONS)
+
+_rc = BY_ID["root_cause"]
+RCA_FTA = Template(
+    "lumina-rca-fta",
+    "1",
+    tuple(
+        Section(
+            "root_cause",
+            _rc.title,
+            _rc.kind,
+            True,
+            "The cause, labelled confirmed or hypothesis, with evidence for and against and how "
+            "to confirm it (required for a hypothesis). event: the basic or undeveloped event of "
+            "the fault tree it is (E<n>): on an active minimal cut set, with the same label, and "
+            "sharing at least one piece of evidence with evidence_for.",
+            RootCauseFta,
+            {**_rc.example, "event": "E7"},
+        )
+        if s.id == "root_cause"
+        else s
+        for s in SECTIONS
+    ),
+    note=(
+        "The fault tree is not a section you fill: LUMINA copies /notes/fault-tree.json into "
+        "the report when you submit (the expected path and fence, the tree, the events, the "
+        "minimal cut sets and the reviewer's open points). submit_report refuses a tree with "
+        "events not checked or other errors, and an RCA + FTA report without a review from "
+        "this turn when the reviewer can run."
+    ),
+)
+TEMPLATES = {t.id: t for t in (RCA, RCA_FTA)}
+
+
+def for_agent(agent: str) -> Template:
+    return RCA_FTA if agent == "rca_fta" else RCA
+
+
+def by_template_id(template_id: str | None) -> Template:
+    return TEMPLATES.get(template_id or "", RCA)
+
+
 def guide() -> str:
-    """The template as the agent sees it in its system prompt."""
-    lines = [
-        f"Template {TEMPLATE_ID} v{TEMPLATE_VERSION}. Sections (id, kind, required) and what "
-        "goes in each, with the shape of its content:"
-    ]
-    for s in SECTIONS:
-        req = "required" if s.required else "optional"
-        lines.append(f"- {s.id} ({req}): {s.guidance}\n  Shape: {json.dumps(s.example)}")
-    return "\n".join(lines)
+    """The RCA template as the agent sees it in its system prompt."""
+    return RCA.guide()

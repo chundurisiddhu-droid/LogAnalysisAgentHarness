@@ -43,9 +43,9 @@ def _save(root: Path, draft: dict[str, Any]) -> None:
     tmp.replace(path)
 
 
-def _status(draft: dict[str, Any]) -> str:
-    missing = [s.id for s in template.SECTIONS if s.required and not draft.get(s.id)]
-    filled = [s.id for s in template.SECTIONS if draft.get(s.id)]
+def _status(draft: dict[str, Any], tpl: template.Template = template.RCA) -> str:
+    missing = [s.id for s in tpl.sections if s.required and not draft.get(s.id)]
+    filled = [s.id for s in tpl.sections if draft.get(s.id)]
     return f"Filled: {', '.join(filled) or 'none'}. " + (
         f"Still required: {', '.join(missing)}." if missing else "All required sections are filled."
     )
@@ -55,8 +55,12 @@ def make_report_tools(
     root: Path,
     submit: Callable[[checks.Checked], int],
     reader: checks.EvidenceReader | None = None,
+    tpl: template.Template = template.RCA,
+    attach: Callable[[checks.Checked], list[str]] | None = None,
 ) -> list[BaseTool]:
-    """``submit`` makes the report version from a checked draft and returns its number."""
+    """``submit`` makes the report version from a checked draft and returns its number.
+    ``attach`` adds what the agent doesn't fill (RCA + FTA: the fault tree) to a checked
+    draft, or returns what blocks the report."""
     reader = reader or checks.EvidenceReader(root)
     # The agent may fill several sections in parallel (tool calls run in threads).
     lock = threading.Lock()
@@ -79,14 +83,14 @@ def make_report_tools(
         if isinstance(content, str) and section != "summary":
             with contextlib.suppress(ValueError):
                 content = json.loads(content)
-        value, problems = checks.check_section(section, content, reader)
+        value, problems = checks.check_section(section, content, reader, tpl)
         if problems:
             return "Error: the section was not saved.\n- " + "\n- ".join(problems)
         with lock:
             draft = load_draft(root)
             draft[section] = value
             _save(root, draft)
-        return f"Saved {section}. {_status(draft)}"
+        return f"Saved {section}. {_status(draft, tpl)}"
 
     @tool
     def report_clear_section(
@@ -100,10 +104,10 @@ def make_report_tools(
         with lock:
             draft = load_draft(root)
             if section not in draft:
-                return f"{section} is not in the draft. {_status(draft)}"
+                return f"{section} is not in the draft. {_status(draft, tpl)}"
             del draft[section]
             _save(root, draft)
-        return f"Removed {section}. {_status(draft)}"
+        return f"Removed {section}. {_status(draft, tpl)}"
 
     @tool
     def submit_report(tool_call_id: Annotated[str, InjectedToolCallId] = "") -> str:
@@ -115,7 +119,9 @@ def make_report_tools(
         """
         with lock:
             draft = load_draft(root)
-        checked = checks.check_draft(draft, reader)
+        checked = checks.check_draft(draft, reader, tpl)
+        if checked.ok and attach is not None:
+            checked.problems.extend(attach(checked))
         if not checked.ok:
             return "Error: the report was not submitted. Fix these and submit again:\n- " + (
                 "\n- ".join(checked.problems)

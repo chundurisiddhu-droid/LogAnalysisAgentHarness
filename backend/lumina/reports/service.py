@@ -26,6 +26,7 @@ from lumina.reports import render, template
 from lumina.reports.checks import Checked
 
 REVIEW_LABELS = set(template.LABEL_TEXT)
+EVENT_LABELS = {*REVIEW_LABELS, "no_data"}
 
 
 def setup_label(record: Any) -> str:
@@ -73,8 +74,8 @@ def make_version(
         report.requested_by = turn.requested_by
         report.agent = inv.agent
         report.model_name = turn.model_name
-        report.template_id = template.TEMPLATE_ID
-        report.template_version = template.TEMPLATE_VERSION
+        report.template_id = checked.template_id
+        report.template_version = checked.template_version
         report.content = checked.content
         report.excerpts = checked.excerpts
         report.root_cause_label = rc["label"]
@@ -122,6 +123,8 @@ def make_version(
             ],
             graph_label=graph_label,
             setup_label=setup_label(turn.config_versions),
+            template_id=checked.template_id,
+            template_version=checked.template_version,
         )
         page = render.render(checked.content, checked.excerpts, meta)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -216,7 +219,32 @@ def labelled_items(report: Report) -> dict[str, tuple[str, str]]:
     items = {"root_cause": ("Root cause", report.content["root_cause"]["label"])}
     for f in report.content.get("findings", []):
         items[f"finding:{f['id']}"] = (f"Finding {f['id']}: {f['title']}", f["label"])
+    tree = (report.content.get("fault_tree") or {}).get("tree") or {}
+    for eid, e in (tree.get("events") or {}).items():
+        items[f"event:{eid}"] = (f"Event {eid}: {e.get('title', '')}", e.get("label", "open"))
     return items
+
+
+def _record_dispositions(
+    root: Path | None, report: Report, by: str, dispositions: dict[str, dict[str, Any]]
+) -> None:
+    """Keep engineers' dispositions of events in the fault tree, for the next report and
+    the team-format download."""
+    if root is None or not dispositions:
+        return
+    from lumina.fta import tree as ft  # noqa: PLC0415
+
+    with ft.lock_for(root):
+        tree = ft.load(root)
+        for eid, d in dispositions.items():
+            if eid in tree.events:
+                tree.reviews[eid] = ft.EngineerReview(
+                    disposition=d.get("disposition"),
+                    notes=(d.get("notes") or "").strip()[:2_000],
+                    by=by,
+                    report=report.version,
+                )
+        ft.save(root, tree)
 
 
 def review(
@@ -227,29 +255,55 @@ def review(
     changes: list[dict[str, Any]],
     comment: str,
     model_id: uuid.UUID | None = None,
+    root: Path | None = None,
 ) -> Turn:
     """An engineer's review of a report version goes to the agent as the next turn."""
+    from lumina.fta.tree import DISPOSITION_TEXT  # noqa: PLC0415
+
     items = labelled_items(report)
     lines = []
+    event_lines = []
+    dispositions: dict[str, dict[str, Any]] = {}
     for change in changes:
         item, new = change["item"], change["label"]
         if item not in items:
             raise Invalid(f"Report v{report.version} has no {item!r}.")
-        if new not in REVIEW_LABELS:
+        is_event = item.startswith("event:")
+        if new not in (EVENT_LABELS if is_event else REVIEW_LABELS):
             raise Invalid(f"{new!r} is not a label.")
         title, old = items[item]
-        if new == old:
+        why = (change.get("why") or "").strip()
+        disposition = change.get("disposition") or None
+        notes = (change.get("notes") or "").strip()
+        if not is_event and (disposition or notes):
+            raise Invalid("A disposition and notes are for fault-tree events only.")
+        if new == old and not disposition and not notes:
             continue
-        lines.append(
-            f"- {title}: {template.LABEL_TEXT[old]} -> {template.LABEL_TEXT[new]}"
-            + (f" ({change['why'].strip()})" if change.get("why", "").strip() else "")
+        text = (
+            f"- {title}: {_label_text(old)} -> {_label_text(new)}"
+            if new != old
+            else f"- {title}: {_label_text(old)} (label kept)"
         )
+        if why:
+            text += f" ({why})"
+        if disposition:
+            text += f". Disposition: {DISPOSITION_TEXT.get(disposition, disposition)}"
+        if notes:
+            text += f". Notes: {notes}"
+        if is_event:
+            event_lines.append(text)
+            if disposition or notes:
+                dispositions[item.split(":", 1)[1]] = {"disposition": disposition, "notes": notes}
+        else:
+            lines.append(text)
     comment = comment.strip()
-    if not lines and not comment:
+    if not lines and not event_lines and not comment:
         raise Invalid("Change a label or write a comment first.")
     text = [f"Review of report v{report.version}:"]
     if lines:
         text += ["", "Labels I changed:", *lines]
+    if event_lines:
+        text += ["", "Fault-tree events I reviewed:", *event_lines]
     if comment:
         text += ["", comment]
     text += [
@@ -257,4 +311,12 @@ def review(
         "Check these against the evidence (cite me as 'engineer: ...' where my review is the "
         "evidence), update the report and submit the next version.",
     ]
-    return turns.post_message(db, inv, by, "\n".join(text), model_id)
+    turn = turns.post_message(db, inv, by, "\n".join(text), model_id)
+    _record_dispositions(root, report, by, dispositions)
+    return turn
+
+
+def _label_text(label: str) -> str:
+    from lumina.fta.tree import LABEL_TEXT  # noqa: PLC0415
+
+    return template.LABEL_TEXT.get(label) or LABEL_TEXT.get(label, label)

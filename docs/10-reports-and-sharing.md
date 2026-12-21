@@ -12,8 +12,9 @@ See the **[sample report](samples/sample-report.html)**: open it in a browser.
 > ([16](16-analysis-types.md#engineer-review-in-the-report)).
 
 > **As built in phase 4 (20 Dec 2026):** the RCA template is in code, version
-> `lumina-rca` 1 (admin HTML templates come in phase 6, the RCA + FTA layout in
-> phase 7). Reports are HTML only. The share link is the report page in LUMINA,
+> `lumina-rca` 1 (admin HTML templates come later; the RCA + FTA template
+> `lumina-rca-fta` 1 came in phase 7, with the fault tree as an inline SVG, its events,
+> cut sets and open points, and a download in the team's fault-tree format). Reports are HTML only. The share link is the report page in LUMINA,
 > `/investigations/<id>/report/<n>`, not a `/r/<token>` address: there is no login
 > yet (F-33), so anyone who can open LUMINA can open it, and it never expires.
 > Views and downloads are recorded with the typed name. Details in

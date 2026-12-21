@@ -538,9 +538,19 @@ class TurnSetup:
     record: dict[str, Any] = field(default_factory=dict)
     # Approved Python files: {("global" | "project", bundle path): sha256}
     approved: dict[tuple[str, str], str] = field(default_factory=dict)
+    # LUMINA's own skills and sub-agents (phase 7), under the global and project layers.
+    builtin_bundle: bb.Bundle = field(default_factory=lambda: bb.Bundle(files={}))
 
     def label(self) -> str:
         return label(self.record)
+
+    def layers(self) -> list[tuple[str, bb.Bundle]]:
+        """(scope, bundle), lowest first: a later layer replaces a name of an earlier one."""
+        return [
+            ("lumina", self.builtin_bundle),
+            ("global", self.global_bundle),
+            ("project", self.project_bundle),
+        ]
 
 
 def label(record: dict[str, Any] | None) -> str:
@@ -567,7 +577,9 @@ def _approved(db: Session, cfg: AgentConfig, files: dict[str, str], scope: str) 
 
 
 def for_turn(db: Session, inv: Investigation) -> TurnSetup:
-    setup = TurnSetup()
+    from lumina import builtin  # noqa: PLC0415
+
+    setup = TurnSetup(builtin_bundle=builtin.for_agent(inv.agent))
     test: AgentConfigVersion | None = (
         db.get(AgentConfigVersion, inv.test_config_version_id)
         if inv.test_run and inv.test_config_version_id

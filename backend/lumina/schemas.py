@@ -498,8 +498,12 @@ class ReportViewOut(BaseModel):
 
 class ReviewChange(BaseModel):
     item: str = Field(min_length=1, max_length=40)
-    label: Literal["confirmed", "hypothesis", "ruled_out"]
+    # no_data is for fault-tree events only (event:E<n>)
+    label: Literal["confirmed", "hypothesis", "ruled_out", "no_data"]
     why: str = Field(default="", max_length=2_000)
+    # Fault-tree events only (phase 7)
+    disposition: Literal["no_defect", "fix_needed", "more_logs"] | None = None
+    notes: str = Field(default="", max_length=2_000)
 
 
 class ReviewIn(BaseModel):

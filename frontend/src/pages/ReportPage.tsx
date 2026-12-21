@@ -3,10 +3,14 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   AGENT_LABELS,
   api,
+  DISPOSITION_TEXT,
+  EVENT_LABEL_TEXT,
   LABEL_TEXT,
+  type Disposition,
   type EvidenceLabel,
   type Report,
   type ReviewChange,
+  type ReviewItem,
 } from "../api";
 import { LabelChip } from "../components/LabelChip";
 import { fmtWhen } from "../format";
@@ -99,6 +103,14 @@ export function ReportPage() {
           </select>
           <CopyLink id={id} version={r.version} />
           <DownloadButton id={id} version={r.version} name={`lumina-${i.ticket_key ?? i.project_key}-v${r.version}.html`} onDone={() => setViewsTick((t) => t + 1)} />
+          {r.content.fault_tree && (
+            <TreeDownload
+              id={id}
+              version={r.version}
+              name={`lumina-${i.ticket_key ?? i.project_key}-v${r.version}-fault-tree.json`}
+              onDone={() => setViewsTick((t) => t + 1)}
+            />
+          )}
           <Link className="ebtn" to={`/investigations/${id}`}>
             Investigation
           </Link>
@@ -214,7 +226,56 @@ function DownloadButton({
   );
 }
 
+/** The fault tree in the team's own format, for the team's viewer. */
+function TreeDownload({
+  id,
+  version,
+  name,
+  onDone,
+}: {
+  id: string;
+  version: number;
+  name: string;
+  onDone: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <>
+      {error && <span className="error">{error}</span>}
+      <button
+        className="ebtn"
+        disabled={busy}
+        title="The fault tree in the team's fault-tree format (1.0.0), for the team's viewer"
+        onClick={async () => {
+          setBusy(true);
+          setError(null);
+          try {
+            const blob = await api.faultTreeJson(id, version);
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = name;
+            a.click();
+            window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+            onDone();
+          } catch (e) {
+            setError((e as Error).message);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        Fault tree JSON
+      </button>
+    </>
+  );
+}
+
+type AnyLabel = EvidenceLabel | "no_data";
 const LABELS: EvidenceLabel[] = ["confirmed", "hypothesis", "ruled_out"];
+const EVENT_LABELS: AnyLabel[] = ["confirmed", "hypothesis", "ruled_out", "no_data"];
+const DISPOSITIONS: Disposition[] = ["no_defect", "fix_needed", "more_logs"];
 
 function ReviewForm({
   report,
@@ -230,24 +291,47 @@ function ReviewForm({
   blocked: string | null;
 }) {
   const navigate = useNavigate();
-  const [labels, setLabels] = useState<Record<string, EvidenceLabel>>({});
+  const [labels, setLabels] = useState<Record<string, AnyLabel>>({});
   const [why, setWhy] = useState<Record<string, string>>({});
+  const [disp, setDisp] = useState<Record<string, Disposition | "">>({});
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     setLabels({});
     setWhy({});
+    setDisp({});
+    setNotes({});
     setComment("");
   }, [report.version]);
 
   const changes: ReviewChange[] = useMemo(
     () =>
       report.items
-        .filter((it) => labels[it.item] && labels[it.item] !== it.label)
-        .map((it) => ({ item: it.item, label: labels[it.item], why: why[it.item] ?? "" })),
-    [report.items, labels, why],
+        .filter(
+          (it) =>
+            (labels[it.item] && labels[it.item] !== it.label) ||
+            disp[it.item] ||
+            (notes[it.item] ?? "").trim(),
+        )
+        .map((it) => {
+          const change: ReviewChange = {
+            item: it.item,
+            label: (labels[it.item] ?? it.label) as AnyLabel,
+            why: why[it.item] ?? "",
+          };
+          if (it.item.startsWith("event:")) {
+            change.disposition = disp[it.item] || null;
+            change.notes = (notes[it.item] ?? "").trim();
+          }
+          return change;
+        }),
+    [report.items, labels, why, disp, notes],
   );
+  const reportItems = report.items.filter((it) => !it.item.startsWith("event:"));
+  const eventItems = report.items.filter((it) => it.item.startsWith("event:"));
+  const itemProps = { labels, setLabels, why, setWhy, disp, setDisp, notes, setNotes };
   const canSend = (changes.length > 0 || comment.trim().length > 0) && !busy && !blocked;
 
   async function send() {
@@ -278,41 +362,17 @@ function ReviewForm({
         )}
       </div>
       <ol className="review-items">
-        {report.items.map((it) => {
-          const current = labels[it.item] ?? it.label;
-          const changed = current !== it.label;
-          return (
-            <li key={it.item} className={changed ? "changed" : ""}>
-              <div className="ri-h">
-                <span className="ri-t">{it.title}</span>
-                <LabelChip label={it.label} />
-              </div>
-              <div className="ri-seg" role="radiogroup" aria-label={`Label for ${it.title}`}>
-                {LABELS.map((o) => (
-                  <button
-                    key={o}
-                    type="button"
-                    role="radio"
-                    aria-checked={current === o}
-                    className={`seg ${o}${current === o ? " on" : ""}`}
-                    onClick={() => setLabels((p) => ({ ...p, [it.item]: o }))}
-                  >
-                    {LABEL_TEXT[o]}
-                  </button>
-                ))}
-              </div>
-              {changed && (
-                <input
-                  className="qtext"
-                  aria-label={`Why: ${it.title}`}
-                  placeholder="Why? (for example: reproduced on the bench)"
-                  value={why[it.item] ?? ""}
-                  onChange={(e) => setWhy((p) => ({ ...p, [it.item]: e.target.value }))}
-                />
-              )}
-            </li>
-          );
-        })}
+        {reportItems.map((it) => (
+          <ReviewRow key={it.item} it={it} {...itemProps} />
+        ))}
+        {eventItems.length > 0 && (
+          <li className="ri-group" aria-hidden="true">
+            Fault-tree events <span className="muted">· relabel one for a what-if, or set a disposition</span>
+          </li>
+        )}
+        {eventItems.map((it) => (
+          <ReviewRow key={it.item} it={it} event {...itemProps} />
+        ))}
       </ol>
       <div className="review-f">
         <textarea
@@ -325,10 +385,97 @@ function ReviewForm({
         {blocked && <p className="muted">{blocked}</p>}
         {error && <p className="error">{error}</p>}
         <button className="btn-red" disabled={!canSend} onClick={send}>
-          Send to agent{changes.length ? ` (${changes.length} ${changes.length === 1 ? "label" : "labels"})` : ""}
+          Send to agent{changes.length ? ` (${changes.length} ${changes.length === 1 ? "item" : "items"})` : ""}
         </button>
       </div>
     </div>
+  );
+}
+
+type Setter<T> = React.Dispatch<React.SetStateAction<Record<string, T>>>;
+
+function ReviewRow({
+  it,
+  event = false,
+  labels,
+  setLabels,
+  why,
+  setWhy,
+  disp,
+  setDisp,
+  notes,
+  setNotes,
+}: {
+  it: ReviewItem;
+  event?: boolean;
+  labels: Record<string, AnyLabel>;
+  setLabels: Setter<AnyLabel>;
+  why: Record<string, string>;
+  setWhy: Setter<string>;
+  disp: Record<string, Disposition | "">;
+  setDisp: Setter<Disposition | "">;
+  notes: Record<string, string>;
+  setNotes: Setter<string>;
+}) {
+  const current = labels[it.item] ?? it.label;
+  const changed = current !== it.label;
+  const touched = changed || !!disp[it.item] || !!(notes[it.item] ?? "").trim();
+  const options = event ? EVENT_LABELS : LABELS;
+  return (
+    <li className={touched ? "changed" : ""}>
+      <div className="ri-h">
+        <span className="ri-t">{it.title}</span>
+        <LabelChip label={it.label} />
+      </div>
+      <div className="ri-seg" role="radiogroup" aria-label={`Label for ${it.title}`}>
+        {options.map((o) => (
+          <button
+            key={o}
+            type="button"
+            role="radio"
+            aria-checked={current === o}
+            className={`seg ${o}${current === o ? " on" : ""}`}
+            onClick={() => setLabels((p) => ({ ...p, [it.item]: o }))}
+          >
+            {event ? EVENT_LABEL_TEXT[o] : LABEL_TEXT[o as EvidenceLabel]}
+          </button>
+        ))}
+      </div>
+      {changed && (
+        <input
+          className="qtext"
+          aria-label={`Why: ${it.title}`}
+          placeholder="Why? (for example: reproduced on the bench)"
+          value={why[it.item] ?? ""}
+          onChange={(e) => setWhy((p) => ({ ...p, [it.item]: e.target.value }))}
+        />
+      )}
+      {event && (
+        <div className="ri-disp">
+          <select
+            aria-label={`Disposition: ${it.title}`}
+            value={disp[it.item] ?? ""}
+            onChange={(e) => setDisp((p) => ({ ...p, [it.item]: e.target.value as Disposition | "" }))}
+          >
+            <option value="">Disposition…</option>
+            {DISPOSITIONS.map((d) => (
+              <option key={d} value={d}>
+                {DISPOSITION_TEXT[d]}
+              </option>
+            ))}
+          </select>
+          {(disp[it.item] || (notes[it.item] ?? "") !== "") && (
+            <input
+              className="qtext"
+              aria-label={`Notes: ${it.title}`}
+              placeholder="Notes (optional)"
+              value={notes[it.item] ?? ""}
+              onChange={(e) => setNotes((p) => ({ ...p, [it.item]: e.target.value }))}
+            />
+          )}
+        </div>
+      )}
+    </li>
   );
 }
 

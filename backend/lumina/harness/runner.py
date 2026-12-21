@@ -34,12 +34,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from lumina.agentsetup import service as agentsetup
 from lumina.config import Settings
+from lumina.fta.report import attach_fault_tree
 from lumina.graphs import service as graphs
 from lumina.graphs.query import GraphIndex
-from lumina.harness import agent_setup, llm, logindex, prompt, sandbox, trace
+from lumina.harness import agent_setup, fta_tools, llm, logindex, prompt, sandbox, trace
 from lumina.harness import config as hconfig
 from lumina.harness.compaction import LuminaCompaction
 from lumina.harness.config import ProxyConfig
+from lumina.harness.fta_tools import make_fta_tools
 from lumina.harness.graph_tools import make_graph_tools
 from lumina.harness.middleware import LuminaTrace, TurnCancelled, TurnState, _text
 from lumina.harness.report_tools import make_report_tools
@@ -54,6 +56,7 @@ from lumina.models import (
     TurnStatus,
 )
 from lumina.reports import service as reports
+from lumina.reports import template
 from lumina.reports.checks import EvidenceReader
 from lumina.services.investigations import workspace
 
@@ -294,24 +297,46 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
                 )
             return model_factory(m, proxy, key), m.name, ""
 
+        fta = agent_type == "rca_fta"
+        fta_main, fta_sub = (
+            make_fta_tools(
+                root,
+                reader,
+                turn_number=number,
+                on_change=lambda t: st.event("fault_tree", fta_tools.summary(t)),
+            )
+            if fta
+            else ([], [])
+        )
         tools = (
             make_log_tools(tools_ctx)
             + (make_graph_tools(graph, tools_ctx.fit, graph_label) if graph else [])
             + python_tools
-            + make_report_tools(
-                root,
-                lambda checked: (
-                    reports.make_version(
-                        sessions, root, inv_id, turn_id, checked, graph_id, graph_label
-                    ).version
-                ),
-                reader,
-            )
-            + ([make_ask_user()] if ui else [])
+            + fta_main
         )
         subagents = agent_setup.subagent_specs(
-            setup, tools, st, model_for, graph_label=graph_label or None
+            setup, tools, st, model_for, graph_label=graph_label or None, extra_tools=fta_sub
         )
+        # RCA + FTA needs a review from this turn before a report, when the reviewer can
+        # hand one in.
+        review_required = fta and any(
+            s["name"] == "reviewer" and any(t.name == "review_result" for t in s["tools"])
+            for s in subagents
+        )
+        tpl = template.for_agent(agent_type)
+        tools += make_report_tools(
+            root,
+            lambda checked: (
+                reports.make_version(
+                    sessions, root, inv_id, turn_id, checked, graph_id, graph_label
+                ).version
+            ),
+            reader,
+            tpl,
+            attach_fault_tree(root, reader, turn=number, review_required=review_required)
+            if fta
+            else None,
+        ) + ([make_ask_user()] if ui else [])
         setup_text = agent_setup.setup_prompt(
             setup,
             python_on=sandbox_cfg.on,

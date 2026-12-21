@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { adminApi, api, type AdminSession } from "../../api";
-import { Sun } from "../../components/Sun";
+import { Logo } from "../../components/Logo";
 import { setAdminToken, useAdminToken } from "../../identity";
 import { useAsync } from "../../useAsync";
 
@@ -30,13 +30,14 @@ function AdminSignIn() {
     <div className="adm-login">
       <header>
         <Link to="/" className="adm-brand">
-          <Sun size={22} />
+          <Logo size={30} />
           LUMINA
         </Link>
         <Link to="/">Back to the dashboard</Link>
       </header>
       <div className="wrap">
         <form onSubmit={submit}>
+          <Logo size={72} />
           <div>
             <h1>LUMINA Admin</h1>
             <p>Projects, models and limits, the agent setup, and the audit log</p>
@@ -105,7 +106,7 @@ export function AdminLayout() {
       <header className="adm-top">
         <div className="adm-top-in">
           <Link to="/admin" className="adm-brand">
-            <Sun size={22} />
+            <Logo size={30} />
             LUMINA <span>Admin</span>
           </Link>
           <div className="adm-top-r">

@@ -1,6 +1,8 @@
 """Phase 6: context compaction (docs/09). The scripted model reports 1,000 input tokens on
 every call, so a soft limit of 1,060 is reached as soon as a tool result comes back."""
 
+import re
+
 from agent_helpers import call, events, run_turns, start
 from conftest import USER
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
@@ -36,7 +38,8 @@ def test_soft_limit_notes_then_compact(client, run_jobs, project, model, setting
         assert context.startswith("[LUMINA] Your context was compacted (#1, agent)")
         assert "Upload stops after the token expires." in context  # the ticket
         assert "#1 log_inventory()" in context  # the ledger
-        assert '#3 log_search(pattern="401") → Error: compaction is due' in context
+        # write_file and log_search run in parallel, so either may take #2.
+        assert re.search(r'#[23] log_search\(pattern="401"\) → Error: compaction is due', context)
         assert "HTTP 401 token expired 0xdeadbeef" in context  # pinned, from the file
         assert "Next: check the token refresh." in context  # the hand-off
         assert "/history/compaction-1.md" in context

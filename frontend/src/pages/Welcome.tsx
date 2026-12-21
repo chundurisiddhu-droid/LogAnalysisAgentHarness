@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Sun } from "../components/Sun";
+import { Logo } from "../components/Logo";
 import { cleanName, setUserName } from "../identity";
 
 /** Name entry. There's no login (F-21): the name is remembered by this browser. */
@@ -17,7 +17,7 @@ export function Welcome() {
     <div className="welcome">
       <section className="welcome-l">
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <Sun size={34} />
+          <Logo size={64} />
           <span>
             <b style={{ display: "block", fontSize: 24, letterSpacing: ".02em", lineHeight: 1 }}>
               LUMINA

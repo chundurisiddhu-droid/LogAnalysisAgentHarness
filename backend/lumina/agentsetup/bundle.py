@@ -53,6 +53,13 @@ NEVER_FOR_SUBAGENTS = frozenset(
         "task",
         "compact_context",
         "write_todos",
+        # RCA + FTA (phase 7): only the main agent changes the fault tree.
+        "fault_tree_add_event",
+        "fault_tree_update_event",
+        "fault_tree_set_status",
+        "fault_tree_remove_event",
+        "fault_tree_set_path",
+        "merge_results",
     }
 )
 # Always there for every agent (Deep Agents' file tools), so a header may list them.

@@ -180,7 +180,9 @@ def test_the_html_report_escapes_everything(root):
         ),
     )
     assert "<script>" not in page and "&lt;script&gt;alert(1)&lt;/script&gt;" in page
-    assert "<img" not in page and "&lt;b&gt;t&lt;/b&gt;" in page
+    # The only image is LUMINA's own logo, inline (data:); the injected one is text.
+    assert page.count("<img") == 1 and '<img src="data:image/png;base64,' in page
+    assert "&lt;img src=x onerror=alert(1)&gt;" in page and "&lt;b&gt;t&lt;/b&gt;" in page
     assert "javascript:" not in page  # not an http(s) link, so no link at all
     assert "<b>bold</b> <code>x</code>" in page
     assert 'href="#ev-1"' in page and 'id="ev-1"' in page

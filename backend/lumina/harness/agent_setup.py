@@ -18,7 +18,7 @@ from pydantic import Field, create_model
 
 from lumina.agentsetup import bundle as bb
 from lumina.agentsetup.service import TurnSetup
-from lumina.harness import prompt, sandbox
+from lumina.harness import fta_tools, prompt, sandbox
 from lumina.harness.middleware import LuminaTrace, TurnState
 from lumina.harness.tools import ToolContext
 
@@ -32,8 +32,11 @@ GRAPH_TOOLS = (
     "graph_tree",
     "graph_community",
 )
-# Tool names a sub-agent header may list (besides the file tools and project scripts).
-SUBAGENT_TOOLS = frozenset({*LOG_TOOLS, *GRAPH_TOOLS, "run_python"})
+# What a sub-agent without a tools list in its header gets (besides the file tools and
+# project scripts).
+DEFAULT_SUBAGENT_TOOLS = frozenset({*LOG_TOOLS, *GRAPH_TOOLS, "run_python", fta_tools.VIEW})
+# Tool names a sub-agent header may list: also the result tools of RCA + FTA (phase 7).
+SUBAGENT_TOOLS = frozenset({*DEFAULT_SUBAGENT_TOOLS, *fta_tools.SUBAGENT_ONLY})
 # Every tool name LUMINA has; a script can't take one of them.
 ALL_TOOLS = frozenset(
     {
@@ -44,7 +47,7 @@ ALL_TOOLS = frozenset(
     }
 )
 
-SETUP_DIRS = ("config", "skills", "docs", "scripts/global", "scripts/project")
+SETUP_DIRS = ("config", "skills", "subagents", "docs", "scripts/global", "scripts/project")
 
 
 # -- files in the workspace ----------------------------------------------------------------
@@ -57,7 +60,7 @@ def materialize(root: Path, setup: TurnSetup) -> None:
         target = root / sub
         if target.exists():
             shutil.rmtree(target)
-    for scope, b in (("global", setup.global_bundle), ("project", setup.project_bundle)):
+    for scope, b in setup.layers():
         for path, text in b.files.items():
             if path == "AGENTS.md":
                 dest = root / "config" / ("AGENTS.global.md" if scope == "global" else "AGENTS.md")
@@ -88,7 +91,7 @@ def approved_paths(setup: TurnSetup) -> dict[str, str]:
 def skills(setup: TurnSetup) -> dict[str, tuple[str, bb.Skill]]:
     """name -> (scope, skill). A project skill replaces a global one of the same name."""
     out: dict[str, tuple[str, bb.Skill]] = {}
-    for scope, b in (("global", setup.global_bundle), ("project", setup.project_bundle)):
+    for scope, b in setup.layers():
         for name, skill in b.skills.items():
             out[name] = (scope, skill)
     return out
@@ -96,7 +99,7 @@ def skills(setup: TurnSetup) -> dict[str, tuple[str, bb.Skill]]:
 
 def scripts(setup: TurnSetup) -> dict[str, tuple[str, bb.Script]]:
     out: dict[str, tuple[str, bb.Script]] = {}
-    for scope, b in (("global", setup.global_bundle), ("project", setup.project_bundle)):
+    for scope, b in setup.layers():
         for name, script in b.scripts.items():
             out[name] = (scope, script)
     return out
@@ -104,7 +107,7 @@ def scripts(setup: TurnSetup) -> dict[str, tuple[str, bb.Script]]:
 
 def subagents(setup: TurnSetup) -> dict[str, tuple[str, bb.Subagent]]:
     out: dict[str, tuple[str, bb.Subagent]] = {}
-    for scope, b in (("global", setup.global_bundle), ("project", setup.project_bundle)):
+    for scope, b in setup.layers():
         for name, sub in b.subagents.items():
             out[name] = (scope, sub)
     return out
@@ -114,10 +117,11 @@ def skill_lines(setup: TurnSetup, only: list[str] | None = None) -> tuple[list[s
     """(listing lines, pinned skill texts)."""
     lines: list[str] = []
     pinned: list[str] = []
+    bundles = dict(setup.layers())
     for name, (scope, skill) in sorted(skills(setup).items()):
         if only is not None and name not in only and not skill.pinned:
             continue
-        b = setup.global_bundle if scope == "global" else setup.project_bundle
+        b = bundles[scope]
         path = workspace_path(scope, f"{skill.folder}/SKILL.md")
         if skill.pinned:
             _, body, _ = bb.frontmatter(b.files.get(f"{skill.folder}/SKILL.md", ""))
@@ -321,14 +325,18 @@ def subagent_specs(
     model_for: Callable[[str | None], tuple[BaseChatModel | None, str | None, str]],
     *,
     graph_label: str | None,
+    extra_tools: list[BaseTool] | None = None,
 ) -> list[dict[str, Any]]:
     """Deep Agents sub-agent specs. Each gets only the tools its header lists (never
-    ask_user, the report tools or task), its skills, and the trace under its own name."""
-    by_name = {t.name: t for t in tools if t.name not in bb.NEVER_FOR_SUBAGENTS}
+    ask_user, the report tools or task), its skills, and the trace under its own name.
+    ``extra_tools`` are tools only sub-agents get (the result tools of RCA + FTA)."""
+    by_name = {
+        t.name: t for t in [*tools, *(extra_tools or [])] if t.name not in bb.NEVER_FOR_SUBAGENTS
+    }
     script_names = set(scripts(setup))
     specs: list[dict[str, Any]] = []
     for name, (_scope, sub) in sorted(subagents(setup).items()):
-        wanted = sub.tools if sub.tools is not None else [*SUBAGENT_TOOLS, *script_names]
+        wanted = sub.tools if sub.tools is not None else [*DEFAULT_SUBAGENT_TOOLS, *script_names]
         chosen = [by_name[t] for t in wanted if t in by_name]
         missing = [t for t in wanted if t not in by_name and t not in bb.FILE_TOOLS and sub.tools]
         lines, pinned = skill_lines(setup, only=sub.skills)

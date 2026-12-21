@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { Link, useParams } from "react-router-dom";
 import { graphSignIn, setupApi, type SetupAccess, type SetupPage } from "../api";
 import { AgentSetup } from "../components/AgentSetup";
-import { Sun } from "../components/Sun";
+import { Logo } from "../components/Logo";
 import { useAdminToken, useGraphToken, useUserName } from "../identity";
 
 function Frame({
@@ -25,7 +25,7 @@ function Frame({
       <header className="adm-top">
         <div className="adm-top-in">
           <Link to={`/projects/${projectKey}`} className="adm-brand">
-            <Sun size={22} />
+            <Logo size={30} />
             LUMINA <span>Agent setup</span>
           </Link>
           <div className="adm-top-r">
@@ -73,13 +73,14 @@ function SignIn({ page, onDone }: { page: SetupPage; onDone: () => void }) {
     <div className="adm-login">
       <header>
         <Link to="/" className="adm-brand">
-          <Sun size={22} />
+          <Logo size={30} />
           LUMINA
         </Link>
         <Link to={`/projects/${key}`}>Back to the project</Link>
       </header>
       <div className="wrap">
         <form onSubmit={submit}>
+          <Logo size={72} />
           <div>
             <h1>Agent setup of {page.project_name}</h1>
             <p>What the agent knows about this project: instructions, skills, sub-agents, scripts and docs.</p>

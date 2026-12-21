@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from lumina import __version__, admin_auth, db, jobs, migrate, releases
-from lumina.api import admin, agentsetup, graphs, intake, investigations, public, reports
+from lumina.api import admin, agentsetup, fta, graphs, intake, investigations, public, reports
 from lumina.config import Settings, get_settings
 from lumina.errors import LuminaError
 from lumina.harness import turns
@@ -130,6 +130,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(intake.router)
     app.include_router(investigations.router)
     app.include_router(reports.router)
+    app.include_router(fta.router)
     app.include_router(graphs.router)
     app.include_router(agentsetup.router)
     app.include_router(admin.router)

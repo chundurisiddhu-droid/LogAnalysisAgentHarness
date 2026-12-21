@@ -372,11 +372,13 @@ Agents supports. Sample: [tcu-uplink-sessions](samples/project-config/skills/tcu
 /skills/project/<name>/SKILL.md     per project, managed by the Project Admin
 ```
 
-**Built-in skills** (global, written for LUMINA from the toolkit's lessons):
+**Built-in skills** (global, written for LUMINA from the toolkit's lessons; as built in
+phase 7 they are in `backend/lumina/builtin/`, given to RCA + FTA, under `/skills/lumina/`,
+and a global or project skill of the same name replaces one):
 
 | Skill | Content |
 |-------|---------|
-| `evidence-rules` | Pinned for every run and sub-agent. When a finding is *confirmed*, a *hypothesis* or *ruled out*; verified absence; "ran" is not "worked"; no confidence scores. One copy, so the rules can't drift between agents |
+| `evidence-rules` | Pinned for every run and sub-agent. When a finding is *confirmed*, a *hypothesis* or *ruled out*; verified absence; "ran" is not "worked"; no confidence scores. One copy, so the rules can't drift between agents. *As built (phase 7): the rules stay in LUMINA's own prompt for the agent and every sub-agent instead, so no agent setup can replace them* |
 | `fta-method` | Gates (AND, OR, priority-AND), software guidewords (omission, commission, timing, sequence, value or state, resource or IPC, error handling), statement-level checks, minimal cut sets. Opened in RCA + FTA |
 | `log-reading` | Boot sessions, clock domains, noise vs. signal, comparing with a good-run log, what changes when there is no good-run log (fewer things can be ruled out) |
 

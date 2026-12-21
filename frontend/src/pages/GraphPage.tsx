@@ -16,7 +16,7 @@ import {
   type GraphVersion,
 } from "../api";
 import { Dialog } from "../components/Dialog";
-import { Sun } from "../components/Sun";
+import { Logo } from "../components/Logo";
 import { fmtBytes, fmtCount, fmtDate, fmtDay, fmtWhen } from "../format";
 import { useAdminToken, useGraphToken, useUserName } from "../identity";
 import { uploadGraph, type UploadProgress } from "../uploader";
@@ -100,7 +100,7 @@ function Frame({
       <header className="adm-top">
         <div className="adm-top-in">
           <Link to={`/projects/${projectKey}`} className="adm-brand">
-            <Sun size={22} />
+            <Logo size={30} />
             LUMINA <span>Code graph</span>
           </Link>
           <div className="adm-top-r">
@@ -149,13 +149,14 @@ function SignIn({ page, onDone }: { page: Page; onDone: () => void }) {
     <div className="adm-login">
       <header>
         <Link to="/" className="adm-brand">
-          <Sun size={22} />
+          <Logo size={30} />
           LUMINA
         </Link>
         <Link to={`/projects/${page.project_key}`}>Back to the project</Link>
       </header>
       <div className="wrap">
         <form onSubmit={submit}>
+          <Logo size={72} />
           <div>
             <h1>Code graph of {page.project_name}</h1>
             <p>Upload this project's Graphify graph, check it and make it live.</p>

@@ -23,6 +23,7 @@ const RELOAD_ON = new Set([
   "answer",
   "cancel_requested",
   "report",
+  "agent_changed",
 ]);
 
 /** One investigation: the conversation with the agent, its activity, and its panels. */
@@ -33,6 +34,7 @@ export function InvestigationPage() {
   const { reloadInvestigations } = useShell();
   const [notesVersion, setNotesVersion] = useState(0);
   const [usageVersion, setUsageVersion] = useState(0);
+  const [treeVersion, setTreeVersion] = useState(0);
   const [tab, setTab] = useState<PanelTab>("plan");
   const [openFile, setOpenFile] = useState<string | null>(null);
 
@@ -43,6 +45,7 @@ export function InvestigationPage() {
     }
     if (e.kind === "notes") setNotesVersion((v) => v + 1);
     if (e.kind === "model_call") setUsageVersion((v) => v + 1);
+    if (e.kind === "fault_tree") setTreeVersion((v) => v + 1);
   };
   const trace = useTrace(id, onEvent);
   const feed = useMemo(() => buildFeed(trace.events), [trace.events]);
@@ -142,6 +145,8 @@ export function InvestigationPage() {
           usageVersion={usageVersion}
           openFile={openFile}
           setOpenFile={setOpenFile}
+          fta={i.agent === "rca_fta"}
+          treeVersion={treeVersion}
         />
       </div>
     </main>
@@ -178,6 +183,20 @@ function RunButtons({ inv, reload }: { inv: Investigation; reload: () => void })
       {(inv.status === "failed" || inv.status === "cancelled") && (
         <button className="ebtn" disabled={busy} onClick={() => run(() => api.retry(inv.id, null))}>
           Try again
+        </button>
+      )}
+      {inv.agent === "rca" && !inv.test_run && !ACTIVE.has(inv.status) && inv.status !== "preparing" && (
+        <button
+          className="ebtn"
+          disabled={busy}
+          title="Adds a fault tree: the next turn builds it from what the agent found, and the next report is RCA + FTA. This can't be undone."
+          onClick={() => {
+            if (window.confirm("Add a fault tree (FTA) to this investigation? It becomes RCA + FTA for good.")) {
+              run(() => api.addFta(inv.id, null));
+            }
+          }}
+        >
+          Add FTA
         </button>
       )}
     </>

@@ -1,14 +1,23 @@
 import { useEffect, useState } from "react";
-import { api, type WorkspaceEntry, type WorkspaceFile } from "../api";
+import {
+  api,
+  EVENT_LABEL_TEXT,
+  type FaultTreeAnalysis,
+  type FaultTreeData,
+  type WorkspaceEntry,
+  type WorkspaceFile,
+} from "../api";
 import { fmtBytes, fmtWhen } from "../format";
 import type { Feed } from "../trace";
 import { useAsync } from "../useAsync";
+import { LabelChip } from "./LabelChip";
 import { Md } from "./Md";
 
-export type PanelTab = "plan" | "notes" | "files" | "cost";
+export type PanelTab = "plan" | "tree" | "notes" | "files" | "cost";
 
 const TABS: [PanelTab, string][] = [
   ["plan", "Plan"],
+  ["tree", "Fault tree"],
   ["notes", "Notes"],
   ["files", "Files"],
   ["cost", "Cost"],
@@ -24,6 +33,8 @@ export function RunPanels({
   usageVersion,
   openFile,
   setOpenFile,
+  fta = false,
+  treeVersion = 0,
 }: {
   id: string;
   feed: Feed;
@@ -33,11 +44,15 @@ export function RunPanels({
   usageVersion: number;
   openFile: string | null;
   setOpenFile: (p: string | null) => void;
+  /** RCA + FTA: show the fault tree tab. */
+  fta?: boolean;
+  treeVersion?: number;
 }) {
+  const tabs = TABS.filter(([key]) => fta || key !== "tree");
   return (
     <section className="ecard runp" aria-label="Plan, notes, files and cost">
       <div className="runp-tabs" role="tablist">
-        {TABS.map(([key, label]) => (
+        {tabs.map(([key, label]) => (
           <button
             key={key}
             role="tab"
@@ -56,6 +71,7 @@ export function RunPanels({
       </div>
       <div className="runp-body" role="tabpanel">
         {tab === "plan" && <PlanTab plan={feed.plan} />}
+        {tab === "tree" && fta && <TreeTab id={id} version={treeVersion} setOpenFile={setOpenFile} setTab={setTab} />}
         {tab === "notes" && <NotesTab id={id} version={notesVersion} />}
         {tab === "files" && <FilesTab id={id} openFile={openFile} setOpenFile={setOpenFile} />}
         {tab === "cost" && <CostTab id={id} version={usageVersion} />}
@@ -80,6 +96,166 @@ function PlanTab({ plan }: { plan: Feed["plan"] }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+const GATE: Record<string, string> = { or: "OR", and: "AND", pand: "PAND" };
+const CUT: Record<string, string> = { confirmed: "Confirmed", suspect: "Suspect", eliminated: "Eliminated" };
+
+/** The fault tree as it is now: LUMINA reloads it when the agent changes it. */
+function TreeTab({
+  id,
+  version,
+  setOpenFile,
+  setTab,
+}: {
+  id: string;
+  version: number;
+  setOpenFile: (p: string | null) => void;
+  setTab: (t: PanelTab) => void;
+}) {
+  const ft = useAsync(() => api.faultTree(id), [id, version]);
+  const [open, setOpen] = useState<string | null>(null);
+  if (ft.error) return <p className="error">{ft.error}</p>;
+  if (!ft.data) return <p className="muted">Loading…</p>;
+  const tree = ft.data.tree;
+  const a = ft.data.analysis;
+  if (!tree || !a || !tree.top) {
+    return (
+      <p className="muted">
+        No fault tree yet. The agent starts it with the observed failure, then breaks it down into
+        causes; it shows here as it grows.
+      </p>
+    );
+  }
+  const counts: Record<string, number> = {};
+  for (const e of Object.values(tree.events)) counts[e.label] = (counts[e.label] ?? 0) + 1;
+  const conflicts = tree.conflicts.filter((c) => c.open);
+  return (
+    <div className="ftp">
+      <div className="ftp-sum">
+        <span>
+          <b>{Object.keys(tree.events).length}</b> events
+        </span>
+        {(["confirmed", "hypothesis", "ruled_out", "no_data", "open"] as const).map(
+          (l) =>
+            counts[l] ? (
+              <span key={l} className={`ftp-c ${l}`}>
+                {counts[l]} {EVENT_LABEL_TEXT[l].toLowerCase()}
+              </span>
+            ) : null,
+        )}
+        {conflicts.length > 0 && <span className="ftp-c conflict">{conflicts.length} open conflicts</span>}
+        <button className="lk" onClick={() => { setOpenFile("/notes/fault-tree.json"); setTab("files"); }}>
+          JSON
+        </button>
+      </div>
+      {tree.stages.length > 0 && <TreePath tree={tree} />}
+      <TreeOutline tree={tree} analysis={a} open={open} setOpen={setOpen} />
+      {a.cut_sets.length > 0 && (
+        <>
+          <h3 className="ftp-h">Minimal cut sets</h3>
+          <ul className="ftp-cuts">
+            {a.cut_sets.slice(0, 30).map((c, n) => (
+              <li key={n} className={c.status}>
+                <span className="mono">MCS{n + 1}</span> {c.events.join(" + ")}
+                {c.ordered && <span className="muted"> (in order)</span>}
+                <span className={`ftp-cs ${c.status}`}>{CUT[c.status]}</span>
+              </li>
+            ))}
+          </ul>
+          {a.cut_sets.length > 30 && <p className="muted">… {a.cut_sets.length - 30} more</p>}
+        </>
+      )}
+      {(a.errors.length > 0 || a.warnings.length > 0 || conflicts.length > 0) && (
+        <>
+          <h3 className="ftp-h">Before a report</h3>
+          <ul className="ftp-todo">
+            {a.errors.slice(0, 20).map((e, n) => (
+              <li key={`e${n}`}>{e}</li>
+            ))}
+            {a.warnings.slice(0, 10).map((w, n) => (
+              <li key={`w${n}`} className="muted">
+                {w}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+function TreePath({ tree }: { tree: FaultTreeData }) {
+  return (
+    <div className="ftp-path" aria-label="Expected path">
+      {tree.stages.map((s) => (
+        <span key={s.id} className={`ftp-st ${s.status}`} title={`${s.component}.${s.function} — ${s.status.replace("_", " ")}`}>
+          <b className="mono">{s.id}</b> {s.component}
+          {tree.fence?.last_healthy === s.id && <span className="ftp-fence" aria-label="failure fence"> ┃</span>}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function TreeOutline({
+  tree,
+  analysis,
+  open,
+  setOpen,
+}: {
+  tree: FaultTreeData;
+  analysis: FaultTreeAnalysis;
+  open: string | null;
+  setOpen: (id: string | null) => void;
+}) {
+  const suspect = new Set(analysis.suspect_path);
+  const rows: { id: string; depth: number }[] = [];
+  const walk = (eid: string, depth: number, seen: Set<string>) => {
+    if (!tree.events[eid] || seen.has(eid)) return;
+    rows.push({ id: eid, depth });
+    const next = new Set(seen).add(eid);
+    for (const c of tree.events[eid].children) walk(c, depth + 1, next);
+  };
+  if (tree.top) walk(tree.top, 0, new Set());
+  return (
+    <ul className="ftp-tree" aria-label="Fault tree">
+      {rows.map(({ id, depth }) => {
+        const e = tree.events[id];
+        const derived = analysis.derived[id];
+        return (
+          <li key={id} style={{ paddingLeft: depth * 16 }} className={suspect.has(id) ? "sp" : ""}>
+            <button className="ftp-row" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>
+              <span className="mono ftp-id">{id}</span>
+              {e.gate && <span className="ftp-gate">{GATE[e.gate]}</span>}
+              {e.kind === "undeveloped" && <span className="ftp-gate">◇</span>}
+              <span className={`ftp-t${e.label === "ruled_out" ? " ro" : ""}`}>{e.title}</span>
+              <LabelChip label={e.label} />
+            </button>
+            {open === id && (
+              <div className="ftp-detail">
+                <div className="muted">
+                  {e.kind}
+                  {e.category && ` · ${e.category.replace("_", " ")}`}
+                  {e.stage && ` · ${e.stage}`}
+                  {e.label !== "open" && ` · from ${e.source.replace("_", " ")}`}
+                  {derived && derived !== e.label && ` · its causes say ${EVENT_LABEL_TEXT[derived]}`}
+                </div>
+                {e.description && <p>{e.description}</p>}
+                {e.reasoning && <p>{e.reasoning}</p>}
+                {e.would_decide && (
+                  <p>
+                    <b>Would decide it:</b> {e.would_decide}
+                  </p>
+                )}
+                {e.refs.length > 0 && <div className="mono ftp-refs">{e.refs.join(" · ")}</div>}
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

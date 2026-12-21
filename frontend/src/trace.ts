@@ -270,6 +270,14 @@ export function buildFeed(events: TraceEvent[]): Feed {
       case "cancel_requested":
         items.push({ type: "note", key: `c${e.id}`, text: `${d.by} pressed Cancel.`, at: e.created_at });
         break;
+      case "agent_changed":
+        items.push({
+          type: "note",
+          key: `a${e.id}`,
+          text: `${d.by} added a fault tree (FTA): the investigation is RCA + FTA from now on.`,
+          at: e.created_at,
+        });
+        break;
     }
   }
   for (const item of pending.values()) items.push(item); // a turn still running

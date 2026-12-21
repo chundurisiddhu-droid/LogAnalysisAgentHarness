@@ -100,7 +100,12 @@ def report_views(investigation_id: uuid.UUID, version: int, db: Db) -> list[Repo
     "/{investigation_id}/reports/{version}/review", response_model=TurnOut, status_code=201
 )
 def review(
-    investigation_id: uuid.UUID, version: int, body: ReviewIn, user: UserName, db: Db
+    investigation_id: uuid.UUID,
+    version: int,
+    body: ReviewIn,
+    user: UserName,
+    db: Db,
+    settings: AppSettings,
 ) -> TurnOut:
     """An engineer's label changes and comment go to the agent as the next turn."""
     inv = investigations.get_investigation(db, investigation_id)
@@ -113,5 +118,6 @@ def review(
         [c.model_dump() for c in body.changes],
         body.comment,
         body.model_id,
+        investigations.workspace(settings, inv.id),
     )
     return TurnOut.model_validate(turn)

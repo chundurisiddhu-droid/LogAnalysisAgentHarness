@@ -485,6 +485,8 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .lchip.confirmed { background: var(--ok-bg); color: var(--ok); }
 .lchip.hypothesis { background: var(--warn-bg); color: var(--warn); }
 .lchip.ruled_out { background: #ececec; color: #4a4a4a; text-decoration: line-through; }
+.lchip.no_data { background: #eef3fb; color: #26395c; }
+.lchip.open { background: #fff; color: var(--muted); border: 1px dashed #b5b5b5; }
 .lchip-p { font-weight: 500; opacity: .85; text-decoration: none; }
 
 /* report page: the report fills the left, the review the right; each scrolls inside */
@@ -713,3 +715,45 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .banner-test { background: #eef1fb; border-color: #c9d2f2; color: #23336e; }
 .gcards { flex: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
 .gcards .gcard { grid-template-columns: minmax(0, 1fr); align-items: start; }
+.logo { flex: 0 0 auto; object-fit: contain; }
+.adm-login form > .logo { align-self: center; margin-bottom: -6px; }
+
+/* -- RCA + FTA (phase 7) ------------------------------------------------------------ */
+.seg.on.no_data { background: #eef3fb; color: #26395c; font-weight: 600; border-color: #5876a8; }
+.review-items li.ri-group { border: 0; padding: 8px 2px 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.review-items li.ri-group .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.ri-disp { display: flex; gap: 6px; align-items: center; }
+.ri-disp select { min-height: 30px; font-size: 12.5px; border: 1px solid #cfcfcf; border-radius: 2px; background: #fff; flex: 0 0 auto; }
+.ri-disp .qtext { flex: 1 1 auto; min-width: 0; }
+.ftp { display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; }
+.ftp-sum { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.ftp-sum .lk { margin-left: auto; }
+.ftp-c { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: #f1f1f1; }
+.ftp-c.confirmed { background: var(--ok-bg); color: var(--ok); }
+.ftp-c.hypothesis { background: var(--warn-bg); color: var(--warn); }
+.ftp-c.no_data { background: #eef3fb; color: #26395c; }
+.ftp-c.open { border: 1px dashed #b5b5b5; background: #fff; }
+.ftp-c.conflict { background: var(--fail-bg); color: var(--fail); }
+.ftp-path { display: flex; flex-wrap: wrap; gap: 4px; }
+.ftp-st { border: 1px solid #ddd; border-radius: 4px; padding: 2px 8px; font-size: 12.5px; background: #fff; }
+.ftp-st.healthy { border-color: #9ccaa8; }
+.ftp-st.diverged { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
+.ftp-st.no_data { border-style: dashed; }
+.ftp-fence { color: var(--red); font-weight: 700; }
+.ftp-tree { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.ftp-tree li.sp > .ftp-row { box-shadow: inset 3px 0 0 var(--red); }
+.ftp-row { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: #fff; border: 1px solid #ececec; border-radius: 3px; padding: 5px 8px; cursor: pointer; font: inherit; }
+.ftp-row:hover { border-color: #cfcfcf; }
+.ftp-id { color: var(--red); font-size: 12px; flex: 0 0 auto; }
+.ftp-gate { font: 600 10.5px var(--mono, monospace); color: var(--muted); border: 1px solid #d6d6d6; border-radius: 3px; padding: 0 4px; flex: 0 0 auto; }
+.ftp-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ftp-t.ro { text-decoration: line-through; color: var(--muted); }
+.ftp-detail { margin: 2px 0 6px 10px; padding: 6px 10px; border-left: 2px solid #e4e4e4; font-size: 13px; }
+.ftp-detail p { margin: 4px 0; }
+.ftp-refs { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.ftp-h { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 4px 0 0; }
+.ftp-cuts, .ftp-todo { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
+.ftp-cuts li.eliminated { color: var(--muted); }
+.ftp-cs { margin-left: 8px; font-size: 11.5px; padding: 0 6px; border-radius: 999px; background: #f1f1f1; }
+.ftp-cs.confirmed { background: var(--ok-bg); color: var(--ok); }
+.ftp-cs.suspect { background: var(--warn-bg); color: var(--warn); }

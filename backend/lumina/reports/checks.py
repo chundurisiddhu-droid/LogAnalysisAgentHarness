@@ -51,6 +51,8 @@ class Checked:
     content: dict[str, Any]
     problems: list[str]
     excerpts: dict[str, Any] = field(default_factory=dict)
+    template_id: str = template.TEMPLATE_ID
+    template_version: str = template.TEMPLATE_VERSION
 
     @property
     def ok(self) -> bool:
@@ -237,10 +239,16 @@ def language_problems(section_id: str, content: Any) -> list[str]:
     return problems
 
 
-def check_section(section_id: str, content: Any, reader: EvidenceReader) -> tuple[Any, list[str]]:
-    section = template.BY_ID.get(section_id)
+def check_section(
+    section_id: str,
+    content: Any,
+    reader: EvidenceReader,
+    tpl: template.Template = template.RCA,
+) -> tuple[Any, list[str]]:
+    by_id = tpl.by_id
+    section = by_id.get(section_id)
     if section is None:
-        ids = ", ".join(template.BY_ID)
+        ids = ", ".join(by_id)
         return None, [f"There is no section {section_id!r}. Sections: {ids}"]
     value, problems = section.validate(content)
     if problems:
@@ -277,23 +285,28 @@ def check_section(section_id: str, content: Any, reader: EvidenceReader) -> tupl
     return value, problems
 
 
-def check_draft(draft: dict[str, Any], reader: EvidenceReader) -> Checked:
+def check_draft(
+    draft: dict[str, Any], reader: EvidenceReader, tpl: template.Template = template.RCA
+) -> Checked:
     """Check a whole draft; on success also collect the excerpts of every cited reference."""
     content: dict[str, Any] = {}
     problems: list[str] = []
-    for section in template.SECTIONS:
+    by_id = tpl.by_id
+    for section in tpl.sections:
         if section.id not in draft or draft[section.id] in (None, "", []):
             if section.required:
                 problems.append(f"{section.id}: required, not filled yet")
             continue
-        value, section_problems = check_section(section.id, draft[section.id], reader)
+        value, section_problems = check_section(section.id, draft[section.id], reader, tpl)
         problems.extend(section_problems)
         if value is not None:
             content[section.id] = value
     for key in draft:
-        if key not in template.BY_ID:
+        if key not in by_id:
             problems.append(f"{key}: not a section of the template")
-    checked = Checked(content=content, problems=problems)
+    checked = Checked(
+        content=content, problems=problems, template_id=tpl.id, template_version=tpl.version
+    )
     if checked.ok:
         for ref in dict.fromkeys(_walk_refs(content)):
             _, shown = reader.check(ref)

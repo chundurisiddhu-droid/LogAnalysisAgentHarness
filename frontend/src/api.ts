@@ -210,7 +210,83 @@ export interface ReportBrief {
 export interface ReviewItem {
   item: string;
   title: string;
-  label: EvidenceLabel;
+  /** Fault-tree events (event:E<n>) can also be no data, or not checked. */
+  label: EvidenceLabel | EventLabel;
+}
+
+// -- RCA + FTA (phase 7) ----------------------------------------------------------------
+export type EventLabel = "open" | "confirmed" | "hypothesis" | "ruled_out" | "no_data";
+export const EVENT_LABEL_TEXT: Record<EventLabel, string> = {
+  open: "Not checked",
+  confirmed: "Confirmed",
+  hypothesis: "Hypothesis",
+  ruled_out: "Ruled out",
+  no_data: "No data",
+};
+export type Disposition = "no_defect" | "fix_needed" | "more_logs";
+export const DISPOSITION_TEXT: Record<Disposition, string> = {
+  no_defect: "No defect",
+  fix_needed: "Fix needed",
+  more_logs: "More logs needed",
+};
+
+export interface FtEvent {
+  id: string;
+  title: string;
+  description: string;
+  kind: "top" | "intermediate" | "basic" | "undeveloped";
+  gate: "or" | "and" | "pand" | null;
+  children: string[];
+  category: string | null;
+  stage: string | null;
+  label: EventLabel;
+  source: string;
+  refs: string[];
+  reasoning: string;
+  would_decide: string;
+  review_prompt: string;
+}
+
+export interface FtStage {
+  id: string;
+  component: string;
+  function: string;
+  graph_ref: string;
+  ipc: string;
+  status: "healthy" | "diverged" | "no_data";
+  refs: string[];
+  note: string;
+}
+
+export interface FaultTreeData {
+  top: string | null;
+  platform: string;
+  events: Record<string, FtEvent>;
+  stages: FtStage[];
+  fence: {
+    last_healthy: string | null;
+    first_divergent: string | null;
+    window_start: string;
+    window_end: string;
+    summary: string;
+  } | null;
+  conflicts: { event: string; kept: string; other: string; note: string; open: boolean }[];
+  reviews: Record<string, { disposition: Disposition | null; notes: string; by: string; report: number }>;
+}
+
+export interface FaultTreeAnalysis {
+  cut_sets: { events: string[]; via: string[]; ordered: boolean; status: "confirmed" | "suspect" | "eliminated" }[];
+  truncated: boolean;
+  suspect_path: string[];
+  derived: Record<string, EventLabel>;
+  errors: string[];
+  warnings: string[];
+}
+
+export interface FaultTreeOut {
+  agent: AgentType;
+  tree: FaultTreeData | null;
+  analysis: FaultTreeAnalysis | null;
 }
 
 export interface Report extends ReportBrief {
@@ -231,8 +307,11 @@ export interface ReportView {
 
 export interface ReviewChange {
   item: string;
-  label: EvidenceLabel;
+  label: EvidenceLabel | "no_data";
   why: string;
+  /** Fault-tree events only. */
+  disposition?: Disposition | null;
+  notes?: string;
 }
 
 export interface SearchParams {
@@ -772,6 +851,21 @@ export const api = {
     request<{ turns: number }>("POST", `/investigations/${id}/cancel`, undefined, true),
   usage: (id: string) => request<Usage>("GET", `/investigations/${id}/usage`),
   notes: (id: string) => request<WorkspaceFile[]>("GET", `/investigations/${id}/notes`),
+  faultTree: (id: string) => request<FaultTreeOut>("GET", `/investigations/${id}/fault-tree`),
+  addFta: (id: string, modelId: string | null) =>
+    request<Turn>("POST", `/investigations/${id}/add-fta`, { model_id: modelId }),
+  /** The report's fault tree in the team's format, as a file download (recorded). */
+  faultTreeJson: async (id: string, version: number): Promise<Blob> => {
+    const headers: Record<string, string> = {};
+    const name = getUserName();
+    if (name) headers["X-Lumina-User"] = encodeURIComponent(name);
+    const res = await fetch(`/api/v1/investigations/${id}/reports/${version}/fault-tree.json`, { headers });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new ApiError(res.status, detailText(data.detail));
+    }
+    return res.blob();
+  },
   workspace: (id: string, path: string) =>
     request<WorkspaceEntry[]>(
       "GET",

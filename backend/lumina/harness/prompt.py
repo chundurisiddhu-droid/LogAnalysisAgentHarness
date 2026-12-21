@@ -1,9 +1,10 @@
 """LUMINA's system prompt and the message that starts an investigation.
 
-The method is the RCA method of docs/09 (Investigation method). RCA + FTA builds a fault
-tree first; its tools come in phase 7, until then it runs the RCA method and lists the
-candidate branches. The evidence rules come from the team's experience (docs/09, lessons
-from the FTA/RCA toolkit) and docs/10: no confidence scores, ever.
+The method is the RCA method of docs/09 (Investigation method). RCA + FTA (phase 7) builds
+a fault tree first, then runs the RCA method on its suspect path; the method itself is
+LUMINA's fta-method skill. The evidence rules come from the team's experience (docs/09) and
+docs/10: no confidence scores, ever. They stay here, in LUMINA's own prompt, so no agent
+setup can replace them.
 """
 
 import json
@@ -129,11 +130,32 @@ NO_GRAPH = """
 The project has no code graph yet, so there are no graph tools: work from the logs and
 leave the code_involved section out."""
 
-FTA_NOTE = """
+FTA_RULES = """
 # Agent: RCA + FTA
-The fault-tree tools and report sections arrive in a later release. Until then, run the RCA
-method and fill the RCA template; list the candidate fault-tree branches (top event,
-intermediate causes, basic events) as findings, with their labels and evidence."""
+This investigation runs in two phases. Read the fta-method skill (listed under Skills)
+before you start: it is the method.
+1. Fault tree. Set the top event (the observed failure), the expected path and the failure
+   fence (fault_tree_set_path), and break the top event down into causes. Hand each
+   independent branch to the branch-checker sub-agent, then merge_results. Settle every
+   conflict and label every event. The tree is /notes/fault-tree.json; only the fault-tree
+   tools change it (fault_tree_add_event, fault_tree_update_event, fault_tree_set_status,
+   fault_tree_remove_event, fault_tree_set_path, merge_results). fault_tree_view shows it
+   with the minimal cut sets, the suspect path and what still blocks a report: LUMINA
+   computes those, don't work them out yourself.
+2. RCA. Dig into the active cut sets (confirmed first) with the RCA method. The root cause
+   is a basic or undeveloped event of an active cut set: name it in root_cause.event, with
+   the same label as in the tree.
+3. Review. Before submit_report, run the reviewer sub-agent on the tree and the draft. Fix
+   what it finds, or say in the report why you disagree. submit_report refuses an RCA + FTA
+   report without a review from this turn, and a tree with events not checked.
+The scope sub-agent can set the scope first when the ticket or the logs are large.
+In later turns, change the tree first when the evidence changes (an engineer's review of an
+event is evidence: source engineer, cited as 'engineer: <who, what>'), then the report."""
+
+ADD_FTA = """[LUMINA] {who} added a fault tree (FTA) to this investigation: from this turn on it \
+is RCA + FTA. Build the fault tree from what you found so far (the fta-method skill, under \
+Skills), check it, update the report to the RCA + FTA template (root_cause.event names the \
+tree's event) and submit the next version."""
 
 
 REPORT_REMINDER = """[LUMINA] You haven't submitted a report in this investigation yet. Fill the \
@@ -176,10 +198,11 @@ def python_rules(on: bool, script_tools: list[str]) -> str:
 
 
 def system_prompt(agent: str, ui: bool, graph: str | None = None, setup: str = "") -> str:
-    parts = [BASE.replace("{template}", template.guide()), ASK_RULES if ui else NO_USER_RULES]
+    tpl = template.for_agent(agent)
+    parts = [BASE.replace("{template}", tpl.guide()), ASK_RULES if ui else NO_USER_RULES]
     parts.append(GRAPH_RULES.replace("{label}", graph) if graph else NO_GRAPH)
     if agent == "rca_fta":
-        parts.append(FTA_NOTE)
+        parts.append(FTA_RULES)
     if setup:
         parts.append(setup)
     return "\n".join(parts)

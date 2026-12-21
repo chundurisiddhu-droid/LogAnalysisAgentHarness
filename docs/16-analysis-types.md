@@ -69,6 +69,16 @@ agent = create_deep_agent(
 
 This is the **FTA phase** of RCA + FTA. It never runs on its own.
 
+> **As built in phase 7 (21 Dec 2026, release 0.7.0):** option A, one agent in two
+> phases. The tree is `/notes/fault-tree.json`, changed only by the fault-tree tools;
+> LUMINA computes the minimal cut sets (AND, OR, priority-AND; undeveloped events are
+> leaves), their status, the suspect path and what each gate's causes say. Sub-agents
+> `scope`, `branch-checker` and `reviewer` hand in result files; `merge_results`
+> applies them strongest evidence first (engineer, code, good-run diff, log) and keeps
+> every disagreement as a conflict. Event labels are Confirmed, Hypothesis, Ruled out
+> and No data. The report template is `lumina-rca-fta` 1; the tree also downloads in
+> the team's format. Details: [14](14-roadmap.md#phase-7-in-detail).
+
 **Method (system prompt for the FTA phase):** this adopts the phases of the team's
 existing FTA method (index, scope, call tree, branch expansion, log correlation
 and sequence, code deep dive and independent review, deliver), written new for
