@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.routing import Route
 
 from lumina import __version__, admin_auth, db, jobs, migrate, releases
 from lumina.api import admin, agentsetup, fta, graphs, intake, investigations, public, reports
@@ -15,6 +16,7 @@ from lumina.config import Settings, get_settings
 from lumina.errors import LuminaError
 from lumina.harness import turns
 from lumina.home import ensure_layout
+from lumina.mcp import server as mcp_server
 
 log = logging.getLogger("lumina")
 
@@ -99,7 +101,7 @@ def _mount_web(app: FastAPI, web_dir: Path) -> None:
 
     @app.get("/{path:path}", include_in_schema=False, response_model=None)
     def spa(path: str) -> Response:
-        if path.startswith("api/"):
+        if path.startswith(("api/", ".well-known/")):  # no OAuth here: MCP uses keys
             return JSONResponse({"detail": "Not found."}, status_code=404)
         candidate = (web_dir / path).resolve()
         if path and candidate.is_file() and candidate.is_relative_to(web_dir.resolve()):
@@ -111,11 +113,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     db.init(settings.database_url)
 
+    # The MCP server (phase 8) at /mcp, with the session manager the lifespan runs.
+    mcp_endpoint, mcp_sessions = mcp_server.mount(settings)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         running = _start_up(settings)
         try:
-            yield
+            async with mcp_sessions.run():
+                yield
         finally:
             running.stop()
 
@@ -126,6 +132,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lumina_error(_: Request, exc: LuminaError) -> JSONResponse:
         return JSONResponse({"detail": exc.message}, status_code=exc.status_code)
 
+    app.router.routes.append(
+        Route("/mcp", endpoint=mcp_endpoint, methods=["GET", "POST", "DELETE"])
+    )
     app.include_router(public.router)
     app.include_router(intake.router)
     app.include_router(investigations.router)

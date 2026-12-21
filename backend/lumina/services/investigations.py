@@ -195,6 +195,7 @@ def create(
     model_id: uuid.UUID | None,
     comment_ids: list[str],
     files: list[FilePick],
+    started_via: str = "ui",
 ) -> Investigation:
     if project.status == ProjectStatus.locked:
         reason = f": {project.locked_reason}" if project.locked_reason else ""
@@ -252,6 +253,7 @@ def create(
         comment_ids=picked_comments,
         input_bytes=total,
         started_by=user,
+        started_via=started_via,
         status_detail="Copying and unpacking the ticked files.",
         # The graph that is live now stays this investigation's graph (docs/08).
         graph_version_id=db.scalar(
@@ -490,7 +492,7 @@ def run_prepare(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
         inv.input_bytes = total
         inv.status = InvestigationStatus.queued
         try:
-            turns.enqueue(db, inv, TurnKind.start, inv.started_by)
+            turns.enqueue(db, inv, TurnKind.start, inv.started_by, channel=inv.started_via)
         except LuminaError as exc:
             inv.status = InvestigationStatus.failed
             inv.status_detail = f"Inputs ready, but the agent can't start: {exc.message}"

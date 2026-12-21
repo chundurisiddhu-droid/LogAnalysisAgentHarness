@@ -74,13 +74,15 @@ CI builds the zip on every push (download it from the run's artifacts).
 
 ## Phases
 
-**Status (21 Dec 2026):** Phases 1 to 7 are built and tested (pull request #2,
-not merged yet; release 0.7.0). The agent has run only with a scripted test model
+**Status (21 Dec 2026):** Phases 1 to 8 are built and tested (pull request #2,
+not merged yet; release 0.8.0). The agent has run only with a scripted test model
 and the demo model; the real model waits for a sample proxy request and response
 (F-26). The graph checks have run on Graphify 0.9.111 output for made-up code, not
 yet on a graph from the pinned build. The Python sandbox ran in Docker here, not yet
 in Podman on RHEL (SV-2, SV-7). The fault-tree download was checked against the
-team's format locally, not yet in the team's viewer. Next is phase 8 (MCP).
+team's format locally, not yet in the team's viewer. The MCP server was used with the
+official MCP Python client, not yet from Claude Code on the company network. Next is
+phase 9 (golden set, hardening, go-live).
 
 | # | Phase | Main contents | Siddhu can check | Waiting on |
 |---|-------|---------------|------------------|------------|
@@ -91,7 +93,7 @@ team's format locally, not yet in the team's viewer. Next is phase 8 (MCP).
 | **5** | **Graphify** (H7) | Graph upload (zip up to 5 GB, only `graph.json` is kept), code date and software version, `built_at_commit`. Verification script (counts, log lines, structure, diff against the live graph); untested Graphify builds blocked; "make live if all checks pass". Versions: activate, roll back, delete. SQLite index per version, `graph.md`, graph tools, `graph_locate` from a log line to its log statement. Graph Manager role per project. "Code involved" section with copied nodes. | The agent cites the log-statement node for a log line. Rolling back a graph shows in new investigations, and old reports keep their nodes. | Siddhu runs the check on a real graph (graphs stay private). F-34 for other languages |
 | **6** | **Agent setup in Admin** (H3, H5, H6) | Global and project `AGENTS.md`, skills, sub-agents and docs. Config versions, rollback and test runs. Project Admin role. Python scripts: Project Admin uploads, LUMINA Admin approves, `run_python` and project scripts in the Podman sandbox. Context compaction: limits per model, grace calls, `compact_context`, tool-call ledger, hard compaction. | A project sub-agent and an approved script are used in a run. A long replayed investigation compacts without repeating tool calls. | Sandbox limits and libraries (H-2, H-3); Podman on the server (SV-2, SV-7) |
 | **7** | **RCA + FTA** (H9) | Fault-tree tools, LUMINA's own sub-agents (`scope`, `branch-checker`, `reviewer`) and `merge_results`, skills (`fta-method`, `log-reading`). Two-phase method. Combined template, fault-tree JSON in the team's structure, tree viewer, engineer review back to the agent. Add FTA to an RCA investigation. | An RCA + FTA report whose tree cites real log lines, at least as good as the team's toolkit on the same bug. | Source snapshot per graph version for code deep dive (H-7) |
-| **8** | **MCP server** | MCP tools over the same services, one key per user (created and revoked by the LUMINA Admin), no `ask_user` on MCP turns, no admin tools. | The whole flow from Claude through MCP. | — |
+| **8** | **MCP server** | MCP server at `/mcp` (official SDK, Streamable HTTP) with 13 tools over the same services: projects, ticket, files and uploads, start (with the duplicate check), status, report, message, review, cancel, Add FTA, search. One key per person (made and revoked by the LUMINA Admin), no `ask_user` on MCP turns, no admin tools. *Via MCP* on the investigation page. | The whole flow from Claude Code through MCP. | — |
 | **9** | **Golden set, hardening, go-live** (H10) | Golden set of 3–5 solved bugs per agent type; test runs before a config or model change goes live. Admin overview analytics and cost per project. Windows install (service, PostgreSQL, sandbox), TLS, health page, nightly backup of the central folder and a restore test, load check with 6 investigations at once. All 8 projects onboarded. | Go-live. | Server answers SV-1..SV-9 |
 
 **Later (v2):** post to ticket, restricted tickets, linked tickets, images, PDF
@@ -263,3 +265,25 @@ Not in phase 7: `code-deep-dive` (needs a source snapshot per graph version, H-7
 marking good-run logs at intake (the agent can still compare with one the engineer
 names); admin-editable analysis types and HTML report templates; the rubric (with the
 golden set, phase 9).
+
+### Phase 8 in detail: MCP server
+
+**As built (21 Dec 2026, release 0.8.0):** see [11](11-mcp-server.md).
+
+- Code: `backend/lumina/mcp/` (`keys.py` the keys, `server.py` the tools and the
+  `/mcp` endpoint), the admin routes `/api/v1/admin/mcp-keys`, the *MCP keys* page.
+  Migration `0008` adds the keys table and `investigations.started_via`.
+- The MCP SDK runs inside the LUMINA process: `/mcp` is a route of the same app, and
+  the app's start runs the SDK's session manager. Stateless JSON answers.
+- A key is checked on every request (only its SHA-256 is stored; "last used" is
+  updated at most once a minute). A revoked key stops working at once.
+- MCP turns (the first turn of an investigation started over MCP, and every message,
+  review or Add FTA sent over MCP) run without `ask_user`.
+- Tools wait for news in the server (up to 60 s) instead of making the assistant
+  poll fast; a tool that waits uses one of the server's worker threads.
+- Tested with the official MCP Python client against a running LUMINA (2026-07-28
+  protocol) and with JSON-RPC calls of the earlier protocol in the tests.
+
+Not in phase 8: OAuth or SSO for MCP (M-3: keys for now); MCP progress notifications
+and tasks; MCP resources (`lumina://reports/{id}`); answering a web app question
+over MCP.

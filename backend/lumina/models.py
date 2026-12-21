@@ -101,6 +101,25 @@ class AdminSession(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class McpKey(Base):
+    """A person's key for LUMINA's MCP server (F-28: one key per person, made and revoked
+    by the LUMINA Admin). Only the SHA-256 of the key is stored; ``prefix`` is the start of
+    the key, shown so people can tell their keys apart."""
+
+    __tablename__ = "mcp_keys"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    prefix: Mapped[str] = mapped_column(String(16), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    created_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = _now_col()
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+
+
 class LlmModel(Base):
     """A model behind the company's LLM proxy, managed by the LUMINA Admin (AD-5, F-24)."""
 
@@ -466,6 +485,11 @@ class Investigation(Base):
     )
     test_config_version_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("agent_config_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    # Where it was started: the web app ("ui") or an MCP client ("mcp", phase 8). The first
+    # turn of an MCP investigation runs without questions, like every MCP turn.
+    started_via: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="ui", server_default="ui"
     )
     created_at: Mapped[datetime] = _now_col()
     updated_at: Mapped[datetime] = mapped_column(

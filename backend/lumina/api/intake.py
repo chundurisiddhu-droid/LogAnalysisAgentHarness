@@ -123,6 +123,7 @@ def _brief(db: Db, inv: Investigation) -> InvestigationBrief:
         root_cause_label=inv.root_cause_label,
         root_cause=inv.root_cause,
         test_run=inv.test_run,
+        started_via=inv.started_via,
     )
 
 

@@ -152,6 +152,7 @@ export interface InvestigationBrief {
   root_cause: string | null;
   /** A test run of an agent setup (left out of lists). */
   test_run?: boolean;
+  started_via?: "ui" | "mcp";
 }
 
 export interface InvestigationFile {
@@ -1343,4 +1344,29 @@ export const sandboxApi = {
   save: (body: SandboxSettings) =>
     request<SandboxSettings>("PUT", "/admin/sandbox", body, true),
   test: () => request<{ ok: boolean; text: string }>("POST", "/admin/sandbox/test", undefined, true),
+};
+
+// --- MCP keys (phase 8) ----------------------------------------------------------------
+
+export interface McpKey {
+  id: string;
+  user_name: string;
+  note: string;
+  prefix: string;
+  created_by: string;
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  revoked_by: string;
+}
+
+export interface McpKeyCreated extends McpKey {
+  key: string; // shown once
+}
+
+export const mcpKeysApi = {
+  list: () => request<McpKey[]>("GET", "/admin/mcp-keys", undefined, true),
+  create: (user_name: string, note: string) =>
+    request<McpKeyCreated>("POST", "/admin/mcp-keys", { user_name, note }, true),
+  revoke: (id: string) => request<McpKey>("POST", `/admin/mcp-keys/${id}/revoke`, undefined, true),
 };

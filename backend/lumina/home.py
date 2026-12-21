@@ -32,6 +32,10 @@ LUMINA_ADMIN_PASSWORD=
 
 # Bring the database up to date when LUMINA starts (a backup is made first).
 LUMINA_MIGRATE_ON_START=true
+
+# The address people open LUMINA at, for links in MCP answers (for example
+# https://lumina.example.com). Empty: taken from each request.
+LUMINA_PUBLIC_URL=
 """
 
 README = """\

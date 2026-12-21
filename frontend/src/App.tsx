@@ -13,6 +13,7 @@ import { Welcome } from "./pages/Welcome";
 import { AdminAgentSetup } from "./pages/admin/AdminAgentSetup";
 import { AdminAudit } from "./pages/admin/AdminAudit";
 import { AdminLayout } from "./pages/admin/AdminLayout";
+import { AdminMcpKeys } from "./pages/admin/AdminMcpKeys";
 import { AdminModels } from "./pages/admin/AdminModels";
 import { AdminPassword } from "./pages/admin/AdminPassword";
 import { AdminProjectSetup } from "./pages/admin/AdminProjectSetup";
@@ -47,6 +48,7 @@ export function App() {
           <Route path="agent-setup" element={<AdminAgentSetup />} />
           <Route path="scripts" element={<AdminScripts />} />
           <Route path="sandbox" element={<AdminSandbox />} />
+          <Route path="mcp-keys" element={<AdminMcpKeys />} />
           <Route path="audit" element={<AdminAudit />} />
           <Route path="password" element={<AdminPassword />} />
         </Route>

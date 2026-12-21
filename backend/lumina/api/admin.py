@@ -16,6 +16,7 @@ from lumina.files.rules import FileRules
 from lumina.harness import config as hconfig
 from lumina.harness import llm
 from lumina.identity import Admin, AppSettings, Db, UserName
+from lumina.mcp import keys as mcp_keys
 from lumina.models import AdminRole, AuditEvent, Project, TrackerConnection
 from lumina.schemas import (
     AdminPasswordChange,
@@ -30,6 +31,9 @@ from lumina.schemas import (
     LlmModelCreate,
     LlmModelOut,
     LlmModelUpdate,
+    McpKeyCreate,
+    McpKeyCreated,
+    McpKeyOut,
     ProjectAdminOut,
     ProjectCreate,
     ProjectLock,
@@ -345,6 +349,29 @@ def update_model(model_id: uuid.UUID, body: LlmModelUpdate, admin: Admin, db: Db
     db.commit()
     db.refresh(model)
     return LlmModelOut.model_validate(model)
+
+
+# --- MCP keys (phase 8, F-28) -----------------------------------------------------------
+
+
+@router.get("/mcp-keys", response_model=list[McpKeyOut])
+def list_mcp_keys(_: Admin, db: Db) -> list[McpKeyOut]:
+    return [McpKeyOut.model_validate(k) for k in mcp_keys.list_keys(db)]
+
+
+@router.post("/mcp-keys", response_model=McpKeyCreated, status_code=status.HTTP_201_CREATED)
+def create_mcp_key(body: McpKeyCreate, admin: Admin, db: Db) -> McpKeyCreated:
+    """A new key for one person. The key is in this answer only: LUMINA keeps its hash."""
+    row, key = mcp_keys.create_key(db, body.user_name, body.note, admin)
+    db.commit()
+    return McpKeyCreated(**McpKeyOut.model_validate(row).model_dump(), key=key)
+
+
+@router.post("/mcp-keys/{key_id}/revoke", response_model=McpKeyOut)
+def revoke_mcp_key(key_id: uuid.UUID, admin: Admin, db: Db) -> McpKeyOut:
+    row = mcp_keys.revoke_key(db, key_id, admin)
+    db.commit()
+    return McpKeyOut.model_validate(row)
 
 
 # --- Audit log ------------------------------------------------------------------------

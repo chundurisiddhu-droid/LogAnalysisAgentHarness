@@ -256,6 +256,7 @@ def review(
     comment: str,
     model_id: uuid.UUID | None = None,
     root: Path | None = None,
+    channel: str = "ui",
 ) -> Turn:
     """An engineer's review of a report version goes to the agent as the next turn."""
     from lumina.fta.tree import DISPOSITION_TEXT  # noqa: PLC0415
@@ -311,7 +312,7 @@ def review(
         "Check these against the evidence (cite me as 'engineer: ...' where my review is the "
         "evidence), update the report and submit the next version.",
     ]
-    turn = turns.post_message(db, inv, by, "\n".join(text), model_id)
+    turn = turns.post_message(db, inv, by, "\n".join(text), model_id, channel)
     _record_dispositions(root, report, by, dispositions)
     return turn
 

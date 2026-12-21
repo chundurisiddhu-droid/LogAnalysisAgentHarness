@@ -92,7 +92,8 @@ export function InvestigationPage() {
           </div>
           <h1 className="inv-title">{i.title}</h1>
           <p>
-            Started by <strong style={{ color: "var(--ink)" }}>{i.started_by}</strong> · {fmtWhen(i.created_at)}{" "}
+            Started by <strong style={{ color: "var(--ink)" }}>{i.started_by}</strong>
+            {i.started_via === "mcp" && " via MCP"} · {fmtWhen(i.created_at)}{" "}
             · <span className="tag-ag">{AGENT_LABELS[i.agent]}</span> · {i.model_name} · {i.file_count} files,{" "}
             {fmtBytes(i.input_bytes)} · <GraphLine graph={i.graph} />
           </p>
@@ -226,6 +227,7 @@ function Conversation({
   }, [items, inv.status, inv.question]);
 
   const lastActivity = [...items].reverse().find((x) => x.type === "activity") as ActivityBlock | undefined;
+  const mcpTurns = new Set(inv.turns.filter((t) => t.channel === "mcp").map((t) => t.number));
   return (
     <section className="ecard convo" aria-label="Conversation with LUMINA">
       <div
@@ -240,7 +242,13 @@ function Conversation({
         <StartCard inv={inv} />
         {traceError && <div className="error">{traceError}</div>}
         {items.map((it) => (
-          <FeedRow key={it.key} item={it} open={it === lastActivity && !it.done} showFile={showFile} />
+          <FeedRow
+            key={it.key}
+            item={it}
+            open={it === lastActivity && !it.done}
+            showFile={showFile}
+            mcpTurns={mcpTurns}
+          />
         ))}
         <Working inv={inv} />
       </div>
@@ -258,7 +266,10 @@ function StartCard({ inv }: { inv: Investigation }) {
     <div className="msg user start">
       <div className="msg-h">
         <strong>{inv.started_by}</strong>
-        <span className="muted">started the investigation · {fmtWhen(inv.created_at)}</span>
+        <span className="muted">
+          started the investigation{inv.started_via === "mcp" ? " from an MCP client" : ""} ·{" "}
+          {fmtWhen(inv.created_at)}
+        </span>
       </div>
       <p className="msg-t">{inv.description}</p>
       {inv.additional_request && (
@@ -298,10 +309,12 @@ function FeedRow({
   item,
   open,
   showFile,
+  mcpTurns,
 }: {
   item: FeedItem;
   open: boolean;
   showFile: (path: string) => void;
+  mcpTurns: Set<number>;
 }) {
   switch (item.type) {
     case "user":
@@ -325,7 +338,7 @@ function FeedRow({
         </div>
       );
     case "activity":
-      return <Activity block={item} open={open} showFile={showFile} />;
+      return <Activity block={item} open={open} showFile={showFile} viaMcp={mcpTurns.has(item.turnNumber)} />;
     case "question":
       return (
         <div className="msg agent q">
@@ -396,10 +409,12 @@ function Activity({
   block,
   open: startOpen,
   showFile,
+  viaMcp,
 }: {
   block: ActivityBlock;
   open: boolean;
   showFile: (path: string) => void;
+  viaMcp: boolean;
 }) {
   const [open, setOpen] = useState<boolean | null>(null);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
@@ -415,6 +430,7 @@ function Activity({
         </svg>
         <span>
           {block.done ? "Worked" : "Working"} · turn {block.turnNumber}
+          {viaMcp && <span className="via-mcp">via MCP</span>}
         </span>
         <span className="muted">
           {tools} tool {tools === 1 ? "call" : "calls"} · {block.modelCalls} model{" "}

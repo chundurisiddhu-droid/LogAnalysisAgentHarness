@@ -310,6 +310,7 @@ class InvestigationBrief(BaseModel):
     root_cause_label: str | None = None
     root_cause: str | None = None
     test_run: bool = False  # a test run of an agent setup (phase 6)
+    started_via: str = "ui"  # ui | mcp (phase 8)
 
 
 class InvestigationList(BaseModel):
@@ -924,3 +925,27 @@ class SandboxOut(SandboxSettings):
 class SandboxTestOut(BaseModel):
     ok: bool
     text: str
+
+
+# --- MCP keys (phase 8) ---------------------------------------------------------------
+
+
+class McpKeyCreate(BaseModel):
+    user_name: str = Field(min_length=1, max_length=80)
+    note: str = Field(default="", max_length=500)
+
+
+class McpKeyOut(Orm):
+    id: uuid.UUID
+    user_name: str
+    note: str
+    prefix: str
+    created_by: str
+    created_at: datetime
+    last_used_at: datetime | None
+    revoked_at: datetime | None
+    revoked_by: str
+
+
+class McpKeyCreated(McpKeyOut):
+    key: str  # shown once, never again

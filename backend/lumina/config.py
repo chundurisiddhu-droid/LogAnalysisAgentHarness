@@ -63,6 +63,9 @@ class Settings(BaseSettings):
     max_graph_json_bytes: int = 200 * 1024**3
     # "Fetch details" reuses a ticket fetched less than this many seconds ago.
     ticket_cache_seconds: int = 300
+    # The address people open LUMINA at (https://lumina.example.com), for links in MCP
+    # answers. Empty: taken from the request (behind a proxy: X-Forwarded-Host/-Proto).
+    public_url: str = ""
 
     @property
     def config_dir(self) -> Path:

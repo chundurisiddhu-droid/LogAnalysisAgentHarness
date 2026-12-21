@@ -101,6 +101,13 @@ running `install.sh`.
    in LUMINA Admin, Python sandbox, and **Test the sandbox**. Until then the sandbox
    is off and the agent works without Python.
 
+8. **MCP (optional, from 0.8.0).** AI assistants such as Claude Code use LUMINA at
+   `https://<server>/mcp`. In LUMINA Admin, *MCP keys*, make a key for each person
+   (it is shown once, with the command for Claude Code). Behind a reverse proxy, pass
+   `/mcp` through unbuffered with the `Authorization` header, and set
+   `LUMINA_PUBLIC_URL=https://<server>` in `config/lumina.env` so the links in MCP
+   answers are right. More in docs/11-mcp-server.md in the repository.
+
 ## Upgrade (for example 0.1.0 to 0.2.0)
 
 ```bash

@@ -29,7 +29,13 @@ def tree_for_page(root: Path) -> dict[str, Any]:
     return {"tree": tree.dump(), "analysis": analysis.dump()}
 
 
-def add_fta(db: Session, inv: Investigation, by: str, model_id: uuid.UUID | None = None) -> Turn:
+def add_fta(
+    db: Session,
+    inv: Investigation,
+    by: str,
+    model_id: uuid.UUID | None = None,
+    channel: str = "ui",
+) -> Turn:
     """RCA becomes RCA + FTA (one way); the next turn builds the tree."""
     if inv.test_run:
         raise Invalid("A test run keeps the agent it was started with.")
@@ -46,7 +52,7 @@ def add_fta(db: Session, inv: Investigation, by: str, model_id: uuid.UUID | None
         )
     inv.agent = AgentType.rca_fta
     trace.add(db, inv.id, None, "agent_changed", {"from": "rca", "to": "rca_fta", "by": by})
-    return turns.post_message(db, inv, by, ADD_FTA_MESSAGE, model_id)
+    return turns.post_message(db, inv, by, ADD_FTA_MESSAGE, model_id, channel)
 
 
 def team_format(inv: Investigation, report: Report) -> dict[str, Any]:

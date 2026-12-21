@@ -757,3 +757,19 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .ftp-cs { margin-left: 8px; font-size: 11.5px; padding: 0 6px; border-radius: 999px; background: #f1f1f1; }
 .ftp-cs.confirmed { background: var(--ok-bg); color: var(--ok); }
 .ftp-cs.suspect { background: var(--warn-bg); color: var(--warn); }
+
+/* Phase 8: MCP keys and "via MCP" */
+.via-mcp { margin-left: 8px; font: 500 11px var(--mono); border: 1px solid #cfcfcf; border-radius: 2px; padding: 0 5px; color: var(--muted-2); background: #fff; }
+.mk-form { flex: 0 0 auto; flex-direction: row; align-items: flex-end; gap: 14px; }
+.mk-form .field { flex: 0 0 260px; }
+.mk-form .field.wide { flex: 1 1 auto; }
+.mk-new { flex: 0 0 auto; border-color: #c7cdf5; background: #fbfbff; }
+.mk-new-h { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+.mk-new-h h2 { font-size: 16px; margin: 0; }
+.mk-new-h p { margin: 4px 0 0; font-size: 13px; }
+.mk-snip { display: flex; flex-direction: column; gap: 4px; }
+.mk-snip-h { display: flex; justify-content: space-between; font-size: 12.5px; }
+.mk-snip pre, .mk-key { margin: 0; padding: 8px 10px; background: #fff; border: 1px solid var(--a-line); border-radius: 6px; font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+.mk-key { display: block; }
+.mk-revoked th, .mk-revoked td { color: var(--a-muted); }
+.mk-confirm { display: inline-flex; gap: 12px; }
