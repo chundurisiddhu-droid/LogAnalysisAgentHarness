@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -59,6 +60,34 @@ ACTIVE = (
 
 def workspace(settings: Settings, investigation_id: uuid.UUID) -> Path:
     return settings.data_dir / "investigations" / str(investigation_id)
+
+
+MAX_NOTE = 256 * 1024  # bytes of one note shown
+
+
+@dataclass
+class Note:
+    path: str  # as the agent sees it: /notes/...
+    size: int
+    content: str
+    truncated: bool
+
+
+def read_notes(root: Path) -> Iterator[Note]:
+    """The files the agent wrote under /notes; none if the folder is gone."""
+    folder = root / "notes"
+    for f in sorted(folder.rglob("*")) if folder.is_dir() else ():
+        if not f.is_file() or f.is_symlink():
+            continue
+        size = f.stat().st_size
+        with f.open("rb") as fh:
+            raw = fh.read(MAX_NOTE)
+        yield Note(
+            path="/" + str(f.relative_to(root)).replace("\\", "/"),
+            size=size,
+            content=raw.decode("utf-8", errors="replace"),
+            truncated=size > MAX_NOTE,
+        )
 
 
 def size_text(n: int) -> str:

@@ -34,7 +34,7 @@ from lumina.files.rules import Classifier, FileRules, attachment_hint
 from lumina.fta import service as fta_service
 from lumina.graphs import service as graphs
 from lumina.harness import trace, turns
-from lumina.mcp import keys
+from lumina.mcp import details, keys
 from lumina.models import (
     AgentType,
     DownloadStatus,
@@ -79,6 +79,9 @@ with upload_text (small text) or create_upload (any file, with curl).
 failed or cancelled, passing the last event number as `after`.
 4. get_report for the result. Follow-ups go through send_message, corrections of labels \
 through review_report; each makes a new report version.
+
+For what LUMINA already found, on a ticket or in an earlier investigation, use \
+get_investigation: it starts nothing. search_investigations finds investigations by words.
 
 Findings are labelled Confirmed, Hypothesis or Ruled out (fault-tree events also No data). \
 LUMINA never gives confidence scores; don't add any. Always give the person the link to \
@@ -553,8 +556,8 @@ def build(settings: Settings) -> MCPServer:
     ) -> dict[str, Any]:
         """Fetch a ticket from the project's tracker (Jira or RTC): summary, description,
         comments, attachments (with the ones LUMINA suggests) and earlier investigations of
-        it. If there are earlier ones, ask the person whether to start a new investigation
-        or continue one before starting."""
+        it (get_investigation has their details). If there are earlier ones, ask the person
+        whether to start a new investigation or continue one before starting."""
         with _session(ctx) as (db, user):
             proj = _project(db, project)
             t = tickets.fetch(db, settings, proj, ticket, user, refresh)
@@ -738,7 +741,8 @@ def build(settings: Settings) -> MCPServer:
                             "outcome": "already_investigated",
                             "earlier_investigations": [_brief(base, i) for i in previous],
                             "next": "Ask the person: start a new investigation (call again with "
-                            "mode='new') or continue an earlier one (send_message with its id).",
+                            "mode='new') or continue an earlier one (send_message with its id). "
+                            "get_investigation shows what an earlier one found.",
                         }
                 atts = _attachments(db, proj, t, attachments)
                 ups = _uploads(db, proj, uploads)
@@ -880,6 +884,100 @@ def build(settings: Settings) -> MCPServer:
                     }
             return out
 
+    @mcp.tool(annotations={"readOnlyHint": True})
+    def get_investigation(
+        ctx: Context,
+        investigation: Annotated[
+            str,
+            Field(
+                description="The investigation's id or LUMINA link, or a ticket key or link: "
+                "then its newest investigation with a report"
+            ),
+        ],
+        project: Annotated[
+            str | None,
+            Field(description="Project key, if several projects have a ticket with this key"),
+        ] = None,
+        include: Annotated[
+            list[details.Part] | None,
+            Field(
+                description="Parts to return. report: all its sections; evidence: the log "
+                "lines, code and results it cites; fault_tree: its events; files: the input "
+                "files; conversation: the chat, questions and answers; steps: every tool call "
+                "of the agent; notes: the agent's own notes. Default: report, evidence, "
+                "fault_tree if there is one, files"
+            ),
+        ] = None,
+        version: Annotated[int, Field(ge=0, description="Report version; 0 = the latest")] = 0,
+        page: Annotated[int, Field(ge=1, description="Page of the parts that have several")] = 1,
+    ) -> dict[str, Any]:
+        """The details of an investigation LUMINA already did, without starting anything: what
+        was asked, the report with the log lines it cites, the input files and, on request,
+        the chat, the agent's steps and its notes. `available` counts what there is. Long
+        parts come in pages. Works for finished, failed and cancelled ones."""
+        with _session(ctx) as (db, user):
+            proj = projects.get_live_project_by_key(db, project.strip()) if project else None
+            inv, others, linked = details.find(db, investigation, proj)
+            version = version or linked
+            has_report = bool(version or inv.report_version)
+            report = reports.get_report(db, inv, version) if has_report else None
+            wanted = include or details.default_parts(report)
+            base = _base_url(settings, ctx)
+            root = investigations.workspace(settings, inv.id)
+            tree_link = ""
+            if report is not None:
+                report_url = f"{base}/api/v1/investigations/{inv.id}/reports/{report.version}"
+                tree_link = f"{report_url}/fault-tree.json"
+            shown = details.parts(db, inv, report, root, wanted, page, tree_link)
+            out: dict[str, Any] = _brief(base, inv)
+            if report is not None:
+                # The report shown, which may be an older one than the investigation's latest.
+                out |= {
+                    "report_version": report.version,
+                    "latest_version": inv.report_version,
+                    "root_cause_label": report.root_cause_label,
+                    "root_cause": _short(report.root_cause, 600),
+                    "report_link": f"{base}/investigations/{inv.id}/report/{report.version}",
+                }
+            if page == 1:
+                out |= {
+                    "status_detail": inv.status_detail,
+                    "ticket_link": details.ticket_link(db, inv),
+                    "description": _short(inv.description, 6000),
+                    "request": _short(inv.additional_request),
+                    "code_graph": report.graph_label if report is not None else "",
+                    "cost": float(inv.cost or 0),
+                    "report_versions": [
+                        {
+                            "version": r.version,
+                            "made_at": r.created_at.isoformat(),
+                            "asked_by": r.requested_by,
+                            "agent": r.agent,
+                            "model": r.model_name,
+                            "root_cause_label": r.root_cause_label,
+                            "root_cause": _short(r.root_cause, 300),
+                        }
+                        for r in reports.list_reports(db, inv)
+                    ],
+                    "available": details.available(db, inv, report, root),
+                    "other_investigations": [
+                        {
+                            "id": str(i.id),
+                            "status": i.status,
+                            "started_by": i.started_by,
+                            "started_at": i.created_at.isoformat(),
+                            "root_cause_label": i.root_cause_label,
+                            "root_cause": _short(i.root_cause, 300) if i.root_cause else None,
+                        }
+                        for i in others[:10]
+                    ],
+                }
+            out |= shown
+            out["next"] = _details_next(inv, shown, page)
+            if report is not None and page == 1 and details.REPORT_PARTS & shown.keys():
+                reports.record_view(db, report, user, "mcp")
+            return out
+
     @mcp.tool()
     def send_message(
         ctx: Context,
@@ -999,7 +1097,8 @@ def build(settings: Settings) -> MCPServer:
         days: Annotated[int | None, Field(ge=1, le=3650, description="Last N days")] = None,
         limit: Annotated[int, Field(ge=1, le=50)] = 20,
     ) -> dict[str, Any]:
-        """Find investigations (newest first), e.g. earlier ones of a similar bug."""
+        """Find investigations (newest first), e.g. earlier ones of a similar bug. Read one
+        with get_investigation."""
         with _session(ctx) as (db, _user):
             proj = projects.get_live_project_by_key(db, project) if project else None
             rows, total = investigations.search(
@@ -1030,6 +1129,22 @@ def build(settings: Settings) -> MCPServer:
         )
 
     return mcp
+
+
+def _details_next(inv: Investigation, shown: dict[str, Any], page: int) -> str:
+    """What the assistant can do after ``get_investigation``."""
+    out = []
+    if inv.status in ACTIVE:
+        out.append("It is still running: follow it with get_status.")
+    more = [k for k, v in shown.items() if isinstance(v, dict) and v.get("pages", 0) > page]
+    if more:
+        out.append(f"More of {', '.join(more)}: call again with include={more}, page={page + 1}.")
+    if shown.get("not_shown"):
+        out.append(
+            f"This answer was full: call again with include={shown['not_shown']}, page={page}."
+        )
+    out.append("To ask about it or continue it, use send_message with its id.")
+    return " ".join(out)
 
 
 def _last_reply(db: Session, inv: Investigation) -> str:

@@ -501,7 +501,7 @@ def _pinned(root: Path, notes: str) -> list[str]:
     return out
 
 
-def _arg_text(args: Any) -> str:
+def arg_text(args: Any) -> str:
     if not isinstance(args, dict):
         return ""
     parts = []
@@ -559,7 +559,7 @@ def _ledger_and_coverage(st: TurnState, notes: str) -> tuple[list[str], list[str
             continue
         who = f" [{c['agent']}]" if c.get("agent") not in (None, "main") else ""
         result = f" → {c['result']}" if c.get("result") else ""
-        lines.append(f"#{c['n']}{who} {c.get('name')}({_arg_text(c.get('args'))}){result}")
+        lines.append(f"#{c['n']}{who} {c.get('name')}({arg_text(c.get('args'))}){result}")
     if groups:
         grouped = [f"{name} ×{len(ns)} (#{ns[0]}–#{ns[-1]})" for name, ns in sorted(groups.items())]
         lines.insert(0, "Older calls, grouped: " + "; ".join(grouped))
