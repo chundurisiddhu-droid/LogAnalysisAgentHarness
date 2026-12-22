@@ -230,7 +230,7 @@ def _tree_view(
         "undecided": [e for e in shown if e.get("label") in ("no_data", "hypothesis")],
         "review": value.get("review"),
         "conflicts": [c for c in tree.get("conflicts") or [] if c.get("open")],
-        "svg": Markup(ft_svg.render(tree, analysis, root_cause)),
+        "svg": Markup(ft_svg.render(tree, analysis, root_cause, m.cause_title)),
         "data": export.to_team_format(
             value,
             excerpts,
@@ -300,7 +300,7 @@ def view(
         "requested_by": m.requested_by,
         "turn": m.turn_number,
         "agent": render.AGENT_TEXT.get(m.agent, m.agent),
-        "cause_title": render.CAUSE_TEXT.get(m.agent, "Root cause"),
+        "cause_title": m.cause_title,
         "model": m.model_name,
         "platform": tree["platform"] if tree else "",
         "primary_log": _primary_log(evidence, m.inputs),

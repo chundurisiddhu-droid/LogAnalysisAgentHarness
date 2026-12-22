@@ -256,6 +256,7 @@ def test_demo_model_runs_fta_without_logs(client, admin_headers, run_jobs, setti
     assert "Leading cause" in page and "Logs and data to collect" in page
     assert "Root cause" not in page and '<svg class="ft-svg"' in page
     assert "No log files were given" in page and "No ticket · " in page
+    assert "root cause" not in page and " · leading cause" in page  # also not in the picture
     team = client.get(f"/api/v1/investigations/{inv['id']}/reports/1/fault-tree.json", headers=USER)
     assert team.json()["metadata"]["logContext"]["hasFailureLog"] is False
 

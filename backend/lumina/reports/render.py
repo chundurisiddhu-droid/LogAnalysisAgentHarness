@@ -184,6 +184,10 @@ class Meta:
         """The ticket's key, or what the investigation has instead of one."""
         return self.ticket_key or ("Local files" if self.inputs else "No ticket")
 
+    @property
+    def cause_title(self) -> str:
+        return CAUSE_TEXT.get(self.agent, "Root cause")
+
 
 def esc(value: Any) -> str:
     return html.escape(str(value), quote=True)
@@ -576,7 +580,9 @@ def _ev_link(eid: str) -> str:
     return f'<a class="mono" href="#ft-{esc(eid)}">{esc(eid)}</a>'
 
 
-def _fault_tree(value: dict[str, Any], refs: _Refs, root_cause: str | None) -> str:
+def _fault_tree(
+    value: dict[str, Any], refs: _Refs, root_cause: str | None, cause_title: str
+) -> str:
     tree = value.get("tree") or {}
     analysis = value.get("analysis") or {}
     events: dict[str, dict[str, Any]] = tree.get("events") or {}
@@ -586,7 +592,7 @@ def _fault_tree(value: dict[str, Any], refs: _Refs, root_cause: str | None) -> s
     fence = tree.get("fence") or {}
     if stages:
         out.append('<h3 class="ft-sub">Expected path</h3>' + _expected_path(stages, fence, refs))
-    picture = ft_svg.render(tree, analysis, root_cause)
+    picture = ft_svg.render(tree, analysis, root_cause, cause_title)
     if picture:
         out.append(
             '<h3 class="ft-sub">Tree</h3><div class="ft-key"><span>○ basic</span>'
@@ -617,12 +623,12 @@ def _fault_tree(value: dict[str, Any], refs: _Refs, root_cause: str | None) -> s
         detail = text(e["description"]) if e.get("description") else ""
         reasoning = text(e["reasoning"]) if e.get("reasoning") else ""
         decide = (
-            f"<p><b>Would decide it:</b> {esc(e['would_decide'])}</p>"
+            f"<p><b>Would decide it:</b> {inline(e['would_decide'])}</p>"
             if e.get("would_decide")
             else ""
         )
         ask = (
-            f"<p><b>For the reviewer:</b> {esc(e['review_prompt'])}</p>"
+            f"<p><b>For the reviewer:</b> {inline(e['review_prompt'])}</p>"
             if e.get("review_prompt")
             else ""
         )
@@ -678,7 +684,7 @@ def _fault_tree(value: dict[str, Any], refs: _Refs, root_cause: str | None) -> s
         items = "".join(
             f"<li>{_ev_link(eid)} {esc(events[eid].get('title', ''))} "
             f"({esc(ft.LABEL_TEXT[events[eid]['label']])})"
-            + (f": {esc(events[eid]['would_decide'])}" if events[eid].get("would_decide") else "")
+            + (f": {inline(what)}" if (what := events[eid].get("would_decide")) else "")
             + "</li>"
             for eid in undecided
         )
@@ -781,8 +787,9 @@ def render(content: dict[str, Any], excerpts: dict[str, Any], meta: Meta) -> str
             n += 1
             sections.append(
                 f'<section class="s" id="s-fault_tree"><h2><span class="n">{n:02d}</span>'
-                f"Fault tree</h2>{_fault_tree(content['fault_tree'], refs, rc.get('event'))}"
-                "</section>"
+                "Fault tree</h2>"
+                + _fault_tree(content["fault_tree"], refs, rc.get("event"), meta.cause_title)
+                + "</section>"
             )
     # The evidence appendix: every cited reference, in the order of first citation.
     ev = []
@@ -821,7 +828,7 @@ def render(content: dict[str, Any], excerpts: dict[str, Any], meta: Meta) -> str
         f"{esc(meta.started_by)} · {_when(meta.started_at)}</span>"
         f"<span>Model {esc(meta.model_name)}</span>{ticket_link}</div></div>"
         f'<div class="badges"><span class="tag">{esc(AGENT_TEXT.get(meta.agent, meta.agent))}'
-        f'</span><span class="rc-badge">{CAUSE_TEXT.get(meta.agent, "Root cause")} '
+        f'</span><span class="rc-badge">{meta.cause_title} '
         f"{label(rc['label'])}</span></div></header>"
         f"{''.join(sections)}"
         '<div class="foot">Made by LUMINA. Labels say what the evidence shows: Confirmed '

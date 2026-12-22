@@ -117,7 +117,9 @@ def content(small: bool) -> dict[str, Any]:
                     "expected": "The photos are lost, as in the ticket.",
                 }
             ],
-            "notes": "" if small else "Nothing here shows what ran: every cause is open.",
+            "notes": ""
+            if small
+            else "Nothing here shows what ran, so the causes of the failed upload stay open.",
         },
         "fault_tree": {
             "tree": tree.dump(),

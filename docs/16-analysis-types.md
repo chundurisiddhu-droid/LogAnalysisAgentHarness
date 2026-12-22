@@ -68,9 +68,9 @@ only come from the ticket's own words and what the project's agent files say, an
 3. **The tree** asks at each stage how it can fail, and joins the causes with AND, OR or priority-AND. Causes outside the
    software (hardware, network, another system) stay in as undeveloped events.
 4. **Labels.** The code shows what *can* happen, not that it *did*. So a cause is a **Hypothesis**, unless the ticket or an
-   engineer says that it happened. *Ruled out* needs code that makes the cause impossible, or an engineer. The tools check
-   this: without logs, `fault_tree_set_status` refuses *Confirmed* without a line of the ticket or an engineer's statement.
-   A tree event confirmed by the ticket has the evidence source `ticket`.
+   engineer says that it happened. *Ruled out* needs the ticket or an engineer to say so, or code that makes the cause
+   impossible. The tools check this for *Confirmed*: without logs, `fault_tree_set_status` refuses it without a line of the
+   ticket or an engineer's statement. The evidence source of what the ticket says is `ticket`.
 5. **What decides it.** Each open cause says which log line, trace or test would confirm it or rule it out.
 
 **The report** (`lumina-fta`) has *Leading cause* in place of *Root cause*: the cause to check first, with its label, the
