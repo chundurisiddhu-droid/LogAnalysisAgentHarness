@@ -16,6 +16,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import IO, Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from lumina import jobs
@@ -87,13 +88,24 @@ def sha256_of(path: Path) -> str:
     return digest.hexdigest()
 
 
+def hold(db: Session, sha: str) -> StoredFile | None:
+    """The stored file, kept from being deleted until the caller's transaction ends
+    (services/deletion.py locks the same row). None: it isn't there (any more)."""
+    return db.scalar(
+        select(StoredFile)
+        .where(StoredFile.sha256 == sha)
+        .with_for_update(read=True, key_share=True)
+        .execution_options(populate_existing=True)
+    )
+
+
 def store(db: Session, settings: Settings, tmp: Path, sha: str, name: str) -> StoredFile:
     """Move a finished temporary file into the store, or drop it if the bytes are known.
 
     Queues the job that looks inside it. The caller commits.
     """
     dest = blob_path(settings, sha)
-    stored = db.get(StoredFile, sha)
+    stored = hold(db, sha)
     if stored is not None and dest.is_file():
         tmp.unlink(missing_ok=True)
         return stored

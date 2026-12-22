@@ -124,6 +124,8 @@ def _brief(db: Db, inv: Investigation) -> InvestigationBrief:
         root_cause=inv.root_cause,
         test_run=inv.test_run,
         started_via=inv.started_via,
+        files_deleted_at=inv.files_deleted_at,
+        files_deleted_by=inv.files_deleted_by,
     )
 
 

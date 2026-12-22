@@ -1,6 +1,7 @@
-"""Settings of the agent harness that the LUMINA Admin changes: the LLM proxy, output sizes.
+"""Settings of the agent harness that the LUMINA Admin changes: the LLM proxy, output sizes,
+the decision model.
 
-Both live in ``app_settings`` (so every release sees them) and every change is audited.
+They live in ``app_settings`` (so every release sees them) and every change is audited.
 The proxy's key is encrypted with ``config/secret.key``, never returned, never audited.
 """
 
@@ -16,6 +17,7 @@ from lumina.models import AppSetting
 
 PROXY_KEY = "llm_proxy"
 HARNESS_KEY = "harness"
+DECISION_KEY = "decision_model"
 
 API_STYLES = ("azure", "openai")
 
@@ -69,6 +71,53 @@ class HarnessConfig:
             raise Invalid("The preview must be at least 500 tokens and below the size limit.")
         if not 1 <= self.grace_calls <= 20:
             raise Invalid("The calls to save notes before compaction are between 1 and 20.")
+
+
+# Tools whose results the decision model may check: the ones that return raw material the
+# agent has to sift. "scripts" stands for run_python and every approved project script.
+CHECKABLE_TOOLS = (
+    "log_search",
+    "log_slice",
+    "error_groups",
+    "grep",
+    "graph_search",
+    "graph_neighbors",
+    "graph_tree",
+    "graph_community",
+    "scripts",
+)
+DECISION_MODES = ("off", "watch", "on")
+
+
+@dataclass
+class DecisionConfig:
+    """The decision model (Siddhu, 22 Dec): a second, small model reads a tool result before
+    the agent does. ``watch``: LUMINA records its answer and the agent still gets everything.
+    ``on``: a result with nothing relevant reaches the agent as a short note. Every project
+    follows ``default_mode`` unless the LUMINA Admin sets its own; hiding (``on``) is only
+    ever set per project. Without a model nothing is checked."""
+
+    model_id: str | None = None
+    default_mode: str = "watch"  # off | watch
+    min_tokens: int = 1000  # smaller results always go through unchecked
+    max_tokens: int = 100_000  # bigger ones too: the agent gets their preview
+    timeout_seconds: int = 20
+    tools: list[str] = field(default_factory=lambda: list(CHECKABLE_TOOLS))
+
+    def check(self) -> None:
+        if self.default_mode not in ("off", "watch"):
+            raise Invalid("The default is off or watch. Hiding is turned on per project.")
+        if not 100 <= self.min_tokens <= 50_000:
+            raise Invalid("Results are checked from a size between 100 and 50,000 tokens.")
+        if not self.min_tokens < self.max_tokens <= 1_000_000:
+            raise Invalid(
+                "The largest result to check is above the smallest, and at most 1,000,000 tokens."
+            )
+        if not 3 <= self.timeout_seconds <= 300:
+            raise Invalid("The time limit for a check is between 3 and 300 seconds.")
+        unknown = [t for t in self.tools if t not in CHECKABLE_TOOLS]
+        if unknown:
+            raise Invalid(f"These tools can't be checked: {', '.join(unknown)}.")
 
 
 def _get(db: Session, key: str) -> dict[str, Any]:
@@ -159,6 +208,37 @@ def save_harness(db: Session, values: dict[str, Any], actor: str, role: str) -> 
         entity="settings",
         entity_id=HARNESS_KEY,
         summary="Agent harness settings changed",
+        before=before,
+        after=asdict(cfg),
+    )
+    db.commit()
+    return cfg
+
+
+def get_decision(db: Session) -> DecisionConfig:
+    data = _get(db, DECISION_KEY)
+    known = {k: v for k, v in data.items() if k in DecisionConfig.__dataclass_fields__}
+    cfg = DecisionConfig(**known)
+    cfg.tools = [t for t in cfg.tools if t in CHECKABLE_TOOLS]
+    return cfg
+
+
+def save_decision(db: Session, values: dict[str, Any], actor: str, role: str) -> DecisionConfig:
+    before = asdict(get_decision(db))
+    cfg = DecisionConfig(**{**before, **values})
+    cfg.tools = [t for t in CHECKABLE_TOOLS if t in cfg.tools] + [
+        t for t in cfg.tools if t not in CHECKABLE_TOOLS
+    ]
+    cfg.check()
+    _put(db, DECISION_KEY, asdict(cfg))
+    audit.record(
+        db,
+        actor=actor,
+        actor_role=role,
+        action="decision_model.update",
+        entity="settings",
+        entity_id=DECISION_KEY,
+        summary="Decision model settings changed",
         before=before,
         after=asdict(cfg),
     )

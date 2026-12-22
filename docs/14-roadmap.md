@@ -74,8 +74,12 @@ CI builds the zip on every push (download it from the run's artifacts).
 
 ## Phases
 
-**Status (21 Dec 2026):** Phases 1 to 8 are built and tested (pull request #2,
-not merged yet; release 0.8.0). The agent has run only with a scripted test model
+**Status (22 Dec 2026):** Phases 1 to 8 are built and tested (pull request #2,
+not merged yet; release 0.8.0), and so are the decision model for tool results (release
+0.9.0, on top of it), clearer tool outputs (release 0.9.1, on top of that) and the MCP
+tool for past investigations (release 0.9.2, on top of that) and deleting investigations
+(release 0.10.0, on top of that) and LUMINA's own log (release 0.10.1, on top of that). The
+agent has run only with a scripted test model
 and the demo model; the real model waits for a sample proxy request and response
 (F-26). The graph checks have run on Graphify 0.9.111 output for made-up code, not
 yet on a graph from the pinned build. The Python sandbox ran in Docker here, not yet
@@ -93,7 +97,7 @@ phase 9 (golden set, hardening, go-live).
 | **5** | **Graphify** (H7) | Graph upload (zip up to 5 GB, only `graph.json` is kept), code date and software version, `built_at_commit`. Verification script (counts, log lines, structure, diff against the live graph); untested Graphify builds blocked; "make live if all checks pass". Versions: activate, roll back, delete. SQLite index per version, `graph.md`, graph tools, `graph_locate` from a log line to its log statement. Graph Manager role per project. "Code involved" section with copied nodes. | The agent cites the log-statement node for a log line. Rolling back a graph shows in new investigations, and old reports keep their nodes. | Siddhu runs the check on a real graph (graphs stay private). F-34 for other languages |
 | **6** | **Agent setup in Admin** (H3, H5, H6) | Global and project `AGENTS.md`, skills, sub-agents and docs. Config versions, rollback and test runs. Project Admin role. Python scripts: Project Admin uploads, LUMINA Admin approves, `run_python` and project scripts in the Podman sandbox. Context compaction: limits per model, grace calls, `compact_context`, tool-call ledger, hard compaction. | A project sub-agent and an approved script are used in a run. A long replayed investigation compacts without repeating tool calls. | Sandbox limits and libraries (H-2, H-3); Podman on the server (SV-2, SV-7) |
 | **7** | **RCA + FTA** (H9) | Fault-tree tools, LUMINA's own sub-agents (`scope`, `branch-checker`, `reviewer`) and `merge_results`, skills (`fta-method`, `log-reading`). Two-phase method. Combined template, fault-tree JSON in the team's structure, tree viewer, engineer review back to the agent. Add FTA to an RCA investigation. | An RCA + FTA report whose tree cites real log lines, at least as good as the team's toolkit on the same bug. | Source snapshot per graph version for code deep dive (H-7) |
-| **8** | **MCP server** | MCP server at `/mcp` (official SDK, Streamable HTTP) with 13 tools over the same services: projects, ticket, files and uploads, start (with the duplicate check), status, report, message, review, cancel, Add FTA, search. One key per person (made and revoked by the LUMINA Admin), no `ask_user` on MCP turns, no admin tools. *Via MCP* on the investigation page. | The whole flow from Claude Code through MCP. | — |
+| **8** | **MCP server** | MCP server at `/mcp` (official SDK, Streamable HTTP) with 14 tools over the same services: projects, ticket, files and uploads, start (with the duplicate check), status, report, message, review, cancel, Add FTA, search, and the details of a past investigation (added in 0.9.2). One key per person (made and revoked by the LUMINA Admin), no `ask_user` on MCP turns, no admin tools. *Via MCP* on the investigation page. | The whole flow from Claude Code through MCP. | — |
 | **9** | **Golden set, hardening, go-live** (H10) | Golden set of 3–5 solved bugs per agent type; test runs before a config or model change goes live. Admin overview analytics and cost per project. Windows install (service, PostgreSQL, sandbox), TLS, health page, nightly backup of the central folder and a restore test, load check with 6 investigations at once. All 8 projects onboarded. | Go-live. | Server answers SV-1..SV-9 |
 
 **Later (v2):** post to ticket, restricted tickets, linked tickets, images, PDF
@@ -287,3 +291,72 @@ golden set, phase 9).
 Not in phase 8: OAuth or SSO for MCP (M-3: keys for now); MCP progress notifications
 and tasks; MCP resources (`lumina://reports/{id}`); answering a web app question
 over MCP.
+
+### Decision model for tool results (between phases 8 and 9)
+
+**As built (22 Dec 2026, release 0.9.0):** see
+[09, Decision model](09-analysis-engine.md#decision-model). Siddhu's idea; he chose to
+start with watching only (22 Dec).
+
+- Code: `backend/lumina/harness/decision.py`, `backend/lumina/services/decisions.py`, the
+  admin routes `/api/v1/admin/decision-model`, the *Decision model* page. Migration `0009`
+  adds the table `output_checks` and two nullable columns on `projects`.
+- Nothing is checked until the LUMINA Admin picks a model. From then on every project
+  watches unless it is set to off or on.
+- Proposed here, not confirmed by Siddhu yet: 1,000 to 100,000 tokens, 20 seconds, the list
+  of tools, 300 right answers per project before hiding, and that a changed model puts a
+  project back to watching.
+- Tested with scripted models and the demo; the real numbers need the LLM proxy (F-26) and
+  a small model behind it (F-35).
+
+Not built yet: the model picking the lines of a big preview; a run of the golden set with
+hiding on (phase 9).
+
+### Clearer tool outputs (between phases 8 and 9)
+
+**As built (22 Dec 2026, release 0.9.1):** see
+[09, What a result looks like](09-analysis-engine.md#what-a-result-looks-like). Siddhu asked
+for real examples of every tool's output, as the agent sees it, and then to fix the 13 issues
+found in them ("fix all", 22 Dec).
+
+- Code: `backend/lumina/harness/output.py` (previews, `read_file`), `harness/logindex.py`
+  (what makes two lines the same, clocks, files left out), `harness/tools.py`,
+  `harness/graph_tools.py`, `fta/tree.py` (the view), `reports/checks.py` (citations of `#n`).
+  Tests: `backend/tests/test_tool_output.py`. No migration.
+- Proposed here, not confirmed by Siddhu yet: three lines of a kind before a preview counts
+  them, 35% of a preview for the warnings and errors in the middle, and which codes
+  `error_groups` keeps.
+- Not built: a DLT decoder. LUMINA says that a binary trace needs one; a project script can be
+  that decoder.
+- Tested with made-up logs and the scripted model. Whether a real model reads the new form
+  better needs the LLM proxy (F-26) and the golden set (phase 9).
+
+### Deleting investigations (between phases 8 and 9)
+
+**As built (22 Dec 2026, release 0.10.0):** see
+[13, Freeing the disk](13-security-and-operations.md#freeing-the-disk). Tickets can be several
+GB and nothing was ever cleaned up. Siddhu asked for a bulk delete in LUMINA Admin and a
+Delete button for users (22 Dec).
+
+- Code: `backend/lumina/services/deletion.py`, `backend/lumina/api/storage.py`, the *Storage*
+  page in LUMINA Admin, `frontend/src/components/DeleteInvestigation.tsx`. Migration `0010`
+  adds two nullable columns to `investigations` and the indexes that keep a delete fast.
+  Tests: `backend/tests/test_deletion.py`, `frontend/src/storage.test.tsx`.
+- Proposed here, not confirmed by Siddhu yet: the choice between the log files and
+  everything, that only the person who started it or the LUMINA Admin may delete, that
+  nothing is deleted automatically, and the 24 hours for a file someone else just fetched.
+- Not built: an automatic cleanup after some days, an undo, and removing the data of a
+  deleted project in one step.
+
+### LUMINA's own log (between phases 8 and 9)
+
+**As built (22 Dec 2026, release 0.10.1):** see
+[13, Finding out what went wrong](13-security-and-operations.md#finding-out-what-went-wrong).
+Siddhu asked how LUMINA logs for later debugging, then to fix the gaps (22 Dec).
+
+- Code: `backend/lumina/logs.py`, the trace event `model_call_failed`. Tests:
+  `backend/tests/test_logs.py`. No migration.
+- Proposed here, not confirmed by Siddhu yet: 20 MB per file and 20 older files, level
+  `INFO`, and that the same crash is written at most once a minute.
+- Not built: OpenTelemetry. It becomes useful with several servers, or if the company has a
+  collector.

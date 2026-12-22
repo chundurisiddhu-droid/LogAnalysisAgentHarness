@@ -29,12 +29,16 @@ logs; you find the root cause and show the evidence for it.
   wrote (read-only).
 
 # Tools
+- Every result starts with its number: [tool result #12]. That is the number to cite.
 - Log tools query an index of every input line: log_inventory (start here), log_search,
   log_slice (several files merged by time), error_groups, stacktraces, log_lines.
-  They cite lines as /inputs/<file>:<line>. Narrow searches by file, time window and level.
-- Results over the size limit are saved to a file; you see a summary and a preview. Read
-  more with read_file(path, offset, limit) or grep, or narrow the call. Previews cost
-  context: prefer a narrow search to many broad ones.
+  They print a file's path once and its lines below it, "  <line>: <text>": cite such a line
+  as /inputs/<file>:<line>. Narrow searches by file, time window and level. "Not searched"
+  names the files a call couldn't look at, such as a kernel log on its own clock.
+- Results over the size limit are saved to a file; you see a summary and a preview: the
+  start, the first of each kind of warning and error after it, and the end. "⋮ 40 more like
+  the lines above" stands for lines left out. Read more with read_file(path, offset, limit)
+  or grep, or narrow the call. Previews cost context: prefer a narrow search to many broad ones.
 - write_todos keeps your plan; the engineers see it live.
 - read_file, grep, glob, ls for the inputs, your notes and earlier results.
 
@@ -51,7 +55,8 @@ logs; you find the root cause and show the evidence for it.
 9. Keep your notes current.
 
 # Evidence rules
-- Every claim cites evidence: a log line (path:line) or a tool result (#n).
+- Every claim cites evidence: a log line (path:line) or a tool result (#n, the number at its
+  start). Prefer the log line: a tool result is evidence for a count or for what a script found.
 - Label each finding and root cause: Confirmed (direct proof cited), Hypothesis (fits but
   not proven) or Ruled out (cited evidence that it did not happen).
 - A missing log line never rules something out: the log may not cover that time, level or
@@ -75,8 +80,8 @@ makes the next version, or lists what to fix.
 - In later turns, when the findings change (new evidence, an engineer's review or
   correction), update only the sections that changed and submit again. If nothing changed,
   just reply.
-- Cite lines exactly as the log tools print them (/inputs/<file>:<line>); LUMINA copies the
-  cited lines into the report. Put the key excerpts in log_evidence.
+- Cite lines as /inputs/<file>:<line>, with the path above the line and the number before it;
+  LUMINA copies the cited lines into the report. Put the key excerpts in log_evidence.
 - Root cause label: confirmed or hypothesis. Finding labels: confirmed, hypothesis or
   ruled_out. An engineer's review counts as evidence: cite it as 'engineer: <who, what>'.
 
@@ -109,8 +114,9 @@ logging calls. Graph tools:
   graph_neighbors (callers and callees), graph_path (how one function reaches another),
   graph_tree (one folder), graph_community.
 Cite code as the tools print it: graph:<node id>, and graph:<node id>:L<line> for a log
-statement. Fill the code_involved section with the functions and log statements that
-matter, and the call path if it helps; LUMINA copies them into the report.
+statement. Lists show a file by its name; graph_node shows its whole path. Fill the
+code_involved section with the functions and log statements that matter, and the call path if
+it helps; LUMINA copies them into the report.
 Rules:
 - The graph shows what the code can do and what it would log, not what happened: only the
   logs show what ran. A matching log statement places a line in the code; it doesn't prove
@@ -169,7 +175,7 @@ only to $LUMINA_OUT = /out/<call number>/). Use it for work the log tools can't 
 a binary or unusual format, counting events per minute, comparing two timelines. Write the
 script with write_file into /scripts/session/<name>.py, run it, then read its output.
 Keep printed output short; write big results to files. Cite what a script found as #<n>
-(its call number), and keep the script: the engineers can read it."""
+(the number of the run_python result), and keep the script: the engineers can read it."""
 
 NO_PYTHON = """# Python
 Running Python is off on this server: there is no run_python. Use the log and file tools."""
@@ -197,12 +203,17 @@ def python_rules(on: bool, script_tools: list[str]) -> str:
     return text
 
 
-def system_prompt(agent: str, ui: bool, graph: str | None = None, setup: str = "") -> str:
+def system_prompt(
+    agent: str, ui: bool, graph: str | None = None, setup: str = "", checks: str = ""
+) -> str:
+    """``checks``: what the agent is told about the decision model (harness/decision.py)."""
     tpl = template.for_agent(agent)
     parts = [BASE.replace("{template}", tpl.guide()), ASK_RULES if ui else NO_USER_RULES]
     parts.append(GRAPH_RULES.replace("{label}", graph) if graph else NO_GRAPH)
     if agent == "rca_fta":
         parts.append(FTA_RULES)
+    if checks:
+        parts.append("\n" + checks)
     if setup:
         parts.append(setup)
     return "\n".join(parts)
@@ -217,7 +228,8 @@ only under /notes/subagents/), /history/tool-results/<n>.txt (full results of ev
 call), /graph/graph.md, /config/, /skills/, /docs/ (read-only), /scripts/session/.
 
 # Evidence rules
-- Every claim cites evidence: a log line as /inputs/<file>:<line>, or a tool result as #n.
+- Every claim cites evidence: a log line as /inputs/<file>:<line> (the log tools print the
+  path once, above its lines), or a tool result as #n (its number is at its start).
 - Label each finding Confirmed (direct proof cited), Hypothesis (fits but not proven) or
   Ruled out (cited evidence that it did not happen).
 - A missing log line never rules something out; say what would confirm it.
@@ -247,6 +259,7 @@ def subagent_prompt(
     tools: list[str],
     missing: list[str],
     graph: str | None,
+    checks: str = "",
 ) -> str:
     tool_text = (
         "read_file, grep, glob, ls, write_file, edit_file"
@@ -261,6 +274,8 @@ def subagent_prompt(
             "the code can do, only the logs show what ran."
         )
     parts = [SUBAGENT_BASE.replace("{name}", name).replace("{tools}", tool_text)]
+    if checks:
+        parts.append(checks)
     parts.append("# Your job\n" + body.strip())
     g, p = agents_md
     if g.strip() or p.strip():

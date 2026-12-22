@@ -17,6 +17,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMe
 from langchain_core.outputs import ChatGeneration, ChatResult
 
 from lumina.harness import demo_fta
+from lumina.harness.demo_fta import result_text
 from lumina.harness.llm import PROVIDER
 
 PRICE_PER_1K_IN = Decimal("0.0025")
@@ -79,7 +80,7 @@ class DemoModel(BaseChatModel):
         human = str(messages[last_human].content) if messages else ""
         turn = messages[last_human + 1 :]
         done = {c["name"] for m in turn if isinstance(m, AIMessage) for c in m.tool_calls}
-        results = {m.name: str(m.content) for m in turn if isinstance(m, ToolMessage) and m.name}
+        results = {m.name: result_text(m) for m in turn if isinstance(m, ToolMessage) and m.name}
         n = len(turn)
         fta = "fault_tree_add_event" in self.tool_names
         # Add FTA (phase 7): run the whole method again, now with the fault tree.
@@ -145,6 +146,25 @@ class DemoModel(BaseChatModel):
                     ],
                 )
             done.add("log_lines")
+        # A broad search that finds only routine lines: with a demo decision model set, the
+        # trace shows what checking tool results looks like.
+        first = _LOC.search(results.get("error_groups", ""))
+        if "log_search" in self.tool_names and "log_search" not in done and first:
+            return AIMessage(
+                content="Demo model: looking for other traces of the problem in the same file.",
+                tool_calls=[
+                    _call(
+                        "log_search",
+                        {
+                            "pattern": r"queue depth|state \d+ -> \d+",
+                            "files": [first.group(1)],
+                            "looking_for": "Whether something piled up or changed state just "
+                            "before the first error.",
+                        },
+                        n,
+                    )
+                ],
+            )
         if "graph_locate" in self.tool_names and "graph_locate" not in done:
             first = _LOC.search(results.get("error_groups", ""))
             text = _line_text(results.get("log_lines", ""), first) if first else ""
@@ -332,6 +352,57 @@ class DemoModel(BaseChatModel):
         )
 
 
+class DemoDecisionModel(BaseChatModel):
+    """The demo's decision model (harness/decision.py): it looks for a few words that speak
+    of a problem and calls a result without any of them "nothing relevant"."""
+
+    model_name: str = "Demo model"
+
+    @property
+    def _llm_type(self) -> str:
+        return "lumina-demo-decision"
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: Any = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        prompt = str(messages[-1].content)
+        found = _RESULT.search(prompt)
+        lines = found.group(2).splitlines() if found else []
+        hits = [ln for ln in lines if _TROUBLE.search(ln)]
+        answer = {
+            "answer": "relevant" if hits or not found else "nothing",
+            "reason": f"Demo: {len(hits)} of {len(lines)} lines have a word that speaks of a "
+            "problem."
+            if hits
+            else f"Demo: none of the {len(lines)} lines has a word that speaks of a problem.",
+            "noticed": "",
+        }
+        text = json.dumps(answer)
+        tokens_in, tokens_out = max(1, len(prompt) // 4), max(1, len(text) // 4)
+        cost = (PRICE_PER_1K_IN * tokens_in + PRICE_PER_1K_OUT * tokens_out) / 10_000
+        message = AIMessage(
+            content=text,
+            usage_metadata={
+                "input_tokens": tokens_in,
+                "output_tokens": tokens_out,
+                "total_tokens": tokens_in + tokens_out,
+            },
+            response_metadata={"lumina_cost": str(cost.quantize(Decimal("0.000001")))},
+        )
+        return ChatResult(generations=[ChatGeneration(message=message)])
+
+
+_RESULT = re.compile(r"<(result-\w+)>\n(.*)\n</\1>", re.S)
+_TROUBLE = re.compile(
+    r"error|fail|exception|expired|crash|denied|time-?out|skipped|refused|ignition|wake|\bE/",
+    re.I,
+)
+
+
 def _title(ticket: str) -> str:
     """The ticket's title, from the first message."""
     return next(
@@ -341,8 +412,8 @@ def _title(ticket: str) -> str:
 
 
 def _line_text(lines: str, loc: re.Match[str]) -> str:
-    """The text of the cited line in a log_lines result (path:line │ text)."""
-    m = re.search(rf"^{re.escape(loc.group(1))}:{loc.group(2)}\s*│\s?(.*)$", lines, re.M)
+    """The text of the cited line in a log_lines result (its lines are "  <line>: <text>")."""
+    m = re.search(rf"^\s*{loc.group(2)}: (.*)$", lines, re.M)
     return m.group(1).strip() if m else ""
 
 

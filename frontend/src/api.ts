@@ -153,6 +153,9 @@ export interface InvestigationBrief {
   /** A test run of an agent setup (left out of lists). */
   test_run?: boolean;
   started_via?: "ui" | "mcp";
+  /** Set once its log files are deleted: it can be read, but not continued. */
+  files_deleted_at?: string | null;
+  files_deleted_by?: string | null;
 }
 
 export interface InvestigationFile {
@@ -850,6 +853,10 @@ export const api = {
   // Sends the admin token too when signed in to LUMINA Admin (admins may cancel any run).
   cancel: (id: string) =>
     request<{ turns: number }>("POST", `/investigations/${id}/cancel`, undefined, true),
+  deletePlan: (id: string) => request<DeletePlan>("GET", `/investigations/${id}/delete-plan`),
+  // Like Cancel: for who started it, and with the admin token for the LUMINA Admin.
+  deleteInvestigation: (id: string, mode: DeleteMode) =>
+    request<DeleteResult>("DELETE", `/investigations/${id}?mode=${mode}`, undefined, true),
   usage: (id: string) => request<Usage>("GET", `/investigations/${id}/usage`),
   notes: (id: string) => request<WorkspaceFile[]>("GET", `/investigations/${id}/notes`),
   faultTree: (id: string) => request<FaultTreeOut>("GET", `/investigations/${id}/fault-tree`),
@@ -1369,4 +1376,179 @@ export const mcpKeysApi = {
   create: (user_name: string, note: string) =>
     request<McpKeyCreated>("POST", "/admin/mcp-keys", { user_name, note }, true),
   revoke: (id: string) => request<McpKey>("POST", `/admin/mcp-keys/${id}/revoke`, undefined, true),
+};
+
+// --- The decision model for tool results -------------------------------------------------
+
+export type DecisionMode = "off" | "watch" | "on";
+export type OutputCheckFilter = "wrong" | "nothing" | "unsure" | "failed" | "all";
+
+export interface DecisionSettings {
+  model_id: string | null;
+  default_mode: "off" | "watch";
+  min_tokens: number;
+  max_tokens: number;
+  timeout_seconds: number;
+  tools: string[];
+}
+
+export interface DecisionProject {
+  id: string;
+  key: string;
+  name: string;
+  /** Its own setting; null follows the default. */
+  setting: DecisionMode | null;
+  /** What it does now. */
+  mode: DecisionMode;
+  /** Set to on, but for another model or older instructions: it only watches. */
+  paused: boolean;
+  checked: number;
+  nothing: number;
+  unsure: number;
+  failed: number;
+  measured: number;
+  wrong: number;
+  hidden: number;
+  opened: number;
+  saved_tokens: number;
+  cost: number;
+  cost_missing: boolean;
+  /** Why hiding shouldn't be on yet; empty when it may. */
+  blocker: string;
+}
+
+export interface DecisionState extends DecisionSettings {
+  model_name: string | null;
+  all_tools: string[];
+  needed: number;
+  projects: DecisionProject[];
+}
+
+export interface OutputCheck {
+  id: number;
+  investigation_id: string;
+  project_key: string;
+  ticket_key: string | null;
+  title: string;
+  call_number: number;
+  tool: string;
+  args: Record<string, unknown>;
+  agent: string;
+  model_name: string;
+  mode: string;
+  answer: "relevant" | "nothing" | "unsure" | "failed";
+  reason: string;
+  noticed: string;
+  hidden: boolean;
+  opened: boolean;
+  wrong: boolean;
+  wrong_refs: string[];
+  saved_tokens: number;
+  ms: number;
+  created_at: string;
+}
+
+export const decisionApi = {
+  get: () => request<DecisionState>("GET", "/admin/decision-model", undefined, true),
+  save: (body: DecisionSettings) => request<DecisionState>("PUT", "/admin/decision-model", body, true),
+  setProject: (id: string, mode: DecisionMode | null, reason: string) =>
+    request<DecisionProject>("PUT", `/admin/decision-model/projects/${id}`, { mode, reason }, true),
+  checks: (show: OutputCheckFilter, project: string | null, before?: number) => {
+    const q = new URLSearchParams({ show });
+    if (project) q.set("project_id", project);
+    if (before) q.set("before_id", String(before));
+    return request<{ checks: OutputCheck[]; more: boolean }>(
+      "GET",
+      `/admin/decision-model/checks?${q}`,
+      undefined,
+      true,
+    );
+  },
+};
+
+// --- Deleting old investigations and freeing the disk ----------------------------------------
+
+/** "files": the log files go, the report and the conversation stay. "all": everything goes. */
+export type DeleteMode = "files" | "all";
+
+export interface DeleteSkipped {
+  id: string;
+  title: string;
+  reason: string;
+}
+
+export interface DeletePlan {
+  investigations: number;
+  test_runs: number;
+  reports: number;
+  files_bytes: number;
+  all_bytes: number;
+  skipped: DeleteSkipped[];
+}
+
+export interface DeleteResult {
+  investigations: number;
+  test_runs: number;
+  freed_bytes: number;
+  skipped: DeleteSkipped[];
+}
+
+export interface StorageState {
+  disk_total: number;
+  disk_free: number;
+  stored_files: number;
+  stored_bytes: number;
+  unused_files: number;
+  unused_bytes: number;
+  investigations: number;
+}
+
+export interface StorageInvestigation {
+  id: string;
+  project_key: string;
+  project_name: string;
+  project_deleted: boolean;
+  ticket_key: string | null;
+  title: string;
+  started_by: string;
+  created_at: string;
+  last_activity: string;
+  status: InvestigationStatus;
+  report_version: number | null;
+  root_cause_label: RootLabel | null;
+  test_runs: number;
+  bytes: number;
+  files_deleted_at: string | null;
+  files_deleted_by: string | null;
+}
+
+export interface StorageFilters {
+  project_id: string;
+  q: string;
+  /** No activity for this many days; null for any time. */
+  older_than_days: number | null;
+  kept: "with_files" | "files_deleted" | "any";
+  sort: "oldest" | "largest";
+}
+
+/** LUMINA Admin's Storage page. */
+export const storageApi = {
+  state: () => request<StorageState>("GET", "/admin/storage", undefined, true),
+  deleteUnused: () => request<DeleteResult>("DELETE", "/admin/storage/unused", undefined, true),
+  investigations: (f: StorageFilters, limit: number, offset: number) => {
+    const q = new URLSearchParams({ kept: f.kept, sort: f.sort, limit: String(limit), offset: String(offset) });
+    if (f.project_id) q.set("project_id", f.project_id);
+    if (f.q.trim()) q.set("q", f.q.trim());
+    if (f.older_than_days) q.set("older_than_days", String(f.older_than_days));
+    return request<{ items: StorageInvestigation[]; ids: string[] }>(
+      "GET",
+      `/admin/storage/investigations?${q}`,
+      undefined,
+      true,
+    );
+  },
+  plan: (ids: string[]) =>
+    request<DeletePlan>("POST", "/admin/storage/investigations/plan", { ids }, true),
+  remove: (ids: string[], mode: DeleteMode) =>
+    request<DeleteResult>("POST", "/admin/storage/investigations/delete", { ids, mode }, true),
 };

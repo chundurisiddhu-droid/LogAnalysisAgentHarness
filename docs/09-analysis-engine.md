@@ -237,7 +237,36 @@ The workspace is stored with the session, so every turn, and every later
 | Report | `report_fill_section`, `submit_report` | Fill the type's template section by section, then validate and save the next report version |
 
 Every tool call gets a number (`#37`), and its full result is kept in
-`/history/tool-results/`. Big results reach the agent only as a preview (next section).
+`/history/tool-results/`. Big results reach the agent only as a preview (next section), and
+a [decision model](#decision-model) can check them first. Deep Agents' own `execute` (a
+shell) and `delete` are switched off, for the agent and for its sub-agents.
+
+### What a result looks like
+
+**As built (22 Dec 2026, release 0.9.1)**, after reading every tool's real output:
+
+- **The number comes first.** Every result starts with `[tool result #37]`, because `#37` is
+  how the agent cites it. A citation of a call that failed, or of one that only writes (notes,
+  the plan, a report section), is refused. When a section or a fault-tree event is saved, the
+  answer names the calls it cites (`Cited: #37 log_search(pattern='401'): 2 matching lines`),
+  so that a wrong number shows.
+- **Log lines stand under their file**, as grep prints them: the path once, then
+  `  <line>: <text>`. The agent cites `/inputs/<file>:<line>`. The saved file has the full
+  `path:line │` on every line, so each line there can be found and cited on its own.
+- **`Not searched: …`** names the files a call couldn't look at, and why: a kernel log counts
+  seconds since boot, so a time of day can't select its lines; some files have no levels; a
+  binary DLT trace isn't indexed at all. Without that line, silence would read as "nothing
+  there". A DLT trace needs a decoder script first.
+- **`error_groups` keeps what tells two problems apart:** the component, and status, error and
+  trouble codes (`HTTP 401` and `HTTP 503`, `errno=110`, `U0100`, a CAN id). Other numbers, ids
+  and quoted values are taken out.
+- **First and last times** are compared on one clock, from the month on when a log has no year,
+  and across rotated files.
+- **Graph lists** show a node's id, its short name and its file's name with the line. The id
+  holds the path already; `graph_node` shows the whole path and name.
+- **`fault_tree_view`** shows the reasoning and what would decide an event, cut at 200
+  characters in the whole tree; one event's branch has every text whole, with its open
+  conflicts and both sides' reasons.
 
 ### Large tool outputs
 
@@ -251,45 +280,62 @@ file** and the agent gets a preview plus instructions to read more.
 | Output | File | Why |
 |--------|------|-----|
 | Log lines (`log_search`, `log_slice`, `stacktraces`) | `.txt`, one log line per line, prefixed with `file:line │` | Exact original lines; `read_file` paging and `grep` work on it, and citations stay valid |
-| Records (`error_groups`, graph results, matches with metadata) | `.jsonl`, one JSON object per line | Each line stands alone, so paging and `grep` never cut a record in half; scripts can load it directly |
+| Records (`error_groups` with more groups than it shows) | `.jsonl`, one JSON object per line | Each line stands alone, so paging and `grep` never cut a record in half; scripts can load it directly |
 | Tables (counts, statistics) | `.csv` | Easy to load in `run_python` (pandas) |
 | Script output | `stdout.txt` / `stderr.txt` in `/out/<call-id>/` | As the script wrote it |
 
 Files are named by the call number, for example
 `/history/tool-results/37.txt`, so the tool-call ledger points straight to them.
 
-**What the agent sees instead of the full output:** a header with the file's
-size, line count and a short summary (plus the field names, for `.jsonl` and
-`.csv`), then **about 3,000 tokens of the actual output**, split between the
-start and the end, then how to read more. (Siddhu asked for 3,000–5,000; the
-preview has to stay below the 5,000-token cutoff to save anything, so the
-default is 3,000 and the admin can raise it to about 4,000.)
+**What the agent sees instead of the full output:** a header with the file's size and line
+count, a short summary, then **about 3,000 tokens of the actual output**, then how to read
+more. (Siddhu asked for 3,000–5,000; the preview has to stay below the 5,000-token cutoff to
+save anything, so the default is 3,000 and the admin can raise it to about 4,000.)
 
 ```
-#37 log_search(pattern="UPLINK", window="08:00–12:00")
-Result too large (1,284 matches, ~92,000 tokens, 4.1 MB).
-Saved to /history/tool-results/37.txt (1,284 lines).
+[tool result #37]
+Result too large (1,701 lines, about 38,284 tokens, 153 KB). Saved to /history/tool-results/37.txt (1,701 lines).
+1,700 lines from 09:30 to 10:00, merged by time
 
-Summary: matches per file — tcu_main_3.log 1,102 · uplink_debug.log 182
-         matches per hour — 08h 12 · 09h 15 · 10h 1,201 · 11h 56
-         first 08:02:11 (tcu_main_3.log:1022) · last 11:47:30 (tcu_main_3.log:40211)
+Summary:
+matches per file: /inputs/tcu.log 1,405 · /inputs/gateway.log 295
+matches per hour: 12-18 09h 1,652 · 12-18 10h 48
+first 2026-12-18 09:30:00.000 (/inputs/gateway.log:1) · last 12-18 10:00:59.868 (/inputs/tcu.log:5649)
 
-First lines (about 2,000 tokens):
-  tcu_main_3.log:1022 │ 12-10 08:02:11.402  1234  1250 I UPLINK: session start …
+First lines:
+/inputs/gateway.log:
+  1: 2026-12-18 09:30:00.000 INFO  can_gateway: rx id=0x1a0
+/inputs/tcu.log:
+  4247: 12-18 09:30:00.920   702   733 D GnssLoc : fix sats=13 hdop=0.8
   …
-… lines 61–1,254 not shown …
-Last lines (about 1,000 tokens):
+  ⋮ 44 more like the lines above, to line 4385
+… lines 131–1,640 of the saved file not shown (errors 3, warnings 151) …
+Warnings and errors in that part, the first of each kind:
+/inputs/tcu.log:
+  4750: 12-18 09:41:07.117  1234  1250 W UPLINK  : token check skipped (wake source=CAN)
+  4812: 12-18 09:43:10.004  1234  1251 E NET     : connect failed errno=110  (+2 like it, the last at line 4820)
+Last lines:
   …
 
-To see more: read a line range with read_file("/history/tool-results/37.txt", offset=…, limit=…),
-search it with grep("401", "/history/tool-results/37.txt"), narrow the search
-(file, time window, pattern), or count with run_python.
+To see more: read_file("/history/tool-results/37.txt", offset=..., limit=...), or
+grep("<text>", path="/history/tool-results/37.txt", output_mode="content"). To get less: a
+shorter window, fewer files or a higher min_level.
 ```
 
+- **The part that isn't shown can't hide the cause.** The first of each kind of warning and
+  error in it is listed, rare kinds first when there isn't room for all, and warnings always
+  get some of the room: the cause is often a warning among many loud errors. Kinds that the
+  first lines already show aren't listed again.
+- **Repeats are counted, not printed.** A preview shows a kind of log line three times (the
+  same component and message, whatever its numbers) and then counts it. 674 failed uploads take
+  about 260 tokens instead of 3,000. This is done only in previews, and only for log lines: in
+  a table or in code the numbers are the content. A result under the limit is always whole.
 - **The tool writes the summary**, because it knows the structure: per file and
-  per time bucket for log searches, the top groups for `error_groups`, the top
-  nodes for graph results. A plain head-and-tail preview can miss the part that
-  matters, such as the burst at 10h above.
+  per hour for log searches, with the first and last time.
+- **Every tool names its own way to return less**, in its own arguments.
+- **A long `read_file`** shows the file from the asked line on and stops where the room ends,
+  with the offset to read on from, so no line is lost between two reads. Warnings and errors
+  further down in what was asked for are listed below it.
 - **Nothing is dropped:** the file is read-only, kept with the session, part of
   the trace (downloadable in the UI), and still there after compaction.
 - **Big pasted text** in a chat message is handled the same way: saved to
@@ -301,6 +347,75 @@ search it with grep("401", "/history/tool-results/37.txt"), narrow the search
 - **Previews count toward the context.** With about 3,000 tokens per big
   result, the agent should narrow its searches rather than run many broad ones;
   the system prompt says so, and compaction (below) handles the rest.
+
+### Decision model
+
+**As built (22 Dec 2026, release 0.9.0).** Siddhu's idea: after a tool runs, a second,
+small model reads its output before the agent does. If something in it helps, the agent
+gets it as always. If nothing does, the agent gets a short note and goes on. This keeps
+useless output out of the agent's context, where every later model call would pay for it.
+
+```
+tool runs → full result saved → code: may it be checked? ── no ──────────→ the agent gets it
+                                        │ yes
+                                        ▼
+                              decision model reads all of it
+                                        │
+        relevant · not sure · error · too slow ──────────────────────────→ the agent gets it
+                                        │ nothing relevant
+                       watch only: recorded ─────────────────────────────→ the agent gets it
+                       on: ──────────────────────────────→ the agent gets a note, may open it
+```
+
+**Three modes per project** (LUMINA Admin → Decision model). *Off*. *Watch only*, the
+default once a model is picked: LUMINA records what the model would have hidden, and the
+agent gets everything and isn't told. *On*: results are hidden. *On* can only be set per
+project. A project is ready for it after 300 measured "nothing relevant" answers without a
+wrong one; the LUMINA Admin can turn it on earlier with a reason, which goes into the audit
+log. When the model's deployment or LUMINA's instructions for it change, the old numbers no
+longer count and the project only watches until someone turns hiding on again.
+
+**What is checked:** results between 1,000 and 100,000 tokens (settings) of `log_search`,
+`log_slice`, `error_groups`, `grep`, `graph_search`, `graph_neighbors`, `graph_tree`,
+`graph_community`, `run_python` and project scripts, also in sub-agents. Exact lines, files
+the agent opens, stack traces, the inventory, sub-agent results, notes and questions are
+never checked. Search tools have an argument `looking_for` (one sentence); the model judges
+against it, the ticket, the plan, `/notes/hypotheses.md` and what the agent said before the
+call. It reads the full result, not the preview.
+
+**Rules in code, not left to the model:**
+
+- A result with a crash, a stack trace or a fatal line, a failed script, and a result with
+  a line the notes already cite are never checked, so never hidden.
+- "Not sure", an error, an unreadable answer or more than 20 seconds (a setting; one try)
+  means the agent gets the result. After three failures in a row the rest of the turn runs
+  without checks.
+- The note says what the result was (lines, files, times, levels: counted by code), why it
+  was left out, and anything unusual the model noticed. It also says that it proves nothing.
+- The full result stays in `/history/tool-results/`. Opening it counts as reading it.
+- A report can't cite `#n` of a hidden result that was never opened; `submit_report`
+  refuses it. After compaction the ledger says "hidden, not read", and the call doesn't
+  count as coverage.
+- No scores: the model gives an answer and one sentence.
+
+**Was it right?** When a turn ends and the investigation has a report, LUMINA compares the
+"nothing relevant" answers with what the notes and all report versions cite: log lines, code
+nodes, and `#n` in the report's references. If the agent cited something from such a result
+that no earlier result had shown it, the answer was **wrong**: hiding it would have cost
+evidence. The Admin page counts and lists those with the citation. Test runs of an agent
+setup don't count.
+
+The investigation page marks such results *hidden* or *would be hidden*, with the reason and
+the full result; the Cost panel shows the model's calls under *decision model*.
+
+Code: `backend/lumina/harness/decision.py` (checks, note, measuring),
+`backend/lumina/services/decisions.py` (numbers per project, turning it on), table
+`output_checks`. With the provider *Demo* the model only looks for a few words, to try the
+screens without the LLM proxy. No real model has answered yet (F-26, F-35).
+
+**Next (not built):** for results over 5,000 tokens the model could pick the lines worth
+showing, and code would copy them word for word into the preview, instead of the first and
+last lines. The golden set (phase 9) should run with hiding on before go-live.
 
 ## Sub-agents
 

@@ -25,7 +25,7 @@ import re
 import sqlite3
 import threading
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -289,7 +289,20 @@ def _iter_lines(path: Path) -> Iterator[str]:
             yield raw.rstrip(b"\r\n").decode("utf-8", errors="replace")
 
 
-_SIG_SUBS = [
+# Codes that tell two problems apart ("HTTP 401" and "HTTP 503", "errno=110", "signal 11", a
+# trouble code such as U0100, the id of a CAN frame): a signature keeps them. Every other
+# number is a value and goes.
+_CODE = re.compile(
+    r"(?i:\b(?:https?(?:/\d(?:\.\d)?)?|status(?:[ _]?code)?|"
+    r"(?:error|err|exit|result|return|response|reason|cause)(?:[ _]?code)?|"
+    r"code|errno|ret|rc|signal|sig)\b[\"']?(?:\s*[=:(]\s*|\s+)"
+    r"(-?(?:0x[0-9a-f]{1,8}|\d{1,5}))(?![\w-]|[.:]\d)"
+    r"(?!\s*(?:(?:ms|us|s|sec|seconds|bytes|kb|mb|dbm|times)\b|%)))"
+    r"|\b([PCBU][0-3][0-9A-F]{3}(?:-?[0-9A-F]{2})?)\b"
+    r"|\b(?i:id)\s*[=:]?\s*(0x[0-7][0-9A-Fa-f]{2})\b"
+    r"|\bv?can\d+\s+([0-9A-F]{3}|[0-9A-F]{8})(?=#|\s+\[)"
+)
+_SIG_SUBS: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]] = [
     (re.compile(r"0x[0-9a-fA-F]+"), "<hex>"),
     (
         re.compile(
@@ -299,18 +312,86 @@ _SIG_SUBS = [
     ),
     (re.compile(r"\b[0-9a-fA-F]{12,}\b"), "<hex>"),
     (re.compile(r"'[^']*'"), "'…'"),
-    (re.compile(r'"[^"]*"'), '"…"'),
+    # A quoted value goes, a JSON key ("status":) stays.
+    (re.compile(r'"[^"]*"(\s*:)?'), lambda m: m.group(0) if m.group(1) else '"…"'),
     (re.compile(r"\d+"), "#"),
     (re.compile(r"\s+"), " "),
 ]
 
 
 def signature(text: str) -> str:
-    """The message with numbers, ids and quoted values taken out, to group repeats."""
-    out = text[:300]
+    """The message with numbers, ids and quoted values taken out, to group repeats. Status,
+    error and trouble codes stay: they say which problem it is."""
+    text = text[:300]
+    parts: list[str] = []
+    pos = 0
+    for m in _CODE.finditer(text):
+        i = m.lastindex or 0
+        parts += [_blank(text[pos : m.start(i)]), m.group(i)]
+        pos = m.end(i)
+    parts.append(_blank(text[pos:]))
+    return "".join(parts).strip()[:200]
+
+
+def _blank(text: str) -> str:
     for rx, sub in _SIG_SUBS:
-        out = rx.sub(sub, out)
-    return out.strip()[:160]
+        text = rx.sub(sub, text)
+    return text
+
+
+# ---- the parts of a line --------------------------------------------------------------
+
+_LOGCAT_HEAD = re.compile(
+    r"^(?:\d{4}-)?\d{2}-\d{2}\s+[\d:.,]+\s+\d+\s+\d+\s+([VDIWEFA])\s+(.*?)\s*:(?:\s|$)"
+)
+_BRIEF_HEAD = re.compile(r"^([VDIWEFA])/([^:(]{1,80})(?:\(\s*\d+\))?:\s?")
+_SYSLOG_HEAD = re.compile(
+    r"^[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\S*\s+\S+\s+([^:\[\s]+)(?:\[\d+\])?:\s?"
+)
+# A date and time, a time alone, seconds since boot, or a candump time.
+_TIME_HEAD = re.compile(
+    r"^(?:\[?(?:(?:\d{4}[-/])?\d{2}[-/]\d{2}[T ]\s*)?\d{2}:\d{2}:\d{2}\S*|"
+    r"(?:<\d+>)?\[\s*\d+\.\d+\]|\(\d{9,11}\.\d+\))\s*"
+)
+_LEVEL_HEAD = re.compile(
+    r"^(?:\[(?:VERBOSE|TRACE|DEBUG|INFO|NOTICE|WARN(?:ING)?|ERROR|ERR|SEVERE|FATAL|CRIT(?:ICAL)?)\]"
+    r"|(?:VERBOSE|TRACE|DEBUG|INFO|NOTICE|WARN(?:ING)?|ERROR|ERR|SEVERE|FATAL|CRIT(?:ICAL)?)\b)"
+    r":?\s*"
+)
+
+
+def split_line(text: str) -> tuple[str, str]:
+    """(component, message) of a log line, without its time stamp, process ids and level.
+    The component is empty when the format doesn't name one of its own."""
+    m = _LOGCAT_HEAD.match(text) or _BRIEF_HEAD.match(text)
+    if m:
+        return m.group(2).strip(), text[m.end() :]
+    m = _SYSLOG_HEAD.match(text)
+    if m:
+        return m.group(1), text[m.end() :]
+    return "", _LEVEL_HEAD.sub("", _TIME_HEAD.sub("", text, count=1), count=1)
+
+
+def kind_of_line(text: str) -> str:
+    """What makes two log lines "the same message": the component and the signature."""
+    component, message = split_line(text)
+    return (f"{signature(component)}: " if component else "") + signature(message)
+
+
+_FRAME = re.compile(r"^\s*(?:at [\w$.<>/]+\(|\.\.\. \d+ more|#\d+\s+pc\s+[0-9a-fA-F]+)")
+
+
+def guess_level(text: str) -> str | None:
+    """The level of a log line that is read as plain text (the index knows its own)."""
+    m = _LOGCAT_HEAD.match(text) or _BRIEF_HEAD.match(text)
+    if m:
+        return "F" if m.group(1) == "A" else m.group(1)
+    return _level_from_text(text)
+
+
+def is_frame(text: str) -> bool:
+    """A line inside a stack trace: it goes with the line that names the exception."""
+    return _FRAME.match(split_line(text)[1]) is not None
 
 
 # ---- time windows -------------------------------------------------------------------
@@ -606,6 +687,8 @@ def _flush(conn: sqlite3.Connection, rows: list[tuple[Any, ...]]) -> None:
 
 # ---- querying -------------------------------------------------------------------------
 
+BINARY_TEXT = {"dlt-binary": "a DLT trace in binary form", "binary": "a binary file"}
+
 
 class LogQueryError(ValueError):
     pass
@@ -621,11 +704,53 @@ class Line:
     level: str | None
     text: str
 
-    def cite(self) -> str:
-        return f"{self.path}:{self.line_no} │ {self.text[:600]}"
-
     def when(self) -> str:
         return display_ts(self.ts, self.ts_kind, self.uptime)
+
+    def body(self) -> str:
+        """The line's text; one whose time is in Unix seconds also gets it readable."""
+        return f"{self.when()} {self.text}" if _EPOCH.match(self.text) else self.text
+
+
+_EPOCH = re.compile(r"^\(\d{9,11}\.\d+\)")
+
+
+def clock_of(line: Line) -> str:
+    """The clock a line's time is on: "date", "time" (a time of day without a date), "boot"
+    (seconds since boot) or "" (no time). Only times on the same clock can be compared."""
+    if line.ts is not None:
+        return "time" if line.ts_kind == "t" else "date"
+    return "boot" if line.uptime is not None else ""
+
+
+class Spans:
+    """The first and the last line in time, for each clock the lines use."""
+
+    def __init__(self, lines: Iterable[Line] = ()) -> None:
+        self._ends: dict[str, tuple[Line, Line]] = {}
+        for ln in lines:
+            self.add(ln)
+
+    def add(self, line: Line) -> None:
+        if not (clock := clock_of(line)):
+            return
+        first, last = self._ends.get(clock, (line, line))
+        # Seconds since boot start again with every boot, so there the order of the file counts.
+        if clock != "boot" and _before(line, first):
+            first = line
+        if clock == "boot" or not _before(line, last):
+            last = line
+        self._ends[clock] = (first, last)
+
+    def all(self) -> list[tuple[Line, Line]]:
+        return [self._ends[c] for c in ("date", "time", "boot") if c in self._ends]
+
+
+def _before(a: Line, b: Line) -> bool:
+    """Is ``a`` earlier than ``b``? Logs with and without a year are compared from the month
+    on, as :meth:`LogIndex.slice` merges them."""
+    cut = 0 if a.ts_kind == b.ts_kind else _OFFSET["md"]
+    return (a.ts or "")[cut:] < (b.ts or "")[cut:]
 
 
 def display_ts(ts: str | None, kind: str | None, uptime: float | None = None) -> str:
@@ -740,6 +865,48 @@ class LogIndex:
                 raise LogQueryError(f"No input file matches {w!r}. Files: {names}")
             ids.extend(hits)
         return sorted(set(ids))
+
+    def left_out(
+        self,
+        files: str | list[str] | None,
+        start: str | None,
+        end: str | None,
+        *,
+        min_level: str | None = None,
+        empty: bool = False,
+    ) -> list[str]:
+        """The files a call can't look at, each with why: another clock than the window, no
+        levels, or not a text file. ``empty``: the call found nothing, so every binary file
+        counts, not only those the call named."""
+        ids = self.file_ids(files)
+        win = parse_window(start, end)
+        out = []
+        for f in self.files():
+            if ids is not None and f.id not in ids:
+                continue
+            if f.kind != "text":
+                if ids is not None or empty:
+                    out.append(f"{f.path} ({BINARY_TEXT.get(f.kind, 'binary')}, not indexed)")
+            elif not f.lines:
+                continue
+            elif win.precision is not None and f.first_ts is None:
+                out.append(
+                    f"{f.path} (its clock is seconds since boot, {f.first_up:.1f} to "
+                    f"{f.last_up:.1f}: give start and end in seconds for it)"
+                    if f.first_up is not None and f.last_up is not None
+                    else f"{f.path} (no time stamps: call without start and end)"
+                )
+            elif win.precision is None and not win.empty and f.first_up is None:
+                if ids is None:
+                    continue  # a window in seconds is meant for the kernel logs alone
+                out.append(
+                    f"{f.path} (its clock is the time of day: give start and end as HH:MM:SS)"
+                    if f.first_ts is not None
+                    else f"{f.path} (no time stamps: call without start and end)"
+                )
+            elif min_level and not f.levels:
+                out.append(f"{f.path} (its lines have no level: use log_search without min_level)")
+        return out
 
     def _where(
         self,

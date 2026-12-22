@@ -7,6 +7,7 @@ happens. Listeners in this process (the live stream) are woken at once; others p
 import threading
 import uuid
 from collections.abc import Iterable
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
@@ -165,6 +166,88 @@ def next_tool_number(sessions: sessionmaker[Session], investigation_id: uuid.UUI
         ).scalar_one()
         db.commit()
     return int(number)
+
+
+@dataclass
+class ToolCall:
+    """One call as the trace has it: what a citation of ``#n`` points at."""
+
+    n: int
+    name: str
+    args: dict[str, Any]
+    failed: bool
+    result: str  # the start of its result
+    agent: str = "main"
+    turn_id: int | None = None
+    hidden: bool = False  # the decision model gave the agent only a note at first
+
+    @property
+    def first_line(self) -> str:
+        return self.result.strip().split("\n", 1)[0]
+
+    def text(self) -> str:
+        shown = {k: v for k, v in self.args.items() if k != "looking_for" and v is not None}
+        args = ", ".join(f"{k}={str(v)[:60]!r}" for k, v in list(shown.items())[:4])
+        return f"#{self.n} {self.name}({args}): {self.first_line[:120]}"
+
+
+def _tool_calls(rows: Iterable[Event]) -> list[ToolCall]:
+    """One entry per call number, from its ``tool_call`` and ``tool_result`` events."""
+    found: dict[int, dict[str, Event]] = {}
+    for e in rows:
+        n = int((e.data or {}).get("n") or 0)
+        if n:
+            found.setdefault(n, {})[e.kind] = e
+    out = []
+    for n, pair in sorted(found.items()):
+        first = pair.get("tool_call") or pair["tool_result"]
+        call = dict(pair["tool_call"].data or {}) if "tool_call" in pair else {}
+        result = dict(pair["tool_result"].data or {}) if "tool_result" in pair else {}
+        args = call.get("args")
+        out.append(
+            ToolCall(
+                n=n,
+                name=str(call.get("name") or result.get("name") or "?"),
+                args=args if isinstance(args, dict) else {},
+                failed=bool(result.get("error")),
+                result=str(result.get("preview") or ""),
+                agent=str(call.get("agent") or "main"),
+                turn_id=first.turn_id,
+                hidden=bool((result.get("check") or {}).get("hidden")),
+            )
+        )
+    return out
+
+
+def tool_call(
+    sessions: sessionmaker[Session], investigation_id: uuid.UUID, number: int
+) -> ToolCall | None:
+    """The call with this number, or None if there was none."""
+    with sessions() as db:
+        calls = _tool_calls(
+            db.scalars(
+                select(Event).where(
+                    Event.investigation_id == investigation_id,
+                    Event.kind.in_(("tool_call", "tool_result")),
+                    Event.data["n"].as_integer() == number,
+                )
+            )
+        )
+    return calls[0] if calls else None
+
+
+def tool_calls(db: Session, investigation_id: uuid.UUID) -> list[ToolCall]:
+    """Every tool call of an investigation, in order."""
+    return _tool_calls(
+        db.scalars(
+            select(Event)
+            .where(
+                Event.investigation_id == investigation_id,
+                Event.kind.in_(("tool_call", "tool_result")),
+            )
+            .order_by(Event.id)
+        )
+    )
 
 
 def events_after(

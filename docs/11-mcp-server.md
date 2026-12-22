@@ -67,6 +67,7 @@ Behind a reverse proxy, pass `/mcp` through without buffering, keep the
 | `cancel_investigation` | investigation id | turns cancelled (only the person who started it) |
 | `add_fta` | investigation id | the new turn; RCA becomes RCA + FTA (one way) |
 | `search_investigations` | text, project, status, label, started_by, days, limit | matching investigations with links |
+| `get_investigation` | investigation (id, LUMINA link, ticket key or ticket link), project, include (parts), version (0 = latest), page | the details of an investigation LUMINA already did, see [Past investigations](#past-investigations) |
 
 Prompt `investigate(project, ticket)`: the whole flow for one ticket.
 
@@ -75,7 +76,49 @@ Prompt `investigate(project, ticket)`: the whole flow for one ticket.
 `start_investigation` on a ticket that was investigated before returns
 `already_investigated` with those investigations, unless `mode` is `new`. The
 server's instructions tell the assistant to **ask the person**: start a new one, or
-continue one with `send_message`.
+continue one with `send_message`. `get_investigation` shows what an earlier one found.
+
+### Past investigations
+
+*Added in release 0.9.2 (Siddhu, 22 Dec 2026).* `get_investigation` reads what LUMINA
+already found. It starts nothing and changes nothing, and works for finished, failed
+and cancelled investigations, also in a locked project.
+
+It takes an investigation's id or link, or just the ticket (`SUZ-4821` or its link).
+A ticket with several investigations gives the newest one that has a report, and
+lists the others in `other_investigations`. If two projects have the same ticket key,
+it asks for `project`.
+
+The first page always has the overview: ticket, title, status, who started it and
+when, the bug description and the extra request, every report version with its root
+cause, and `available`, which counts what there is of each part. The parts:
+
+| Part | What it has | By default |
+|------|-------------|------------|
+| `report` | every section of the report, in the template's order | yes |
+| `evidence` | the log lines, tool results, code nodes and engineers' statements the report cites, each with what cites it; the root cause's come first | yes |
+| `fault_tree` | RCA + FTA: every event with its label, reasoning and references, the minimal cut sets, the suspect path, the reviewer's points | if there is one |
+| `files` | the input files, with size and where each came from | yes |
+| `conversation` | the chat, questions with their answers, report versions, and turns that failed or were cancelled | only if there is no report |
+| `steps` | every tool call of the agent and its sub-agents: tool, arguments, start of the result | no |
+| `notes` | the agent's own notes | no |
+
+- **Size:** long parts come in pages of about 16,000 characters (the report's
+  sections 30,000); `next` says how to get the rest. Once an answer has about 60,000
+  characters, the remaining parts are named in `not_shown` for a call of their own.
+- **When the files are gone:** all of this comes from the database, except the notes.
+  The report keeps a copy of the lines it cites, so the evidence stays readable after
+  an investigation's log files are deleted. Then `files_deleted_at` and
+  `files_deleted_by` are set, `can_continue` is false, and `next` suggests a new
+  investigation instead of a message. If the notes are gone, the tool says so.
+- **Who sees it:** the same as in the web app, where everyone sees every
+  investigation with its full trace. Reading a report this way is recorded as a view
+  by the key's person. A deleted project's investigations are readable only if its
+  reports were kept (P-4).
+- **`get_report` or this?** `get_report` is for the investigation you are following:
+  its result in short, and the items a review can relabel. `get_investigation` is for
+  looking back: it finds the investigation by ticket and adds the cited lines and the
+  work behind the report.
 
 ### Long runs
 

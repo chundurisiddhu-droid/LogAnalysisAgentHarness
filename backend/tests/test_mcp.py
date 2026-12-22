@@ -1,13 +1,19 @@
 """Phase 8: the MCP server at /mcp (docs/11). MCP keys made by the LUMINA Admin, the key
 check, the tools, and the whole flow from an MCP client with the demo tracker and model."""
 
+import shutil
+import uuid
 from typing import Any
 
 import pytest
 from agent_helpers import run_turns
 from conftest import USER
+from sqlalchemy import func, select
 
-from lumina.models import AuditEvent, Investigation, McpKey
+from lumina.harness import trace
+from lumina.mcp import details
+from lumina.models import AuditEvent, Investigation, McpKey, Project, Turn
+from lumina.services import investigations
 
 PROTOCOL = "2025-11-25"
 TOOLS = {
@@ -24,6 +30,7 @@ TOOLS = {
     "cancel_investigation",
     "add_fta",
     "search_investigations",
+    "get_investigation",
 }
 
 
@@ -322,3 +329,211 @@ def test_uploads_and_cancel_rules(client, admin_headers, run_jobs, settings, dem
     # A web app user sees who started it and that it came over MCP.
     inv = client.get(f"/api/v1/investigations/{started['id']}", headers=USER).json()
     assert inv["started_by"] == "Asha Rao" and inv["started_via"] == "mcp"
+
+
+# -- past investigations -----------------------------------------------------------------------
+
+
+def investigate(client, key: str, run_jobs, settings, **args: Any) -> str:
+    """Investigate SUZ-4821 with the demo model to its end; the investigation's id."""
+    call(client, key, "fetch_ticket", project="SUZ", ticket="SUZ-4821")
+    ask = {"project": "SUZ", "ticket": "SUZ-4821", "mode": "new", "wait_seconds": 0, **args}
+    started = call(client, key, "start_investigation", **ask)
+    if started["outcome"] == "files_not_ready":
+        run_jobs()
+        started = call(client, key, "start_investigation", **ask)
+    assert started["outcome"] == "started", started
+    run_jobs()
+    run_turns(settings)
+    return started["id"]
+
+
+def test_details_of_a_past_investigation(client, admin_headers, run_jobs, settings, db, demo):
+    key = demo
+    inv_id = investigate(client, key, run_jobs, settings, agent="rca_fta", request="Look at USB.")
+    turns = db.scalar(select(func.count()).select_from(Turn))
+
+    # By ticket: the report with the lines it cites, the fault tree and the input files.
+    got = call(client, key, "get_investigation", investigation="suz-4821")
+    assert got["id"] == inv_id and got["status"] == "completed" and got["ticket"] == "SUZ-4821"
+    assert got["request"] == "Look at USB." and "USB stick" in got["description"]
+    assert got["report_link"].endswith(f"/investigations/{inv_id}/report/1")
+    assert [v["version"] for v in got["report_versions"]] == [1]
+    sections = got["report"]["sections"]
+    order = list(sections)
+    assert order.index("summary") < order.index("root_cause") < order.index("findings")
+    assert "fault_tree" not in sections  # it is a part of its own
+    cited = sections["root_cause"]["evidence_for"][0]["refs"][0]
+    first = got["evidence"]["items"][0]
+    assert first["ref"] == cited and "root_cause" in first["cited_by"]
+    line = cited.rsplit(":", 1)[1]
+    assert first["text"].startswith(f"{line} │ 12-10 ")
+    tree = got["fault_tree"]
+    assert tree["root_cause_event"] == sections["root_cause"]["event"]
+    assert {e["id"] for e in tree["items"]} >= {tree["top"], tree["root_cause_event"]}
+    assert all(f["path"].startswith("/inputs/ticket/") for f in got["files"]["items"])
+    assert got["available"]["files"] == got["files"]["total"]
+    assert not {"steps", "notes", "conversation"} & got.keys()  # only counted
+    assert "confidence" not in str(got).lower()
+
+    # The same one by id and by its links; the other parts on request.
+    more = call(
+        client,
+        key,
+        "get_investigation",
+        investigation=inv_id,
+        include=["steps", "notes", "conversation"],
+    )
+    assert got["available"]["steps"] == more["steps"]["total"]
+    assert [s["n"] for s in more["steps"]["items"][:2]] == [1, 2]
+    assert any(s["tool"] == "log_inventory" for s in more["steps"]["items"])
+    assert any(s.get("sub_agent") == "branch-checker" for s in more["steps"]["items"])
+    paths = [n["path"] for n in more["notes"]["items"]]
+    assert "/notes/findings.md" in paths and "/notes/report-draft.json" not in paths
+    chat = more["conversation"]["items"]
+    assert [c["kind"] for c in chat] == ["report", "message"] and chat[1]["from"] == "LUMINA"
+    assert got["available"]["conversation"] == 2 and "report" not in more
+    by_link = call(client, key, "get_investigation", investigation=got["report_link"])
+    assert by_link["id"] == inv_id and by_link["report_version"] == 1
+
+    # Reading it starts nothing; reading its report is recorded like any other view.
+    db.expire_all()
+    assert db.scalar(select(func.count()).select_from(Turn)) == turns
+    views = client.get(f"/api/v1/investigations/{inv_id}/reports/1/views").json()
+    assert [(v["viewer"], v["kind"]) for v in views] == [("Asha Rao", "mcp")] * 2
+
+    # The files of the investigation were cleaned up: only the notes are gone.
+    shutil.rmtree(investigations.workspace(settings, uuid.UUID(inv_id)))
+    after = call(client, key, "get_investigation", investigation="SUZ-4821")
+    assert after["evidence"] == got["evidence"] and after["report"] == got["report"]
+    assert after["available"]["notes"] == 0
+    gone = call(
+        client, key, "get_investigation", investigation="SUZ-4821", include=["notes", "steps"]
+    )
+    assert "no longer on the server" in gone["notes"]["note"]
+    assert gone["steps"] == more["steps"]
+
+
+def test_details_pick_the_right_investigation(
+    client, admin_headers, run_jobs, settings, db, demo, monkeypatch
+):
+    key = demo
+    done = investigate(client, key, run_jobs, settings)
+    call(client, key, "review_report", investigation_id=done, version=1, comment="Check CAN too.")
+    run_turns(settings)
+    # A newer one without a report: cancelled before the agent started.
+    ask = {"project": "SUZ", "ticket": "SUZ-4821", "mode": "new", "wait_seconds": 0}
+    newer = call(client, key, "start_investigation", **ask)["id"]
+    run_jobs()
+    call(client, key, "cancel_investigation", investigation_id=newer)
+
+    got = call(client, key, "get_investigation", investigation="SUZ-4821", project="SUZ")
+    assert got["id"] == done and [o["id"] for o in got["other_investigations"]] == [newer]
+    assert "fault_tree" not in got  # an RCA
+    empty = call(client, key, "get_investigation", investigation=newer)
+    assert empty["status"] == "cancelled" and "report" not in empty
+    assert empty["files"]["total"] > 0
+    assert "Cancelled by Asha Rao" in empty["conversation"]["items"][-1]["text"]
+    asked = call(client, key, "get_investigation", investigation=newer, include=["report"])
+    assert asked["report"]["note"] == "This investigation has no report."
+
+    latest = got["latest_version"]
+    assert latest == 2
+    old = call(client, key, "get_investigation", investigation="SUZ-4821", version=1)
+    assert old["report_version"] == 1 and old["latest_version"] == 2
+    assert old["report_link"].endswith("/report/1")
+    assert "v9 doesn't exist" in call_error(
+        client, key, "get_investigation", investigation="SUZ-4821", version=9
+    )
+
+    # Questions of a web app turn, with their answers.
+    questions = [{"text": "Which build?", "options": ["A", "B"], "assumption": "A"}]
+    inv = db.get(Investigation, uuid.UUID(done))
+    trace.add(db, inv.id, None, "question", {"id": "q1", "questions": questions})
+    answer = {"id": "q1", "by": "Ravi K", "skipped": False, "answers": [{"choices": ["B"]}]}
+    trace.add(db, inv.id, None, "answer", answer)
+    db.commit()
+    chat = call(client, key, "get_investigation", investigation=done, include=["conversation"])
+    question, answered = chat["conversation"]["items"][-2:]
+    assert question["text"] == "- Which build? (A / B)"
+    assert answered["from"] == "Ravi K" and answered["text"].endswith("- Which build? → B")
+
+    # Long parts come in pages that together have everything once.
+    monkeypatch.setattr(details, "PAGE", 2_000)
+    seen, page = [], 1
+    while True:
+        part = call(
+            client, key, "get_investigation", investigation=done, include=["steps"], page=page
+        )
+        assert ("description" in part) == (page == 1)
+        seen += [s["n"] for s in part["steps"]["items"]]
+        if page == part["steps"]["pages"]:
+            break
+        assert f"page={page + 1}" in part["next"]
+        page += 1
+    assert page > 1 and seen == list(range(1, part["steps"]["total"] + 1))
+    assert f"the last one is {page}" in call_error(
+        client, key, "get_investigation", investigation=done, include=["steps"], page=page + 1
+    )
+    monkeypatch.setattr(details, "TOTAL", 100)
+    full = call(
+        client, key, "get_investigation", investigation=done, include=["report", "steps", "notes"]
+    )
+    assert full["not_shown"] == ["steps", "notes"] and "steps" not in full
+    assert "include=['steps', 'notes']" in full["next"]
+
+
+def test_details_across_projects(client, admin_headers, run_jobs, settings, db, demo):
+    key = demo
+    error = call_error(client, key, "get_investigation", investigation="SUZ-4821")
+    assert "no investigation of 'SUZ-4821'" in error
+    assert "not found" in call_error(
+        client, key, "get_investigation", investigation=str(uuid.uuid4())
+    )
+    inv_id = investigate(client, key, run_jobs, settings)
+    suz = db.scalar(select(Project).where(Project.key == "SUZ"))
+    other = Project(key="TOY", name="Toyota", tracker_type="jira", created_by="t")
+    db.add(other)
+    db.flush()
+    db.add(
+        Investigation(
+            project_id=other.id,
+            ticket_key="SUZ-4821",
+            title="Same key",
+            description="Same key, other tracker",
+            agent="rca",
+            model_name="Demo",
+            status="failed",
+            started_by="Ravi K",
+        )
+    )
+    db.commit()
+    link = "https://jira.example.com/browse/SUZ-4821"
+    error = call_error(client, key, "get_investigation", investigation=link)
+    assert "several projects (SUZ, TOY)" in error
+    got = call(client, key, "get_investigation", investigation=link, project="toy")
+    assert got["title"] == "Same key" and got["available"]["steps"] == 0
+    suz.status = "locked"  # stops new work, not reading
+    db.commit()
+    assert call(client, key, "get_investigation", investigation=link, project="SUZ")["id"] == inv_id
+
+    # A deleted project: its reports stay readable only if the admin kept them (P-4).
+    client.delete(
+        f"/api/v1/admin/projects/{suz.id}", params={"keep_reports": True}, headers=admin_headers
+    )
+    kept = call(client, key, "get_investigation", investigation=inv_id)
+    assert kept["report"]["sections"]["summary"]
+    db.expire_all()
+    db.get(Project, suz.id).keep_reports = False
+    db.commit()
+    assert "not found" in call_error(client, key, "get_investigation", investigation=inv_id)
+    only = call(client, key, "get_investigation", investigation="SUZ-4821")
+    assert only["project"] == "TOY"
+
+
+def test_pages_keep_items_whole():
+    items = [{"text": "x" * n} for n in (10, 500, 10, 3_000, 10)]
+    pages = details.pages_of(items, 600)
+    assert [i for p in pages for i in p] == items
+    assert [len(p) for p in pages] == [3, 1, 1]
+    assert details.pages_of([], 600) == [[]]

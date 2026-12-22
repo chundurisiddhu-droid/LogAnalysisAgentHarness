@@ -41,6 +41,7 @@ from langchain_core.tools import InjectedToolCallId, tool
 from langgraph.types import Command
 from sqlalchemy import select
 
+from lumina.harness import output
 from lumina.harness.middleware import (
     TurnState,
     _text,
@@ -258,9 +259,12 @@ class LuminaCompaction(AgentMiddleware):
                 f"under /notes/), then call compact_context(handoff=...). {name} works again "
                 "after that."
             )
-            record_refused(self.st, call, text, "main")
+            number = record_refused(self.st, call, text, "main")
             return ToolMessage(
-                content=text, tool_call_id=call.get("id") or "", name=name, status="error"
+                content=output.numbered(number, text),
+                tool_call_id=call.get("id") or "",
+                name=name,
+                status="error",
             )
         return handler(request)
 
@@ -504,7 +508,7 @@ def _pinned(root: Path, notes: str) -> list[str]:
     return out
 
 
-def _arg_text(args: Any) -> str:
+def arg_text(args: Any) -> str:
     if not isinstance(args, dict):
         return ""
     parts = []
@@ -543,6 +547,14 @@ def _ledger_and_coverage(st: TurnState, notes: str) -> tuple[list[str], list[str
             entry["result"] = prefix + first[:160]
             entry["error"] = error
             entry.setdefault("name", data.get("name"))
+            check = data.get("check") or {}
+            if check.get("hidden"):  # the decision model: the agent got only a note
+                entry["unread"] = st.decider is None or st.decider.unread(n)
+                entry["result"] = (
+                    f"hidden, not read: {str(check.get('reason') or 'nothing relevant')[:120]}"
+                    if entry["unread"]
+                    else "hidden at first, then opened"
+                )
     cited = {int(x) for x in re.findall(r"#(\d+)", notes)}
     ordered = [calls[n] for n in sorted(calls)]
     lines: list[str] = []
@@ -554,7 +566,7 @@ def _ledger_and_coverage(st: TurnState, notes: str) -> tuple[list[str], list[str
             continue
         who = f" [{c['agent']}]" if c.get("agent") not in (None, "main") else ""
         result = f" → {c['result']}" if c.get("result") else ""
-        lines.append(f"#{c['n']}{who} {c.get('name')}({_arg_text(c.get('args'))}){result}")
+        lines.append(f"#{c['n']}{who} {c.get('name')}({arg_text(c.get('args'))}){result}")
     if groups:
         grouped = [f"{name} ×{len(ns)} (#{ns[0]}–#{ns[-1]})" for name, ns in sorted(groups.items())]
         lines.insert(0, "Older calls, grouped: " + "; ".join(grouped))
@@ -565,8 +577,8 @@ def _coverage(calls: list[dict[str, Any]]) -> list[str]:
     seen: dict[str, list[str]] = defaultdict(list)
     for c in calls:
         name, args = c.get("name"), c.get("args") or {}
-        if not isinstance(args, dict) or c.get("error"):
-            continue  # a failed or refused call read nothing
+        if not isinstance(args, dict) or c.get("error") or c.get("unread"):
+            continue  # a failed, refused or hidden call: the agent read nothing
         files = args.get("files") or args.get("file")
         targets = files if isinstance(files, list) else [files] if files else ["all files"]
         window = ""

@@ -127,6 +127,9 @@ export function AdminLayout() {
           <NavLink className="side" to="/admin/models">
             Models and limits
           </NavLink>
+          <NavLink className="side" to="/admin/decision-model">
+            Decision model
+          </NavLink>
           <NavLink className="side" to="/admin/agent-setup">
             Agent setup
           </NavLink>
@@ -138,6 +141,9 @@ export function AdminLayout() {
           </NavLink>
           <NavLink className="side" to="/admin/mcp-keys">
             MCP keys
+          </NavLink>
+          <NavLink className="side" to="/admin/storage">
+            Storage
           </NavLink>
           <NavLink className="side" to="/admin/audit">
             Audit log

@@ -97,7 +97,13 @@ def test_graph_tools_and_code_involved(client, run_jobs, admin_headers, project,
     assert "no edge joins com.example.tcu.uplink.TokenManager.refresh() and can_gateway_rx()" in bad
     path = str(seen[3][-2].content)
     assert "─calls→" in path and "[INFERRED]" in path and "inferred by Graphify" in path
-    assert "com.example.tcu.uplink.UplinkScheduler.onWake()" in str(seen[3][-1].content)
+    # Lists show the node's id, its short name and its file's name; the saved copy has it all.
+    callers = str(seen[3][-1].content)
+    assert f"←calls─ {ON_WAKE} · function UplinkScheduler.onWake() · UplinkScheduler.java:16" in (
+        callers
+    )
+    assert "class TokenManager · TokenManager.java:5" in callers
+    assert "com.example" not in callers and "src/main" not in callers
 
     report = client.get(f"/api/v1/investigations/{inv['id']}/reports/0").json()
     assert report["template_version"] == "2"
@@ -109,6 +115,12 @@ def test_graph_tools_and_code_involved(client, run_jobs, admin_headers, project,
     assert "Log.e(TAG, String.format(&quot;token refresh failed: http %d&quot;, 401))" in page
     assert "calls (inferred) →" in page and "v1 · code date 2026-12-12" in page
     workspace = settings.data_dir / "investigations" / inv["id"]
+    saved = [f.read_text() for f in sorted((workspace / "history" / "tool-results").glob("*.txt"))]
+    full = next(t for t in saved if t.startswith("From ") and "←calls─" in t)
+    assert (
+        "function com.example.tcu.uplink.UplinkScheduler.onWake() · "
+        "app/src/main/java/com/example/tcu/uplink/UplinkScheduler.java:16" in full
+    )
     assert (workspace / "graph" / "graph.md").read_text().startswith("# Code graph: Suzuki, v1")
 
 

@@ -35,6 +35,21 @@ Live progress uses Server-Sent Events.
 | PUT | `/analyses/{id}/verdict` | my verdict |
 | POST | `/runs/{id}/post-to-ticket` | comment summary + link on Jira/RTC |
 
+## Deleting investigations
+
+*As built, release 0.10.0.* Rules: [13, Freeing the disk](13-security-and-operations.md#freeing-the-disk).
+`mode` is `files` (the log files) or `all` (everything).
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/investigations/{id}/delete-plan` | how much each mode would free; changes nothing |
+| DELETE | `/investigations/{id}?mode=files\|all` | delete, for who started it or the LUMINA Admin |
+| GET | `/admin/storage` | disk space, stored files, and those no investigation uses |
+| DELETE | `/admin/storage/unused` | delete downloads and uploads that no investigation uses |
+| GET | `/admin/storage/investigations` | list with sizes; `project_id`, `q`, `older_than_days`, `kept`, `sort`, `limit`, `offset`. `ids` has every match, up to 5,000 |
+| POST | `/admin/storage/investigations/plan` | `{ids}`: what deleting them together frees, and which can't be deleted and why |
+| POST | `/admin/storage/investigations/delete` | `{ids, mode}`, up to 50 at a time; what can't be deleted is in `skipped` |
+
 ## Reports & sharing
 
 | Method | Path | Purpose |
@@ -64,4 +79,7 @@ Live progress uses Server-Sent Events.
 | POST | `/admin/projects/{p}/graphs` | upload Graphify zip → indexing job |
 | GET | `/admin/projects/{p}/graphs[/{v}]` | versions, status, progress, diff summary |
 | POST | `/admin/projects/{p}/graphs/{v}/activate` | activate / roll back |
+| GET/PUT | `/admin/decision-model` | decision model: settings, and the numbers per project |
+| PUT | `/admin/decision-model/projects/{p}` | off, watch, on or the default for one project (`reason` when it isn't ready for on) |
+| GET | `/admin/decision-model/checks` | checked results, newest first (`show`: wrong, nothing, unsure, failed, all) |
 | GET | `/admin/audit` | audit log |

@@ -233,6 +233,8 @@ def workspace_file(
     root = investigations.workspace(settings, inv.id)
     target = _resolve(root, path)
     if not target.is_file():
+        if inv.files_deleted_at is not None:
+            raise NotFound(investigations.files_deleted_text(inv))
         raise NotFound("No such file.")
     if download:
         return FileResponse(target, filename=target.name)
@@ -251,25 +253,10 @@ def workspace_file(
 def notes(investigation_id: uuid.UUID, db: Db, settings: AppSettings) -> list[WorkspaceFile]:
     """All of the agent's notes, for the Notes tab."""
     inv = _inv(db, investigation_id)
-    folder = investigations.workspace(settings, inv.id) / "notes"
-    if not folder.is_dir():
-        return []
-    out = []
-    for f in sorted(folder.rglob("*")):
-        if not f.is_file() or f.is_symlink():
-            continue
-        size = f.stat().st_size
-        with f.open("rb") as fh:
-            raw = fh.read(256 * 1024)
-        out.append(
-            WorkspaceFile(
-                path="/" + str(f.relative_to(folder.parent)).replace("\\", "/"),
-                size=size,
-                content=raw.decode("utf-8", errors="replace"),
-                truncated=size > 256 * 1024,
-            )
-        )
-    return out
+    return [
+        WorkspaceFile(path=n.path, size=n.size, content=n.content, truncated=n.truncated)
+        for n in investigations.read_notes(investigations.workspace(settings, inv.id))
+    ]
 
 
 def count_active(db: Db) -> int:

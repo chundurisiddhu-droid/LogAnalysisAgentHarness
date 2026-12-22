@@ -25,13 +25,18 @@ def _call(name: str, args: dict[str, Any], n: int, i: int = 0) -> dict[str, Any]
 
 def pairs(turn: list[BaseMessage]) -> list[tuple[str, dict[str, Any], str]]:
     """(tool name, args, result) of every tool call in this turn, in order."""
-    results = {m.tool_call_id: str(m.content) for m in turn if isinstance(m, ToolMessage)}
+    results = {m.tool_call_id: result_text(m) for m in turn if isinstance(m, ToolMessage)}
     out = []
     for m in turn:
         if isinstance(m, AIMessage):
             for c in m.tool_calls:
                 out.append((c["name"], c["args"], results.get(c.get("id") or "", "")))
     return out
+
+
+def result_text(message: ToolMessage) -> str:
+    """The result itself, without the number LUMINA puts before it."""
+    return re.sub(r"^\[tool result #\d+\]\n", "", str(message.content))
 
 
 def _tasks(done: list[tuple[str, dict[str, Any], str]], who: str) -> list[str]:

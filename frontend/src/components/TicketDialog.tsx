@@ -82,6 +82,7 @@ export function InvestigatedBefore({
                 Report v{last.report_version}
               </Link>{" "}
               · <Link to={`/investigations/${last.id}`}>Open the investigation</Link>
+              {last.files_deleted_at && " (its log files are deleted)"}
             </>
           ) : (
             <>

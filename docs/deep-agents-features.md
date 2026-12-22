@@ -343,7 +343,7 @@ These are proposals for us to discuss. Nothing is decided yet.
 | `checkpointer` | **Yes (M5+)** | Needed for interactive follow-up questions and human approval. |
 | `interrupt_on` / HITL | **Later** | Only if the agent itself ever posts to Jira/RTC. In the current design, posting stays a separate, non-agent step. |
 | `execute`, `LocalShellBackend`, sandboxes | **No (v1)** | We don't need a shell, and `LocalShellBackend` has no isolation. |
-| Async sub-agents, code interpreter, `delete` | **No (v1)** | Need a server, are experimental, or are unnecessary. Turn off `delete` with `FilesystemMiddleware(tools=[...])`. |
+| Async sub-agents, code interpreter, `delete` | **No (v1)** | Need a server, are experimental, or are unnecessary. `execute` and `delete` are off for the agent and its sub-agents: `excluded_tools` in the harness profile (`harness/runner.py`). |
 | Profiles | **Default** | Built-in Claude profiles apply automatically when we use Claude. |
 | LangSmith tracing | **Optional** | Useful for tracing, but it sends log data to LangSmith, so it's subject to the data policy. |
 

@@ -135,7 +135,13 @@ export function ReportPage() {
             investigationId={id}
             isLatest={r.version === latest}
             latest={latest}
-            blocked={i.question ? "Answer or skip the agent's question first." : null}
+            blocked={
+              i.files_deleted_at
+                ? "The log files of this investigation are deleted, so LUMINA can't revise the report."
+                : i.question
+                  ? "Answer or skip the agent's question first."
+                  : null
+            }
           />
           <Views id={id} version={r.version} tick={viewsTick} />
         </aside>

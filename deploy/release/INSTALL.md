@@ -108,6 +108,12 @@ running `install.sh`.
    `LUMINA_PUBLIC_URL=https://<server>` in `config/lumina.env` so the links in MCP
    answers are right. More in docs/11-mcp-server.md in the repository.
 
+9. **Decision model (optional, from 0.9.0).** A small model can read big tool results
+   before the agent does. Add it under *Models and limits* (switch it off there if
+   engineers shouldn't pick it for investigations), then choose it in LUMINA Admin,
+   *Decision model*. It starts by only watching: nothing is hidden from the agent until
+   you turn that on for a project. Until a model is chosen, nothing is checked.
+
 ## Upgrade (for example 0.1.0 to 0.2.0)
 
 ```bash
@@ -142,7 +148,7 @@ sudo systemctl start lumina
 ## When something goes wrong
 
 LUMINA writes what it does, and every crash with its traceback, to
-`/srv/lumina/logs/lumina.log` (from 0.8.1; `journalctl -u lumina` has the same lines).
+`/srv/lumina/logs/lumina.log` (from 0.10.1; `journalctl -u lumina` has the same lines).
 Search it for the investigation's id (it is in the page's address) or for the request id
 in an error message:
 

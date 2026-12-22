@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { AGENT_LABELS, type InvestigationBrief, type InvestigationStatus } from "../api";
 import { fmtBytes, fmtWhen } from "../format";
+import { DeleteInvestigation } from "./DeleteInvestigation";
 import { LabelChip } from "./LabelChip";
 
 export const STATUS_LABELS: Record<InvestigationStatus, string> = {
@@ -32,10 +33,13 @@ export function InvestigationsTable({
   items,
   showProject = true,
   empty,
+  onDeleted,
 }: {
   items: InvestigationBrief[];
   showProject?: boolean;
   empty: string;
+  /** Given: people can delete the investigations they started from the list. */
+  onDeleted?: () => void;
 }) {
   if (!items.length) return <div className="empty">{empty}</div>;
   return (
@@ -85,7 +89,15 @@ export function InvestigationsTable({
                 <span className="tag-ag">{AGENT_LABELS[i.agent]}</span>
               </td>
               <td className="num mono">
-                {i.file_count} · {fmtBytes(i.input_bytes)}
+                {i.file_count} ·{" "}
+                {i.files_deleted_at ? (
+                  <span className="muted" title={`Log files deleted ${fmtWhen(i.files_deleted_at)} by ${i.files_deleted_by}`}>
+                    deleted
+                  </span>
+                ) : (
+                  fmtBytes(i.input_bytes)
+                )}
+                {onDeleted && <DeleteInvestigation inv={i} onDeleted={onDeleted} inList />}
               </td>
             </tr>
           ))}

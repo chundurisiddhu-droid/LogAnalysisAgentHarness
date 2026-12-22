@@ -437,6 +437,7 @@ function CostTab({ id, version }: { id: string; version: number }) {
       </div>
       {rows("Turn", u.turns)}
       {rows("Model", u.models)}
+      {u.agents.length > 1 && rows("Agent", u.agents)}
       {t.cost_missing && (
         <p className="muted" style={{ fontSize: 12.5 }}>
           * The proxy didn't report a cost for some calls; they count as 0.

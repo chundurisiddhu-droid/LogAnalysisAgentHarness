@@ -13,6 +13,7 @@ LAYOUT = {
     "data/uploads": "Uploads that are still arriving",
     "data/investigations": "One workspace per investigation: its input files, later its run",
     "data/reports": "Report versions as HTML (phase 4)",
+    "data/trash": "Files being deleted; empty unless a delete was cut off",
     "data/admin": "Agent files, skills and scripts from LUMINA Admin (phase 6)",
     "backups": "Database backups, one before every schema change",
     "logs": "LUMINA's own log: lumina.log, then lumina.log.1 (older), lumina.log.2, ...",

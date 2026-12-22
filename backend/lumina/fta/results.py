@@ -228,16 +228,27 @@ def merge(root: Path, tree: ft.Tree) -> MergeReport:
                         event=event.id,
                         kept=said,
                         other=f"before: {kept_before}",
-                        note="Replaced by stronger evidence.",
+                        note="Replaced by stronger evidence. " + _why(event.reasoning, event.refs),
                     )
                 )
                 _apply(event, lp)
             else:
                 tree.conflicts.append(
-                    ft.Conflict(event=event.id, kept=kept_before, other=f"also said: {said}")
+                    ft.Conflict(
+                        event=event.id,
+                        kept=kept_before,
+                        other=f"also said: {said}",
+                        note=_why(lp.reasoning, lp.refs),
+                    )
                 )
             rep.conflicts.append(f"{event.id}: {kept_before} vs {said}")
     return rep
+
+
+def _why(reasoning: str, refs: list[str]) -> str:
+    """The side of a conflict that isn't on the event itself, so it can be weighed."""
+    cited = f" Cited: {', '.join(refs[:5])}." if refs else ""
+    return f"Its reason: {reasoning.strip()[:1_000] or 'none given.'}{cited}"
 
 
 def _apply(event: ft.Event, lp: LabelProposal) -> None:

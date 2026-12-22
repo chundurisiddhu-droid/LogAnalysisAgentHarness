@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -61,6 +62,34 @@ def workspace(settings: Settings, investigation_id: uuid.UUID) -> Path:
     return settings.data_dir / "investigations" / str(investigation_id)
 
 
+MAX_NOTE = 256 * 1024  # bytes of one note shown
+
+
+@dataclass
+class Note:
+    path: str  # as the agent sees it: /notes/...
+    size: int
+    content: str
+    truncated: bool
+
+
+def read_notes(root: Path) -> Iterator[Note]:
+    """The files the agent wrote under /notes; none if the folder is gone."""
+    folder = root / "notes"
+    for f in sorted(folder.rglob("*")) if folder.is_dir() else ():
+        if not f.is_file() or f.is_symlink():
+            continue
+        size = f.stat().st_size
+        with f.open("rb") as fh:
+            raw = fh.read(MAX_NOTE)
+        yield Note(
+            path="/" + str(f.relative_to(root)).replace("\\", "/"),
+            size=size,
+            content=raw.decode("utf-8", errors="replace"),
+            truncated=size > MAX_NOTE,
+        )
+
+
 def size_text(n: int) -> str:
     if n >= 1024**3:
         return f"{n / 1024**3:.2f} GB"
@@ -92,6 +121,18 @@ def get_investigation(db: Session, investigation_id: Any) -> Investigation:
     if inv is None:
         raise NotFound("Investigation not found.")
     return inv
+
+
+def files_deleted_text(inv: Investigation) -> str:
+    """What to tell someone who wants to go on with an investigation without its files."""
+    if inv.files_deleted_at is None:
+        return ""
+    day = inv.files_deleted_at.strftime("%d %b %Y").lstrip("0")
+    return (
+        f"The log files of this investigation were deleted on {day} by {inv.files_deleted_by}, "
+        "so it can't be continued. Its report, chat and notes stay readable. Start a new "
+        "investigation to look into it again."
+    )
 
 
 def list_investigations(
@@ -141,6 +182,11 @@ def _resolve(
     else:
         raise Invalid("Files come from an attachment or an upload.")
 
+    held = stored_files.hold(db, stored.sha256)
+    if held is None or not stored_files.blob_path(settings, held.sha256).is_file():
+        again = "Download" if pick.source == "attachment" else "Upload"
+        raise Invalid(f"{name} was deleted to free the disk. {again} it again.")
+    stored = held
     if stored.inventory_status != InventoryStatus.ready:
         raise Invalid(f"LUMINA is still looking inside {name}. Try again in a moment.")
     inv = stored_files.read_inventory(settings, stored.sha256)
