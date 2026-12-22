@@ -1,0 +1,166 @@
+"""What every tracker adapter provides (docs/06-ticket-sources.md)."""
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import IO, Any, Protocol
+
+import httpx
+
+
+class TrackerError(Exception):
+    """A problem talking to the tracker, in words a user can act on."""
+
+
+class TicketNotFound(TrackerError):
+    pass
+
+
+@dataclass
+class CommentData:
+    id: str
+    author: str
+    created: datetime | None
+    body: str
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "author": self.author,
+            "created": self.created.isoformat() if self.created else None,
+            "body": self.body,
+        }
+
+
+@dataclass
+class AttachmentData:
+    id: str
+    filename: str
+    size: int | None
+    mime_type: str = ""
+    author: str = ""
+    created: datetime | None = None
+    content_url: str = ""
+
+
+@dataclass
+class TicketData:
+    key: str
+    url: str
+    summary: str
+    description: str
+    status: str = ""
+    priority: str = ""
+    component: str = ""
+    reporter: str = ""
+    created: datetime | None = None
+    comments: list[CommentData] = field(default_factory=list)
+    attachments: list[AttachmentData] = field(default_factory=list)
+
+
+@dataclass
+class ConnectionConfig:
+    """A project's tracker settings, with the secret already decrypted."""
+
+    kind: str  # jira | rtc
+    mode: str  # live | demo
+    base_url: str = ""
+    auth_type: str = "basic"
+    username: str = ""
+    secret: str = ""
+    api_version: str = ""
+    verify_tls: bool = True
+    ca_bundle: str = ""
+    timeout_seconds: int = 60
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+Progress = Callable[[int], None]
+
+
+class TrackerAdapter(Protocol):
+    def fetch_ticket(self, key: str) -> TicketData: ...
+
+    def download(self, attachment: AttachmentData, out: IO[bytes], progress: Progress) -> int: ...
+
+    def test_connection(self) -> str: ...
+
+    def close(self) -> None: ...
+
+
+KEY_PATTERN = re.compile(r"\b([A-Za-z][A-Za-z0-9_]{0,31}-\d{1,12})\b")
+NUMBER_PATTERN = re.compile(r"^\s*#?(\d{1,12})\s*$")
+
+
+def parse_ref(text: str, prefixes: list[str], numeric: bool = False) -> str:
+    """Turn what the user typed (a key or a link) into a ticket key.
+
+    Jira: ``SUZ-4821`` or ``https://jira.example.com/browse/SUZ-4821``. RTC work items
+    are numbers: ``48211`` or a link ending in ``id=48211`` or ``/workitems/48211``.
+    """
+    text = text.strip()
+    if not text:
+        raise TrackerError("Type a bug ID or paste the ticket's link.")
+    if numeric:
+        match = NUMBER_PATTERN.match(text) or re.search(
+            r"(?:id=|workitems/|WorkItem/|/)(\d{1,12})(?:\D*)$", text
+        )
+        if not match:
+            raise TrackerError(f"{text!r} doesn't look like an RTC work item number.")
+        return match.group(1)
+    match = KEY_PATTERN.search(text.rsplit("/browse/", 1)[-1]) or KEY_PATTERN.search(text)
+    if not match:
+        raise TrackerError(f"{text!r} doesn't look like a ticket key such as ABC-123.")
+    key = match.group(1).upper()
+    prefix = key.rsplit("-", 1)[0]
+    if prefixes and prefix not in prefixes:
+        allowed = ", ".join(f"{p}-…" for p in prefixes)
+        raise TrackerError(f"{key} is not a ticket of this project (expected {allowed}).")
+    return key
+
+
+def http_client(config: ConnectionConfig, transport: httpx.BaseTransport | None) -> httpx.Client:
+    verify: bool | str = config.ca_bundle or config.verify_tls
+    return httpx.Client(
+        base_url=config.base_url.rstrip("/"),
+        timeout=httpx.Timeout(config.timeout_seconds, connect=min(config.timeout_seconds, 20)),
+        verify=verify,
+        follow_redirects=True,
+        transport=transport,
+        headers={"User-Agent": "LUMINA"},
+    )
+
+
+def parse_time(value: Any) -> datetime | None:
+    if not value or not isinstance(value, str):
+        return None
+    text = value.strip().replace("Z", "+00:00")
+    # Jira writes +0100 without a colon.
+    if re.search(r"[+-]\d{4}$", text):
+        text = text[:-2] + ":" + text[-2:]
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def stream_to(response: httpx.Response, out: IO[bytes], progress: Progress) -> int:
+    total = 0
+    last = 0
+    for chunk in response.iter_bytes(1024 * 1024):
+        out.write(chunk)
+        total += len(chunk)
+        if total - last >= 8 * 1024 * 1024:
+            progress(total)
+            last = total
+    progress(total)
+    return total
+
+
+def explain_http(exc: Exception, what: str) -> TrackerError:
+    if isinstance(exc, httpx.ConnectError):
+        return TrackerError(f"Can't reach the tracker for {what} ({exc}).")
+    if isinstance(exc, httpx.TimeoutException):
+        return TrackerError(f"The tracker didn't answer in time for {what}.")
+    return TrackerError(f"Talking to the tracker failed for {what} ({type(exc).__name__}: {exc}).")

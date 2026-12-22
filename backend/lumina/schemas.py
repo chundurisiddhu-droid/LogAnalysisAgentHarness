@@ -1,0 +1,1100 @@
+"""Request and response bodies of the REST API."""
+
+import uuid
+from datetime import date, datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from lumina.models import AgentType, TrackerType
+
+PROJECT_KEY_PATTERN = r"^[A-Z][A-Z0-9]{1,15}$"
+
+
+def _strip(value: Any) -> Any:
+    return " ".join(value.split()) if isinstance(value, str) else value
+
+
+class Orm(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+# --- Models and limits ---------------------------------------------------------------
+
+
+class ModelRef(Orm):
+    id: uuid.UUID
+    name: str
+    provider: str = "proxy"
+
+
+class LlmModelOut(Orm):
+    id: uuid.UUID
+    name: str
+    deployment: str
+    provider: str
+    context_window: int
+    soft_limit_tokens: int
+    hard_limit_tokens: int
+    enabled: bool
+    notes: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class LlmModelCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    deployment: str = Field(min_length=1, max_length=200)
+    provider: Literal["proxy", "demo"] = "proxy"
+    context_window: int = Field(ge=8_000, le=10_000_000)
+    soft_limit_tokens: int | None = Field(default=None, ge=4_000)
+    hard_limit_tokens: int | None = Field(default=None, ge=4_000)
+    enabled: bool = True
+    notes: str = Field(default="", max_length=2_000)
+
+    _strip_name = field_validator("name", "deployment", mode="before")(_strip)
+
+
+class LlmModelUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    deployment: str | None = Field(default=None, min_length=1, max_length=200)
+    provider: Literal["proxy", "demo"] | None = None
+    context_window: int | None = Field(default=None, ge=8_000, le=10_000_000)
+    soft_limit_tokens: int | None = Field(default=None, ge=4_000)
+    hard_limit_tokens: int | None = Field(default=None, ge=4_000)
+    enabled: bool | None = None
+    notes: str | None = Field(default=None, max_length=2_000)
+
+    _strip_name = field_validator("name", "deployment", mode="before")(_strip)
+
+
+# --- Projects -------------------------------------------------------------------------
+
+
+class GraphBrief(BaseModel):
+    """A code graph version as users see it (G-8: the code date it was built from)."""
+
+    id: uuid.UUID
+    number: int
+    status: str
+    code_date: date
+    software_version: str
+    built_at_commit: str
+    graphify_version: str
+    live_at: datetime | None
+    deleted_at: datetime | None
+    label: str
+
+
+class ProjectOut(Orm):
+    """What every user sees of a project."""
+
+    id: uuid.UUID
+    key: str
+    name: str
+    description: str
+    tracker_type: TrackerType
+    default_agent: AgentType
+    default_model: ModelRef | None
+    status: str
+    locked_reason: str
+    graph: GraphBrief | None = None  # the live code graph
+
+
+class ProjectAdminOut(ProjectOut):
+    graph_password_set: bool = False
+    admin_password_set: bool = False  # the Project Admin's password (phase 6)
+    deleted_at: datetime | None
+    keep_reports: bool | None
+    created_by: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProjectCreate(BaseModel):
+    key: str = Field(pattern=PROJECT_KEY_PATTERN)
+    name: str = Field(min_length=1, max_length=80)
+    description: str = Field(default="", max_length=4_000)
+    tracker_type: TrackerType
+    default_agent: AgentType = AgentType.rca
+    default_model_id: uuid.UUID | None = None
+
+    @field_validator("key", mode="before")
+    @classmethod
+    def _upper_key(cls, value: Any) -> Any:
+        return value.strip().upper() if isinstance(value, str) else value
+
+    _strip_name = field_validator("name", mode="before")(_strip)
+
+
+class ProjectUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    description: str | None = Field(default=None, max_length=4_000)
+    tracker_type: TrackerType | None = None
+    default_agent: AgentType | None = None
+    default_model_id: uuid.UUID | None = None
+    # Set to true to remove the default model (default_model_id null means "no change").
+    clear_default_model: bool = False
+
+    _strip_name = field_validator("name", mode="before")(_strip)
+
+
+class ProjectLock(BaseModel):
+    reason: str = Field(default="", max_length=500)
+
+
+# --- Admin ----------------------------------------------------------------------------
+
+
+class AdminStatus(BaseModel):
+    password_set: bool
+
+
+class AdminSignIn(BaseModel):
+    password: str = Field(min_length=1, max_length=500)
+
+
+class AdminSessionOut(BaseModel):
+    token: str | None = None
+    role: str
+    actor: str
+    expires_at: datetime
+
+
+class AdminPasswordChange(BaseModel):
+    current_password: str = Field(min_length=1, max_length=500)
+    new_password: str = Field(min_length=1, max_length=500)
+
+
+class AuditEventOut(Orm):
+    id: int
+    at: datetime
+    actor: str
+    actor_role: str
+    action: str
+    entity: str
+    entity_id: str
+    summary: str
+    before: dict[str, Any] | None
+    after: dict[str, Any] | None
+
+
+class AuditPage(BaseModel):
+    events: list[AuditEventOut]
+    next_before_id: int | None
+
+
+# --- Tracker connection and file rules (LUMINA Admin) ----------------------------------
+
+
+class TrackerConnectionIn(BaseModel):
+    mode: Literal["live", "demo"] = "live"
+    base_url: str = Field(default="", max_length=500)
+    auth_type: str = Field(default="basic", max_length=16)
+    username: str = Field(default="", max_length=200)
+    # Write-only. Leave out to keep the stored secret; clear_secret removes it.
+    secret: str | None = Field(default=None, max_length=4_000)
+    clear_secret: bool = False
+    api_version: str = Field(default="", max_length=16)
+    ticket_prefixes: list[str] = Field(default_factory=list, max_length=50)
+    verify_tls: bool = True
+    ca_bundle: str = Field(default="", max_length=1_000)
+    timeout_seconds: int = Field(default=60, ge=5, le=600)
+    extra: dict[str, Any] = Field(default_factory=dict)
+
+    _strip_url = field_validator("base_url", "username", "api_version", "ca_bundle", mode="before")(
+        _strip
+    )
+
+    @field_validator("ticket_prefixes", mode="before")
+    @classmethod
+    def _prefixes(cls, value: Any) -> Any:
+        if isinstance(value, list):
+            return [str(v).strip().upper() for v in value if str(v).strip()]
+        return value
+
+
+class TrackerConnectionOut(BaseModel):
+    configured: bool
+    tracker_type: TrackerType
+    auth_types: list[str]
+    mode: str = "live"
+    base_url: str = ""
+    auth_type: str = "basic"
+    username: str = ""
+    has_secret: bool = False
+    api_version: str = ""
+    ticket_prefixes: list[str] = []
+    verify_tls: bool = True
+    ca_bundle: str = ""
+    timeout_seconds: int = 60
+    extra: dict[str, Any] = {}
+    updated_by: str = ""
+    updated_at: datetime | None = None
+
+
+class TrackerTestOut(BaseModel):
+    ok: bool
+    message: str
+
+
+class FileRulesIn(BaseModel):
+    include: list[str] = Field(default_factory=list, max_length=500)
+    exclude: list[str] = Field(default_factory=list, max_length=500)
+    log_patterns: list[str] = Field(default_factory=list, max_length=100)
+    peek: bool = True
+
+
+class FileRulesOut(FileRulesIn):
+    is_default: bool
+    defaults: FileRulesIn
+
+
+# --- Tickets, uploads, investigations ------------------------------------------------------
+
+
+class TicketFetch(BaseModel):
+    ref: str = Field(min_length=1, max_length=500)
+    refresh: bool = False
+
+
+class CommentOut(BaseModel):
+    id: str
+    author: str
+    created: datetime | None
+    body: str
+
+
+class AttachmentOut(BaseModel):
+    id: uuid.UUID
+    filename: str
+    size: int | None
+    mime_type: str
+    author: str
+    created: datetime | None
+    present: bool
+    # Before download, a guess from the name: Log, Archive, Text file, Not matched, ...
+    tag: str
+    tag_why: str
+    suggested: bool
+    locked: bool
+    download_status: str
+    bytes_done: int
+    download_error: str
+    inventory_status: str | None
+    inventory_error: str
+    kind: str | None
+    entry_count: int
+    unpacked_size: int
+
+
+class InvestigationBrief(BaseModel):
+    id: uuid.UUID
+    project_key: str
+    project_name: str
+    ticket_key: str | None
+    title: str
+    status: str
+    status_detail: str
+    agent: str
+    model_name: str
+    started_by: str
+    created_at: datetime
+    input_bytes: int
+    file_count: int
+    cost: float = 0.0
+    cost_missing: bool = False
+    input_tokens: int = 0
+    output_tokens: int = 0
+    report_version: int | None = None
+    root_cause_label: str | None = None
+    root_cause: str | None = None
+    test_run: bool = False  # a test run of an agent setup (phase 6)
+    started_via: str = "ui"  # ui | mcp (phase 8)
+    # Its log files were deleted to free the disk: readable, but it can't be continued.
+    files_deleted_at: datetime | None = None
+    files_deleted_by: str | None = None
+
+
+class InvestigationList(BaseModel):
+    items: list[InvestigationBrief]
+    total: int
+
+
+class ProjectStats(BaseModel):
+    key: str
+    name: str
+    status: str
+    total: int
+    active: int
+    completed: int
+    failed: int
+    confirmed: int
+    hypothesis: int
+    no_report: int
+    cost: float
+    last_at: datetime | None
+
+
+class TicketOut(BaseModel):
+    id: uuid.UUID
+    project_key: str
+    key: str
+    url: str
+    summary: str
+    description: str
+    status: str
+    priority: str
+    component: str
+    reporter: str
+    created: datetime | None
+    fetched_at: datetime
+    comments: list[CommentOut]
+    attachments: list[AttachmentOut]
+    investigations: list[InvestigationBrief]
+
+
+class DownloadRequest(BaseModel):
+    attachment_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+
+
+class FileTreeOut(BaseModel):
+    source: Literal["attachment", "upload"]
+    id: uuid.UUID
+    name: str
+    # waiting (not downloaded / uploading) | looking (looking inside) | ready | failed
+    state: str
+    error: str
+    tree: dict[str, Any] | None
+
+
+class UploadCreate(BaseModel):
+    project_key: str = Field(min_length=1, max_length=16)
+    filename: str = Field(min_length=1, max_length=500)
+    size: int = Field(ge=0)
+
+
+class UploadOut(BaseModel):
+    id: uuid.UUID
+    filename: str
+    size: int
+    received: int
+    status: str
+    uploaded_by: str
+    inventory_status: str | None
+    inventory_error: str
+    kind: str | None
+    unpacked_size: int
+    chunk_size: int
+
+
+class FilePickIn(BaseModel):
+    source: Literal["attachment", "upload"]
+    id: uuid.UUID
+    member: str = Field(default="", max_length=4_000)
+
+
+class InvestigationCreate(BaseModel):
+    project_key: str = Field(min_length=1, max_length=16)
+    ticket_id: uuid.UUID | None = None
+    description: str = Field(default="", max_length=50_000)
+    additional_request: str = Field(default="", max_length=50_000)
+    agent: AgentType
+    model_id: uuid.UUID | None = None
+    comment_ids: list[str] = Field(default_factory=list, max_length=5_000)
+    files: list[FilePickIn] = Field(default_factory=list, max_length=50_000)
+
+
+class InvestigationFileOut(Orm):
+    input_path: str
+    size: int
+    source: str
+    source_name: str
+    member: str
+    why: str
+
+
+class TurnOut(Orm):
+    id: int
+    number: int
+    kind: str
+    status: str
+    channel: str
+    requested_by: str
+    message: str
+    model_name: str
+    error: str
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class QuestionItem(BaseModel):
+    text: str
+    why: str = ""
+    options: list[str] = []
+    multi_select: bool = False
+    allow_text: bool = True
+    assumption: str = ""
+
+
+class QuestionOut(BaseModel):
+    id: uuid.UUID
+    turn_id: int
+    status: str
+    questions: list[QuestionItem]
+    created_at: datetime
+
+
+class InvestigationOut(InvestigationBrief):
+    ticket_url: str | None
+    description: str
+    additional_request: str
+    comment_ids: list[str]
+    updated_at: datetime
+    files: list[InvestigationFileOut]
+    model_id: uuid.UUID | None = None
+    turns: list[TurnOut] = []
+    question: QuestionOut | None = None
+    reports: list["ReportBrief"] = []
+    graph: GraphBrief | None = None  # the code graph its turns use
+    test_of_id: uuid.UUID | None = None  # a test run: the investigation it copies
+    test_of_title: str | None = None
+    test_setup: str | None = None  # what it tests: 'project draft (test run)'
+
+
+class ReportBrief(BaseModel):
+    version: int
+    created_at: datetime
+    turn_number: int
+    requested_by: str
+    agent: str
+    model_name: str
+    label: str
+    root_cause: str
+    summary: str
+    views: int = 0
+    graph_label: str = ""
+
+
+class ReviewItem(BaseModel):
+    item: str
+    title: str
+    label: str
+
+
+class ReportOut(ReportBrief):
+    template_id: str
+    template_version: str
+    content: dict[str, Any]
+    items: list[ReviewItem]
+    # Set when the graph this report cited was deleted later (F-3): its nodes stay copied.
+    graph_replaced: str = ""
+
+
+class ReportViewOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    viewer: str
+    kind: str
+    created_at: datetime
+
+
+class ReviewChange(BaseModel):
+    item: str = Field(min_length=1, max_length=40)
+    # no_data is for fault-tree events only (event:E<n>)
+    label: Literal["confirmed", "hypothesis", "ruled_out", "no_data"]
+    why: str = Field(default="", max_length=2_000)
+    # Fault-tree events only (phase 7)
+    disposition: Literal["no_defect", "fix_needed", "more_logs"] | None = None
+    notes: str = Field(default="", max_length=2_000)
+
+
+class ReviewIn(BaseModel):
+    changes: list[ReviewChange] = Field(default_factory=list, max_length=100)
+    comment: str = Field(default="", max_length=20_000)
+    model_id: uuid.UUID | None = None
+
+
+class MessageIn(BaseModel):
+    text: str = Field(min_length=1, max_length=20_000)
+    model_id: uuid.UUID | None = None
+
+
+class RetryIn(BaseModel):
+    model_id: uuid.UUID | None = None
+
+
+class AnswerItem(BaseModel):
+    choices: list[str] = []
+    text: str = Field(default="", max_length=4000)
+
+
+class AnswerIn(BaseModel):
+    answers: list[AnswerItem] = []
+    skipped: bool = False
+
+
+class EventOut(Orm):
+    id: int
+    turn_id: int | None
+    kind: str
+    data: dict
+    created_at: datetime
+
+
+class EventsOut(BaseModel):
+    events: list[EventOut]
+    last_id: int
+
+
+class UsageRow(BaseModel):
+    key: str
+    calls: int
+    input_tokens: int
+    cached_tokens: int
+    output_tokens: int
+    reasoning_tokens: int
+    cost: float
+    cost_missing: bool
+
+
+class UsageOut(BaseModel):
+    total: UsageRow
+    turns: list[UsageRow]
+    models: list[UsageRow]
+    agents: list[UsageRow]
+
+
+class WorkspaceEntry(BaseModel):
+    path: str
+    name: str
+    type: str  # dir | file
+    size: int
+    modified: datetime
+
+
+class WorkspaceFile(BaseModel):
+    path: str
+    size: int
+    content: str
+    truncated: bool
+
+
+class ProxyIn(BaseModel):
+    api_style: Literal["azure", "openai"] = "azure"
+    base_url: str = Field(default="", max_length=500)
+    api_version: str = Field(default="2024-10-21", max_length=40)
+    key: str | None = Field(default=None, max_length=2000)
+    clear_key: bool = False
+    cost_field: str = Field(default="cost", max_length=100)
+    cost_header: str = Field(default="", max_length=100)
+    verify_tls: bool = True
+    ca_bundle: str = Field(default="", max_length=500)
+    timeout_seconds: int = 300
+    extra_headers: dict[str, str] = {}
+
+
+class ProxyOut(BaseModel):
+    api_style: str
+    base_url: str
+    api_version: str
+    has_key: bool
+    cost_field: str
+    cost_header: str
+    verify_tls: bool
+    ca_bundle: str
+    timeout_seconds: int
+    extra_headers: dict[str, str]
+
+
+class ProxyTestIn(BaseModel):
+    model_id: uuid.UUID
+
+
+class HarnessSettings(BaseModel):
+    large_output_tokens: int = Field(ge=1000, le=50_000)
+    preview_tokens: int = Field(ge=500, le=49_000)
+    # Context compaction (phase 6): model calls the agent gets to save its notes after the
+    # soft limit, before LUMINA compacts anyway.
+    grace_calls: int = Field(default=5, ge=1, le=20)
+
+
+class DecisionSettings(BaseModel):
+    """The decision model for tool results (docs/09). The limits are checked on save."""
+
+    model_id: uuid.UUID | None = None
+    default_mode: Literal["off", "watch"] = "watch"
+    min_tokens: int = 1000
+    max_tokens: int = 100_000
+    timeout_seconds: int = 20
+    tools: list[str]
+
+
+class DecisionProjectOut(BaseModel):
+    id: uuid.UUID
+    key: str
+    name: str
+    setting: str | None  # off | watch | on; None = the default
+    mode: str  # what it does now
+    paused: bool  # set to on, but for another model or older instructions
+    checked: int
+    nothing: int
+    unsure: int
+    failed: int
+    measured: int
+    wrong: int
+    hidden: int
+    opened: int
+    saved_tokens: int
+    cost: float
+    cost_missing: bool
+    blocker: str  # why hiding shouldn't be on yet; empty when it may
+
+
+class DecisionOut(DecisionSettings):
+    model_name: str | None = None
+    all_tools: list[str]
+    needed: int  # measured answers a project needs before hiding
+    projects: list[DecisionProjectOut]
+
+
+class DecisionProjectIn(BaseModel):
+    mode: Literal["off", "watch", "on"] | None
+    reason: str = Field(default="", max_length=500)
+
+
+class OutputCheckOut(BaseModel):
+    id: int
+    investigation_id: uuid.UUID
+    project_key: str
+    ticket_key: str | None
+    title: str
+    call_number: int
+    tool: str
+    args: dict
+    agent: str
+    model_name: str
+    mode: str
+    answer: str
+    reason: str
+    noticed: str
+    hidden: bool
+    opened: bool
+    wrong: bool
+    wrong_refs: list[str]
+    saved_tokens: int
+    ms: int
+    created_at: datetime
+
+
+class OutputCheckPage(BaseModel):
+    checks: list[OutputCheckOut]
+    more: bool
+
+
+class Limits(BaseModel):
+    max_file_bytes: int
+    max_investigation_bytes: int
+    max_upload_bytes: int
+    archive_max_depth: int
+    upload_chunk_bytes: int
+
+
+# --- Misc -----------------------------------------------------------------------------
+
+
+class Health(BaseModel):
+    status: str
+    database: str
+    version: str
+
+
+class Me(BaseModel):
+    name: str | None
+
+
+# --- Code graphs (phase 5) ---------------------------------------------------------------
+
+
+class GraphCheck(BaseModel):
+    area: str
+    name: str
+    result: Literal["pass", "warn", "fail", "info"]
+    detail: str
+
+
+class GraphVersionOut(GraphBrief):
+    filename: str
+    upload_size: int
+    received: int
+    json_size: int | None
+    sha256: str
+    notes: str
+    make_live_if_pass: bool
+    uploaded_by: str
+    uploaded_role: str
+    created_at: datetime
+    checked_at: datetime | None
+    result: str | None
+    checks: list[GraphCheck]
+    stats: dict[str, Any]
+    diff: dict[str, Any] | None
+    progress: dict[str, Any]
+    error: str
+    override_reason: str
+    live_by: str
+    retired_at: datetime | None
+    deleted_by: str
+    investigations: int = 0
+
+
+class GraphCreate(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    size: int = Field(ge=1)
+    code_date: date
+    software_version: str = Field(min_length=1, max_length=80)
+    notes: str = Field(default="", max_length=20_000)
+    make_live_if_pass: bool = False
+
+
+class GraphLiveIn(BaseModel):
+    confirm_warnings: bool = False
+    override_reason: str = Field(default="", max_length=2_000)
+
+
+class GraphNotesIn(BaseModel):
+    notes: str = Field(default="", max_length=20_000)
+
+
+class GraphSignIn(BaseModel):
+    password: str = Field(min_length=1, max_length=200)
+
+
+class GraphPasswordIn(BaseModel):
+    password: str | None = Field(default=None, max_length=200)
+
+
+class GraphAccessOut(BaseModel):
+    role: str
+    actor: str
+    project_key: str
+    expires_at: datetime
+    can_delete: bool
+    can_override: bool
+    token: str | None = None
+
+
+class GraphPage(BaseModel):
+    project_key: str
+    project_name: str
+    password_set: bool
+    access: GraphAccessOut | None
+    versions: list[GraphVersionOut]
+
+
+# --- Agent setup (phase 6) ----------------------------------------------------------------
+
+
+class SetupProblem(BaseModel):
+    path: str
+    message: str
+    level: str  # error | warning
+
+
+class SetupFile(BaseModel):
+    path: str
+    bytes: int
+    sha256: str
+    change: str  # same | added | changed (against the live version)
+    approval: str | None = None  # Python files: approved | pending | rejected
+
+
+class SetupSkill(BaseModel):
+    name: str
+    description: str
+    scope: str  # global | project
+    pinned: bool
+    overrides_global: bool = False
+
+
+class SetupSubagent(BaseModel):
+    name: str
+    description: str
+    model: str | None
+    tools: list[str] | None
+    skills: list[str]
+
+
+class SetupScriptArg(BaseModel):
+    name: str
+    type: str
+    required: bool
+    description: str
+
+
+class SetupScript(BaseModel):
+    name: str
+    description: str
+    script: str
+    args: list[SetupScriptArg]
+    approval: str
+
+
+class SetupContents(BaseModel):
+    """What a set of files gives the agent."""
+
+    files: list[SetupFile]
+    problems: list[SetupProblem]
+    bytes: int
+    agents_md: bool
+    skills: list[SetupSkill]
+    subagents: list[SetupSubagent]
+    scripts: list[SetupScript]
+    docs: int
+
+
+class SetupVersionOut(BaseModel):
+    number: int
+    note: str
+    created_by: str
+    created_role: str
+    created_at: datetime
+    live: bool
+    files: int
+    bytes: int
+    added: list[str] = []
+    removed: list[str] = []
+    changed: list[str] = []
+
+
+class SetupAccess(BaseModel):
+    role: str
+    actor: str
+    project_key: str | None
+    expires_at: datetime
+    can_approve: bool  # the LUMINA Admin approves scripts
+    token: str | None = None
+
+
+class SetupTestRunOut(BaseModel):
+    id: uuid.UUID
+    title: str
+    status: str
+    created_at: datetime
+    started_by: str
+    source: str  # draft | v3
+    of_id: uuid.UUID | None
+    of_title: str | None
+    of_ticket_key: str | None
+    of_root_cause_label: str | None
+    of_root_cause: str | None
+    report_version: int | None
+    root_cause_label: str | None
+    root_cause: str | None
+    cost: float
+
+
+class SetupPage(BaseModel):
+    scope: str  # global | project
+    project_key: str | None = None
+    project_name: str | None = None
+    password_set: bool = False  # the Project Admin password
+    access: SetupAccess | None = None
+    live_number: int | None = None
+    has_draft: bool = False
+    draft_base: int | None = None
+    draft_by: str = ""
+    draft_at: datetime | None = None
+    draft_changed: bool = False
+    contents: SetupContents | None = None  # the draft (or the live files)
+    versions: list[SetupVersionOut] = []
+    test_runs: list[SetupTestRunOut] = []
+    tools: list[str] = []  # names a sub-agent header may list
+    models: list[str] = []
+    global_skills: list[str] = []
+    sandbox_on: bool = False
+    max_file_bytes: int = 0
+    max_bundle_bytes: int = 0
+
+
+class SetupFileText(BaseModel):
+    path: str
+    content: str
+    sha256: str
+    approval: str | None = None
+
+
+class SetupFileIn(BaseModel):
+    content: str = Field(max_length=1_100_000)
+
+
+class SetupPublishIn(BaseModel):
+    note: str = Field(default="", max_length=2000)
+
+
+class SetupDiffFile(BaseModel):
+    path: str
+    status: str
+    diff: str
+    cut: bool
+
+
+class SetupDiff(BaseModel):
+    old: str
+    new: str
+    files: list[SetupDiffFile]
+
+
+class SetupUploadOut(BaseModel):
+    paths: list[str]
+
+
+class SetupTestRunIn(BaseModel):
+    investigation_id: uuid.UUID
+    source: str = "draft"  # draft | live | <version number>
+
+
+class ProjectAdminSignIn(BaseModel):
+    password: str = Field(min_length=1, max_length=200)
+
+
+class ScriptApprovalOut(BaseModel):
+    id: uuid.UUID
+    path: str
+    sha256: str
+    status: str
+    requested_by: str
+    requested_at: datetime
+    decided_by: str
+    decided_at: datetime | None
+    reason: str
+    bytes: int
+    scope: str
+    project_key: str | None
+    project_name: str | None
+    in_live: bool
+    in_draft: bool
+    content: str | None = None
+
+
+class ScriptDecisionIn(BaseModel):
+    reason: str = Field(default="", max_length=2000)
+
+
+class SandboxSettings(BaseModel):
+    engine: str
+    command: str = ""
+    image: str = ""
+    timeout_seconds: int = Field(ge=10, le=3600)
+    memory_mb: int = Field(ge=256, le=65_536)
+    cpus: float = Field(ge=0.5, le=32)
+    pids_limit: int = Field(ge=16, le=4096)
+    tmp_mb: int = Field(ge=16, le=8192)
+    selinux_relabel: bool = True
+
+
+class SandboxOut(SandboxSettings):
+    engines: list[str] = []
+
+
+class SandboxTestOut(BaseModel):
+    ok: bool
+    text: str
+
+
+# --- MCP keys (phase 8) ---------------------------------------------------------------
+
+
+class McpKeyCreate(BaseModel):
+    user_name: str = Field(min_length=1, max_length=80)
+    note: str = Field(default="", max_length=500)
+
+
+class McpKeyOut(Orm):
+    id: uuid.UUID
+    user_name: str
+    note: str
+    prefix: str
+    created_by: str
+    created_at: datetime
+    last_used_at: datetime | None
+    revoked_at: datetime | None
+    revoked_by: str
+
+
+class McpKeyCreated(McpKeyOut):
+    key: str  # shown once, never again
+
+
+# --- Deleting investigations, and the Storage page ------------------------------------------
+
+DeleteMode = Literal["files", "all"]
+
+
+class DeleteSkipped(Orm):
+    id: uuid.UUID
+    title: str
+    reason: str
+
+
+class DeletePlan(Orm):
+    """What deleting would do: how much each kind of delete frees, and what is in the way."""
+
+    investigations: int
+    test_runs: int
+    reports: int
+    files_bytes: int
+    all_bytes: int
+    skipped: list[DeleteSkipped]
+
+
+class DeleteResult(BaseModel):
+    investigations: int
+    test_runs: int
+    freed_bytes: int
+    skipped: list[DeleteSkipped] = Field(default_factory=list)
+
+
+class StorageOut(BaseModel):
+    disk_total: int
+    disk_free: int
+    stored_files: int  # attachments and uploads, stored once each
+    stored_bytes: int
+    unused_files: int  # of those: used by no investigation
+    unused_bytes: int
+    investigations: int  # with their files
+
+
+class StorageInvestigation(BaseModel):
+    id: uuid.UUID
+    project_key: str
+    project_name: str
+    project_deleted: bool
+    ticket_key: str | None
+    title: str
+    started_by: str
+    created_at: datetime
+    last_activity: datetime
+    status: str
+    report_version: int | None
+    root_cause_label: str | None
+    test_runs: int
+    bytes: int
+    files_deleted_at: datetime | None
+    files_deleted_by: str | None
+
+
+class StoragePage(BaseModel):
+    items: list[StorageInvestigation]
+    # Every match, in the same order, for "select all".
+    ids: list[uuid.UUID]
+
+
+class DeletePlanIn(BaseModel):
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=5000)
+
+
+class DeleteIn(BaseModel):
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=50)
+    mode: DeleteMode

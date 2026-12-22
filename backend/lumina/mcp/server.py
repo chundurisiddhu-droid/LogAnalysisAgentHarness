@@ -1,0 +1,1269 @@
+"""LUMINA's MCP server (phase 8, docs/11): AI assistants such as Claude Code use LUMINA.
+
+It is served at ``/mcp`` (Streamable HTTP, official MCP Python SDK) by the same process as
+the web app and calls the same services. Every request needs a person's MCP key
+(``Authorization: Bearer lmn_…``), made by the LUMINA Admin; what the assistant does is
+recorded under that person's name. There are no admin tools (M-2), and the agent never asks
+questions on MCP turns: nobody may be there to answer (docs/09).
+"""
+
+import logging
+import uuid
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
+
+import anyio
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from mcp.server.transport_security import TransportSecuritySettings
+from pydantic import Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+from starlette.responses import JSONResponse
+from starlette.types import Receive, Scope, Send
+
+from lumina import __version__, jobs
+from lumina import db as dbmod
+from lumina.config import Settings
+from lumina.errors import Invalid, LuminaError
+from lumina.files.archives import SEPARATOR
+from lumina.files.rules import Classifier, FileRules, attachment_hint
+from lumina.fta import service as fta_service
+from lumina.graphs import service as graphs
+from lumina.harness import trace, turns
+from lumina.mcp import details, keys
+from lumina.models import (
+    AgentType,
+    DownloadStatus,
+    Event,
+    InventoryStatus,
+    Investigation,
+    InvestigationFile,
+    LlmModel,
+    Project,
+    ProjectStatus,
+    Ticket,
+    TicketAttachment,
+    Turn,
+    Upload,
+)
+from lumina.reports import service as reports
+from lumina.services import investigations, projects, stored_files, tickets, uploads
+from lumina.services.file_tree import build_tree
+
+log = logging.getLogger(__name__)
+
+CHANNEL = "mcp"
+MAX_WAIT = 60  # seconds a tool may wait for news
+MAX_TEXT = 4000  # characters of one message in a status answer
+MAX_FILES = 300  # files listed per source
+MAX_EVENTS = 60  # events in one status answer
+MAX_UPLOAD_TEXT = 2 * 1024 * 1024
+AGENTS = {"rca": AgentType.rca, "rca_fta": AgentType.rca_fta}
+
+INSTRUCTIONS = """\
+LUMINA investigates bugs from their logs: it reads a ticket's log files (Jira or RTC), or \
+files you upload, with the project's code graph, and writes an RCA report (RCA + FTA adds a \
+fault tree). An investigation runs for minutes; you start it and follow it.
+
+The usual flow:
+1. list_projects, then fetch_ticket(project, ticket). If the ticket was investigated \
+before, show the earlier investigations to the person and ask whether to start a new one or \
+continue one (send_message) before you start.
+2. Optional: list_files to see and pick files inside the attachments; upload local files \
+with upload_text (small text) or create_upload (any file, with curl).
+3. start_investigation. Then call get_status with wait_seconds until it is completed, \
+failed or cancelled, passing the last event number as `after`.
+4. get_report for the result. Follow-ups go through send_message, corrections of labels \
+through review_report; each makes a new report version.
+
+For what LUMINA already found, on a ticket or in an earlier investigation, use \
+get_investigation: it starts nothing. search_investigations finds investigations by words.
+
+Findings are labelled Confirmed, Hypothesis or Ruled out (fault-tree events also No data). \
+LUMINA never gives confidence scores; don't add any. Always give the person the link to \
+the report."""
+
+
+# --- Who is calling ------------------------------------------------------------------------
+
+
+@contextmanager
+def _session(ctx: Context) -> Iterator[tuple[Session, str]]:
+    """A database session and the key's person; LUMINA's own errors become tool errors."""
+    sessions = dbmod.get_sessionmaker()
+    with sessions() as db:
+        key = keys.verify(db, (ctx.headers or {}).get("authorization"))
+        if key is None:
+            raise ToolError("Your MCP key is missing or was revoked. Ask the LUMINA Admin.")
+        try:
+            yield db, key.user_name
+        except LuminaError as exc:
+            db.rollback()
+            raise ToolError(exc.message) from None
+
+
+def _base_url(settings: Settings, ctx: Context) -> str:
+    if settings.public_url:
+        return settings.public_url.rstrip("/")
+    headers = ctx.headers or {}
+    host = headers.get("x-forwarded-host") or headers.get("host") or "localhost"
+    proto = headers.get("x-forwarded-proto") or "http"
+    return f"{proto.split(',')[0].strip()}://{host.split(',')[0].strip()}"
+
+
+def _uuid(value: str, what: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(str(value).strip())
+    except ValueError:
+        raise ToolError(f"{value!r} is not {what} id.") from None
+
+
+def _project(db: Session, key: str) -> Project:
+    project = projects.get_live_project_by_key(db, key.strip())
+    if project.status == ProjectStatus.locked:
+        reason = f": {project.locked_reason}" if project.locked_reason else ""
+        raise ToolError(f"{project.name} is locked{reason}.")
+    return project
+
+
+def _model(db: Session, name: str | None) -> uuid.UUID | None:
+    if not name:
+        return None
+    found = db.scalar(
+        select(LlmModel).where(
+            func.lower(LlmModel.name) == name.strip().lower(), LlmModel.enabled.is_(True)
+        )
+    )
+    if found is None:
+        names = db.scalars(select(LlmModel.name).where(LlmModel.enabled.is_(True))).all()
+        raise ToolError(f"No model {name!r}. Models: {', '.join(names) or 'none'}.")
+    return found.id
+
+
+def _short(text: str | None, limit: int = MAX_TEXT) -> str:
+    text = text or ""
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+# --- Shapes ------------------------------------------------------------------------------
+
+
+def _links(base: str, inv: Investigation) -> dict[str, str]:
+    out = {"link": f"{base}/investigations/{inv.id}"}
+    if inv.report_version:
+        out["report_link"] = f"{base}/investigations/{inv.id}/report/{inv.report_version}"
+    return out
+
+
+def _brief(base: str, inv: Investigation) -> dict[str, Any]:
+    return {
+        "id": str(inv.id),
+        "project": inv.project.key,
+        "ticket": inv.ticket_key,
+        "title": inv.title,
+        "status": inv.status,
+        "agent": inv.agent,
+        "model": inv.model_name,
+        "started_by": inv.started_by,
+        "started_at": inv.created_at.isoformat(),
+        "report_version": inv.report_version,
+        "root_cause_label": inv.root_cause_label,
+        "root_cause": _short(inv.root_cause, 600) if inv.root_cause else None,
+        **_files_deleted(inv),
+        **_links(base, inv),
+    }
+
+
+def _files_deleted(inv: Investigation) -> dict[str, Any]:
+    """Only for an investigation whose log files were deleted: it can't be continued."""
+    if inv.files_deleted_at is None:
+        return {}
+    return {
+        "files_deleted_at": inv.files_deleted_at.isoformat(),
+        "files_deleted_by": inv.files_deleted_by,
+        "can_continue": False,
+    }
+
+
+def _attachment(att: TicketAttachment, rules: FileRules) -> dict[str, Any]:
+    hint = attachment_hint(att.filename, rules)
+    return {
+        "id": str(att.id),
+        "filename": att.filename,
+        "size": att.size,
+        "kind": hint.tag,
+        "suggested": hint.suggested,
+        "usable": not hint.locked,
+    }
+
+
+def _pick_name(source: str, top: str, member: str) -> str:
+    folder = "ticket" if source == "attachment" else "uploads"
+    return f"{folder}/{top}" + (f"/{member.replace(SEPARATOR, '/')}" if member else "")
+
+
+def _flatten(node: dict[str, Any], out: list[dict[str, Any]]) -> None:
+    if node["type"] == "file":
+        out.append(node)
+        return
+    for child in node["children"]:
+        _flatten(child, out)
+
+
+class _Source:
+    """One attachment or upload, and the files LUMINA can see in it."""
+
+    def __init__(self, source: str, item_id: uuid.UUID, name: str, top: str) -> None:
+        self.source, self.id, self.name, self.top = source, item_id, name, top
+        self.state, self.error = "waiting", ""
+        self.files: list[dict[str, Any]] = []
+
+    def load(self, settings: Settings, stored: Any, rules: FileRules) -> None:
+        if stored is None:
+            return
+        if stored.inventory_status in (InventoryStatus.pending, InventoryStatus.working):
+            self.state = "looking inside"
+            return
+        if stored.inventory_status == InventoryStatus.failed:
+            self.state, self.error = "failed", stored.inventory_error
+            return
+        tree = build_tree(
+            self.name, stored_files.read_inventory(settings, stored.sha256), Classifier(rules)
+        )
+        if tree is None:
+            self.state, self.error = "failed", "The file list is missing. Download it again."
+            return
+        self.state = "ready"
+        found: list[dict[str, Any]] = []
+        _flatten(tree, found)
+        for f in found:
+            self.files.append(
+                {
+                    "pick": _pick_name(self.source, self.top, f["id"]),
+                    "member": f["id"],
+                    "size": f["size"],
+                    "suggested": bool(f["ticked"]),
+                    "usable": not f["locked"],
+                    "why": f["why_text"],
+                }
+            )
+
+    def public(self, limit: int, text: str = "") -> dict[str, Any]:
+        files = [f for f in self.files if text.lower() in f["pick"].lower()]
+        files.sort(key=lambda f: (not f["suggested"], f["pick"]))
+        shown = [{k: v for k, v in f.items() if k != "member"} for f in files[:limit]]
+        out: dict[str, Any] = {
+            "source": self.source,
+            "id": str(self.id),
+            "name": self.name,
+            "state": self.state,
+            "files": shown,
+        }
+        if self.error:
+            out["error"] = self.error
+        if len(files) > limit:
+            out["more"] = f"{len(files) - limit} more files; pass `filter` to narrow the list."
+        return out
+
+
+def _unique(name: str, used: set[str]) -> str:
+    candidate, n = name, 2
+    while candidate.lower() in used:
+        stem, dot, ext = name.partition(".")
+        candidate = f"{stem} ({n}){dot}{ext}"
+        n += 1
+    used.add(candidate.lower())
+    return candidate
+
+
+def _sources(
+    db: Session,
+    settings: Settings,
+    project: Project,
+    ticket: Ticket | None,
+    attachments: list[TicketAttachment],
+    ups: list[Upload],
+) -> list[_Source]:
+    rules = FileRules.from_json(project.file_rules)
+    used: dict[str, set[str]] = {"ticket": set(), "uploads": set()}
+    out = []
+    for att in attachments:
+        src = _Source("attachment", att.id, att.filename, _unique(att.filename, used["ticket"]))
+        if att.download_status == DownloadStatus.failed:
+            src.state, src.error = "failed", att.download_error
+        elif att.download_status == DownloadStatus.ready:
+            src.load(settings, att.stored, rules)
+        else:
+            src.state = "downloading"
+        out.append(src)
+    for up in ups:
+        src = _Source("upload", up.id, up.filename, _unique(up.filename, used["uploads"]))
+        if up.status == "ready":
+            src.load(settings, up.stored, rules)
+        elif up.status in ("failed", "removed"):
+            src.state, src.error = "failed", "The upload failed or was removed."
+        else:
+            src.state = "uploading" if up.status == "receiving" else "processing"
+        out.append(src)
+    return out
+
+
+def _attachments(
+    db: Session, project: Project, ticket: Ticket | None, wanted: list[str] | None
+) -> list[TicketAttachment]:
+    """The ticket's attachments by id or file name; by default the suggested ones."""
+    if ticket is None:
+        if wanted:
+            raise ToolError("Attachments need a ticket: pass `ticket` too.")
+        return []
+    present = [a for a in ticket.attachments if a.present]
+    if not wanted:
+        rules = FileRules.from_json(project.file_rules)
+        return [a for a in present if attachment_hint(a.filename, rules).suggested]
+    out = []
+    for raw in wanted:
+        raw = str(raw).strip()
+        match = [a for a in present if str(a.id) == raw] or [
+            a for a in present if a.filename.lower() == raw.lower()
+        ]
+        if not match:
+            raise ToolError(f"{raw!r} is not an attachment of {ticket.key}.")
+        out.extend(m for m in match if m not in out)
+    return out
+
+
+def _uploads(db: Session, project: Project, wanted: list[str] | None) -> list[Upload]:
+    out = []
+    for raw in wanted or []:
+        up = db.get(Upload, _uuid(raw, "an upload"))
+        if up is None or up.project_id != project.id:
+            raise ToolError(f"Upload {raw} is not in {project.key}.")
+        out.append(up)
+    return out
+
+
+def _ticket(db: Session, project: Project, ref: str | None) -> Ticket | None:
+    if not ref:
+        return None
+    ticket = db.scalar(
+        select(Ticket).where(Ticket.project_id == project.id, Ticket.key == ref.strip().upper())
+    )
+    if ticket is None:
+        try:
+            ticket = db.get(Ticket, uuid.UUID(ref.strip()))
+        except ValueError:
+            ticket = None
+    if ticket is None or ticket.project_id != project.id:
+        raise ToolError(f"Fetch {ref} first with fetch_ticket.")
+    return ticket
+
+
+def _collect(
+    db: Session,
+    settings: Settings,
+    project: Project,
+    ticket: Ticket | None,
+    attachments: list[TicketAttachment],
+    ups: list[Upload],
+) -> list[_Source]:
+    """Ask for the downloads that are missing; the files LUMINA can see so far."""
+    missing = [
+        a.id
+        for a in attachments
+        if a.download_status
+        not in (DownloadStatus.ready, DownloadStatus.queued, DownloadStatus.downloading)
+    ]
+    if ticket is not None and missing:
+        tickets.request_downloads(db, ticket, missing)
+        db.commit()
+        jobs.wake()
+    return _sources(db, settings, project, ticket, attachments, ups)
+
+
+def _busy(found: list[_Source]) -> list[_Source]:
+    return [s for s in found if s.state not in ("ready", "failed")]
+
+
+async def _until(seconds: int, attempt: Callable[[bool], dict[str, Any] | None]) -> dict[str, Any]:
+    """Run ``attempt`` in a worker thread once a second until it answers; its last call
+    (``final=True``) must answer. Waiting in between holds no thread."""
+    deadline = anyio.current_time() + max(0, min(seconds, MAX_WAIT))
+    while True:
+        final = anyio.current_time() >= deadline
+        out = await anyio.to_thread.run_sync(attempt, final)
+        if out is not None:
+            return out
+        await anyio.sleep(1)
+
+
+# --- Events -------------------------------------------------------------------------------
+
+SHOWN_EVENTS = {
+    "message",
+    "plan",
+    "question",
+    "answer",
+    "report",
+    "status",
+    "turn_queued",
+    "turn_started",
+    "turn_finished",
+    "compaction",
+    "agent_changed",
+    "cancel_requested",
+}
+
+
+def _event(kind: str, data: dict[str, Any]) -> dict[str, Any] | None:
+    if kind == "message":
+        who = "LUMINA" if data.get("role") == "agent" else data.get("author", "")
+        return {"from": who, "text": _short(data.get("text"))}
+    if kind == "plan":
+        todos = data.get("todos") or []
+        return {"plan": [f"[{t.get('status', '')}] {t.get('content', '')}" for t in todos]}
+    if kind == "question":
+        items = (data.get("questions") or [])[:4]
+        return {"questions": [i.get("text", "") for i in items]}
+    if kind == "report":
+        return {
+            "version": data.get("version"),
+            "label": data.get("label"),
+            "root_cause": data.get("root_cause"),
+        }
+    if kind == "turn_finished":
+        return {
+            "turn": data.get("number"),
+            "status": data.get("status"),
+            "error": data.get("error") or "",
+        }
+    if kind in ("turn_queued", "turn_started"):
+        return {"turn": data.get("number"), "by": data.get("by", "")}
+    if kind == "status":
+        return {"text": _short(data.get("text"), 600)}
+    if kind == "compaction":
+        return {"number": data.get("number"), "kind": data.get("kind")}
+    if kind == "agent_changed":
+        return {"from": data.get("from"), "to": data.get("to"), "by": data.get("by")}
+    if kind == "answer":
+        return {"by": data.get("by", "")}
+    return {}
+
+
+def _events(db: Session, inv: Investigation, after: int) -> tuple[list[dict[str, Any]], int, int]:
+    rows = trace.events_after(db, inv.id, after, 5000)
+    shown, tools = [], 0
+    for e in rows:
+        if e.kind == "tool_call":
+            tools += 1
+        if e.kind not in SHOWN_EVENTS:
+            continue
+        item = _event(e.kind, dict(e.data or {}))
+        if item is None:
+            continue
+        shown.append({"n": e.id, "kind": e.kind, **item})
+    last = rows[-1].id if rows else after
+    return shown[-MAX_EVENTS:], tools, last
+
+
+ACTIVE = ("preparing", "queued", "running", "waiting")
+
+
+def _status(db: Session, base: str, inv: Investigation, after: int) -> dict[str, Any]:
+    events, tools, last = _events(db, inv, after)
+    turn_rows = db.scalars(
+        select(Turn).where(Turn.investigation_id == inv.id).order_by(Turn.number.desc()).limit(5)
+    ).all()
+    out: dict[str, Any] = {
+        **_brief(base, inv),
+        "status_detail": inv.status_detail,
+        "done": inv.status not in ACTIVE,
+        "turns": [
+            {
+                "number": t.number,
+                "kind": t.kind,
+                "status": t.status,
+                "by": t.requested_by,
+                "via": t.channel,
+                "error": t.error,
+            }
+            for t in reversed(turn_rows)
+        ],
+        "events": events,
+        "tool_calls_since": tools,
+        "after": last,
+        "cost": float(inv.cost or 0),
+    }
+    question = turns.open_question(db, inv)
+    if question is not None:
+        out["question"] = (
+            "The agent asked a question in the web app (a turn started there). Answer it on "
+            f"the investigation page: {out['link']}"
+        )
+    if out["done"]:
+        reply = _last_reply(db, inv)
+        if reply:
+            out["last_reply"] = _short(reply)
+        out["next"] = "Read the result with get_report." if inv.report_version else "No report yet."
+    else:
+        out["next"] = f"Call get_status again with after={last} and wait_seconds=60."
+    return out
+
+
+# --- The server ---------------------------------------------------------------------------
+
+
+def build(settings: Settings) -> MCPServer:
+    mcp = MCPServer(
+        "LUMINA",
+        title="LUMINA",
+        description="Bug investigations from logs: RCA and RCA + FTA reports.",
+        instructions=INSTRUCTIONS,
+        version=__version__,
+        log_level=None,  # LUMINA's own logging stays as it is
+    )
+
+    @mcp.tool(annotations={"readOnlyHint": True})
+    def list_projects(ctx: Context) -> dict[str, Any]:
+        """The projects you can investigate in, with their agents, models and code graph.
+        Start here: every other tool needs a project key."""
+        with _session(ctx) as (db, user):
+            items = projects.list_projects(db)
+            live = graphs.live_by_project(db, [p.id for p in items])
+            models = db.scalars(
+                select(LlmModel.name).where(LlmModel.enabled.is_(True)).order_by(LlmModel.name)
+            ).all()
+            return {
+                "you": user,
+                "projects": [
+                    {
+                        "key": p.key,
+                        "name": p.name,
+                        "tracker": p.tracker_type,
+                        "agents": {"rca": "RCA", "rca_fta": "RCA + FTA"},
+                        "default_agent": p.default_agent,
+                        "default_model": p.default_model.name
+                        if p.default_model and p.default_model.enabled
+                        else None,
+                        "code_graph": graphs.label(live[p.id]) if p.id in live else None,
+                        "locked": p.status == ProjectStatus.locked,
+                        "locked_reason": p.locked_reason or "",
+                    }
+                    for p in items
+                ],
+                "models": list(models),
+            }
+
+    @mcp.tool()
+    def fetch_ticket(
+        ctx: Context,
+        project: Annotated[str, Field(description="Project key, e.g. SUZ")],
+        ticket: Annotated[str, Field(description="Ticket key (SUZ-4821) or its link")],
+        refresh: Annotated[
+            bool, Field(description="Fetch again even if fetched minutes ago")
+        ] = False,
+    ) -> dict[str, Any]:
+        """Fetch a ticket from the project's tracker (Jira or RTC): summary, description,
+        comments, attachments (with the ones LUMINA suggests) and earlier investigations of
+        it (get_investigation has their details). If there are earlier ones, ask the person
+        whether to start a new investigation or continue one before starting."""
+        with _session(ctx) as (db, user):
+            proj = _project(db, project)
+            t = tickets.fetch(db, settings, proj, ticket, user, refresh)
+            db.commit()
+            base = _base_url(settings, ctx)
+            rules = FileRules.from_json(proj.file_rules)
+            previous = investigations.previous_for_ticket(db, proj, t.key)
+            return {
+                "key": t.key,
+                "url": t.url,
+                "summary": t.summary,
+                "description": _short(t.description, 20_000),
+                "status": t.status,
+                "priority": t.priority,
+                "component": t.component,
+                "reporter": t.reporter,
+                "comments": [
+                    {
+                        "id": str(c.get("id")),
+                        "author": c.get("author", ""),
+                        "text": _short(c.get("body") or "", 1500),
+                    }
+                    for c in (t.comments or [])
+                ],
+                "attachments": [_attachment(a, rules) for a in t.attachments if a.present],
+                "earlier_investigations": [_brief(base, i) for i in previous],
+            }
+
+    @mcp.tool()
+    async def list_files(
+        ctx: Context,
+        project: Annotated[str, Field(description="Project key")],
+        ticket: Annotated[str | None, Field(description="Ticket key, fetched before")] = None,
+        attachments: Annotated[
+            list[str] | None,
+            Field(description="Attachment ids or file names; default: the suggested ones"),
+        ] = None,
+        uploads: Annotated[list[str] | None, Field(description="Upload ids")] = None,
+        filter: Annotated[str, Field(description="Only files whose path contains this")] = "",
+        wait_seconds: Annotated[
+            int, Field(ge=0, le=MAX_WAIT, description="Wait this long for downloads")
+        ] = 30,
+    ) -> dict[str, Any]:
+        """Download attachments (if needed) and list the files in them and in uploads,
+        archives opened. Each file has a `pick` to pass to start_investigation; `suggested`
+        ones are what LUMINA would use by default."""
+
+        def attempt(final: bool) -> dict[str, Any] | None:
+            with _session(ctx) as (db, _user):
+                proj = _project(db, project)
+                t = _ticket(db, proj, ticket)
+                atts = _attachments(db, proj, t, attachments)
+                ups = _uploads(db, proj, uploads)
+                if not atts and not ups:
+                    raise ToolError("Nothing to list: name attachments or uploads.")
+                found = _collect(db, settings, proj, t, atts, ups)
+                ready = not _busy(found)
+                if not ready and not final:
+                    return None
+                return {
+                    "ready": ready,
+                    "sources": [s.public(MAX_FILES, filter) for s in found],
+                    "next": "Pass the picks you want to start_investigation (or none for "
+                    "the suggested files)."
+                    if ready
+                    else "Still downloading or looking inside: call list_files again.",
+                }
+
+        return await _until(wait_seconds, attempt)
+
+    @mcp.tool()
+    def upload_text(
+        ctx: Context,
+        project: Annotated[str, Field(description="Project key")],
+        filename: Annotated[str, Field(description="File name, e.g. device.log")],
+        text: Annotated[str, Field(description="The file's text, at most 2 MB")],
+    ) -> dict[str, Any]:
+        """Upload a small text file (a log you have at hand) for an investigation. For big
+        or binary files use create_upload."""
+        data = text.encode("utf-8")
+        if len(data) > MAX_UPLOAD_TEXT:
+            raise ToolError("That is more than 2 MB: use create_upload and curl.")
+        with _session(ctx) as (db, user):
+            proj = _project(db, project)
+            up = uploads.create(db, settings, proj, filename, len(data), user)
+            db.flush()
+            path = uploads.part_path(settings, up.id)
+            with open(path, "r+b") as f:
+                f.write(data)
+            up.received = len(data)
+            uploads.complete(db, up)
+            db.commit()
+            jobs.wake()
+            return {
+                "upload_id": str(up.id),
+                "filename": up.filename,
+                "size": up.size,
+                "next": "Pass the upload id in `uploads` of start_investigation.",
+            }
+
+    @mcp.tool()
+    def create_upload(
+        ctx: Context,
+        project: Annotated[str, Field(description="Project key")],
+        filename: Annotated[str, Field(description="File name as it should appear")],
+        size: Annotated[int, Field(ge=0, description="Exact size in bytes")],
+    ) -> dict[str, Any]:
+        """Start an upload of a local file (any size, archives too). Send the bytes with
+        the returned curl commands, then use the upload id in start_investigation."""
+        with _session(ctx) as (db, user):
+            proj = _project(db, project)
+            up = uploads.create(db, settings, proj, filename, size, user)
+            db.commit()
+            base = _base_url(settings, ctx)
+            url = f"{base}/api/v1/uploads/{up.id}"
+            return {
+                "upload_id": str(up.id),
+                "commands": [
+                    f"curl -sf -X PUT --data-binary @<path to {filename}> '{url}?offset=0'",
+                    f"curl -sf -X POST '{url}/complete'",
+                ],
+                "note": "If the PUT is cut off, GET the upload URL to see `received` and "
+                "PUT the rest from that offset.",
+            }
+
+    @mcp.tool()
+    async def start_investigation(
+        ctx: Context,
+        project: Annotated[str, Field(description="Project key")],
+        ticket: Annotated[str | None, Field(description="Ticket key, fetched before")] = None,
+        description: Annotated[
+            str, Field(description="The bug; default: the ticket's summary and description")
+        ] = "",
+        attachments: Annotated[
+            list[str] | None,
+            Field(description="Attachment ids or names; default: the suggested ones"),
+        ] = None,
+        uploads: Annotated[list[str] | None, Field(description="Upload ids")] = None,
+        files: Annotated[
+            list[str] | None,
+            Field(description="Picks from list_files; default: the suggested files"),
+        ] = None,
+        comments: Annotated[
+            list[str] | Literal["none", "all"],
+            Field(description="Ticket comments to give the agent: none, all, or their ids"),
+        ] = "none",
+        request: Annotated[
+            str, Field(description="What to look at in particular, expected behaviour")
+        ] = "",
+        agent: Annotated[
+            Literal["rca", "rca_fta"] | None,
+            Field(description="rca, or rca_fta (adds a fault tree); default: the project's"),
+        ] = None,
+        model: Annotated[
+            str | None, Field(description="Model name; default: the project's")
+        ] = None,
+        mode: Annotated[
+            Literal["ask", "new"],
+            Field(
+                description="ask: if the ticket was investigated before, return those "
+                "instead of starting. new: start anyway."
+            ),
+        ] = "ask",
+        wait_seconds: Annotated[
+            int, Field(ge=0, le=MAX_WAIT, description="Wait this long for downloads")
+        ] = 60,
+    ) -> dict[str, Any]:
+        """Start an investigation of a ticket's logs or of uploaded files. It runs in the
+        background: follow it with get_status. The agent asks no questions over MCP; it
+        states its assumptions in the report instead."""
+
+        def attempt(final: bool) -> dict[str, Any] | None:
+            with _session(ctx) as (db, user):
+                proj = _project(db, project)
+                base = _base_url(settings, ctx)
+                t = _ticket(db, proj, ticket)
+                if t is not None and mode == "ask":
+                    previous = investigations.previous_for_ticket(db, proj, t.key)
+                    if previous:
+                        return {
+                            "outcome": "already_investigated",
+                            "earlier_investigations": [_brief(base, i) for i in previous],
+                            "next": "Ask the person: start a new investigation (call again with "
+                            "mode='new') or continue an earlier one (send_message with its id). "
+                            "get_investigation shows what an earlier one found.",
+                        }
+                atts = _attachments(db, proj, t, attachments)
+                ups = _uploads(db, proj, uploads)
+                if not atts and not ups:
+                    raise ToolError(
+                        "No files: the ticket has no suggested attachments. Name attachments, "
+                        "or upload files first."
+                    )
+                found = _collect(db, settings, proj, t, atts, ups)
+                busy = _busy(found)
+                if busy and not final:
+                    return None
+                if busy:
+                    return {
+                        "outcome": "files_not_ready",
+                        "waiting_for": [f"{s.name} ({s.state})" for s in busy],
+                        "next": "Call start_investigation again with the same arguments.",
+                    }
+                failed = [s for s in found if s.state == "failed"]
+                if failed and not files:
+                    raise ToolError(
+                        "These files can't be used: "
+                        + "; ".join(f"{s.name}: {s.error or 'failed'}" for s in failed)
+                    )
+                picks = _choose(found, files)
+                if description.strip():
+                    text = description
+                elif t is not None:
+                    text = "\n\n".join(x for x in (t.summary, t.description) if x)
+                else:
+                    raise ToolError("Describe the bug: there is no ticket to take it from.")
+                comment_ids = _comment_ids(t, comments)
+                inv = investigations.create(
+                    db,
+                    settings,
+                    project=proj,
+                    user=user,
+                    ticket_id=t.id if t else None,
+                    description=text,
+                    additional_request=request,
+                    agent=agent or proj.default_agent,
+                    model_id=_model(db, model),
+                    comment_ids=comment_ids,
+                    files=picks,
+                    started_via=CHANNEL,
+                )
+                db.commit()
+                jobs.wake()
+                files_used = db.scalars(
+                    select(InvestigationFile.input_path)
+                    .where(InvestigationFile.investigation_id == inv.id)
+                    .order_by(InvestigationFile.position)
+                ).all()
+                return {
+                    "outcome": "started",
+                    **_brief(base, inv),
+                    "files": list(files_used),
+                    "next": "Follow it with get_status(investigation_id, wait_seconds=60).",
+                }
+
+        return await _until(wait_seconds, attempt)
+
+    @mcp.tool(annotations={"readOnlyHint": True})
+    async def get_status(
+        ctx: Context,
+        investigation_id: Annotated[str, Field(description="The investigation's id")],
+        after: Annotated[
+            int, Field(ge=0, description="Only events after this number (from the last call)")
+        ] = 0,
+        wait_seconds: Annotated[
+            int, Field(ge=0, le=MAX_WAIT, description="Wait this long for something new")
+        ] = 0,
+    ) -> dict[str, Any]:
+        """Where an investigation is: status, the agent's messages, plan, reports and
+        errors since `after`, and its last reply once it is done."""
+        inv_id = _uuid(investigation_id, "an investigation")
+
+        def attempt(final: bool) -> dict[str, Any] | None:
+            with _session(ctx) as (db, _user):
+                inv = investigations.get_investigation(db, inv_id)
+                newest = db.scalar(
+                    select(func.max(Event.id)).where(
+                        Event.investigation_id == inv.id, Event.kind.in_(SHOWN_EVENTS)
+                    )
+                )
+                if (newest or 0) <= after and inv.status in ACTIVE and not final:
+                    return None
+                return _status(db, _base_url(settings, ctx), inv, after)
+
+        return await _until(wait_seconds, attempt)
+
+    @mcp.tool(annotations={"readOnlyHint": True})
+    def get_report(
+        ctx: Context,
+        investigation_id: Annotated[str, Field(description="The investigation's id")],
+        version: Annotated[int, Field(ge=0, description="Report version; 0 = the latest")] = 0,
+        full: Annotated[bool, Field(description="The whole report content as JSON")] = False,
+    ) -> dict[str, Any]:
+        """A report: root cause with its label, summary, findings, what to do next, and the
+        link to the HTML report. `items` names what review_report can relabel."""
+        inv_id = _uuid(investigation_id, "an investigation")
+        with _session(ctx) as (db, user):
+            inv = investigations.get_investigation(db, inv_id)
+            report = reports.get_report(db, inv, version)
+            reports.record_view(db, report, user, "mcp")
+            db.commit()
+            base = _base_url(settings, ctx)
+            content = report.content or {}
+            out: dict[str, Any] = {
+                "investigation_id": str(inv.id),
+                "version": report.version,
+                "latest_version": inv.report_version,
+                "template": f"{report.template_id} v{report.template_version}",
+                "root_cause_label": report.root_cause_label,
+                "root_cause": report.root_cause,
+                "summary": report.summary,
+                "made_by": report.requested_by,
+                "made_at": report.created_at.isoformat(),
+                "link": f"{base}/investigations/{inv.id}/report/{report.version}",
+                "items": [
+                    {"item": k, "title": title, "label": label}
+                    for k, (title, label) in reports.labelled_items(report).items()
+                ],
+            }
+            if full:
+                out["content"] = content
+            else:
+                for key in ("next_steps", "open_questions", "assumptions"):
+                    if content.get(key):
+                        out[key] = content[key]
+                tree = content.get("fault_tree")
+                if tree:
+                    analysis = tree.get("analysis") or {}
+                    out["fault_tree"] = {
+                        "events": len((tree.get("tree") or {}).get("events") or {}),
+                        "cut_sets": analysis.get("cut_sets"),
+                        "json": f"{base}/api/v1/investigations/{inv.id}/reports/"
+                        f"{report.version}/fault-tree.json",
+                    }
+            return out
+
+    @mcp.tool(annotations={"readOnlyHint": True})
+    def get_investigation(
+        ctx: Context,
+        investigation: Annotated[
+            str,
+            Field(
+                description="The investigation's id or LUMINA link, or a ticket key or link: "
+                "then its newest investigation with a report"
+            ),
+        ],
+        project: Annotated[
+            str | None,
+            Field(description="Project key, if several projects have a ticket with this key"),
+        ] = None,
+        include: Annotated[
+            list[details.Part] | None,
+            Field(
+                description="Parts to return. report: all its sections; evidence: the log "
+                "lines, code and results it cites; fault_tree: its events; files: the input "
+                "files; conversation: the chat, questions and answers; steps: every tool call "
+                "of the agent; notes: the agent's own notes. Default: report, evidence, "
+                "fault_tree if there is one, files"
+            ),
+        ] = None,
+        version: Annotated[int, Field(ge=0, description="Report version; 0 = the latest")] = 0,
+        page: Annotated[int, Field(ge=1, description="Page of the parts that have several")] = 1,
+    ) -> dict[str, Any]:
+        """The details of an investigation LUMINA already did, without starting anything: what
+        was asked, the report with the log lines it cites, the input files and, on request,
+        the chat, the agent's steps and its notes. `available` counts what there is. Long
+        parts come in pages. Works for finished, failed and cancelled ones."""
+        with _session(ctx) as (db, user):
+            proj = projects.get_live_project_by_key(db, project.strip()) if project else None
+            inv, others, linked = details.find(db, investigation, proj)
+            version = version or linked
+            has_report = bool(version or inv.report_version)
+            report = reports.get_report(db, inv, version) if has_report else None
+            wanted = include or details.default_parts(report)
+            base = _base_url(settings, ctx)
+            root = investigations.workspace(settings, inv.id)
+            tree_link = ""
+            if report is not None:
+                report_url = f"{base}/api/v1/investigations/{inv.id}/reports/{report.version}"
+                tree_link = f"{report_url}/fault-tree.json"
+            shown = details.parts(db, inv, report, root, wanted, page, tree_link)
+            out: dict[str, Any] = _brief(base, inv)
+            if report is not None:
+                # The report shown, which may be an older one than the investigation's latest.
+                out |= {
+                    "report_version": report.version,
+                    "latest_version": inv.report_version,
+                    "root_cause_label": report.root_cause_label,
+                    "root_cause": _short(report.root_cause, 600),
+                    "report_link": f"{base}/investigations/{inv.id}/report/{report.version}",
+                }
+            if page == 1:
+                out |= {
+                    "status_detail": inv.status_detail,
+                    "ticket_link": details.ticket_link(db, inv),
+                    "description": _short(inv.description, 6000),
+                    "request": _short(inv.additional_request),
+                    "code_graph": report.graph_label if report is not None else "",
+                    "cost": float(inv.cost or 0),
+                    "report_versions": [
+                        {
+                            "version": r.version,
+                            "made_at": r.created_at.isoformat(),
+                            "asked_by": r.requested_by,
+                            "agent": r.agent,
+                            "model": r.model_name,
+                            "root_cause_label": r.root_cause_label,
+                            "root_cause": _short(r.root_cause, 300),
+                        }
+                        for r in reports.list_reports(db, inv)
+                    ],
+                    "available": details.available(db, inv, report, root),
+                    "other_investigations": [
+                        {
+                            "id": str(i.id),
+                            "status": i.status,
+                            "started_by": i.started_by,
+                            "started_at": i.created_at.isoformat(),
+                            "root_cause_label": i.root_cause_label,
+                            "root_cause": _short(i.root_cause, 300) if i.root_cause else None,
+                        }
+                        for i in others[:10]
+                    ],
+                }
+            out |= shown
+            out["next"] = _details_next(inv, shown, page)
+            if report is not None and page == 1 and details.REPORT_PARTS & shown.keys():
+                reports.record_view(db, report, user, "mcp")
+            return out
+
+    @mcp.tool()
+    def send_message(
+        ctx: Context,
+        investigation_id: Annotated[str, Field(description="The investigation's id")],
+        text: Annotated[str, Field(description="A follow-up, what you know, or a correction")],
+        model: Annotated[str | None, Field(description="Switch to this model")] = None,
+    ) -> dict[str, Any]:
+        """Continue an investigation: the agent works on your message as its next turn
+        (after any running one) and updates the report. Follow it with get_status."""
+        inv_id = _uuid(investigation_id, "an investigation")
+        with _session(ctx) as (db, user):
+            inv = investigations.get_investigation(db, inv_id)
+            after = _last_event(db, inv)
+            turn = turns.post_message(db, inv, user, text, _model(db, model), CHANNEL)
+            return {
+                "turn": turn.number,
+                "status": turn.status,
+                "after": after,
+                "next": f"Call get_status with after={after} and wait_seconds=60.",
+            }
+
+    @mcp.tool()
+    def review_report(
+        ctx: Context,
+        investigation_id: Annotated[str, Field(description="The investigation's id")],
+        version: Annotated[int, Field(ge=1, description="The report version you reviewed")],
+        changes: Annotated[
+            list[dict[str, str]] | None,
+            Field(
+                description="Label changes: {item, label, why}; item from get_report's "
+                "items; label confirmed, hypothesis or ruled_out (no_data for fault-tree "
+                "events, which also take disposition no_defect, fix_needed or more_logs, "
+                "and notes)"
+            ),
+        ] = None,
+        comment: Annotated[str, Field(description="Anything else for the agent")] = "",
+    ) -> dict[str, Any]:
+        """An engineer's review of a report: changed labels and a comment go to the agent,
+        which checks them against the evidence and writes the next report version."""
+        inv_id = _uuid(investigation_id, "an investigation")
+        with _session(ctx) as (db, user):
+            inv = investigations.get_investigation(db, inv_id)
+            report = reports.get_report(db, inv, version)
+            after = _last_event(db, inv)
+            clean = [
+                {
+                    "item": str(c.get("item", "")),
+                    "label": str(c.get("label", "")),
+                    "why": str(c.get("why", "")),
+                    "disposition": c.get("disposition") or None,
+                    "notes": str(c.get("notes", "")),
+                }
+                for c in changes or []
+            ]
+            turn = reports.review(
+                db,
+                inv,
+                report,
+                user,
+                clean,
+                comment,
+                None,
+                investigations.workspace(settings, inv.id),
+                CHANNEL,
+            )
+            return {
+                "turn": turn.number,
+                "after": after,
+                "next": f"Call get_status with after={after} and wait_seconds=60.",
+            }
+
+    @mcp.tool(annotations={"destructiveHint": True})
+    def cancel_investigation(
+        ctx: Context,
+        investigation_id: Annotated[str, Field(description="The investigation's id")],
+    ) -> dict[str, Any]:
+        """Stop the running turn and drop queued ones. Only the person who started the
+        investigation can cancel it."""
+        inv_id = _uuid(investigation_id, "an investigation")
+        with _session(ctx) as (db, user):
+            inv = investigations.get_investigation(db, inv_id)
+            count = turns.cancel(db, inv, user, is_admin=False)
+            return {"cancelled_turns": count}
+
+    @mcp.tool()
+    def add_fta(
+        ctx: Context,
+        investigation_id: Annotated[str, Field(description="The investigation's id")],
+    ) -> dict[str, Any]:
+        """Turn an RCA investigation into RCA + FTA (it can't be undone): the agent builds a
+        fault tree from what it found, and the next report has it."""
+        inv_id = _uuid(investigation_id, "an investigation")
+        with _session(ctx) as (db, user):
+            inv = investigations.get_investigation(db, inv_id)
+            after = _last_event(db, inv)
+            turn = fta_service.add_fta(db, inv, user, None, CHANNEL)
+            return {
+                "turn": turn.number,
+                "after": after,
+                "next": f"Call get_status with after={after} and wait_seconds=60.",
+            }
+
+    @mcp.tool(annotations={"readOnlyHint": True})
+    def search_investigations(
+        ctx: Context,
+        text: Annotated[str, Field(description="Words in the title, ticket or root cause")] = "",
+        project: Annotated[str | None, Field(description="Project key")] = None,
+        status: Annotated[
+            Literal["active", "completed", "failed", "cancelled"] | None,
+            Field(description="Only this status"),
+        ] = None,
+        label: Annotated[
+            Literal["confirmed", "hypothesis", "none"] | None,
+            Field(description="Root cause label; none = no report yet"),
+        ] = None,
+        started_by: Annotated[str | None, Field(description="Person's name")] = None,
+        days: Annotated[int | None, Field(ge=1, le=3650, description="Last N days")] = None,
+        limit: Annotated[int, Field(ge=1, le=50)] = 20,
+    ) -> dict[str, Any]:
+        """Find investigations (newest first), e.g. earlier ones of a similar bug. Read one
+        with get_investigation."""
+        with _session(ctx) as (db, _user):
+            proj = projects.get_live_project_by_key(db, project) if project else None
+            rows, total = investigations.search(
+                db,
+                investigations.Filters(
+                    q=text[:200],
+                    project=proj,
+                    status=status,
+                    label=label,
+                    started_by=started_by,
+                    days=days,
+                ),
+                limit=limit,
+                offset=0,
+            )
+            base = _base_url(settings, ctx)
+            return {"total": total, "investigations": [_brief(base, r) for r in rows]}
+
+    @mcp.prompt()
+    def investigate(project: str, ticket: str) -> str:
+        """Investigate a ticket with LUMINA and bring back the report."""
+        return (
+            f"Use LUMINA to investigate ticket {ticket} in project {project}. Fetch the "
+            "ticket first. If it was investigated before, show me those investigations and "
+            "ask whether to start a new one or continue one. Then start it, follow it with "
+            "get_status until it is done, and give me the root cause with its label, the "
+            "summary, the next steps and the report link."
+        )
+
+    return mcp
+
+
+def _details_next(inv: Investigation, shown: dict[str, Any], page: int) -> str:
+    """What the assistant can do after ``get_investigation``."""
+    out = []
+    if inv.status in ACTIVE:
+        out.append("It is still running: follow it with get_status.")
+    more = [k for k, v in shown.items() if isinstance(v, dict) and v.get("pages", 0) > page]
+    if more:
+        out.append(f"More of {', '.join(more)}: call again with include={more}, page={page + 1}.")
+    if shown.get("not_shown"):
+        out.append(
+            f"This answer was full: call again with include={shown['not_shown']}, page={page}."
+        )
+    if inv.files_deleted_at is not None:
+        out.append(
+            "Its log files were deleted, so it can't be continued (send_message is refused): "
+            "start_investigation with mode='new' looks into the ticket again."
+        )
+    else:
+        out.append("To ask about it or continue it, use send_message with its id.")
+    return " ".join(out)
+
+
+def _last_reply(db: Session, inv: Investigation) -> str:
+    """The agent's latest reply in the chat."""
+    rows = db.scalars(
+        select(Event)
+        .where(Event.investigation_id == inv.id, Event.kind == "message")
+        .order_by(Event.id.desc())
+        .limit(50)
+    )
+    for e in rows:
+        if (e.data or {}).get("role") == "agent":
+            return str((e.data or {}).get("text") or "")
+    return ""
+
+
+def _comment_ids(ticket: Ticket | None, comments: list[str] | str) -> list[str]:
+    if comments == "none" or ticket is None:
+        if isinstance(comments, list) and comments:
+            raise ToolError("Comments need a ticket.")
+        return []
+    if comments == "all":
+        return [str(c.get("id")) for c in (ticket.comments or [])]
+    return [str(c) for c in comments]
+
+
+def _last_event(db: Session, inv: Investigation) -> int:
+    return int(db.scalar(select(func.max(Event.id)).where(Event.investigation_id == inv.id)) or 0)
+
+
+def _choose(found: list[_Source], picks: list[str] | None) -> list[investigations.FilePick]:
+    """The files to use: the picks named, else every suggested file that can be used."""
+    by_pick = {f["pick"].lower(): (s, f) for s in found for f in s.files}
+    chosen: list[investigations.FilePick] = []
+    if picks:
+        for raw in picks:
+            hit = by_pick.get(raw.strip().strip("/").removeprefix("inputs/").lower())
+            if hit is None:
+                raise ToolError(f"{raw!r} is not a file from list_files.")
+            s, f = hit
+            chosen.append(investigations.FilePick(s.source, s.id, f["member"]))
+        return chosen
+    for s in found:
+        for f in s.files:
+            if f["suggested"] and f["usable"]:
+                chosen.append(investigations.FilePick(s.source, s.id, f["member"]))
+    if not chosen:
+        raise Invalid("LUMINA suggests none of these files: pick some with list_files.")
+    return chosen
+
+
+# --- HTTP ---------------------------------------------------------------------------------
+
+
+class McpEndpoint:
+    """``/mcp``: checks the MCP key (and the Origin, against DNS rebinding), then hands the
+    request to the SDK's Streamable HTTP session manager."""
+
+    def __init__(self, manager: StreamableHTTPSessionManager) -> None:
+        self.manager = manager
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
+        origin = headers.get("origin")
+        hosts = {headers.get("host", "").lower(), headers.get("x-forwarded-host", "").lower()}
+        if origin and urlsplit(origin).netloc.lower() not in hosts - {""}:
+            await JSONResponse({"error": "Requests from other sites are refused."}, 403)(
+                scope, receive, send
+            )
+            return
+        if not await _key_ok(headers.get("authorization")):
+            await JSONResponse(
+                {
+                    "error": "LUMINA needs your MCP key: Authorization: Bearer lmn_… "
+                    "(ask the LUMINA Admin for one)."
+                },
+                401,
+                headers={"WWW-Authenticate": 'Bearer realm="LUMINA"'},
+            )(scope, receive, send)
+            return
+        await self.manager.handle_request(scope, receive, send)
+
+
+async def _key_ok(authorization: str | None) -> bool:
+    def check() -> bool:
+        with dbmod.get_sessionmaker()() as db:
+            return keys.verify(db, authorization) is not None
+
+    if keys.bearer(authorization) is None:
+        return False
+    return await anyio.to_thread.run_sync(check)
+
+
+def mount(settings: Settings) -> tuple[McpEndpoint, StreamableHTTPSessionManager]:
+    """The ``/mcp`` endpoint and the session manager the app's lifespan must run."""
+    server = build(settings)
+    # Stateless JSON: every request stands alone, so restarts and several clients are simple.
+    server.streamable_http_app(
+        stateless_http=True,
+        json_response=True,
+        # The key check replaces the localhost-only host check (LUMINA runs behind a name).
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+    )
+    return McpEndpoint(server.session_manager), server.session_manager

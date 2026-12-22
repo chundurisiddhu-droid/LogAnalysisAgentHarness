@@ -1,0 +1,142 @@
+# 11 – MCP server
+
+Lets AI assistants (Claude Code, Claude Desktop, IDE agents, other MCP clients) use
+LUMINA. It calls the same service layer as the web app (AD-1).
+
+**As built (phase 8, release 0.8.0):** the official MCP Python SDK (`mcp` 2.4),
+served by the LUMINA process itself.
+
+- **Address:** `https://<lumina server>/mcp`, Streamable HTTP. Every request stands
+  alone (stateless, JSON answers), so restarts and many clients need nothing special.
+  Clients of the 2026-07-28 protocol and of the earlier one (with `initialize`) both
+  work.
+- **Keys (F-28):** one key per person, made and revoked by the LUMINA Admin under
+  *MCP keys*. The key (`lmn_…`) is shown once; LUMINA keeps its SHA-256, the first
+  characters (to tell keys apart), who made it, and when it was last used. Making and
+  revoking a key is in the audit log. The client sends it as
+  `Authorization: Bearer lmn_…`. No OAuth and no SSO (M-3): requests without a valid
+  key get `401`, and `/.well-known/…` answers `404`.
+- **Acts as the person:** everything an assistant does is recorded under the key's
+  name, like the name typed in the web app (started by, messages, report views). An
+  investigation started over MCP says so on its page (*via MCP*), and so does every
+  MCP turn.
+- **No questions on MCP turns:** the agent doesn't get `ask_user`; it states its
+  assumptions in the report instead (docs/09). If a turn started in the web app is
+  waiting for an answer, `get_status` says so and links the page.
+- **No admin tools (M-2):** projects, models, trackers, graphs, agent setups and keys
+  stay in LUMINA Admin.
+- **Other sites:** a request with an `Origin` header from another host is refused
+  (DNS rebinding), even with a key.
+- **Links:** answers link to the investigation and report pages. They use
+  `LUMINA_PUBLIC_URL` when set, else the request's `X-Forwarded-Host`/`-Proto` or
+  `Host`.
+
+## Setting up a client
+
+The *MCP keys* page shows the commands with the new key filled in. Claude Code:
+
+```
+claude mcp add --transport http lumina https://<lumina server>/mcp \
+  --header "Authorization: Bearer lmn_…"
+```
+
+Other clients take the same URL and header, for example:
+
+```json
+{ "mcpServers": { "lumina": { "type": "http", "url": "https://<lumina server>/mcp",
+  "headers": { "Authorization": "Bearer lmn_…" } } } }
+```
+
+Behind a reverse proxy, pass `/mcp` through without buffering, keep the
+`Authorization` header, and allow request bodies as big as the largest upload.
+
+## Tools
+
+| Tool | Input | Output |
+|------|-------|--------|
+| `list_projects` | — | the projects (key, tracker, agents, default agent and model, code graph, locked), the models, and who you are |
+| `fetch_ticket` | project, ticket (key or link), refresh | summary, description, status, comments, attachments (with LUMINA's suggestion), earlier investigations of the ticket |
+| `list_files` | project, ticket, attachments (ids or names; default the suggested ones), uploads, filter, wait_seconds | downloads what is missing, then every file inside the attachments and uploads, archives opened, each with a `pick`, size, suggested, why |
+| `upload_text` | project, filename, text (up to 2 MB) | upload id |
+| `create_upload` | project, filename, size | upload id and the two `curl` commands that send the file (any size, resumable) |
+| `start_investigation` | project, ticket, description, attachments, uploads, files (picks; default the suggested files), comments (`none`, `all` or ids), request, agent (`rca` / `rca_fta`), model, mode (`ask` / `new`), wait_seconds | `started` with the id and link, or `already_investigated` with the earlier ones, or `files_not_ready` |
+| `get_status` | investigation id, after, wait_seconds (up to 60) | status, turns (with who and via), the agent's messages, plan, reports, compactions and errors since `after`, the last reply when done, the next call to make |
+| `get_report` | investigation id, version (0 = latest), full | root cause and label, summary, next steps, open questions, the items a review can relabel, the fault tree's size and JSON link, the report link; `full` adds the whole content |
+| `send_message` | investigation id, text, model | the new turn; the agent works on it and updates the report |
+| `review_report` | investigation id, version, changes (`item`, `label`, `why`; for fault-tree events also `disposition`, `notes`), comment | the new turn; the agent checks the review against the evidence and writes the next version |
+| `cancel_investigation` | investigation id | turns cancelled (only the person who started it) |
+| `add_fta` | investigation id | the new turn; RCA becomes RCA + FTA (one way) |
+| `search_investigations` | text, project, status, label, started_by, days, limit | matching investigations with links |
+| `get_investigation` | investigation (id, LUMINA link, ticket key or ticket link), project, include (parts), version (0 = latest), page | the details of an investigation LUMINA already did, see [Past investigations](#past-investigations) |
+
+Prompt `investigate(project, ticket)`: the whole flow for one ticket.
+
+### Duplicate check over MCP
+
+`start_investigation` on a ticket that was investigated before returns
+`already_investigated` with those investigations, unless `mode` is `new`. The
+server's instructions tell the assistant to **ask the person**: start a new one, or
+continue one with `send_message`. `get_investigation` shows what an earlier one found.
+
+### Past investigations
+
+*Added in release 0.9.2 (Siddhu, 22 Dec 2026).* `get_investigation` reads what LUMINA
+already found. It starts nothing and changes nothing, and works for finished, failed
+and cancelled investigations, also in a locked project.
+
+It takes an investigation's id or link, or just the ticket (`SUZ-4821` or its link).
+A ticket with several investigations gives the newest one that has a report, and
+lists the others in `other_investigations`. If two projects have the same ticket key,
+it asks for `project`.
+
+The first page always has the overview: ticket, title, status, who started it and
+when, the bug description and the extra request, every report version with its root
+cause, and `available`, which counts what there is of each part. The parts:
+
+| Part | What it has | By default |
+|------|-------------|------------|
+| `report` | every section of the report, in the template's order | yes |
+| `evidence` | the log lines, tool results, code nodes and engineers' statements the report cites, each with what cites it; the root cause's come first | yes |
+| `fault_tree` | RCA + FTA: every event with its label, reasoning and references, the minimal cut sets, the suspect path, the reviewer's points | if there is one |
+| `files` | the input files, with size and where each came from | yes |
+| `conversation` | the chat, questions with their answers, report versions, and turns that failed or were cancelled | only if there is no report |
+| `steps` | every tool call of the agent and its sub-agents: tool, arguments, start of the result | no |
+| `notes` | the agent's own notes | no |
+
+- **Size:** long parts come in pages of about 16,000 characters (the report's
+  sections 30,000); `next` says how to get the rest. Once an answer has about 60,000
+  characters, the remaining parts are named in `not_shown` for a call of their own.
+- **When the files are gone:** all of this comes from the database, except the notes.
+  The report keeps a copy of the lines it cites, so the evidence stays readable after
+  an investigation's log files are deleted. Then `files_deleted_at` and
+  `files_deleted_by` are set, `can_continue` is false, and `next` suggests a new
+  investigation instead of a message. If the notes are gone, the tool says so.
+- **Who sees it:** the same as in the web app, where everyone sees every
+  investigation with its full trace. Reading a report this way is recorded as a view
+  by the key's person. A deleted project's investigations are readable only if its
+  reports were kept (P-4).
+- **`get_report` or this?** `get_report` is for the investigation you are following:
+  its result in short, and the items a review can relabel. `get_investigation` is for
+  looking back: it finds the investigation by ticket and adds the cited lines and the
+  work behind the report.
+
+### Long runs
+
+`start_investigation` returns at once. The assistant follows the run with
+`get_status(…, after, wait_seconds)`: it waits up to 60 s for something new, then
+returns what happened since `after` and the number to pass next time. MCP
+progress notifications or the MCP *tasks* feature can come later.
+
+### Files
+
+Ticket attachments are downloaded and opened by LUMINA's background jobs, as in the
+web app; `list_files` and `start_investigation` wait for them (up to `wait_seconds`)
+and say when to call again. Files inside archives are picked by their path
+(`ticket/<attachment>/<path inside>`, `uploads/<file>/…`), the same paths the agent
+sees under `/inputs/`. Without `files`, LUMINA uses the files it suggests, like the
+ticks the web app sets.
+
+## Not in MCP
+
+Admin functions (projects, configs, graphs, keys) stay in the web app (M-2).
+Answering a question the agent asked in a web app turn stays in the web app.

@@ -1,0 +1,948 @@
+"""Database tables.
+
+Phase 1: settings, admin sessions, models, projects, audit log, releases.
+Phase 2: tracker connections, tickets, attachments, stored files, uploads,
+investigations and their input files, background jobs.
+Phase 3: agent turns, the trace (events), chat messages, questions, model calls.
+Phase 4: report versions and report views.
+Phase 5: code graph versions, the Graph Manager password per project.
+Phase 6: agent setup bundles and their versions, script approvals, the Project Admin
+password, test runs.
+Phase 8: MCP keys. Decision model (22 Dec 2026): checks of tool results, a mode per project.
+Freeing the disk (22 Dec 2026): investigations whose log files were deleted.
+"""
+
+import uuid
+from datetime import date, datetime
+from enum import StrEnum
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from lumina.db import Base
+
+JsonType = JSON().with_variant(JSONB(), "postgresql")
+
+
+class TrackerType(StrEnum):
+    jira = "jira"
+    rtc = "rtc"
+
+
+class AgentType(StrEnum):
+    """The agents users can pick (H-8, AT-8): RCA, or RCA + FTA. No FTA on its own."""
+
+    rca = "rca"
+    rca_fta = "rca_fta"
+
+
+class ModelProvider(StrEnum):
+    proxy = "proxy"
+    demo = "demo"
+
+
+class ProjectStatus(StrEnum):
+    active = "active"
+    locked = "locked"  # no new investigations; reports stay readable
+    deleted = "deleted"
+
+
+class AdminRole(StrEnum):
+    lumina_admin = "lumina_admin"
+    graph_manager = "graph_manager"  # one project's graph page only (phase 5)
+    project_admin = "project_admin"  # one project's agent setup and graph page (phase 6)
+
+
+def _now_col() -> Mapped[datetime]:
+    return mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class AppSetting(Base):
+    """Small key/value store for instance-wide settings (for example the admin password hash)."""
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[Any] = mapped_column(JsonType, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class AdminSession(Base):
+    """A signed-in admin. Only the SHA-256 of the token is stored."""
+
+    __tablename__ = "admin_sessions"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    role: Mapped[str] = mapped_column(String(32), nullable=False)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=True
+    )
+    actor_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = _now_col()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class McpKey(Base):
+    """A person's key for LUMINA's MCP server (F-28: one key per person, made and revoked
+    by the LUMINA Admin). Only the SHA-256 of the key is stored; ``prefix`` is the start of
+    the key, shown so people can tell their keys apart."""
+
+    __tablename__ = "mcp_keys"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    prefix: Mapped[str] = mapped_column(String(16), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    created_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = _now_col()
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+
+
+class LlmModel(Base):
+    """A model behind the company's LLM proxy, managed by the LUMINA Admin (AD-5, F-24)."""
+
+    __tablename__ = "llm_models"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(80), unique=True, nullable=False)
+    deployment: Mapped[str] = mapped_column(String(200), nullable=False)
+    # "proxy": the company's LLM proxy. "demo": scripted steps without an LLM, to try LUMINA.
+    provider: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=ModelProvider.proxy, server_default="proxy"
+    )
+    context_window: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Context compaction limits (H-4): soft = ask the agent to compact, hard = compact anyway.
+    soft_limit_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
+    hard_limit_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = _now_col()
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class Project(Base):
+    __tablename__ = "projects"
+    __table_args__ = (
+        # Keys and names are unique among projects that are not deleted.
+        Index(
+            "uq_projects_key_live", "key", unique=True, postgresql_where=text("deleted_at IS NULL")
+        ),
+        Index(
+            "uq_projects_name_live",
+            func.lower(text("name")),
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    key: Mapped[str] = mapped_column(String(16), nullable=False)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    tracker_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    default_agent: Mapped[str] = mapped_column(String(16), nullable=False, default=AgentType.rca)
+    default_model_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("llm_models.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default=ProjectStatus.active)
+    locked_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # Set when the project is deleted (P-4): keep its reports readable, or delete them.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    keep_reports: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    created_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = _now_col()
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    # Which files in archives are ticked for the agent (F-16). None = LUMINA's defaults.
+    file_rules: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
+    # The Graph Manager's password for this project's graph page (F-4, F-33). None = off.
+    graph_password_hash: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # The Project Admin's password: the project's agent setup and graph page (phase 6).
+    admin_password_hash: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # The decision model for tool results: off, watch or on. None = LUMINA's default.
+    decision_mode: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    # What "on" was turned on for (decision.basis): with another model or other
+    # instructions the project goes back to watching until it is turned on again.
+    decision_basis: Mapped[str | None] = mapped_column(String(16), nullable=True)
+
+    default_model: Mapped[LlmModel | None] = relationship(lazy="joined")
+
+
+class AuditEvent(Base):
+    """Who changed what, and when (S-3). Before and after are JSON snapshots."""
+
+    __tablename__ = "audit_events"
+    __table_args__ = (Index("ix_audit_events_entity", "entity", "entity_id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = _now_col()
+    actor: Mapped[str] = mapped_column(String(80), nullable=False)
+    actor_role: Mapped[str] = mapped_column(String(32), nullable=False)
+    action: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    entity: Mapped[str] = mapped_column(String(32), nullable=False)
+    entity_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    before: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
+    after: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
+
+
+class Release(Base):
+    """Each LUMINA release that has run on this data, for the upgrade and rollback history."""
+
+    __tablename__ = "releases"
+
+    version: Mapped[str] = mapped_column(String(40), primary_key=True)
+    schema_revision: Mapped[str] = mapped_column(String(40), nullable=False)
+    first_started_at: Mapped[datetime] = _now_col()
+    last_started_at: Mapped[datetime] = _now_col()
+    last_host: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+
+
+class ReleaseHeartbeat(Base):
+    """One row per running LUMINA process, refreshed every few seconds.
+
+    A release refuses to start while a process of a *different* release is still
+    alive on the same database, so two versions never write the same data at once.
+    """
+
+    __tablename__ = "release_heartbeats"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    version: Mapped[str] = mapped_column(String(40), nullable=False)
+    host: Mapped[str] = mapped_column(String(200), nullable=False)
+    pid: Mapped[int] = mapped_column(Integer, nullable=False)
+    release_dir: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    started_at: Mapped[datetime] = _now_col()
+    last_seen: Mapped[datetime] = _now_col()
+
+
+# --- Phase 2: ticket intake -------------------------------------------------------------
+
+
+class TrackerMode(StrEnum):
+    live = "live"  # a real Jira or RTC server
+    demo = "demo"  # LUMINA's own fake tickets, for trying LUMINA without a tracker
+
+
+class DownloadStatus(StrEnum):
+    none = "none"
+    queued = "queued"
+    downloading = "downloading"
+    ready = "ready"
+    failed = "failed"
+
+
+class InventoryStatus(StrEnum):
+    pending = "pending"  # not looked inside yet
+    working = "working"
+    ready = "ready"
+    failed = "failed"
+
+
+class InvestigationStatus(StrEnum):
+    preparing = "preparing"  # copying and unpacking the selected files
+    queued = "queued"  # waiting for a free agent slot
+    running = "running"
+    waiting = "waiting"  # waiting for the user's answer
+    completed = "completed"
+    failed = "failed"
+    cancelled = "cancelled"
+
+
+class JobStatus(StrEnum):
+    queued = "queued"
+    running = "running"
+    done = "done"
+    failed = "failed"
+
+
+class TrackerConnection(Base):
+    """How LUMINA reaches a project's tracker (T-1, F-13). One per project.
+
+    The service account's secret (API token, password) is encrypted with the key in
+    ``$LUMINA_HOME/config/secret.key`` and never returned by the API.
+    """
+
+    __tablename__ = "tracker_connections"
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    mode: Mapped[str] = mapped_column(String(16), nullable=False, default=TrackerMode.live)
+    base_url: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    auth_type: Mapped[str] = mapped_column(String(16), nullable=False, default="basic")
+    username: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    secret_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    api_version: Mapped[str] = mapped_column(String(16), nullable=False, default="")
+    # Ticket key prefixes this project accepts, e.g. ["SUZ"]. Empty = the project key.
+    ticket_prefixes: Mapped[Any] = mapped_column(JsonType, nullable=False, default=list)
+    verify_tls: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    ca_bundle: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=60)
+    extra: Mapped[Any] = mapped_column(JsonType, nullable=False, default=dict)
+    updated_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class StoredFile(Base):
+    """A file in the central folder, stored once per SHA-256 (attachments and uploads).
+
+    Several tickets, uploads and investigations can share it: it is deleted only when no
+    investigation that still has its files uses it (services/deletion.py).
+
+    ``inventory_*`` describe what LUMINA found inside: for an archive, its file list
+    (nested archives too) in ``<path>.inventory.json``; for a plain file, one entry.
+    """
+
+    __tablename__ = "stored_files"
+
+    sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
+    size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    rel_path: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False, default="file")
+    inventory_status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=InventoryStatus.pending
+    )
+    inventory_error: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    entry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    unpacked_size: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    created_at: Mapped[datetime] = _now_col()
+
+
+class Ticket(Base):
+    """The last snapshot LUMINA fetched of a Jira or RTC ticket."""
+
+    __tablename__ = "tickets"
+    __table_args__ = (Index("uq_tickets_project_key", "project_id", "key", unique=True),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    key: Mapped[str] = mapped_column(String(64), nullable=False)
+    url: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    priority: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    component: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    reporter: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    created: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # [{id, author, created, body}], oldest first
+    comments: Mapped[Any] = mapped_column(JsonType, nullable=False, default=list)
+    fetched_at: Mapped[datetime] = _now_col()
+    fetched_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+
+    attachments: Mapped[list["TicketAttachment"]] = relationship(
+        back_populates="ticket",
+        cascade="all, delete-orphan",
+        order_by="TicketAttachment.position",
+    )
+
+
+class TicketAttachment(Base):
+    """An attachment of a ticket and its download, cached per ticket (F-17)."""
+
+    __tablename__ = "ticket_attachments"
+    __table_args__ = (
+        Index("uq_ticket_attachments_external", "ticket_id", "external_id", unique=True),
+        Index("ix_ticket_attachments_sha256", "sha256"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    ticket_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False
+    )
+    external_id: Mapped[str] = mapped_column(String(200), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    filename: Mapped[str] = mapped_column(Text, nullable=False)
+    size: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    mime_type: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    author: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    created: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    content_url: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # Still on the ticket at the last fetch? Removed attachments keep their download.
+    present: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    download_status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=DownloadStatus.none
+    )
+    bytes_done: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    download_error: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    sha256: Mapped[str | None] = mapped_column(
+        ForeignKey("stored_files.sha256", ondelete="SET NULL"), nullable=True
+    )
+    downloaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    ticket: Mapped[Ticket] = relationship(back_populates="attachments")
+    stored: Mapped[StoredFile | None] = relationship(lazy="joined")
+
+
+class Upload(Base):
+    """A file a user uploads from their PC. Resumable: sent in chunks at an offset."""
+
+    __tablename__ = "uploads"
+    __table_args__ = (Index("ix_uploads_sha256", "sha256"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    filename: Mapped[str] = mapped_column(Text, nullable=False)
+    size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    received: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="receiving")
+    sha256: Mapped[str | None] = mapped_column(
+        ForeignKey("stored_files.sha256", ondelete="SET NULL"), nullable=True
+    )
+    uploaded_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = _now_col()
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    stored: Mapped[StoredFile | None] = relationship(lazy="joined")
+
+
+class Investigation(Base):
+    """One investigation: a ticket (or only local files) in a project, its inputs and runs.
+
+    Phase 2 creates it and prepares its input files. The agent runs come in phase 3.
+    """
+
+    __tablename__ = "investigations"
+    __table_args__ = (
+        Index("ix_investigations_project_ticket", "project_id", "ticket_key"),
+        Index("ix_investigations_created", "created_at"),
+        Index("ix_investigations_test_of", "test_of_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    ticket_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("tickets.id", ondelete="SET NULL"), nullable=True
+    )
+    # Kept even if the ticket row goes, so history stays readable.
+    ticket_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    additional_request: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    agent: Mapped[str] = mapped_column(String(16), nullable=False)
+    model_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("llm_models.id", ondelete="SET NULL"), nullable=True
+    )
+    model_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    comment_ids: Mapped[Any] = mapped_column(JsonType, nullable=False, default=list)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=InvestigationStatus.preparing
+    )
+    status_detail: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    input_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    started_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    # Running totals over every model call of every turn (M-1), and the tool-call counter.
+    cost: Mapped[Any] = mapped_column(Numeric(14, 6), nullable=False, default=0, server_default="0")
+    cost_missing: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    input_tokens: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
+    )
+    output_tokens: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
+    )
+    tool_calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    # The latest report version and its root cause, for lists, filters and banners (phase 4).
+    report_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    root_cause_label: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    root_cause: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The code graph version its turns use: the live one when it started (phase 5).
+    graph_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("graph_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    # A test run of an agent setup (phase 6): a copy of another investigation's inputs, run
+    # with a draft or an older version. Left out of lists, the dashboard and stats.
+    test_run: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    test_of_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("investigations.id", ondelete="SET NULL"), nullable=True
+    )
+    test_config_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("agent_config_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    # Where it was started: the web app ("ui") or an MCP client ("mcp", phase 8). The first
+    # turn of an MCP investigation runs without questions, like every MCP turn.
+    started_via: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="ui", server_default="ui"
+    )
+    # Someone deleted its log files to free the disk (services/deletion.py): the report, chat,
+    # steps and notes stay readable, but the agent can't continue it.
+    files_deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    files_deleted_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    created_at: Mapped[datetime] = _now_col()
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    project: Mapped[Project] = relationship(lazy="joined")
+    files: Mapped[list["InvestigationFile"]] = relationship(
+        back_populates="investigation",
+        cascade="all, delete-orphan",
+        order_by="InvestigationFile.position",
+    )
+
+
+class InvestigationFile(Base):
+    """One input file of an investigation: a whole attachment or upload, or a file inside it.
+
+    ``member`` is the path inside the archive, with ``!/`` between nested archives,
+    for example ``bugreport.zip`` + ``logcat/main.txt`` or ``a/b.tar.gz!/c.log``.
+    """
+
+    __tablename__ = "investigation_files"
+    __table_args__ = (
+        Index("ix_investigation_files_investigation", "investigation_id"),
+        Index("ix_investigation_files_sha256", "sha256"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    source: Mapped[str] = mapped_column(String(16), nullable=False)  # attachment | upload
+    source_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    source_name: Mapped[str] = mapped_column(Text, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    member: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    # Where the agent finds it, relative to the investigation's inputs/ folder.
+    input_path: Mapped[str] = mapped_column(Text, nullable=False)
+    why: Mapped[str] = mapped_column(String(16), nullable=False, default="")
+
+    investigation: Mapped[Investigation] = relationship(back_populates="files")
+
+
+class Job(Base):
+    """Background work (downloads, looking inside archives, preparing inputs).
+
+    Jobs live in PostgreSQL, not in a separate queue (no Redis), so they survive a
+    restart and an upgrade: a job that was running when LUMINA stopped runs again.
+    """
+
+    __tablename__ = "jobs"
+    __table_args__ = (Index("ix_jobs_status_id", "status", "id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(40), nullable=False)
+    payload: Mapped[Any] = mapped_column(JsonType, nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default=JobStatus.queued)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    worker: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    error: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = _now_col()
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TurnStatus(StrEnum):
+    queued = "queued"
+    running = "running"
+    waiting = "waiting"  # paused on a question; its worker slot is free
+    done = "done"
+    failed = "failed"
+    cancelled = "cancelled"
+
+
+class TurnKind(StrEnum):
+    start = "start"  # the investigation's first turn
+    message = "message"  # someone sent a chat message
+    retry = "retry"  # run again after a failure
+
+
+class Turn(Base):
+    """One run of the agent in an investigation, from a message to the agent's reply.
+
+    Turns of one investigation run one at a time, in order; up to ``agent_workers``
+    investigations run at once. A turn that asks a question waits without holding a slot.
+    """
+
+    __tablename__ = "turns"
+    __table_args__ = (
+        Index("ix_turns_status_id", "status", "id"),
+        Index("uq_turns_investigation_number", "investigation_id", "number", unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False
+    )
+    number: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default=TurnStatus.queued)
+    channel: Mapped[str] = mapped_column(String(8), nullable=False, default="ui")  # ui | mcp
+    requested_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    model_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("llm_models.id", ondelete="SET NULL"), nullable=True
+    )
+    model_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    # Set when the answer to a question arrives: the turn continues from where it paused.
+    resume: Mapped[Any] = mapped_column(JsonType, nullable=True)
+    cancel_requested_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    worker: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # The agent setup versions this turn ran with: {"global": 3, "project": 5} (phase 6).
+    config_versions: Mapped[Any] = mapped_column(JsonType, nullable=True)
+    created_at: Mapped[datetime] = _now_col()
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Event(Base):
+    """One step of the trace: messages, model calls, tool calls and results, questions.
+
+    Users and admins see the same full trace (AD-6). It never leaves LUMINA (M-4).
+    """
+
+    __tablename__ = "events"
+    __table_args__ = (
+        Index("ix_events_investigation_id", "investigation_id", "id"),
+        Index("ix_events_turn", "turn_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False
+    )
+    turn_id: Mapped[int | None] = mapped_column(
+        ForeignKey("turns.id", ondelete="CASCADE"), nullable=True
+    )
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    data: Mapped[Any] = mapped_column(JsonType, nullable=False, default=dict)
+    created_at: Mapped[datetime] = _now_col()
+
+
+class QuestionStatus(StrEnum):
+    open = "open"
+    answered = "answered"
+    skipped = "skipped"
+
+
+class Question(Base):
+    """Questions the agent asked in a UI turn (``ask_user``); the turn waits for the answer."""
+
+    __tablename__ = "questions"
+    __table_args__ = (
+        Index("ix_questions_investigation", "investigation_id"),
+        Index("ix_questions_turn", "turn_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False
+    )
+    turn_id: Mapped[int] = mapped_column(ForeignKey("turns.id", ondelete="CASCADE"), nullable=False)
+    questions: Mapped[Any] = mapped_column(JsonType, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default=QuestionStatus.open)
+    answer: Mapped[Any] = mapped_column(JsonType, nullable=True)
+    answered_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    created_at: Mapped[datetime] = _now_col()
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ModelCall(Base):
+    """Tokens and cost of one model call, from the main agent or a sub-agent (M-1)."""
+
+    __tablename__ = "model_calls"
+    __table_args__ = (
+        Index("ix_model_calls_investigation", "investigation_id", "id"),
+        Index("ix_model_calls_turn", "turn_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False
+    )
+    turn_id: Mapped[int] = mapped_column(ForeignKey("turns.id", ondelete="CASCADE"), nullable=False)
+    agent_name: Mapped[str] = mapped_column(String(80), nullable=False, default="main")
+    model_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cached_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    reasoning_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # None when the proxy didn't report a cost for this call.
+    cost: Mapped[Any] = mapped_column(Numeric(14, 6), nullable=True)
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = _now_col()
+
+
+class OutputCheck(Base):
+    """The decision model's answer for one tool result (docs/09 "Decision model").
+
+    ``wrong`` is set when the agent later cited something that this result showed and the
+    model had called irrelevant: hiding it would have cost evidence.
+    """
+
+    __tablename__ = "output_checks"
+    __table_args__ = (
+        Index("ix_output_checks_investigation", "investigation_id", "call_number"),
+        Index("ix_output_checks_basis", "basis", "answer"),
+        Index("ix_output_checks_turn", "turn_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False
+    )
+    turn_id: Mapped[int] = mapped_column(ForeignKey("turns.id", ondelete="CASCADE"), nullable=False)
+    call_number: Mapped[int] = mapped_column(Integer, nullable=False)  # the tool call, #41
+    tool: Mapped[str] = mapped_column(String(80), nullable=False)
+    args: Mapped[Any] = mapped_column(JsonType, nullable=False, default=dict)
+    agent_name: Mapped[str] = mapped_column(String(80), nullable=False, default="main")
+    model_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    # Stands for the model's deployment and the version of LUMINA's instructions for it
+    # (decision.basis). The numbers that allow hiding only count the current basis.
+    basis: Mapped[str] = mapped_column(String(16), nullable=False)
+    mode: Mapped[str] = mapped_column(String(8), nullable=False)  # watch | on
+    answer: Mapped[str] = mapped_column(String(16), nullable=False)  # see decision.ANSWERS
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    noticed: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # The agent got the note instead of the result (mode on, nothing relevant).
+    hidden: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Tokens the note keeps (or would keep) out of the agent's context.
+    saved_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Set once the investigation has a report: only then can citations show a wrong answer.
+    measured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    wrong: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    wrong_refs: Mapped[Any] = mapped_column(JsonType, nullable=False, default=list)
+    created_at: Mapped[datetime] = _now_col()
+
+
+class Report(Base):
+    """One report version of an investigation: v1, v2... Never edited after it is made.
+
+    ``content`` holds the checked sections; ``excerpts`` the cited lines, copied so the
+    report stays readable without the investigation's files. The HTML is rendered once,
+    when the version is made, into ``reports/v<n>.html`` in the investigation's folder.
+    """
+
+    __tablename__ = "reports"
+    __table_args__ = (
+        UniqueConstraint("investigation_id", "version", name="uq_reports_version"),
+        Index("ix_reports_turn", "turn_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    turn_id: Mapped[int | None] = mapped_column(
+        ForeignKey("turns.id", ondelete="SET NULL"), nullable=True
+    )
+    turn_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    requested_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    agent: Mapped[str] = mapped_column(String(16), nullable=False)
+    model_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    template_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    template_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    content: Mapped[Any] = mapped_column(JsonType, nullable=False)
+    excerpts: Mapped[Any] = mapped_column(JsonType, nullable=False)
+    root_cause_label: Mapped[str] = mapped_column(String(16), nullable=False)
+    root_cause: Mapped[str] = mapped_column(Text, nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    html_path: Mapped[str] = mapped_column(Text, nullable=False)
+    # The graph version the report's "Code involved" came from, and how it read then.
+    graph_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("graph_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    graph_label: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    created_at: Mapped[datetime] = _now_col()
+
+
+class ReportView(Base):
+    """Who opened or downloaded a report version, and when (audit of report views)."""
+
+    __tablename__ = "report_views"
+    __table_args__ = (Index("ix_report_views_report", "report_id", "id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    report_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("reports.id", ondelete="CASCADE"), nullable=False
+    )
+    viewer: Mapped[str] = mapped_column(String(80), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # view | download
+    created_at: Mapped[datetime] = _now_col()
+
+
+class GraphStatus(StrEnum):
+    receiving = "receiving"  # the upload is arriving
+    checking = "checking"  # read, indexed and checked by a background job
+    checked = "checked"  # results ready; waits for someone to make it live
+    live = "live"  # the version new investigations use (one per project)
+    retired = "retired"  # was live; can be made live again (roll back)
+    failed = "failed"  # the check job itself failed (the error says why)
+    deleted = "deleted"  # files removed by the LUMINA Admin; the row stays for reports
+
+
+class GraphVersion(Base):
+    """One uploaded code graph of a project: v1, v2... (docs/08, F-6).
+
+    Its files live in the central folder, ``data/graphs/<project id>/<version id>/``:
+    ``graph.json.gz`` (the uploaded graph.json, compressed), ``graph.sqlite`` (LUMINA's
+    index), ``graph.md`` (the map for the agent).
+    """
+
+    __tablename__ = "graph_versions"
+    __table_args__ = (
+        UniqueConstraint("project_id", "number", name="uq_graph_versions_number"),
+        Index(
+            "uq_graph_versions_live",
+            "project_id",
+            unique=True,
+            postgresql_where=text("status = 'live'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    number: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default=GraphStatus.receiving)
+    filename: Mapped[str] = mapped_column(Text, nullable=False)
+    upload_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    received: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    json_size: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    code_date: Mapped[date] = mapped_column(Date, nullable=False)
+    software_version: Mapped[str] = mapped_column(String(80), nullable=False)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    make_live_if_pass: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    uploaded_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    uploaded_role: Mapped[str] = mapped_column(String(32), nullable=False)
+    graphify_version: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    built_at_commit: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    result: Mapped[str | None] = mapped_column(String(8), nullable=True)  # pass | warn | fail
+    checks: Mapped[Any] = mapped_column(JsonType, nullable=False, default=list)
+    stats: Mapped[Any] = mapped_column(JsonType, nullable=False, default=dict)
+    diff: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
+    progress: Mapped[Any] = mapped_column(JsonType, nullable=False, default=dict)
+    error: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    override_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = _now_col()
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    live_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    live_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+
+
+# -- phase 6: agent setup ------------------------------------------------------------------
+class AgentConfig(Base):
+    """An agent setup bundle: the global one (``scope`` "global") or a project's (its id).
+
+    Files are text: ``AGENTS.md``, ``skills/<name>/...``, ``subagents/<name>.md``,
+    ``docs/...``, ``scripts/<name>/...``. Edits go into ``draft`` (path -> text); publishing
+    makes the next version live.
+    """
+
+    __tablename__ = "agent_configs"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    scope: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=True
+    )
+    draft: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
+    draft_base: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    draft_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    draft_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    live_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = _now_col()
+
+
+class AgentConfigVersion(Base):
+    """A published version (v1, v2...) of a bundle, or a frozen copy for one test run."""
+
+    __tablename__ = "agent_config_versions"
+    __table_args__ = (
+        Index(
+            "uq_agent_config_versions_number",
+            "config_id",
+            "number",
+            unique=True,
+            postgresql_where=text("number IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    config_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("agent_configs.id", ondelete="CASCADE"), nullable=False
+    )
+    number: Mapped[int | None] = mapped_column(Integer, nullable=True)  # None: a test copy
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # published | test
+    files: Mapped[Any] = mapped_column(JsonType, nullable=False)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_role: Mapped[str] = mapped_column(String(32), nullable=False)
+    created_at: Mapped[datetime] = _now_col()
+
+
+class ScriptApproval(Base):
+    """The LUMINA Admin's decision on one exact script (by SHA-256) of a bundle (F-23)."""
+
+    __tablename__ = "script_approvals"
+    __table_args__ = (
+        UniqueConstraint("config_id", "path", "sha256", name="uq_script_approvals_content"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    config_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("agent_configs.id", ondelete="CASCADE"), nullable=False
+    )
+    path: Mapped[str] = mapped_column(Text, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    requested_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    requested_at: Mapped[datetime] = _now_col()
+    decided_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")

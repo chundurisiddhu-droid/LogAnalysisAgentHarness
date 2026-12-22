@@ -1,0 +1,836 @@
+# 09 – Agent harness (analysis engine)
+
+> **Plan, 17 Dec 2026.** Based on Siddhu's answers in
+> [15-open-questions.md](15-open-questions.md). Built on **Deep Agents**
+> `deepagents` **0.7.53** (still the latest release on 17 Dec 2026). Feature
+> research: [deep-agents-features.md](deep-agents-features.md). Code sketches
+> show the shape of the design; the exact API is checked against the pinned
+> version when coding.
+
+> **Lessons from the team's FTA/RCA toolkit (Siddhu, 18 Dec 2026).** The team
+> already has a working FTA/RCA agent setup: a coordinator agent, sub-agents,
+> skills and Python tools. **LUMINA doesn't take that code or those files as
+> they are. It adopts their lessons** and builds its own agents, sub-agents,
+> skills and tools in this repo:
+>
+> - **Evidence rules:** a missing log line never rules a cause out; a "not
+>   observed" claim needs a verified-absence search; a line showing that code
+>   ran doesn't prove it worked; *confirmed* and *ruled out* need cited proof.
+>   No confidence scores ([10](10-reports-and-sharing.md#evidence-labels-not-confidence)).
+> - **Fixed work is code:** indexing, call-tree extraction, cut sets, diagrams
+>   and rendering run as harness steps, cost no tokens and give the same answer
+>   every time.
+> - **A method in phases:** scope, expected path and failure fence, expand,
+>   correlate logs, code deep dive, independent review, deliver.
+> - **Sub-agents return structured results** in their own files, merged by a
+>   tool; none edits the shared result directly.
+> - **Query, don't read:** an indexed log store (full-text search, boot
+>   sessions, clock domains, signatures) and a graph index per graph version.
+> - **Engineer feedback** in the report goes back to the agent.
+>
+> It also fixes what the review of those agent files found (18 Dec): a separate
+> RCA method, a reviewer that always runs, a defined merge order, full briefs
+> for sub-agents, a *partial* status, no fixed tree depth, external causes kept
+> visible, evidence rules in one skill, and tool lists that enforce the rules.
+> No per-sub-agent tool-call or word limits (Siddhu, 18 Dec).
+
+> **As built in phase 3 (18 Dec 2026): H1, H2 and H4.** Where the code differs
+> from the plan below:
+>
+> - The checkpointer is **SQLite per investigation**
+>   (`data/investigations/<id>/.lumina/checkpoints.sqlite`), not Postgres. It
+>   keeps each investigation's agent state with its workspace, and PostgreSQL
+>   holds the turns, trace events, questions and model calls.
+> - The log index is SQLite **without FTS**: a literal prefilter (`instr`) then
+>   a regex. Not yet measured on large real logs; FTS can come back if they are
+>   too slow.
+>   Signatures, boot sessions and uptime clocks are in; DLT and other binary
+>   logs are listed but not indexed yet (they need the sandbox decoders, H5).
+> - Deep Agents' general-purpose sub-agent and `execute` (shell) are off. The
+>   agent can write only under `/notes/`; `.lumina/` is hidden from it.
+> - The cost of each call is read from the proxy's response (a field, looked up
+>   in `usage` first, or a header); the place is an Admin setting until the
+>   F-26 sample shows where it is.
+> - A **Demo** model provider runs scripted steps with the real tools (and one
+>   question in UI turns), so the whole flow can be tried without the proxy.
+> - Compaction (H3), sandbox and scripts (H5), agent files, skills and
+>   sub-agents (H6) came with phase 6 (note below). Adding files to an
+>   investigation after it has started comes later; for now a new investigation
+>   takes new files.
+
+> **As built in phase 4 (20 Dec 2026): H8.** The RCA template is defined in code
+> (`backend/lumina/reports/template.py`); admin HTML templates and the team's
+> template come with phases 6 and 7. `submit_report` runs the checks listed in
+> [Report versions](#report-versions) except the rubric (that needs the golden set,
+> H10). The draft lives in `/notes/report-draft.json`, written only by the report
+> tools. LUMINA copies the cited evidence into the report at submit and renders the
+> HTML once. If a turn ends without a report, LUMINA asks the agent once more.
+> An engineer's review in the report page becomes the next chat turn.
+
+> **As built in phase 6 (21 Dec 2026): H3, H5, H6.**
+> - **Agent setup:** a global bundle and one per project, each with a draft and
+>   numbered versions (code in `backend/lumina/agentsetup/`). A turn uses the live
+>   versions when it starts and records them; the report appendix names them
+>   ("global v3, project v5"). The bundle is written read-only into the workspace
+>   under `/config/`, `/skills/global|project/`, `/docs/global|project/` and
+>   `/scripts/global|project/`.
+> - **Skills** are listed in LUMINA's own system prompt, rebuilt every turn,
+>   instead of Deep Agents' `SkillsMiddleware` and `MemoryMiddleware`, which keep
+>   the listing in the agent state from the first turn (a new version would not
+>   show). The agent opens a `SKILL.md` with `read_file`; the trace shows it.
+>   Pinned skills (`metadata.pinned: true`) are in the prompt in full.
+>   `metadata.include_tools` is checked, but every approved script is a tool from
+>   the start; tying a tool to its skill comes later.
+> - **Sub-agents** (`subagents/<name>.md`) go to Deep Agents' `task` tool with
+>   their own prompt, only the tools in their header (never `ask_user`, the report
+>   tools, `task`, `compact_context` or `write_todos`), their skills and optionally
+>   another model. Their calls are numbered and traced under their name. They keep
+>   Deep Agents' default summarisation; LUMINA's compaction runs in the main agent.
+> - **Python:** `run_python(script, arguments, timeout_s)` (the parameter is
+>   `arguments`, not `args`: LangChain tools can't take a parameter named `args`).
+>   Approved project scripts are tools named after their manifest, called with
+>   `--name value`. Each run is one container (`backend/lumina/harness/sandbox.py`,
+>   image in `deploy/sandbox/`), off until the LUMINA Admin picks Podman or Docker.
+>   Checked with Docker here (no network, inputs read-only, timeout kills the
+>   container); Podman and the UBI base image are not tested yet.
+> - **Compaction** (`backend/lumina/harness/compaction.py`) replaces Deep Agents'
+>   summarisation in the main agent: soft and hard limits from the model's
+>   settings, grace calls (5, an Admin setting), only note tools while it is due,
+>   `compact_context(handoff)`, a note-saving model call before a hard compaction,
+>   `/history/compaction-N.md`, and a new context as described below. The ledger
+>   and coverage come from the trace events, so refused calls are listed but
+>   don't count as coverage.
+> - **Test runs** copy an investigation's inputs and run them with a draft or a
+>   version; they are left out of lists, search and stats.
+
+## What the harness must do
+
+| Capability (Siddhu, 17 Dec) | How | Section |
+|---|---|---|
+| Call tools | Built-in file tools, log tools, graph tools, project tools | [Tools](#tools) |
+| Use sub-agents | Built-in sub-agents plus sub-agents defined per project in Admin | [Sub-agents](#sub-agents) |
+| Use skills | Global and project skills (`SKILL.md` folders) from Admin, read only when relevant | [Skills](#skills) |
+| Write Python scripts | Writes `.py` files into its own script folder | [Python scripts](#python-scripts) |
+| Run Python scripts | `run_python` runs them in a Podman sandbox with no network | [Python scripts](#python-scripts) |
+| Save notes of its analysis | Notes files in the session, shown live in the UI, kept across turns | [Notes](#notes) |
+| Run the analysis the user picked | RCA, or RCA + FTA (no FTA on its own), each with its own method and **report template** | [16](16-analysis-types.md) |
+| Handle big tool outputs | Saved to a file (`.txt`, `.jsonl`, `.csv`); the agent gets a short preview and reads the rest on demand | [Large tool outputs](#large-tool-outputs) |
+| Stay within a token limit | Admin-set limit; the agent saves notes, then compacts; a hard compaction if it doesn't | [Context compaction](#context-compaction) |
+| Ask the user when in doubt | `ask_user`: multiple-choice or text questions, **UI only, never through MCP** | [Asking the user](#asking-the-user-ui-only) |
+
+It also has to: run as a shared **session** that anyone can continue (A-1,
+F-18), report **cost and tokens after every LLM call** (M-1), keep **all
+tracing internal** (M-4), and let users and admins see the **full trace** (AD-6).
+
+## Overview
+
+```
+ LUMINA UI ─┐                      ┌──────────── Session worker (6 at a time, NF-2) ────────────┐
+            ├─► API ─► turn queue ─►│ 1. load session: workspace + LangGraph thread (Postgres)   │
+ MCP ───────┘   (one turn at a      │ 2. build the Deep Agent for this turn                     │
+                time per session)   │    (agent config version, graph version, model)          │
+                                    │ 3. run it                                                 │
+                                    │    tools ─► log index, graph index, Podman sandbox        │
+                                    │    events ─► Postgres ─► SSE ─► UI (trace, cost, notes)   │
+                                    │ 4. ends with a chat reply (and maybe report vN)            │
+                                    │    or pauses on ask_user ─► worker slot is freed          │
+                                    └────────────────────────────────────────────────────────────┘
+```
+
+## Sessions and turns
+
+- **One session = one LangGraph thread** (`thread_id = session_id`) with a
+  Postgres checkpointer, plus one workspace folder on disk.
+- A **turn** starts when someone starts the session, sends a chat message, or
+  uploads new files. The turn runs until the agent gives its chat reply.
+- Turns in one session run **one at a time**; new messages wait in the
+  session's queue (F-18). Different sessions run in parallel, 6 at most (NF-2).
+- A turn that **pauses on a question** saves its checkpoint and frees the worker
+  slot. The answer puts the turn back in the queue, and it resumes where it stopped.
+- Each turn uses the **current** agent config, graph version and model, and
+  records which ones it used. The model can be changed between turns (F-24).
+- A turn ends in one of two ways: a chat reply only (a question was answered),
+  or a chat reply **plus a new report version** (the findings changed, R-7).
+- No duration or cost limit (A-8, F-19). Only the session's starter or a
+  project admin can cancel a running turn (A-10).
+
+## Building the agent for a turn
+
+```python
+cfg   = load_agent_config(project, version=cfg_version)   # AGENTS.md, skills, sub-agents, docs, scripts, models
+graph = GraphIndex(project, version=graph_version)
+ws    = Workspace(session)                                 # folder on disk, see below
+atype = load_analysis_type(project, turn.analysis_type)   # RCA | RCA+FTA, with its template (16)
+ui    = turn.channel == "ui"                               # False for MCP turns
+
+agent = create_deep_agent(
+    model=proxy_model(turn.model),                         # Azure OpenAI-style proxy (M-1, F-26)
+    system_prompt=LUMINA_PROMPT + atype.method_prompt + (ASK_RULES if ui else NO_USER_RULES),
+    memory=["/config/AGENTS.global.md", "/config/AGENTS.md"],
+    skills=["/skills/global/", "/skills/project/"],
+    tools=[
+        *log_tools(ws), *graph_tools(graph), *notes_tools(ws),
+        run_python(ws, sandbox), *project_script_tools(cfg, sandbox),
+        *atype.extra_tools,                                 # e.g. fault-tree tools for RCA + FTA
+        *report_tools(ws, graph, atype.template),          # report_fill_section, submit_report
+        *([ask_user] if ui else []),                       # never offered on MCP turns
+    ],
+    subagents=builtin_subagents() + atype.subagents + cfg.subagents,   # project sub-agents from Admin (F-12)
+    middleware=[
+        LuminaCompaction(cfg.context, ws, ledger),         # replaces Deep Agents' default summarisation
+        usage_and_cost_tracker(session), event_recorder(session),
+    ],
+    backend=FilesystemBackend(root_dir=ws.root, virtual_mode=True),
+    permissions=[                                          # writes only where the agent may write
+        FilesystemPermission(operations=["write"], paths=["/notes/**", "/scripts/session/**"], mode="allow"),
+        FilesystemPermission(operations=["write"], paths=["/**"], mode="deny"),
+    ],
+    checkpointer=postgres_checkpointer,
+)
+```
+
+The built-in `execute` (shell) tool stays **off**. Code runs only through
+`run_python`, which is narrower and always sandboxed.
+
+## Workspace (one folder per session)
+
+```
+/inputs/ticket.md             summary, description, selected comments (T-3, T-4), user's extra info (A-12)
+/inputs/attachments/…         downloaded attachments (read-only, cached per ticket)
+/inputs/extracted/…           files the user ticked inside archives (read-only)
+/inputs/uploads/turn-N/…      files uploaded in a turn (read-only)
+/inputs/reference/…           good-run (ideal) logs the user marked as reference (read-only)
+/inputs/logs.sqlite           log index: records, boot sessions, clock domains, signatures, full-text search
+/config/…                     AGENTS.md files (read-only)
+/skills/…                     skills (read-only)
+/docs/project/…               reference docs added in Admin (read-only, F-12)
+/graph/graph.md               map of the code graph (read-only, G-10)
+/notes/…                      the agent's notes (writable)
+/scripts/session/…            scripts the agent writes (writable)
+/scripts/project/…            approved project scripts (read-only, AD-3)
+/out/<call-id>/…              output of each script run (read-only for the agent)
+/reports/vN.json              accepted report versions
+/history/…                    full transcript before each compaction; every full tool result as
+                              tool-results/<#id>.txt | .jsonl | .csv (read-only)
+```
+
+The workspace is stored with the session, so every turn, and every later
+"Continue", starts with everything earlier turns produced.
+
+## Tools
+
+| Group | Tools | Notes |
+|-------|-------|-------|
+| Files (Deep Agents built-in) | `ls`, `read_file` (paged), `glob`, `grep`, `write_file`, `edit_file` | Writes only in `/notes/` and `/scripts/session/` |
+| Planning (built-in) | `write_todos` | The plan is shown live in the UI |
+| Sub-agents (built-in) | `task` | See below |
+| Skills (built-in) | Skill list in the prompt; the agent opens a skill's `SKILL.md` with `read_file` | See [Skills](#skills) |
+| Logs | `log_inventory`, `log_search` (regex, time window, context lines), `log_slice` (merge files by time), `error_groups` (normalised signatures + counts), `stacktraces`, `log_lines` (exact lines for citations) | Outputs are capped; logs are never loaded whole |
+| Good-run comparison | `compare_runs` (failure log vs. a good-run reference log: which expected events are missing, late or different) | Only when the user marked a reference log at intake |
+| Graph | `graph_tree`, `graph_search`, `graph_node`, `graph_neighbors`, `graph_path`, `graph_locate`, `graph_community` | Built in phase 5 (H7), see [08](08-graphify.md#as-built-phase-5-21-dec-2026). `graph_tree(path)` lists one folder on demand (G-10). Only when the project has a live graph; the investigation keeps the version it started with |
+| Python | `run_python` | Runs a script in the sandbox |
+| Project tools | One tool per approved project script (for example `decode_dlt`) | From each script's manifest |
+| Questions | `ask_user` | UI turns only |
+| Context | `compact_context` | Called by the agent after saving its notes, see [Context compaction](#context-compaction) |
+| Fault tree (RCA + FTA only) | `fault_tree_view`, `fault_tree_add_event`, `fault_tree_update_event`, `fault_tree_set_status`, `fault_tree_remove_event` | See [16](16-analysis-types.md#fta-in-detail) |
+| Sub-agent results | `merge_results` | Merges sub-agent results into the notes and the fault tree in a fixed order of evidence; conflicts go to the reviewer, see [Sub-agents](#sub-agents) |
+| Report | `report_fill_section`, `submit_report` | Fill the type's template section by section, then validate and save the next report version |
+
+Every tool call gets a number (`#37`), and its full result is kept in
+`/history/tool-results/`. Big results reach the agent only as a preview (next section), and
+a [decision model](#decision-model) can check them first. Deep Agents' own `execute` (a
+shell) and `delete` are switched off, for the agent and for its sub-agents.
+
+### What a result looks like
+
+**As built (22 Dec 2026, release 0.9.1)**, after reading every tool's real output:
+
+- **The number comes first.** Every result starts with `[tool result #37]`, because `#37` is
+  how the agent cites it. A citation of a call that failed, or of one that only writes (notes,
+  the plan, a report section), is refused. When a section or a fault-tree event is saved, the
+  answer names the calls it cites (`Cited: #37 log_search(pattern='401'): 2 matching lines`),
+  so that a wrong number shows.
+- **Log lines stand under their file**, as grep prints them: the path once, then
+  `  <line>: <text>`. The agent cites `/inputs/<file>:<line>`. The saved file has the full
+  `path:line │` on every line, so each line there can be found and cited on its own.
+- **`Not searched: …`** names the files a call couldn't look at, and why: a kernel log counts
+  seconds since boot, so a time of day can't select its lines; some files have no levels; a
+  binary DLT trace isn't indexed at all. Without that line, silence would read as "nothing
+  there". A DLT trace needs a decoder script first.
+- **`error_groups` keeps what tells two problems apart:** the component, and status, error and
+  trouble codes (`HTTP 401` and `HTTP 503`, `errno=110`, `U0100`, a CAN id). Other numbers, ids
+  and quoted values are taken out.
+- **First and last times** are compared on one clock, from the month on when a log has no year,
+  and across rotated files.
+- **Graph lists** show a node's id, its short name and its file's name with the line. The id
+  holds the path already; `graph_node` shows the whole path and name.
+- **`fault_tree_view`** shows the reasoning and what would decide an event, cut at 200
+  characters in the whole tree; one event's branch has every text whole, with its open
+  conflicts and both sides' reasons.
+
+### Large tool outputs
+
+Some results are far too big for the context: a search with thousands of
+matches, a long time slice, a script that prints a lot. **Any result over
+5,000 tokens** (H-6, Siddhu 18 Dec; a LUMINA Admin setting) is **saved to a
+file** and the agent gets a preview plus instructions to read more.
+
+**File format, chosen by what the output is:**
+
+| Output | File | Why |
+|--------|------|-----|
+| Log lines (`log_search`, `log_slice`, `stacktraces`) | `.txt`, one log line per line, prefixed with `file:line │` | Exact original lines; `read_file` paging and `grep` work on it, and citations stay valid |
+| Records (`error_groups` with more groups than it shows) | `.jsonl`, one JSON object per line | Each line stands alone, so paging and `grep` never cut a record in half; scripts can load it directly |
+| Tables (counts, statistics) | `.csv` | Easy to load in `run_python` (pandas) |
+| Script output | `stdout.txt` / `stderr.txt` in `/out/<call-id>/` | As the script wrote it |
+
+Files are named by the call number, for example
+`/history/tool-results/37.txt`, so the tool-call ledger points straight to them.
+
+**What the agent sees instead of the full output:** a header with the file's size and line
+count, a short summary, then **about 3,000 tokens of the actual output**, then how to read
+more. (Siddhu asked for 3,000–5,000; the preview has to stay below the 5,000-token cutoff to
+save anything, so the default is 3,000 and the admin can raise it to about 4,000.)
+
+```
+[tool result #37]
+Result too large (1,701 lines, about 38,284 tokens, 153 KB). Saved to /history/tool-results/37.txt (1,701 lines).
+1,700 lines from 09:30 to 10:00, merged by time
+
+Summary:
+matches per file: /inputs/tcu.log 1,405 · /inputs/gateway.log 295
+matches per hour: 12-18 09h 1,652 · 12-18 10h 48
+first 2026-12-18 09:30:00.000 (/inputs/gateway.log:1) · last 12-18 10:00:59.868 (/inputs/tcu.log:5649)
+
+First lines:
+/inputs/gateway.log:
+  1: 2026-12-18 09:30:00.000 INFO  can_gateway: rx id=0x1a0
+/inputs/tcu.log:
+  4247: 12-18 09:30:00.920   702   733 D GnssLoc : fix sats=13 hdop=0.8
+  …
+  ⋮ 44 more like the lines above, to line 4385
+… lines 131–1,640 of the saved file not shown (errors 3, warnings 151) …
+Warnings and errors in that part, the first of each kind:
+/inputs/tcu.log:
+  4750: 12-18 09:41:07.117  1234  1250 W UPLINK  : token check skipped (wake source=CAN)
+  4812: 12-18 09:43:10.004  1234  1251 E NET     : connect failed errno=110  (+2 like it, the last at line 4820)
+Last lines:
+  …
+
+To see more: read_file("/history/tool-results/37.txt", offset=..., limit=...), or
+grep("<text>", path="/history/tool-results/37.txt", output_mode="content"). To get less: a
+shorter window, fewer files or a higher min_level.
+```
+
+- **The part that isn't shown can't hide the cause.** The first of each kind of warning and
+  error in it is listed, rare kinds first when there isn't room for all, and warnings always
+  get some of the room: the cause is often a warning among many loud errors. Kinds that the
+  first lines already show aren't listed again.
+- **Repeats are counted, not printed.** A preview shows a kind of log line three times (the
+  same component and message, whatever its numbers) and then counts it. 674 failed uploads take
+  about 260 tokens instead of 3,000. This is done only in previews, and only for log lines: in
+  a table or in code the numbers are the content. A result under the limit is always whole.
+- **The tool writes the summary**, because it knows the structure: per file and
+  per hour for log searches, with the first and last time.
+- **Every tool names its own way to return less**, in its own arguments.
+- **A long `read_file`** shows the file from the asked line on and stops where the room ends,
+  with the offset to read on from, so no line is lost between two reads. Warnings and errors
+  further down in what was asked for are listed below it.
+- **Nothing is dropped:** the file is read-only, kept with the session, part of
+  the trace (downloadable in the UI), and still there after compaction.
+- **Big pasted text** in a chat message is handled the same way: saved to
+  `/inputs/pasted/` with a preview.
+- **Sub-agents** use the same mechanism, and their results to the main agent are short by design.
+- **Safety net:** Deep Agents' own offloading (by default above 20,000 tokens,
+  head and tail only) stays on for anything that doesn't produce its own
+  preview, set to the same limit.
+- **Previews count toward the context.** With about 3,000 tokens per big
+  result, the agent should narrow its searches rather than run many broad ones;
+  the system prompt says so, and compaction (below) handles the rest.
+
+### Decision model
+
+**As built (22 Dec 2026, release 0.9.0).** Siddhu's idea: after a tool runs, a second,
+small model reads its output before the agent does. If something in it helps, the agent
+gets it as always. If nothing does, the agent gets a short note and goes on. This keeps
+useless output out of the agent's context, where every later model call would pay for it.
+
+```
+tool runs → full result saved → code: may it be checked? ── no ──────────→ the agent gets it
+                                        │ yes
+                                        ▼
+                              decision model reads all of it
+                                        │
+        relevant · not sure · error · too slow ──────────────────────────→ the agent gets it
+                                        │ nothing relevant
+                       watch only: recorded ─────────────────────────────→ the agent gets it
+                       on: ──────────────────────────────→ the agent gets a note, may open it
+```
+
+**Three modes per project** (LUMINA Admin → Decision model). *Off*. *Watch only*, the
+default once a model is picked: LUMINA records what the model would have hidden, and the
+agent gets everything and isn't told. *On*: results are hidden. *On* can only be set per
+project. A project is ready for it after 300 measured "nothing relevant" answers without a
+wrong one; the LUMINA Admin can turn it on earlier with a reason, which goes into the audit
+log. When the model's deployment or LUMINA's instructions for it change, the old numbers no
+longer count and the project only watches until someone turns hiding on again.
+
+**What is checked:** results between 1,000 and 100,000 tokens (settings) of `log_search`,
+`log_slice`, `error_groups`, `grep`, `graph_search`, `graph_neighbors`, `graph_tree`,
+`graph_community`, `run_python` and project scripts, also in sub-agents. Exact lines, files
+the agent opens, stack traces, the inventory, sub-agent results, notes and questions are
+never checked. Search tools have an argument `looking_for` (one sentence); the model judges
+against it, the ticket, the plan, `/notes/hypotheses.md` and what the agent said before the
+call. It reads the full result, not the preview.
+
+**Rules in code, not left to the model:**
+
+- A result with a crash, a stack trace or a fatal line, a failed script, and a result with
+  a line the notes already cite are never checked, so never hidden.
+- "Not sure", an error, an unreadable answer or more than 20 seconds (a setting; one try)
+  means the agent gets the result. After three failures in a row the rest of the turn runs
+  without checks.
+- The note says what the result was (lines, files, times, levels: counted by code), why it
+  was left out, and anything unusual the model noticed. It also says that it proves nothing.
+- The full result stays in `/history/tool-results/`. Opening it counts as reading it.
+- A report can't cite `#n` of a hidden result that was never opened; `submit_report`
+  refuses it. After compaction the ledger says "hidden, not read", and the call doesn't
+  count as coverage.
+- No scores: the model gives an answer and one sentence.
+
+**Was it right?** When a turn ends and the investigation has a report, LUMINA compares the
+"nothing relevant" answers with what the notes and all report versions cite: log lines, code
+nodes, and `#n` in the report's references. If the agent cited something from such a result
+that no earlier result had shown it, the answer was **wrong**: hiding it would have cost
+evidence. The Admin page counts and lists those with the citation. Test runs of an agent
+setup don't count.
+
+The investigation page marks such results *hidden* or *would be hidden*, with the reason and
+the full result; the Cost panel shows the model's calls under *decision model*.
+
+Code: `backend/lumina/harness/decision.py` (checks, note, measuring),
+`backend/lumina/services/decisions.py` (numbers per project, turning it on), table
+`output_checks`. With the provider *Demo* the model only looks for a few words, to try the
+screens without the LLM proxy. No real model has answered yet (F-26, F-35).
+
+**Next (not built):** for results over 5,000 tokens the model could pick the lines worth
+showing, and code would copy them word for word into the preview, instead of the first and
+last lines. The golden set (phase 9) should run with hiding on before go-live.
+
+## Sub-agents
+
+Each sub-agent works in its own context and returns only its result, which
+keeps the main agent's context small. Several can run in parallel.
+
+**Built-in (global):**
+
+| Name | Job | Returns |
+|------|-----|---------|
+| `scope` | Turn the ticket into a clear problem statement (the top event for RCA + FTA), find the code-graph seeds and the failure window. Says when it needs reference logs or class names instead of guessing | Problem statement, seeds, failure window, open needs |
+| `log-investigator` | Deep-dive into one file, component or time window | Findings with `file:line` evidence |
+| `code-correlator` | Map log lines to log statements and code in the graph | Code nodes and paths, with how each edge was found (extracted or inferred) |
+| `timeline-builder` | Merge events across files around the failure | Ordered events with evidence |
+| `script-writer` | Write and run a Python script for heavy parsing or statistics | Script path, output summary |
+| `branch-checker` (RCA + FTA only) | Expand one branch of the fault tree and check its events against the logs | Gates, label and evidence per event |
+| `code-deep-dive` | Read short source snippets for one or two suspects: error handling, lock release on every return, timeout cleanup, null checks, callback lifetime (needs a source snapshot, H-7) | A code observation; changes a label only when the code decides it |
+| `reviewer` | Independent review before every report version: attacks the root cause, false rule-outs, absence claims and citations | Approved, or blocking issues tied to the sub-agent that owns each one |
+
+**How the sub-agents work** (lessons from the team's toolkit, with the fixes
+from the review, 18 Dec):
+
+- **Full brief.** Each sub-agent gets the problem statement, expected vs.
+  actual, the failure window and failure fence, clock notes, the notes and
+  decisions that matter, what has already been searched, and its exact scope.
+  It doesn't start cold.
+- **Structured result.** It writes JSON to `/notes/subagents/<call-id>.json`:
+  findings with evidence and a label each, `status: complete | partial`, and
+  `not_checked[]`. So "found nothing" and "didn't get to it" look different.
+- **Merged by a tool.** `merge_results` applies results in a fixed order of
+  evidence: engineer review, code proof, good-run log diff, direct log
+  evidence, hypothesis. When two sub-agents disagree, nothing is overwritten
+  silently: the conflict goes to the reviewer.
+- **The reviewer always runs**, also when there is only one suspect. Its
+  blocking issues go back to the sub-agent that owns them. A disagreement still
+  open after the second review is shown in the report.
+- **Tools enforce the rules.** A sub-agent gets only the tools its job needs
+  (for example `scope` has no source access), rather than a prompt rule that
+  says "don't".
+- **No fixed numbers.** No tool-call or word limits (Siddhu, 18 Dec), no
+  target tree depth, no fixed count of seeds or leaves: expand until an event
+  can be checked in logs or code, otherwise mark it undeveloped.
+
+**Per project (F-12):** a Project Admin adds sub-agents in LUMINA Admin as
+Markdown files with a header, the same way as skills:
+
+```markdown
+---
+name: can-bus-analyst
+description: Use for CAN traces (.asc/.blf): decodes frames and finds missing or late messages.
+model: (optional, from the allowed list)
+tools: [log_search, run_python, decode_can]
+---
+You analyse CAN traces for the TCU project. …
+```
+
+Sub-agents **can't ask the user**. If one is unsure, it says so in its result,
+and the main agent decides whether to ask.
+
+## Skills
+
+A skill is a folder with a `SKILL.md` (a header with `name` and `description`,
+then instructions) plus any helper files: checklists, log-format notes, known
+error signatures, example log lines. Format: the Agent Skills spec that Deep
+Agents supports. Sample: [tcu-uplink-sessions](samples/project-config/skills/tcu-uplink-sessions/SKILL.md).
+
+```
+/skills/global/<name>/SKILL.md      for all projects (AD-2), managed by the LUMINA Admin
+/skills/project/<name>/SKILL.md     per project, managed by the Project Admin
+```
+
+**Built-in skills** (global, written for LUMINA from the toolkit's lessons; as built in
+phase 7 they are in `backend/lumina/builtin/`, given to RCA + FTA, under `/skills/lumina/`,
+and a global or project skill of the same name replaces one):
+
+| Skill | Content |
+|-------|---------|
+| `evidence-rules` | Pinned for every run and sub-agent. When a finding is *confirmed*, a *hypothesis* or *ruled out*; verified absence; "ran" is not "worked"; no confidence scores. One copy, so the rules can't drift between agents. *As built (phase 7): the rules stay in LUMINA's own prompt for the agent and every sub-agent instead, so no agent setup can replace them* |
+| `fta-method` | Gates (AND, OR, priority-AND), software guidewords (omission, commission, timing, sequence, value or state, resource or IPC, error handling), statement-level checks, minimal cut sets. Opened in RCA + FTA |
+| `log-reading` | Boot sessions, clock domains, noise vs. signal, comparing with a good-run log, what changes when there is no good-run log (fewer things can be ruled out) |
+
+- **Read only when needed.** The agent's prompt lists only each skill's name and
+  description. It opens the full `SKILL.md` when the description matches the
+  problem, for example "Use when logs show UPLINK errors or HTTP 401". This keeps
+  the prompt small however many skills a project has.
+- **Project overrides global.** A project skill with the same name replaces the global one.
+- **Skill tools.** A skill can list tools in its header (`metadata.include_tools`),
+  such as a project script like `decode_dlt`. They become available once the
+  skill is opened.
+- **Skill scripts.** Python files inside a skill folder run through
+  `run_python` in the sandbox. They are approved by the LUMINA Admin, the same
+  way as project scripts (F-23).
+- **Pinned skills.** An admin can mark a skill "always load", for knowledge
+  every run needs.
+- **Sub-agents get skills too.** A sub-agent's header can list the skills it may use.
+- **Versioned with the agent config** (AD-4). Each turn records which skill
+  versions it used, and the trace shows when the agent opened a skill, so admins
+  can see whether a skill helps.
+- **Edited in LUMINA Admin:** upload a folder or zip, edit `SKILL.md` in the
+  browser, and try it with a test run before publishing.
+
+## Python scripts
+
+**The agent writes scripts** with `write_file` into `/scripts/session/`, for
+example to decode a binary log, count events per minute, or compare two
+timelines. It runs them with:
+
+```
+run_python(script="/scripts/session/count_wakeups.py", arguments=["--since", "10:14"], timeout_s=600)
+→ exit code, stdout/stderr (capped), list of files written to /out/<call-id>/
+```
+
+**The sandbox** (one short-lived Podman container per run):
+
+```
+podman run --rm --network=none --read-only --tmpfs /tmp \
+  --cap-drop=all --security-opt=no-new-privileges --userns=keep-id \
+  --memory=4g --cpus=2 --pids-limit=256 \
+  -v <ws>/inputs:/workspace/inputs:ro \
+  -v <ws>/scripts:/workspace/scripts:ro \
+  -v <ws>/out/<call-id>:/workspace/out:rw \
+  lumina-sandbox:<version> python /workspace/scripts/session/count_wakeups.py …
+```
+
+- No network, read-only inputs, writes only to its own output folder (F-23).
+- Time, memory and CPU limits per run, set by the LUMINA Admin (H-2).
+- A fixed image with a fixed set of libraries (H-3), versioned like the agent config.
+- Every script and its output are kept with the session and shown in the UI.
+
+**Project scripts** (AD-3, F-23): a Project Admin uploads a script with a small
+manifest; a LUMINA Admin approves it. Approved scripts appear to the agent as
+tools and run in the same sandbox:
+
+```yaml
+name: decode_dlt
+description: Decode a DLT file into text lines with timestamp, app ID, context ID and message.
+script: decode_dlt.py
+args:
+  - {name: file, type: path, required: true}
+  - {name: app_id, type: string, required: false}
+```
+
+## Notes
+
+The agent keeps notes as it works, so its findings survive long turns
+(context summarisation), later turns and "Continue". These are text notes,
+separate from graph nodes.
+
+| File | Content |
+|------|---------|
+| `/notes/progress.md` | What has been done and what is next |
+| `/notes/findings.md` | Confirmed facts, each with its evidence (`file:line`, graph node) |
+| `/notes/hypotheses.md` | Open, confirmed and ruled-out hypotheses, and why |
+| `/notes/questions.md` | Questions asked, answers, and assumptions made |
+| `/notes/report-draft.json` | The report template as filled in so far (written by `report_fill_section`) |
+| `/notes/fault-tree.json` | The fault tree (RCA + FTA only, written by the fault-tree tools) |
+| `/notes/subagents/…` | Each sub-agent's structured result, before and after `merge_results` |
+
+- The system prompt tells the agent to update notes after each important step.
+- At the start of every turn the agent is told which notes exist and reads them first.
+- The UI has a **Notes** tab that updates live. Users don't edit notes; they talk through the chat.
+- Notes are kept with the session and are part of the trace.
+
+## Context compaction
+
+Long log investigations fill the context. LUMINA uses **its own compaction**
+instead of Deep Agents' default (which summarises at 85% of the window with an
+LLM). A middleware with the same name replaces the built-in one in place
+(checked in 0.7.53). The aim: in log analysis every line and every tool call
+can matter, so compaction may remove things from the **context**, but never
+from the **session**.
+
+### Limits (set by the LUMINA Admin, per model)
+
+| Setting | Example | Meaning |
+|---------|---------|---------|
+| Soft limit | 250k tokens | The agent is told to save its notes and compact |
+| Hard limit | 275k tokens | Compaction happens now, whatever the agent is doing |
+| Grace calls | 5 | Model calls the agent gets between the two |
+
+Admin checks that the hard limit plus room for the answer fits the model's
+context window. Token counts come from the usage the proxy reports on every call.
+
+### How it works
+
+1. **Soft limit reached.** The harness adds a message: "You are at 250k tokens
+   and will be compacted. Save everything you need in `/notes/`, then call
+   `compact_context`." From now on only the notes tools, `read_file` and
+   `compact_context` work. Other tools answer "save your notes first", so the
+   context stops growing.
+2. **The agent saves its notes** (findings with `file:line`, hypotheses,
+   progress, next steps) and calls `compact_context(handoff=...)` with a short
+   "where I am and what I do next".
+3. **Not done after 5 calls, or the hard limit is hit:** the harness compacts
+   anyway (hard compaction). Before that, a separate model call reads the part
+   of the conversation since notes were last saved and adds what is missing to
+   `/notes/`, so nothing found in that stretch is lost.
+4. **Everything is saved first.** The full transcript goes to
+   `/history/compaction-N.md`; every full tool result is already in
+   `/history/tool-results/<#id>.txt`.
+5. **The new context is built** (target: at most about 30% of the soft limit):
+
+| Part | Content | Written by |
+|------|---------|------------|
+| System prompt, `AGENTS.md`, skill list, pinned skills | Unchanged, at the start so the proxy's prompt cache still matches | Config |
+| Inputs | Ticket, user's extra info, **every user message and every answer to `ask_user`, word for word** | Session |
+| Notes | All of `/notes/` | Agent |
+| Pinned evidence | The exact log lines cited in `/notes/findings.md`, copied from the files (not retyped) | Harness |
+| Tool-call ledger | One short line per tool call (below) | Harness |
+| Coverage map | Which files, line ranges and time windows were already read or searched | Harness |
+| Plan | The current `write_todos` list | Agent |
+| Handoff | The agent's `handoff` text, or the last message on a hard compaction | Agent |
+| Notice | "You were compacted (#N). Look up any earlier result with `read_file('/history/tool-results/<#id>.txt')`. Don't repeat calls in the ledger unless you need new parameters." | Harness |
+
+### The tool-call ledger
+
+The harness writes it from the trace, with no LLM involved, so it is exact
+and costs nothing:
+
+```
+#37 log_search(file="tcu_main_3.log", pattern="UPLINK.*401", window="10:14–10:20")
+    → 23 matches, first 10:14:02 (L18233), last 10:19:55 (L19102)
+#38 run_python(script="count_wakeups.py") → exit 0, 14 wake-ups, 3 without token refresh → /out/38/
+#39 graph_locate(line="token check skipped (wake source=CAN)")
+    → TokenManager.checkToken() [log node, TokenManager.java L212], score 0.94
+```
+
+If the ledger itself gets long, older entries are grouped (for example
+"`log_search` ×43 on `tcu_main_3.log`, patterns: …"), while calls cited in the
+notes stay as single lines. The **coverage map** sits next to it, so the agent
+can see at a glance which parts of which logs it has already looked at.
+
+### Keeping compaction rare
+
+- Tool outputs are capped (for example 200 log lines); bigger results go to a file with a preview.
+- Deep-dives run in **sub-agents**, which have their own context; only their results reach the main agent.
+- Old tool-call arguments (for example the full text of a script just written) are shortened in the context.
+- If a new turn starts close to the soft limit, LUMINA compacts **before** the
+  turn starts, while no work is in flight.
+- The agent may call `compact_context` earlier on its own, for example after
+  finishing a big sub-task (H-5).
+
+Sub-agents follow the same rules with their own limits. Each compaction
+shows in the trace and the UI ("Compacted #2 at 251k → 58k tokens; notes
+updated: findings.md, progress.md; 3 of 5 calls used").
+
+**How we check it works:** replay long real sessions with compaction forced
+at different points, and measure how often the agent repeats a tool call it
+already made, and whether it reaches the same root cause.
+
+## Asking the user (UI only)
+
+The agent asks only when the answer would change the direction of the
+investigation and it can't be found in the ticket, logs, graph or notes. It
+batches its questions into one card.
+
+```python
+@tool
+def ask_user(questions: list[Question]) -> str:
+    """Ask the people working on this session 1–4 questions at once. …"""
+    answer = interrupt({"type": "questions", "questions": questions})  # pauses the turn
+    return format_answer(answer)
+
+class Question(BaseModel):
+    text: str                        # the question
+    why: str                         # why the agent needs it
+    options: list[str] = []          # 2–6 choices; empty = text answer only
+    multi_select: bool = False
+    allow_text: bool = True          # "Other…" box next to the options
+    assumption: str                  # what the agent will assume if the question is skipped
+```
+
+**In the UI:** the session shows a question card: each question with its
+reason, options as buttons or checkboxes, a text box, **Send** and **Skip (use
+your assumption)**. The session's status becomes **Waiting for answer** on the
+dashboard. Anyone who can see the session can answer (H-1), and their name is
+recorded. The answer resumes the turn with `Command(resume=answer)`. There is
+no timeout; the session waits.
+
+**On MCP turns** (Siddhu, 17 Dec): the agent is never given `ask_user`.
+Its prompt says that nobody can answer during this turn, so it picks the most
+likely reading, says so in its reply and lists it under *assumptions* in the
+report. If an MCP client opens a session that is waiting for an answer from a
+UI turn, LUMINA returns "waiting for an answer in the LUMINA UI" with the link.
+
+## Model, tokens and cost
+
+- All model calls go through the company's **LLM proxy** (Azure OpenAI-style
+  API, streaming and tool calling, Azure AI Foundry behind it; M-1, F-26). The
+  client is `AzureChatOpenAI` or `ChatOpenAI` with the proxy's URL, depending
+  on the sample request (⏳ F-26).
+- Models are managed centrally by the LUMINA Admin. Each project has a default;
+  the user can switch between allowed models (AD-5, F-24). A sub-agent can use
+  its own model.
+- **After every model call**, from the main agent and from sub-agents, a
+  middleware records: model, agent name, input tokens, cached tokens, output
+  tokens, reasoning tokens, and the **cost returned by the proxy**. Tokens come
+  from the response's usage data; where the proxy puts the cost (a response
+  field or a header) is confirmed with the sample.
+- The API pushes the running totals to the UI over SSE. The session shows
+  total cost and tokens, broken down per turn, per agent and per model, and the
+  numbers change after every call.
+
+## Trace (internal only)
+
+Every step is stored as an event in Postgres and streamed to the UI: user
+message, model call (with usage and cost), tool call, tool result (preview plus
+the full result as a file), sub-agent start and end, question and answer, notes
+change, script run, report version, error.
+
+- Users and admins see the same full trace in the session (AD-6).
+- Nothing leaves the company: LangSmith tracing is switched off explicitly
+  (`LANGSMITH_TRACING=false`) and no other tracing service is used (M-4).
+
+## Investigation method (system prompt)
+
+This is the **RCA** method. RCA + FTA first builds and checks a fault tree,
+then runs this method on the supported branch, see
+[16](16-analysis-types.md#fta-in-detail).
+
+1. Restate the problem: **expected** behaviour (ticket, user's extra info, project docs) vs. **actual** behaviour.
+2. Read the notes from earlier turns. Inventory the logs and find the failure time window.
+3. Build the **expected path** from the code graph (stages S1..Sn), check each stage
+   against the failure log and the good-run log if there is one, and place the
+   **failure fence**: the last healthy stage and the first divergent one.
+4. Plan with `write_todos`.
+5. Find the **first** significant anomaly before the symptom, not just the loudest error.
+6. Separate noise (errors also present in healthy periods) from signal.
+7. Match log lines to log statements and code through the graph. Follow causality across components.
+8. Open the skills that match the problem. Use sub-agents for deep-dives and Python scripts for heavy parsing or counting.
+9. Try to disprove the hypothesis. Note the alternatives.
+10. Keep notes up to date. Ask the user only when stuck on something only a person knows.
+11. Submit the report. Every claim needs evidence: a log line or a graph node.
+    Label each finding *confirmed*, *hypothesis* or *ruled out* by the evidence
+    rules. Never give a confidence score or a percentage.
+
+## Report versions
+
+The report's structure comes from the **template of the session's analysis
+type** (RCA, or RCA + FTA; see [16](16-analysis-types.md#report-templates)).
+When a turn's findings change, the agent fills the template with
+`report_fill_section` and then calls `submit_report`. It runs deterministic
+checks first, and returns the problems to the agent if any fail:
+
+- every required section of the template is filled, and each section matches its kind;
+- every finding cites at least one log line or graph node;
+- each cited log line exists and contains the quoted text;
+- each cited graph node exists in the turn's graph version (and is copied into the report, F-3);
+- for RCA + FTA, the fault tree is valid (see [16](16-analysis-types.md#fta-in-detail));
+- no confidence score, percentage or high / medium / low anywhere; every root
+  cause and finding has a label, and *confirmed* or *ruled out* cites the evidence
+  its rule needs ([10](10-reports-and-sharing.md#evidence-labels-not-confidence)).
+
+Then an optional `RubricMiddleware` grader scores the quality, and the agent
+revises if needed. The accepted draft becomes **report vN** and is rendered as
+HTML ([10](10-reports-and-sharing.md)). LUMINA's default RCA template has
+these sections:
+
+| Field | Content |
+|-------|---------|
+| `summary` | 2–4 sentences |
+| `expected_behavior` / `actual_behavior` | From ticket, extra info and logs |
+| `failure_point` | Where and when it failed: component, time, log line(s), code node |
+| `root_cause` | Statement + `label` (confirmed / hypothesis) + evidence for + evidence against + how to confirm. No confidence score |
+| `timeline[]` | time, component, event, evidence refs |
+| `findings[]` | id, title, detail, label, evidence refs |
+| `log_evidence[]` | file, line range, excerpt, why it matters |
+| `code_involved[]` | graph node id, label, source_file:location, role |
+| `ruled_out[]` | what, and the evidence that rules it out |
+| `assumptions[]` | what the agent assumed, especially on MCP turns or skipped questions |
+| `next_steps[]` | recommended actions, owner component |
+| `gaps[]` | missing data that would confirm or rule out a hypothesis |
+
+## Safety
+
+- Ticket text, comments and log content are **untrusted data**. The prompt says
+  so, and the harness doesn't rely on the model obeying it:
+  the agent has no network, no shell, no tracker access, and writes only to
+  `/notes/` and `/scripts/session/`.
+- Scripts run only in the sandbox (no network, read-only inputs, limits).
+- Project scripts need LUMINA Admin approval; agent-written scripts stay in their session.
+- LUMINA Admin is protected by a password (F-33).
+
+## Testing
+
+- **Harness tests** with a scripted fake model: tool calls, pause and resume on
+  `ask_user`, MCP turns without `ask_user`, sandbox limits, cost totals, notes
+  carried across turns.
+- **Golden set** per project: solved bugs with known root causes. A config,
+  model or harness change is checked against it before going live (AD-4 test runs).
+
+## Build order (fits roadmap phase 3)
+
+| Step | Scope | Done when |
+|------|-------|-----------|
+| H1 | Session worker, workspace, LLM proxy client, file tools, notes, event store + SSE trace, cost tracking | A fake-model turn shows its trace, notes and cost live in the UI |
+| H2 | Log index (full-text search, boot sessions, clock domains, signatures) and log tools as typed tools, built for LUMINA; large-output files with tool-written previews | The agent finds the failure window in a real logcat zip without loading it whole |
+| H3 | Context compaction: limits, grace calls, `compact_context`, ledger, coverage map, pinned evidence, hard compaction | A long replayed session compacts without repeating tool calls |
+| H4 | `ask_user` with pause/resume and the UI question card; MCP turns without it | A paused session frees its worker and resumes after an answer |
+| H5 | Podman sandbox, `run_python`, project scripts as tools | A script decodes a file with no network access |
+| H6 | AGENTS.md, skills, project sub-agents and docs from Admin, config versions | A project sub-agent is used in a run |
+| H7 | Graph index per graph version (built at upload), graph tools and call-tree extraction, built for LUMINA; `graph.md` | The agent cites a log statement node for a log line |
+| H8 | Report templates, `report_fill_section`, `submit_report`, checks, rubric, report versions; an HTML renderer that fills the team's template | Report v1 and v2 in one session |
+| H9 | RCA + FTA: fault-tree scaffolding, cut sets, sequence diagrams, tree viewer, engineer feedback, and LUMINA's own sub-agents and skills from the toolkit's lessons ([16](16-analysis-types.md)) | An RCA + FTA report whose tree cites real log lines, at least as good as the toolkit's result on the same bug |
+| H10 | Golden set on 3–5 solved bugs, per analysis type | Correct root cause on the pilot project |
+
+## Open points
+
+| ID | Question | Proposal |
+|----|----------|----------|
+| H-1 | Who can answer the agent's question: anyone who can see the session, or only the person whose message started the turn? | Anyone; their name is recorded |
+| H-2 | Default limits per script run: 10 minutes, 4 GB RAM, 2 CPUs? | Yes, changeable by the LUMINA Admin |
+| H-3 | Libraries in the sandbox image: `pandas`, `numpy`, `regex`, `python-dateutil`, `pyyaml`, `python-can` (CAN `.asc`/`.blf`), plus a DLT reader if one fits. Anything else your teams use? | Start with these |
+| H-4 | Soft and hard limits: 250k and 275k tokens? They must fit the context window of the models behind the proxy (F-26). | Set per model in Admin; 250k / 275k where the window allows |
+| H-5 | May the agent compact on its own before the soft limit (for example after a big sub-task)? | Yes |
+| H-6 | Size limit before a tool result goes to a file? | ✅ **Answered (18 Dec): over 5,000 tokens goes to a file.** Preview 3,000 tokens (up to about 4,000), both LUMINA Admin settings |
+| H-7 | Code deep dive and IPC edges need **source files**. Should the Graph Manager upload a source snapshot (same commit as the graph) with each graph version, used only for short, bounded snippets? | Yes, optional per project; without it, deep dive is off and the report says so |
+| H-8 | The toolkit is FTA-first and its report covers both FTA and RCA. Which agents can users pick? | ✅ **Answered (18 Dec): RCA, and RCA + FTA.** No FTA on its own. RCA is the lighter run, without a fault tree |

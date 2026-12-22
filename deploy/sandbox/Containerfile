@@ -1,0 +1,16 @@
+# LUMINA's Python sandbox image (phase 6, H-3): Python 3.12 and a fixed set of libraries,
+# nothing else. LUMINA runs one short-lived container from it per script run, with no
+# network, a read-only root, and only the run's own output folder writable.
+#
+# Build it on a machine that can reach the package index, save it to a file, and load it
+# on the server (see README.md). The base can be swapped with --build-arg BASE=...
+ARG BASE=registry.access.redhat.com/ubi9/python-312:latest
+FROM ${BASE}
+USER 0
+COPY requirements.txt /tmp/requirements.txt
+RUN python3 -m pip install --no-cache-dir -r /tmp/requirements.txt \
+    && rm -f /tmp/requirements.txt
+USER 1001
+WORKDIR /tmp
+LABEL org.opencontainers.image.title="lumina-sandbox" \
+      org.opencontainers.image.description="LUMINA Python sandbox (no network at run time)"

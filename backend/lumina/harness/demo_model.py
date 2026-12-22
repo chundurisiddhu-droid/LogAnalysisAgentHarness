@@ -1,0 +1,576 @@
+"""The demo model: scripted steps that use the real tools, without an LLM.
+
+Like the demo tracker, it lets anyone try the whole investigation page before the LLM
+proxy is set up: it writes a plan, looks at the inputs, groups the errors, reads around
+the first one, asks one question (in the UI), keeps notes and replies. It reports made-up
+token counts and a made-up cost, so the cost panel moves. It finds nothing a person
+couldn't, and every reply says it is the demo.
+"""
+
+import json
+import re
+from decimal import Decimal
+from typing import Any
+
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+
+from lumina.harness import demo_fta
+from lumina.harness.demo_fta import result_text
+from lumina.harness.llm import PROVIDER
+
+PRICE_PER_1K_IN = Decimal("0.0025")
+PRICE_PER_1K_OUT = Decimal("0.01")
+_LOC = re.compile(r"\((/inputs/[^()\s]+):(\d+)\)")
+
+
+def _call(name: str, args: dict[str, Any], n: int) -> dict[str, Any]:
+    return {"name": name, "args": args, "id": f"demo-{n}-{name}", "type": "tool_call"}
+
+
+class DemoModel(BaseChatModel):
+    model_name: str = "Demo model"
+    tool_names: list[str] = []
+
+    @property
+    def _llm_type(self) -> str:
+        return "lumina-demo"
+
+    def _get_ls_params(self, stop: list[str] | None = None, **kwargs: Any) -> Any:
+        params = super()._get_ls_params(stop=stop, **kwargs)
+        params["ls_provider"] = PROVIDER
+        return params
+
+    def bind_tools(self, tools: Any, **kwargs: Any) -> "DemoModel":  # type: ignore[override]
+        names = []
+        for t in tools:
+            name = getattr(t, "name", None) or (t.get("name") if isinstance(t, dict) else None)
+            if name is None and isinstance(t, dict):
+                name = (t.get("function") or {}).get("name")
+            if name:
+                names.append(name)
+        return self.model_copy(update={"tool_names": names})
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: Any = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        reply = self._next(messages)
+        text_in = sum(len(str(m.content)) for m in messages)
+        text_out = len(str(reply.content)) + len(json.dumps([c["args"] for c in reply.tool_calls]))
+        tokens_in, tokens_out = max(1, text_in // 4), max(1, text_out // 4)
+        reply.usage_metadata = {
+            "input_tokens": tokens_in,
+            "output_tokens": tokens_out,
+            "total_tokens": tokens_in + tokens_out,
+        }
+        cost = (PRICE_PER_1K_IN * tokens_in + PRICE_PER_1K_OUT * tokens_out) / 1000
+        reply.response_metadata = {"lumina_cost": str(cost.quantize(Decimal("0.000001")))}
+        return ChatResult(generations=[ChatGeneration(message=reply)])
+
+    def _next(self, messages: list[BaseMessage]) -> AIMessage:
+        # Only this turn's part of the conversation decides the next step.
+        last_human = max(
+            (i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=0
+        )
+        human = str(messages[last_human].content) if messages else ""
+        turn = messages[last_human + 1 :]
+        done = {c["name"] for m in turn if isinstance(m, AIMessage) for c in m.tool_calls}
+        results = {m.name: result_text(m) for m in turn if isinstance(m, ToolMessage) and m.name}
+        n = len(turn)
+        fta = "fault_tree_add_event" in self.tool_names
+        # Add FTA (phase 7): run the whole method again, now with the fault tree.
+        add_fta = fta and "Add a fault tree (FTA)" in human
+        first_turn = "## Bug description" in human or "Start the investigation" in human or add_fta
+        # The ticket, for titles: this turn's message, or the first one after Add FTA.
+        ticket = next(
+            (
+                str(m.content)
+                for m in messages
+                if isinstance(m, HumanMessage) and "Start the investigation" in str(m.content)
+            ),
+            human,
+        )
+        role = (
+            "branch-checker"
+            if "branch_result" in self.tool_names
+            else "reviewer"
+            if "review_result" in self.tool_names
+            else None
+        )
+        if role and not fta:  # LUMINA's own sub-agents of RCA + FTA
+            return demo_fta.subagent_step(role, human, turn, n)
+
+        if not first_turn:
+            return self._follow_up(human, done, results, n, messages[: last_human + 1], turn)
+        if "write_todos" not in done:
+            plan = [
+                {"content": "List the inputs and their time ranges", "status": "in_progress"},
+                {"content": "Group the warnings and errors", "status": "pending"},
+                {"content": "Read around the first error", "status": "pending"},
+                {"content": "Write notes", "status": "pending"},
+                {"content": "Reply with what was found", "status": "pending"},
+            ]
+            return AIMessage(
+                content="Demo model: starting with a plan and the list of inputs.",
+                tool_calls=[
+                    _call("write_todos", {"todos": plan}, n),
+                    _call("log_inventory", {}, n),
+                ],
+            )
+        if "error_groups" not in done:
+            return AIMessage(
+                content="",
+                tool_calls=[_call("error_groups", {"min_level": "E", "top": 10}, n)],
+            )
+        if "log_lines" not in done:
+            m = _LOC.search(results.get("error_groups", ""))
+            if m:
+                line = int(m.group(2))
+                return AIMessage(
+                    content="",
+                    tool_calls=[
+                        _call(
+                            "log_lines",
+                            {
+                                "file": m.group(1),
+                                "first_line": max(1, line - 5),
+                                "last_line": line + 5,
+                            },
+                            n,
+                        )
+                    ],
+                )
+            done.add("log_lines")
+        # A broad search that finds only routine lines: with a demo decision model set, the
+        # trace shows what checking tool results looks like.
+        first = _LOC.search(results.get("error_groups", ""))
+        if "log_search" in self.tool_names and "log_search" not in done and first:
+            return AIMessage(
+                content="Demo model: looking for other traces of the problem in the same file.",
+                tool_calls=[
+                    _call(
+                        "log_search",
+                        {
+                            "pattern": r"queue depth|state \d+ -> \d+",
+                            "files": [first.group(1)],
+                            "looking_for": "Whether something piled up or changed state just "
+                            "before the first error.",
+                        },
+                        n,
+                    )
+                ],
+            )
+        if "graph_locate" in self.tool_names and "graph_locate" not in done:
+            first = _LOC.search(results.get("error_groups", ""))
+            text = _line_text(results.get("log_lines", ""), first) if first else ""
+            if text:
+                return AIMessage(
+                    content="Demo model: looking up the first error in the code graph.",
+                    tool_calls=[_call("graph_locate", {"text": text}, n)],
+                )
+            done.add("graph_locate")
+        if "ask_user" in self.tool_names and "ask_user" not in done and not add_fta:
+            q = {
+                "text": "Does the problem happen every time, or only sometimes?",
+                "why": "A problem that happens every time points to a fixed condition; "
+                "one that happens sometimes points to timing or state.",
+                "options": ["Every time", "Sometimes", "Don't know"],
+                "multi_select": False,
+                "allow_text": True,
+                "assumption": "Sometimes",
+            }
+            return AIMessage(content="", tool_calls=[_call("ask_user", {"questions": [q]}, n)])
+        if "write_file" not in done:
+            groups = results.get("error_groups", "No error groups.")
+            lines = results.get("log_lines", "")
+            answer = results.get("ask_user", "No question was asked (not a UI turn).")
+            findings = (
+                "# Findings (demo model)\n\n"
+                "The demo model only collects material; it doesn't reason about it.\n\n"
+                "## Most frequent errors\n\n```\n" + groups[:3000] + "\n```\n\n"
+                "## Around the first one\n\n```\n" + lines[:3000] + "\n```\n\n"
+                "## Answers\n\n" + answer + "\n"
+            )
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    _call(
+                        "write_file", {"file_path": "/notes/findings.md", "content": findings}, n
+                    ),
+                    _call(
+                        "write_todos",
+                        {
+                            "todos": [
+                                {
+                                    "content": "List the inputs and their time ranges",
+                                    "status": "completed",
+                                },
+                                {"content": "Group the warnings and errors", "status": "completed"},
+                                {"content": "Read around the first error", "status": "completed"},
+                                {"content": "Write notes", "status": "completed"},
+                                {"content": "Reply with what was found", "status": "completed"},
+                            ]
+                        },
+                        n,
+                    ),
+                ],
+            )
+        rc_event = None
+        if fta:
+            step, rc_event = demo_fta.tree_step(
+                self.tool_names, _title(ticket), results.get("error_groups", ""), turn, n
+            )
+            if step is not None:
+                return step
+        if "submit_report" in self.tool_names and "report_fill_section" not in done:
+            sections = _demo_report(
+                results.get("error_groups", ""), ticket, results.get("log_inventory", "")
+            )
+            code = _code_involved(results.get("graph_locate", ""))
+            if sections and code:
+                sections["code_involved"] = code
+            if sections and fta and rc_event:
+                sections["root_cause"]["event"] = rc_event
+            if sections:
+                return AIMessage(
+                    content="Demo model: filling the report template.",
+                    tool_calls=[
+                        _call("report_fill_section", {"section": k, "content": v}, n)
+                        for k, v in sections.items()
+                    ],
+                )
+        if "report_fill_section" in done and "submit_report" not in done:
+            if fta and (review := demo_fta.review_step(self.tool_names, turn, n)):
+                return review
+            return AIMessage(content="", tool_calls=[_call("submit_report", {}, n)])
+        first = _LOC.search(results.get("error_groups", ""))
+        where = (
+            f" The most frequent error first appears at {first.group(1)}:{first.group(2)}."
+            if first
+            else ""
+        )
+        made = results.get("submit_report", "")
+        report = f" {made.split('.')[0]}." if made.startswith("Report v") else ""
+        tree = (
+            " I built a small fault tree from the error groups (each one a Hypothesis, causes "
+            "outside the logs No data), had branch-checker label the first branch and the "
+            "reviewer look at it before the report."
+            if fta
+            else ""
+        )
+        return AIMessage(
+            content=(
+                "**Demo model, no LLM.** I listed the inputs, grouped the errors and read around "
+                f"the first one.{where}{tree} My notes are in /notes/findings.md.{report}\n\n"
+                "Label: **Hypothesis**. A real model would now build the expected path, place "
+                "the failure fence and try to disprove its own explanation. Choose a model behind "
+                "the LLM proxy for a real investigation."
+            )
+        )
+
+    def _follow_up(
+        self,
+        human: str,
+        done: set[str],
+        results: dict[str, str],
+        n: int,
+        history: list[BaseMessage] | None = None,
+        turn: list[BaseMessage] | None = None,
+    ) -> AIMessage:
+        fta = "fault_tree_add_event" in self.tool_names
+        if "Review of report v" in human and "submit_report" in self.tool_names:
+            last = _last_sections(history or [])
+            who = human.split(" wrote:", 1)[0].strip() or "an engineer"
+            version = re.search(r"Review of report (v\d+)", human)
+            cite = f"engineer: {who}, review of report {version.group(1) if version else ''}"
+            rc_event = (last.get("root_cause") or {}).get("event")
+            changes = demo_fta.event_changes(human, rc_event) if fta else []
+            if fta and changes and "fault_tree_set_status" not in done:
+                return AIMessage(
+                    content="Demo model: taking the engineer's labels of the events over.",
+                    tool_calls=demo_fta.review_events(human, who, cite.strip(), n, rc_event),
+                )
+            rc_new = next((new for eid, new, _ in changes if eid == rc_event), None)
+            if rc_new in ("ruled_out", "no_data"):
+                return AIMessage(
+                    content=(
+                        "**Demo model, no LLM.** You relabelled the root-cause event "
+                        f"{rc_event}; the demo model can't pick another root cause. Choose a "
+                        "model behind the LLM proxy to go on."
+                    )
+                )
+            if "report_fill_section" not in done:
+                sections = _apply_review(human, last)
+                if fta and rc_new and "root_cause" in last:
+                    rc = json.loads(json.dumps(sections.get("root_cause", last["root_cause"])))
+                    rc["label"] = rc_new
+                    if not any(cite.strip() in e["refs"] for e in rc["evidence_for"]):
+                        rc["evidence_for"].append(
+                            {
+                                "text": f"{who} reviewed event {rc_event} in the fault tree.",
+                                "refs": [cite.strip()],
+                            }
+                        )
+                    sections["root_cause"] = rc
+                if sections:
+                    return AIMessage(
+                        content="Demo model: applying the review to the report.",
+                        tool_calls=[
+                            _call("report_fill_section", {"section": k, "content": v}, n)
+                            for k, v in sections.items()
+                        ],
+                    )
+            elif "submit_report" not in done:
+                if fta and (review := demo_fta.review_step(self.tool_names, turn or [], n)):
+                    return review
+                return AIMessage(content="", tool_calls=[_call("submit_report", {}, n)])
+            made = results.get("submit_report", "No report was made.")
+            return AIMessage(
+                content=(
+                    "**Demo model, no LLM.** I took your review over as it is and cited it as an "
+                    f"engineer's statement. {made.split(' The engineers')[0]} A real model would "
+                    "check each change against the evidence first."
+                )
+            )
+        if "read_file" not in done:
+            return AIMessage(
+                content="",
+                tool_calls=[_call("read_file", {"file_path": "/notes/findings.md"}, n)],
+            )
+        asked = human.split("wrote:", 1)[-1].strip()[:200]
+        return AIMessage(
+            content=(
+                f"**Demo model, no LLM.** You wrote: “{asked}”. I re-read my notes "
+                "(/notes/findings.md); a real model would now follow your message with new "
+                "searches and update the notes."
+            )
+        )
+
+
+class DemoDecisionModel(BaseChatModel):
+    """The demo's decision model (harness/decision.py): it looks for a few words that speak
+    of a problem and calls a result without any of them "nothing relevant"."""
+
+    model_name: str = "Demo model"
+
+    @property
+    def _llm_type(self) -> str:
+        return "lumina-demo-decision"
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: Any = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        prompt = str(messages[-1].content)
+        found = _RESULT.search(prompt)
+        lines = found.group(2).splitlines() if found else []
+        hits = [ln for ln in lines if _TROUBLE.search(ln)]
+        answer = {
+            "answer": "relevant" if hits or not found else "nothing",
+            "reason": f"Demo: {len(hits)} of {len(lines)} lines have a word that speaks of a "
+            "problem."
+            if hits
+            else f"Demo: none of the {len(lines)} lines has a word that speaks of a problem.",
+            "noticed": "",
+        }
+        text = json.dumps(answer)
+        tokens_in, tokens_out = max(1, len(prompt) // 4), max(1, len(text) // 4)
+        cost = (PRICE_PER_1K_IN * tokens_in + PRICE_PER_1K_OUT * tokens_out) / 10_000
+        message = AIMessage(
+            content=text,
+            usage_metadata={
+                "input_tokens": tokens_in,
+                "output_tokens": tokens_out,
+                "total_tokens": tokens_in + tokens_out,
+            },
+            response_metadata={"lumina_cost": str(cost.quantize(Decimal("0.000001")))},
+        )
+        return ChatResult(generations=[ChatGeneration(message=message)])
+
+
+_RESULT = re.compile(r"<(result-\w+)>\n(.*)\n</\1>", re.S)
+_TROUBLE = re.compile(
+    r"error|fail|exception|expired|crash|denied|time-?out|skipped|refused|ignition|wake|\bE/",
+    re.I,
+)
+
+
+def _title(ticket: str) -> str:
+    """The ticket's title, from the first message."""
+    return next(
+        (ln.lstrip("# ").strip() for ln in ticket.splitlines() if ln.startswith("# ")),
+        "The reported problem",
+    )
+
+
+def _line_text(lines: str, loc: re.Match[str]) -> str:
+    """The text of the cited line in a log_lines result (its lines are "  <line>: <text>")."""
+    m = re.search(rf"^\s*{loc.group(2)}: (.*)$", lines, re.M)
+    return m.group(1).strip() if m else ""
+
+
+_LOCATED = re.compile(r"^1\. (graph:\S+) · (\S+) (\S+) in (.+?) · (\S+)$", re.M)
+
+
+def _code_involved(located: str) -> dict[str, Any] | None:
+    m = _LOCATED.search(located)
+    if not m:
+        return None
+    return {
+        "items": [
+            {
+                "ref": m.group(1),
+                "role": "can print the first error line",
+                "why": f"graph_locate matched the line's fixed text to {m.group(3)} in "
+                f"{m.group(4)} ({m.group(5)}). The demo model doesn't check which caller ran it.",
+            }
+        ]
+    }
+
+
+_GROUP = re.compile(
+    r"(\d[\d,]*) × \[(\w)\] ([^\n]+)\n\s+first ([^(\n]+?) \((/inputs/[^()\s]+):(\d+)\)"
+)
+
+
+def _demo_report(groups: str, ticket: str, inventory: str = "") -> dict[str, Any]:
+    """A report from the error groups alone: honest about being the demo."""
+    found = _GROUP.findall(groups)[:4]
+    if not found:
+        return {}
+    count, level, sig, when, path, line = found[0]
+    ref = f"{path}:{line}"
+    first_line = int(line)
+    m = re.search(rf"^{re.escape(path)} · ([\d,]+) lines", inventory, re.M)
+    last_line = min(first_line + 3, int(m.group(1).replace(",", ""))) if m else first_line
+    title = ticket.split("\n", 1)[0].lstrip("# ").strip() or "the reported problem"
+    if title.startswith("Start the investigation"):
+        title = next(
+            (ln.lstrip("# ").strip() for ln in ticket.splitlines() if ln.startswith("# ")),
+            "the reported problem",
+        )
+    findings = [
+        {
+            "id": f"F{i}",
+            "title": f"{c} × [{lv}] {sg.strip()[:120]}",
+            "detail": f"This error group starts at {w.strip()} ({p}:{ln}). The demo model only "
+            "counts it; it doesn't know whether it causes the problem.",
+            "label": "hypothesis",
+            "refs": [f"{p}:{ln}"],
+        }
+        for i, (c, lv, sg, w, p, ln) in enumerate(found, start=1)
+    ]
+    return {
+        "summary": f"Demo report, made without an LLM, for: {title[:200].rstrip('.')}. The most "
+        "frequent "
+        f"error group ({sig.strip()[:80]}) is a **Hypothesis** for the cause; nothing here "
+        "is confirmed.",
+        "expected_actual": {
+            "expected": "As described in the ticket (/inputs/ticket.md). The demo model doesn't "
+            "read it.",
+            "actual": f"The logs show {count} lines of the error group '{sig.strip()[:80]}', the "
+            f"first at {when.strip()}.",
+            "refs": [ref],
+        },
+        "failure_point": {
+            "component": sig.split(":", 1)[0].strip()[:80] or "unknown",
+            "time": when.strip(),
+            "description": "The first line of the most frequent error group. A real model would "
+            "place the failure fence from the expected sequence of events.",
+            "refs": [ref],
+        },
+        "root_cause": {
+            "statement": f"The condition behind '{sig.strip()[:100]}' may cause the problem.",
+            "label": "hypothesis",
+            "evidence_for": [
+                {"text": f"It is the most frequent error group ({count} lines).", "refs": [ref]}
+            ],
+            "evidence_against": [],
+            "how_to_confirm": "Run the investigation with a model behind the LLM proxy, or check "
+            "whether this error also appears in a good run.",
+        },
+        "findings": findings,
+        "timeline": [
+            {
+                "time": w.strip(),
+                "component": sg.split(":", 1)[0].strip()[:80] or "-",
+                "event": f"First '{sg.strip()[:100]}'",
+                "refs": [f"{p}:{ln}"],
+            }
+            for (c, lv, sg, w, p, ln) in sorted(found, key=lambda g: g[3])
+        ],
+        "log_evidence": [
+            {
+                "ref": f"{path}:{max(1, first_line - 3)}-{last_line}",
+                "why": "The lines around the first error of the most frequent group.",
+            }
+        ],
+        "next_steps": [
+            {"action": "Run this investigation with a real model.", "owner": "LUMINA Admin"}
+        ],
+        "gaps": [
+            {
+                "missing": "A good-run log of the same scenario.",
+                "would_decide": "Whether these errors also occur when everything works.",
+            }
+        ],
+        "assumptions": ["Demo model: the most frequent error group is taken as the suspect."],
+    }
+
+
+def _last_sections(history: list[BaseMessage]) -> dict[str, Any]:
+    """The latest content the demo gave each section, from its earlier tool calls."""
+    sections: dict[str, Any] = {}
+    for m in history:
+        if isinstance(m, AIMessage):
+            for c in m.tool_calls:
+                if c["name"] == "report_fill_section":
+                    sections[c["args"]["section"]] = c["args"]["content"]
+    return sections
+
+
+_CHANGE = re.compile(
+    r"^- (Root cause|Finding (F\d+)[^\n]*?): (\w[\w ]*) -> (\w[\w ]*?)(?: \(|$)", re.M
+)
+_LABELS = {"Confirmed": "confirmed", "Hypothesis": "hypothesis", "Ruled out": "ruled_out"}
+
+
+def _apply_review(human: str, sections: dict[str, Any]) -> dict[str, Any]:
+    if "root_cause" not in sections:
+        return {}
+    who = human.split(" wrote:", 1)[0].strip() or "an engineer"
+    version = re.search(r"Review of report (v\d+)", human)
+    cite = f"engineer: {who}, review of report {version.group(1) if version else ''}".strip()
+    out: dict[str, Any] = {}
+    for m in _CHANGE.finditer(human):
+        new = _LABELS.get(m.group(4).strip())
+        if new is None:
+            continue
+        if m.group(1) == "Root cause":
+            rc = json.loads(json.dumps(sections["root_cause"]))
+            rc["label"] = "confirmed" if new == "confirmed" else "hypothesis"
+            rc["evidence_for" if new == "confirmed" else "evidence_against"].append(
+                {"text": f"{who} reviewed it as {m.group(4).strip()}.", "refs": [cite]}
+            )
+            out["root_cause"] = rc
+        elif m.group(2):
+            items = json.loads(json.dumps(out.get("findings", sections.get("findings", []))))
+            for f in items:
+                if f["id"] == m.group(2):
+                    f["label"] = new
+                    f["detail"] += f" {who} reviewed it as {m.group(4).strip()}."
+                    f["refs"].append(cite)
+            out["findings"] = items
+    note = human.split("Review of report", 1)[-1].strip()[:500]
+    assumptions = list(sections.get("assumptions", []))
+    assumptions.append(f"Engineer review taken over as given: {note}")
+    out["assumptions"] = assumptions
+    return out

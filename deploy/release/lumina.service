@@ -1,0 +1,25 @@
+# LUMINA as a systemd service. Install it once:
+#   sudo cp lumina.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#   sudo systemctl enable --now lumina
+# It always runs the release that /opt/lumina/current points to, with the data in
+# the central folder /srv/lumina. Upgrading never changes this file.
+
+[Unit]
+Description=LUMINA bug investigation platform
+Wants=network-online.target
+After=network-online.target postgresql.service
+
+[Service]
+Type=simple
+User=lumina
+Group=lumina
+Environment=LUMINA_HOME=/srv/lumina
+ExecStart=/opt/lumina/current/venv/bin/lumina serve --host 0.0.0.0 --port 8000
+Restart=on-failure
+# If an older release crashed, its heartbeat stops counting after 90 seconds;
+# restarting every 30 seconds gets the new release up soon after.
+RestartSec=30
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target
