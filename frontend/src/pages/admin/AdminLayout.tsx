@@ -139,6 +139,9 @@ export function AdminLayout() {
           <NavLink className="side" to="/admin/sandbox">
             Python sandbox
           </NavLink>
+          <NavLink className="side" to="/admin/report-template">
+            Report template
+          </NavLink>
           <NavLink className="side" to="/admin/mcp-keys">
             MCP keys
           </NavLink>

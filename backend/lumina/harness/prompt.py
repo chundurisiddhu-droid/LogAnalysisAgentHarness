@@ -83,7 +83,12 @@ makes the next version, or lists what to fix.
 - Cite lines as /inputs/<file>:<line>, with the path above the line and the number before it;
   LUMINA copies the cited lines into the report. Put the key excerpts in log_evidence.
 - Root cause label: confirmed or hypothesis. Finding labels: confirmed, hypothesis or
-  ruled_out. An engineer's review counts as evidence: cite it as 'engineer: <who, what>'.
+  ruled_out. Alternatives: hypothesis or ruled_out. An engineer's review counts as evidence:
+  cite it as 'engineer: <who, what>'.
+- Fill the report's structure as the evidence comes in: component_map, sequences and the call
+  chain are the skeleton that readers check your root cause against. Write only what the
+  ticket, the logs or the code graph show; where they show nothing, say so (a step without
+  refs, a stage with no_data, an empty steps list).
 
 {template}
 
@@ -160,8 +165,9 @@ event is evidence: source engineer, cited as 'engineer: <who, what>'), then the 
 
 ADD_FTA = """[LUMINA] {who} added a fault tree (FTA) to this investigation: from this turn on it \
 is RCA + FTA. Build the fault tree from what you found so far (the fta-method skill, under \
-Skills), check it, update the report to the RCA + FTA template (root_cause.event names the \
-tree's event) and submit the next version."""
+Skills; the expected_path of the draft is the start for fault_tree_set_path), check it, \
+update the report to the RCA + FTA template (root_cause.event names the tree's event) and \
+submit the next version."""
 
 
 REPORT_REMINDER = """[LUMINA] You haven't submitted a report in this investigation yet. Fill the \

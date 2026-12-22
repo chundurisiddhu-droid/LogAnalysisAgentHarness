@@ -6,7 +6,7 @@
 > (Siddhu, 18 Dec). **Each type has its own report template** that the agent fills in:
 > RCA gets the RCA template, RCA + FTA the combined one.
 >
-> Built in phase 7, release 0.7.0. This page describes release 0.10.1.
+> Built in phase 7, release 0.7.0. This page describes release 0.11.0.
 
 ## The two types
 
@@ -56,7 +56,7 @@ This is the **FTA phase** of RCA + FTA. It never runs on its own.
 > `scope`, `branch-checker` and `reviewer` hand in result files; `merge_results`
 > applies them strongest evidence first (engineer, code, good-run diff, log) and keeps
 > every disagreement as a conflict. Event labels are Confirmed, Hypothesis, Ruled out
-> and No data. The report template is `lumina-rca-fta` 1; the tree also downloads in
+> and No data. The report template is `lumina-rca-fta`; the tree also downloads in
 > the team's format. Details: [14](14-roadmap.md#phase-7-in-detail).
 
 **Method (system prompt for the FTA phase):** this adopts the phases of the team's
@@ -143,10 +143,8 @@ Both templates are in the code (`reports/template.py`): sections with a kind, a 
 and whether they are required. The agent fills one at a time with `report_fill_section`; the draft is a note, so it
 survives compaction. `submit_report` checks it and makes the next version. Every report records its template and version.
 
-**Planned, not built (AT-6, Siddhu 18 Dec):** LUMINA should use the teams' own **HTML templates** as they are. An admin
-uploads one, LUMINA proposes the sections in it, and the agent's data fills them, escaped and without anything loaded
-from the internet. It waits for a copy of the templates without company content. The full design is in the history of this file
-(before 22 Dec 2026).
+**How a report looks** is separate: LUMINA's own layout, or the team's HTML template that the LUMINA Admin uploads
+(AT-6, built in 0.11.0): [19](19-report-template.md).
 
 ## Reports
 
@@ -177,6 +175,6 @@ limit (A-8).
 | AT-3 | Inside a session, may users add FTA to an RCA session for the next turn? | Yes; the session becomes RCA + FTA, and FTA can't be removed again |
 | AT-4 | Does your company use an FTA standard or tool the tree should match or export to (IEC 61025 symbols, a specific FTA tool, Excel)? | IEC 61025-style symbols in the report; tree also downloadable as JSON |
 | AT-5 | Default type for new projects? | RCA |
-| AT-6 | What format are your RCA and FTA templates in today? | ✅ **Answered (18 Dec): HTML files.** LUMINA should use them as they are (see [Report templates](#report-templates)); not built yet. ⏳ Please share the two templates, or a copy with the company content removed, so the defaults and the upload screen fit them |
+| AT-6 | What format are your RCA and FTA templates in today? | ✅ **Answered (18 Dec): HTML files.** LUMINA uses them: the LUMINA Admin uploads one ([19](19-report-template.md)). Siddhu shared the combined template; it stays out of this repository |
 | AT-7 | Is the shared template the one for both RCA and FTA, or is there also a separate FTA-only template? Can you share the fault-tree JSON schema file it refers to? | ✅ **Answered (18 Dec):** schemas shared (result and feedback); the toolkit's interactive viewer shows the fault tree. One combined template, tagged per type |
 | AT-8 | Which agents can users pick? | ✅ **Answered (18 Dec): RCA, and RCA + FTA.** No FTA on its own |

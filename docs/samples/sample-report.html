@@ -1,296 +1,110 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LUMINA Report · SUZ-4821 (sample)</title>
-<style>
-  :root{
-    --bg:#f6f7f9; --card:#ffffff; --ink:#1d2330; --muted:#5d6678; --line:#e3e6ec;
-    --accent:#3b5bdb; --accent-soft:#e8edff; --ok:#2b8a3e; --ok-soft:#e6f4ea;
-    --warn:#b35c00; --warn-soft:#fff3e0; --bad:#c92a2a; --bad-soft:#fdecec;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  }
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-  .wrap{max-width:1040px;margin:0 auto;padding:24px 20px 64px}
-  .sample{background:var(--warn-soft);color:var(--warn);border:1px solid #f5c58a;border-radius:8px;padding:8px 12px;font-size:13px;margin-bottom:16px}
-  header.top{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px 24px;display:grid;grid-template-columns:1fr auto;gap:12px}
-  .brand{font-weight:700;letter-spacing:.12em;color:var(--accent);font-size:12px}
-  h1{font-size:22px;margin:4px 0 6px}
-  .meta{color:var(--muted);font-size:13px;display:flex;flex-wrap:wrap;gap:6px 16px}
-  .meta a{color:var(--accent)}
-  .badges{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
-  .badge{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600}
-  .b-confirmed{background:var(--ok-soft);color:var(--ok)}
-  .b-done{background:var(--accent-soft);color:var(--accent)}
-  .actions{display:flex;gap:8px;margin-top:4px}
-  .btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 10px;font-size:13px;color:var(--ink);text-decoration:none}
-  nav.toc{margin:16px 0;display:flex;flex-wrap:wrap;gap:6px}
-  nav.toc a{font-size:12px;color:var(--muted);text-decoration:none;border:1px solid var(--line);background:#fff;padding:4px 9px;border-radius:999px}
-  section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px 24px;margin-top:16px}
-  h2{font-size:16px;margin:0 0 12px;display:flex;align-items:center;gap:8px}
-  h2 .n{font-size:11px;color:#fff;background:var(--accent);border-radius:6px;padding:1px 7px}
-  .summary{font-size:16px}
-  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-  .box{border-radius:10px;padding:14px 16px}
-  .exp{background:var(--ok-soft);border:1px solid #bfe3c8}
-  .act{background:var(--bad-soft);border:1px solid #f3c1c1}
-  .box h3{margin:0 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.06em}
-  .exp h3{color:var(--ok)} .act h3{color:var(--bad)}
-  dl.kv{display:grid;grid-template-columns:150px 1fr;gap:6px 14px;margin:0}
-  dl.kv dt{color:var(--muted);font-size:13px}
-  dl.kv dd{margin:0}
-  code,.mono{font-family:var(--mono);font-size:12.5px}
-  code{background:#f1f3f7;padding:1px 5px;border-radius:4px}
-  .conf{display:flex;align-items:center;gap:10px;margin:10px 0}
-  table{width:100%;border-collapse:collapse;font-size:13.5px}
-  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
-  th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
-  tr.fail td{background:var(--bad-soft)}
-  .ref{font-family:var(--mono);font-size:12px;color:var(--accent);white-space:nowrap}
-  .log{background:#0f1320;color:#d6dbe6;border-radius:10px;padding:10px 0;overflow-x:auto;font-family:var(--mono);font-size:12.5px;line-height:1.6}
-  .log .l{display:grid;grid-template-columns:64px 1fr;padding:0 14px;white-space:pre}
-  .log .ln{color:#6b7390;user-select:none}
-  .log .hl{background:rgba(255,92,92,.18);border-left:3px solid #ff6b6b}
-  .log .wn{background:rgba(255,184,77,.14);border-left:3px solid #ffb84d}
-  .log .dim{color:#8a93ab}
-  .evh{display:flex;justify-content:space-between;align-items:baseline;margin:14px 0 6px}
-  .evh b{font-size:14px}
-  .why{color:var(--muted);font-size:13px;margin:6px 0 0}
-  details{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-top:10px}
-  summary{cursor:pointer;font-weight:600;font-size:14px}
-  .tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:6px;background:#eef1f6;color:var(--muted);margin-left:6px}
-  .t-ex{background:var(--ok-soft);color:var(--ok)} .t-inf{background:var(--warn-soft);color:var(--warn)}
-  ul.clean{margin:0;padding-left:18px} ul.clean li{margin:4px 0}
-  .diagram{border:1px dashed var(--line);border-radius:10px;padding:10px;margin-top:12px;background:#fbfcfe}
-  footer{color:var(--muted);font-size:12px;margin-top:20px;text-align:center}
-  @media (max-width:760px){.grid2{grid-template-columns:1fr}header.top{grid-template-columns:1fr}.badges{align-items:flex-start}dl.kv{grid-template-columns:1fr}}
-  @media print{body{background:#fff}.actions,nav.toc,.sample{display:none}section,header.top{border:none;padding:8px 0}details{border:none}details>*{display:block}}
-</style>
-</head>
-<body>
-<div class="wrap">
-
-<div class="sample">SAMPLE REPORT: all data below is fictional and only shows the planned layout and content of a LUMINA report.</div>
-
-<header class="top">
-  <div>
-    <div class="brand">LUMINA · INVESTIGATION REPORT</div>
-    <h1>SUZ-4821 · Telematics upload stops after ignition cycle</h1>
-    <div class="meta">
-      <span>Project: <b>Suzuki</b></span>
-      <span>Ticket: <a href="#">SUZ-4821 ↗</a> (Jira · Open · High)</span>
-      <span>Analysis #A-1093 · Run 2 (continued from run 1)</span>
-      <span>Started by A. Rao · 12 Dec 2026 10:14</span>
-      <span>Duration 6 m 41 s</span>
-    </div>
-  </div>
-  <div class="badges">
-    <span class="badge b-done">✔ Completed</span>
-    <span class="badge b-confirmed">Root cause: Confirmed</span>
-    <div class="actions">
-      <a class="btn" href="#">🔗 Copy link</a>
-      <a class="btn" href="#">⬇ Download</a>
-    </div>
-  </div>
-</header>
-
-<nav class="toc">
-  <a href="#summary">Summary</a><a href="#behaviour">Expected vs actual</a><a href="#failure">Failure point</a>
-  <a href="#cause">Root cause</a><a href="#timeline">Timeline</a><a href="#logs">Log lines</a>
-  <a href="#code">Code involved</a><a href="#ruled">Ruled out</a><a href="#next">Next steps</a>
-  <a href="#gaps">Gaps</a><a href="#appendix">Appendix</a>
-</nav>
-
-<section id="summary">
-  <h2><span class="n">1</span>Summary</h2>
-  <p class="summary">After the ignition cycle at <b>09:41:07</b>, the TCU woke up through the <b>CAN wake-up path</b>
-  instead of the ignition path. On this path <code>UplinkScheduler.onWake()</code> skips the auth-token check, so the
-  expired token was never refreshed. Every upload after that got <b>HTTP 401</b>. The client treats 401 as a retryable
-  error and loops without refreshing, so uploads never resume.</p>
-</section>
-
-<section id="behaviour">
-  <h2><span class="n">2</span>Expected vs. actual behaviour</h2>
-  <div class="grid2">
-    <div class="box exp">
-      <h3>Expected</h3>
-      <ul class="clean">
-        <li>After ignition ON, uploads resume within <b>30 s</b> (project AGENTS.md; ticket "Expected result").</li>
-        <li>An expired token (lifetime 60 min) is refreshed before the first upload.</li>
-      </ul>
-    </div>
-    <div class="box act">
-      <h3>Actual</h3>
-      <ul class="clean">
-        <li>No successful upload for <b>2 h 06 min</b> after ignition ON (09:41 → 11:47, end of log).</li>
-        <li>1,284 upload attempts, all rejected with <code>401 Unauthorized</code>. No token refresh logged.</li>
-      </ul>
-    </div>
-  </div>
-</section>
-
-<section id="failure">
-  <h2><span class="n">3</span>Failure point</h2>
-  <dl class="kv">
-    <dt>When</dt><dd>12 Dec 2026 09:41:09.212 (2 s after wake-up)</dd>
-    <dt>Component</dt><dd>UPLINK · <code>com.example.tcu.uplink</code></dd>
-    <dt>Log line</dt><dd><span class="ref">tcu_main_2026-12-10.log:184,233</span>: <code>WARN [UPLINK] token check skipped (wake source=CAN)</code></dd>
-    <dt>Code location</dt><dd><code>UplinkScheduler.onWake()</code> · <span class="ref">uplink/UplinkScheduler.java:88</span> <span class="tag">graph node n_4417</span></dd>
-    <dt>Firmware</dt><dd>3.4.1 (from BOOT line)</dd>
-  </dl>
-</section>
-
-<section id="cause">
-  <h2><span class="n">4</span>Root cause</h2>
-  <p><b>The CAN wake-up path in <code>UplinkScheduler.onWake()</code> skips <code>TokenManager.isValid()</code>/<code>refresh()</code>.
-  As a result, uploads after a long sleep use an expired token. <code>HttpUplinkClient</code> retries 401 responses without
-  triggering a refresh, which turns this into a permanent loop.</b></p>
-  <div class="conf"><span>Evidence label</span><span class="badge b-confirmed">Confirmed</span></div>
-  <p class="why"><b>Evidence for:</b> (1) the log explicitly shows the skipped check with wake source CAN; (2) the previous
-  ignition cycle (wake source IGN) refreshed the token and uploaded fine; (3) the Graphify graph shows no call path
-  from the CAN branch of <code>onWake</code> to <code>TokenManager.refresh</code>; (4) the token issue time + 60 min falls before the wake-up.</p>
-  <p class="why"><b>Evidence against:</b> none found.</p>
-  <p class="why"><b>How to confirm:</b> on a bench unit, let it sleep for more than 60 minutes, wake it through CAN, and check that no token refresh is logged before the first upload.</p>
-  <details>
-    <summary>Other hypotheses</summary>
-    <ul class="clean">
-      <li><b>Backend auth outage</b>: ruled out. Other vehicles' uploads in the same window succeed (comment by K. Lee), and the response body is <code>token_expired</code>, not a server error.</li>
-      <li><b>Clock drift invalidating the token</b>: ruled out. NTP sync at 09:41:03 shows a 0.4 s offset.</li>
-    </ul>
-  </details>
-</section>
-
-<section id="timeline">
-  <h2><span class="n">5</span>Timeline</h2>
-  <table>
-    <thead><tr><th>Time</th><th>Component</th><th>Event</th><th>Evidence</th></tr></thead>
-    <tbody>
-      <tr><td>08:02:15</td><td>PWRMGR</td><td>Ignition ON (wake source IGN), boot, firmware 3.4.1</td><td class="ref">tcu_main:12</td></tr>
-      <tr><td>08:02:31</td><td>UPLINK</td><td>Token refreshed (valid until 09:02:31); uploads OK</td><td class="ref">tcu_main:1,204</td></tr>
-      <tr><td>08:38:50</td><td>PWRMGR</td><td>Ignition OFF → sleep</td><td class="ref">tcu_main:96,410</td></tr>
-      <tr><td>09:02:31</td><td>UPLINK</td><td>Token expires (while asleep)</td><td class="ref">derived</td></tr>
-      <tr><td>09:41:07</td><td>CANIF</td><td>Wake-up by CAN frame 0x1A0 (wake source CAN)</td><td class="ref">can_trace:5,882 · tcu_main:184,229</td></tr>
-      <tr class="fail"><td>09:41:09</td><td>UPLINK</td><td><b>Token check skipped</b> on CAN wake path</td><td class="ref">tcu_main:184,233</td></tr>
-      <tr><td>09:41:19</td><td>UPLINK</td><td>First upload → 401 token_expired; retry scheduled</td><td class="ref">uplink_debug/http.log:77</td></tr>
-      <tr><td>09:41 – 11:47</td><td>UPLINK</td><td>1,284 retries, all 401, no refresh</td><td class="ref">error group E-03</td></tr>
-    </tbody>
-  </table>
-</section>
-
-<section id="logs">
-  <h2><span class="n">6</span>Log lines involved</h2>
-
-  <div class="evh"><b>F1 · Token check skipped on CAN wake-up</b><span class="ref">tcu_main_2026-12-10.log:184,227–184,236</span></div>
-  <div class="log">
-    <div class="l"><span class="ln">184227</span><span class="dim">2026-12-10 09:41:07.004 INFO  [CANIF] [can-rx] wake frame id=0x1A0 dlc=8</span></div>
-    <div class="l"><span class="ln">184228</span><span class="dim">2026-12-10 09:41:07.010 INFO  [PWRMGR] [pm] state SLEEP -&gt; ACTIVE</span></div>
-    <div class="l"><span class="ln">184229</span><span>2026-12-10 09:41:07.011 INFO  [PWRMGR] [pm] wake source=CAN</span></div>
-    <div class="l"><span class="ln">184230</span><span class="dim">2026-12-10 09:41:07.020 INFO  [UPLINK] [sched] onWake()</span></div>
-    <div class="l wn"><span class="ln">184233</span><span>2026-12-10 09:41:09.212 WARN  [UPLINK] [sched] token check skipped (wake source=CAN)</span></div>
-    <div class="l"><span class="ln">184236</span><span class="dim">2026-12-10 09:41:09.230 INFO  [UPLINK] [sched] upload loop started interval=10s</span></div>
-  </div>
-  <p class="why">Shows the CAN wake path and the skipped token check. Compare the IGN wake at line 1,198, which logs <code>token refresh OK</code>.</p>
-
-  <div class="evh"><b>F2 · 401 loop without refresh</b><span class="ref">uplink_debug/http.log:77–83</span></div>
-  <div class="log">
-    <div class="l hl"><span class="ln">77</span><span>09:41:19.551 POST /v2/trips -&gt; 401 Unauthorized body={"error":"token_expired"}</span></div>
-    <div class="l"><span class="ln">78</span><span class="dim">09:41:19.552 HttpUplinkClient: retryable status 401, backoff=10s attempt=1</span></div>
-    <div class="l hl"><span class="ln">81</span><span>09:41:29.604 POST /v2/trips -&gt; 401 Unauthorized body={"error":"token_expired"}</span></div>
-    <div class="l"><span class="ln">82</span><span class="dim">09:41:29.605 HttpUplinkClient: retryable status 401, backoff=10s attempt=2</span></div>
-  </div>
-  <p class="why">401 is treated as retryable. No <code>TokenManager.refresh</code> call appears anywhere after 09:41 (searched all 14 files).</p>
-
-  <details>
-    <summary>Error groups (top 5 of 23)</summary>
-    <table>
-      <thead><tr><th>ID</th><th>Signature</th><th>Count</th><th>First</th><th>Related?</th></tr></thead>
-      <tbody>
-        <tr><td>E-03</td><td class="mono">POST /v2/trips -&gt; 401 Unauthorized</td><td>1,284</td><td>09:41:19</td><td>✔ yes (F2)</td></tr>
-        <tr><td>E-01</td><td class="mono">WARN [CANIF] Frame 0x3E1 timeout</td><td>212</td><td>08:02:16</td><td>✘ known noise</td></tr>
-        <tr><td>E-07</td><td class="mono">ERROR [STORE] fsync slow (&gt;&lt;n&gt;ms)</td><td>41</td><td>08:15:02</td><td>✘ unrelated</td></tr>
-        <tr><td>E-09</td><td class="mono">WARN [UPLINK] token check skipped (wake source=&lt;s&gt;)</td><td>1</td><td>09:41:09</td><td>✔ yes (F1)</td></tr>
-        <tr><td>E-12</td><td class="mono">WARN [STORE] trip buffer &gt; &lt;n&gt;% full</td><td>6</td><td>10:58:40</td><td>~ consequence</td></tr>
-      </tbody>
-    </table>
-  </details>
-</section>
-
-<section id="code">
-  <h2><span class="n">7</span>Code involved <span class="tag">Graphify graph v7 · commit a1b2c3d</span></h2>
-  <table>
-    <thead><tr><th>Node</th><th>Location</th><th>Role in this bug</th></tr></thead>
-    <tbody>
-      <tr><td><code>UplinkScheduler.onWake</code></td><td class="ref">uplink/UplinkScheduler.java:88</td><td>Branches on wake source. The CAN branch skips the token check.</td></tr>
-      <tr><td><code>TokenManager.refresh</code></td><td class="ref">uplink/TokenManager.java:142</td><td>Never reached on the CAN path</td></tr>
-      <tr><td><code>HttpUplinkClient.send</code></td><td class="ref">uplink/HttpUplinkClient.java:203</td><td>Treats 401 as retryable, no refresh hook</td></tr>
-      <tr><td><code>PowerManager.notifyWake</code></td><td class="ref">power/PowerManager.java:57</td><td>Passes wake source CAN/IGN to listeners</td></tr>
-    </tbody>
-  </table>
-  <div class="diagram">
-    <svg viewBox="0 0 900 150" width="100%" role="img" aria-label="Call path diagram">
-      <defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5d6678"/></marker></defs>
-      <g font-family="system-ui,sans-serif" font-size="13">
-        <rect x="10" y="50" width="180" height="44" rx="8" fill="#e8edff" stroke="#3b5bdb"/><text x="100" y="77" text-anchor="middle">PowerManager.notifyWake</text>
-        <rect x="250" y="50" width="180" height="44" rx="8" fill="#fdecec" stroke="#c92a2a"/><text x="340" y="77" text-anchor="middle">UplinkScheduler.onWake</text>
-        <rect x="500" y="8" width="180" height="44" rx="8" fill="#fff" stroke="#adb5bd" stroke-dasharray="5 4"/><text x="590" y="35" text-anchor="middle">TokenManager.refresh</text>
-        <rect x="500" y="96" width="180" height="44" rx="8" fill="#e8edff" stroke="#3b5bdb"/><text x="590" y="123" text-anchor="middle">HttpUplinkClient.send</text>
-        <rect x="740" y="96" width="150" height="44" rx="8" fill="#fdecec" stroke="#c92a2a"/><text x="815" y="123" text-anchor="middle">401 retry loop</text>
-        <line x1="190" y1="72" x2="248" y2="72" stroke="#5d6678" marker-end="url(#a)"/><text x="219" y="64" text-anchor="middle" fill="#5d6678" font-size="11">calls</text>
-        <line x1="430" y1="62" x2="498" y2="34" stroke="#adb5bd" stroke-dasharray="5 4" marker-end="url(#a)"/><text x="470" y="36" text-anchor="middle" fill="#c92a2a" font-size="11">IGN only</text>
-        <line x1="430" y1="84" x2="498" y2="116" stroke="#5d6678" marker-end="url(#a)"/><text x="468" y="118" text-anchor="middle" fill="#5d6678" font-size="11">calls</text>
-        <line x1="680" y1="118" x2="738" y2="118" stroke="#5d6678" marker-end="url(#a)"/>
-      </g>
-    </svg>
-  </div>
-  <p class="why">Relations come from the graph with confidence <span class="tag t-ex">EXTRACTED</span>, except "IGN only", which the agent <span class="tag t-inf">INFERRED</span> from logs plus the branch in <code>onWake</code>.</p>
-</section>
-
-<section id="ruled">
-  <h2><span class="n">8</span>Ruled out</h2>
-  <ul class="clean">
-    <li><b>CANIF frame 0x3E1 timeouts (E-01):</b> present in every boot including healthy cycles; listed as known noise in project AGENTS.md.</li>
-    <li><b>STORE fsync slow (E-07):</b> starts 1.5 h before the failure and does not change around 09:41.</li>
-    <li><b>Backend outage:</b> the response body says <code>token_expired</code>; other vehicles uploaded fine (ticket comment #5).</li>
-  </ul>
-</section>
-
-<section id="next">
-  <h2><span class="n">9</span>Recommended next steps</h2>
-  <table>
-    <thead><tr><th>#</th><th>Action</th><th>Owner component</th></tr></thead>
-    <tbody>
-      <tr><td>1</td><td>Call <code>TokenManager.isValid()/refresh()</code> on every wake source in <code>UplinkScheduler.onWake()</code>.</td><td>UPLINK</td></tr>
-      <tr><td>2</td><td>On 401 <code>token_expired</code>, refresh the token once before retrying, and stop retrying blind 401s.</td><td>UPLINK</td></tr>
-      <tr><td>3</td><td>Add a test: sleep &gt; 60 min, wake via CAN, expect upload within 30 s.</td><td>QA</td></tr>
-    </tbody>
-  </table>
-</section>
-
-<section id="gaps">
-  <h2><span class="n">10</span>Gaps</h2>
-  <ul class="clean">
-    <li>Backend-side auth logs were not attached. They would confirm the exact token expiry time.</li>
-    <li>Not confirmed whether firmware 3.3.x has the same CAN wake branch (the graph covers 3.4.1 only).</li>
-  </ul>
-</section>
-
-<section id="appendix">
-  <h2><span class="n">11</span>Appendix</h2>
-  <dl class="kv">
-    <dt>Inputs analysed</dt><dd>tcu_main_2026-12-10.log (12.4 MB) · uplink_debug.zip (48.0 MB, 8 files) · can_trace.txt (3.1 MB) · adb_logcat_local.txt (2.2 MB, local upload) · ticket description + 7 comments</dd>
-    <dt>Not analysed</dt><dd>screenshot_dashboard.png, test_report.pdf (not selected)</dd>
-    <dt>Log coverage</dt><dd>14 files · 2.1 M lines · 08:02:15 – 11:47:40</dd>
-    <dt>Agent config</dt><dd>Suzuki config v5 (published 05 Dec 2026)</dd>
-    <dt>Graph</dt><dd>Graphify graph v7 · commit a1b2c3d · 18,422 nodes</dd>
-    <dt>Model</dt><dd>(model name) · 412k input / 18k output tokens</dd>
-    <dt>Quality check</dt><dd>Rubric passed (attempt 1 of 3) · 11/11 citations verified</dd>
-    <dt>Previous run</dt><dd>Run 1 (09 Dec): same root cause, as a hypothesis. Run 2 added can_trace.txt and the local logcat, which confirmed it.</dd>
-  </dl>
-</section>
-
-<footer>Generated by LUMINA · Report ID R-1093-2 · 12 Dec 2026 10:21 · Share link: https://lumina.example.com/r/6f3K…</footer>
-</div>
-</body>
-</html>
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><title>LUMINA report · DEMO-482 · v2</title><style>
+:root{--red:#d1001f;--ink:#1a1a1a;--muted:#555b66;--line:#dcdcdc;--bg:#f3f3f3;
+--ok:#1f6e35;--ok-bg:#e4f3e8;--warn:#8a4200;--warn-bg:#fff0dc;--grey:#4a4a4a;--grey-bg:#ececec;
+--mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+font:15px/1.55 "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:20px 24px 56px}
+.bar{display:flex;align-items:center;gap:10px;padding:0 0 12px}
+.bar b{font-size:17px;letter-spacing:.04em}.bar span{font:12.5px var(--mono);color:var(--muted)}
+.head{background:#fff;border:1px solid var(--line);border-left:4px solid var(--ink);
+border-radius:3px;padding:18px 22px;display:grid;grid-template-columns:1fr auto;gap:12px}
+.key{font:500 13px var(--mono);color:var(--red)}
+h1{font-size:23px;margin:4px 0 8px;line-height:1.25}
+.meta{color:var(--muted);font-size:13px;display:flex;flex-wrap:wrap;gap:4px 16px}
+.meta a{color:var(--red)}
+.badges{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.tag{font:500 12px var(--mono);border:1px solid #cfcfcf;border-radius:2px;padding:2px 7px;
+background:#fff;white-space:nowrap}
+.lbl{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;
+white-space:nowrap}
+.lbl.confirmed{background:var(--ok-bg);color:var(--ok)}
+.lbl.hypothesis{background:var(--warn-bg);color:var(--warn)}
+.lbl.ruled_out{background:var(--grey-bg);color:var(--grey);text-decoration:line-through}
+.lbl.no_data{background:#eef3fb;color:#26395c}.lbl.open{background:#fff;color:var(--muted);
+border:1px dashed #b5b5b5}
+.rc-badge{font-size:13px;display:flex;align-items:center;gap:8px}
+section.s{background:#fff;border:1px solid var(--line);border-radius:3px;margin-top:14px;
+padding:16px 22px}
+section.s>h2{margin:0 0 10px;font-size:16px;display:flex;gap:10px;align-items:baseline}
+section.s>h2 .n{font:600 12.5px var(--mono);color:var(--red)}
+p{margin:0 0 8px}p:last-child{margin-bottom:0}
+.ea{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.ea>div{border:1px solid #e6e6e6;border-radius:3px;padding:10px 14px}
+.ea h3,.rc h3{margin:0 0 6px;font-size:13px;color:var(--muted);text-transform:uppercase;
+letter-spacing:.05em}
+.kv{display:grid;grid-template-columns:120px 1fr;gap:4px 12px;font-size:14px;margin-bottom:8px}
+.kv dt{color:var(--muted)}.kv dd{margin:0}
+.rc{border-left:3px solid var(--ink);padding-left:14px}
+.rc .st{font-size:16px;font-weight:600;margin:6px 0 10px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:8px 0}
+ul.ev{margin:0;padding-left:18px}ul.ev li{margin-bottom:6px}
+.refs{font:12px var(--mono);color:var(--muted)}
+.refs a{color:var(--red);text-decoration:none;border-bottom:1px dotted var(--red)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:7px 10px;border-bottom:1px solid #ececec;
+overflow-wrap:anywhere}
+table.inputs{table-layout:fixed}table.inputs th:nth-child(1){width:46%}
+table.inputs th:nth-child(2){width:12%}table.inputs th:nth-child(4){width:14%}
+details:target{outline:2px solid var(--red);outline-offset:1px}
+.code-path{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0 6px}
+.code-path .nd{border:1px solid var(--line);background:#fff;border-radius:6px;padding:6px 10px;
+font-family:var(--mono);font-size:12px;max-width:360px;overflow-wrap:anywhere}
+.code-path .nd small{display:block;color:var(--muted);font-size:11px}
+.code-path .ar{color:var(--muted);font-size:12px;white-space:nowrap}
+.code-path .ar.inf{color:var(--warn)}
+.code-x{margin:6px 0 0;font-size:13px}.code-x .mono{overflow-wrap:anywhere}
+table.alt td:first-child{white-space:nowrap}
+table.code{table-layout:fixed}table.code th:nth-child(1){width:52%}
+table.code th:nth-child(2){width:16%}
+table.code pre.x{white-space:pre-wrap;overflow-wrap:anywhere;padding:6px 10px;margin:6px 0}
+th{font-size:12px;color:var(--muted);font-weight:600;background:#fafafa}
+td.mono,.mono{font-family:var(--mono);font-size:12.5px}
+tr.ro td:not(:last-child){color:var(--grey)}
+details{border:1px solid #e6e6e6;border-radius:3px;margin-bottom:10px;background:#fff}
+details>summary{cursor:pointer;padding:8px 12px;font-size:14px;list-style-position:inside}
+details>summary .mono{color:var(--red)}
+pre.x{margin:0;padding:8px 0;background:#fbfbfb;border-top:1px solid #eee;overflow-x:auto;
+font:12px/1.5 var(--mono)}
+pre.x .ln{display:inline-block;min-width:64px;padding:0 10px;color:#8a8a8a;text-align:right;
+user-select:none}
+.note{font-size:12.5px;color:var(--muted);padding:4px 12px 8px}
+code{font:12.5px var(--mono);background:#f1f1f1;padding:1px 4px;border-radius:2px}
+.foot{margin-top:18px;font-size:12px;color:var(--muted);text-align:center}
+.none{color:var(--muted);font-style:italic}
+.ft-wrap{overflow-x:auto;border:1px solid #e6e6e6;border-radius:3px;background:#fcfcfc;
+margin:8px 0 12px}.ft-svg{display:block;font-family:"IBM Plex Sans",system-ui,sans-serif}
+.ft-svg a:hover rect{stroke-width:2.4}
+.ft-key{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--muted);
+margin:2px 0 6px}
+.ft-path{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px;margin:6px 0 10px}
+.ft-path .st{border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:12.5px;
+max-width:250px;background:#fff}.ft-path .st b{font-family:var(--mono);font-size:12px}
+.ft-path .st.healthy{border-color:#9ccaa8}.ft-path .st.diverged{border-color:var(--red);
+box-shadow:inset 0 0 0 1px var(--red)}.ft-path .st.no_data{border-style:dashed}
+.ft-path .st small{display:block;color:var(--muted)}
+.ft-path .fence{align-self:center;font:600 11px var(--mono);color:var(--red);padding:0 2px}
+table.ft-ev{table-layout:fixed}table.ft-ev th:nth-child(1){width:62px}
+table.ft-ev th:nth-child(3){width:150px}table.ft-ev th:nth-child(4){width:132px}
+table.ft-ev tr:target td{background:#fff7f8}
+tr.sp td:first-child{box-shadow:inset 3px 0 0 var(--red)}
+tr.tl td:first-child{box-shadow:inset 3px 0 0 #c9ccd1}
+tr.tl.expected td:first-child{box-shadow:inset 3px 0 0 #1f6e35}
+tr.tl.deviation td:first-child{box-shadow:inset 3px 0 0 #b25a00}
+tr.tl.failure td:first-child{box-shadow:inset 3px 0 0 var(--red)}
+tr.tl.failure td:nth-child(3){background:#fff7f8}
+.dg-wrap{overflow-x:auto;border:1px solid #e6e6e6;border-radius:3px;background:#fcfcfc;
+margin:6px 0 14px;padding:4px}
+ol.steps{margin:0;padding-left:20px}ol.steps li{margin-bottom:5px}
+.ft-sub{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;
+margin:14px 0 6px}
+.ft-small{font-size:12.5px;color:var(--muted)}
+@media print{body{background:#fff}.wrap{max-width:none;padding:0}
+section.s,.head{break-inside:avoid-page;border-color:#bbb}details{border:0}}
+</style></head><body><div class="wrap"><div class="bar"><img src="data:image/png;base64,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" width="30" height="30" alt=""><b>LUMINA</b><span>Investigation report</span></div><header class="head"><div><div class="key">DEMO-482 · Photo backup</div><h1>Photos taken offline are never uploaded</h1><div class="meta"><span>Report <b>v2</b> · 15 Jan 2026, 09:30 UTC</span><span>Investigation started by Sam · 15 Jan 2026, 09:30 UTC</span><span>Model Sample model</span> · <a href="https://tracker.example/DEMO-482" target="_blank" rel="noopener">open the ticket</a></div></div><div class="badges"><span class="tag">RCA + FTA</span><span class="rc-badge">Root cause <span class="lbl confirmed">Confirmed</span></span></div></header><section class="s" id="s-summary"><h2><span class="n">01</span>Summary</h2><p>Photos taken offline are never uploaded after the phone wakes up. The app sends a <b>login token that expired</b> five minutes earlier; the server refuses it and the app drops the batch after three tries. Root cause: Confirmed.</p></section><section class="s" id="s-use_case"><h2><span class="n">02</span>Use case</h2><dl class="kv"><dt>Problem</dt><dd><p>Photos taken without a connection don&#x27;t appear in the album, also not after the phone is online again.</p></dd><dt>Observed</dt><dd>3 waiting photos are dropped instead of uploaded</dd><dt>Logs</dt><dd><p><code>device.log</code> and <code>server.log</code>, one wake-up at 09:14, 40 minutes in all.</p></dd><dt>Missing</dt><dd><p>A log of a run in which the upload works.</p></dd><dt>Steps</dt><dd><ol class="steps"><li>Take three photos in flight mode.</li><li>Leave the phone alone for an hour.</li><li>Turn flight mode off and unlock the phone.</li></ol></dd></dl></section><section class="s" id="s-expected_actual"><h2><span class="n">03</span>Expected and actual behaviour</h2><div class="ea"><div><h3>Expected</h3><p>The three photos are uploaded within a minute of the wake-up.</p></div><div><h3>Actual</h3><p>The server answers 401 and the app drops the batch.</p><div class="refs"><a href="#ev-1" data-ref="/inputs/device.log:424" title="/inputs/device.log:424">device.log:424</a> · <a href="#ev-2" data-ref="/inputs/device.log:432" title="/inputs/device.log:432">device.log:432</a></div></div></div></section><section class="s" id="s-failure_point"><h2><span class="n">04</span>Failure point</h2><dl class="kv"><dt>Component</dt><dd>TokenStore</dd><dt>Time</dt><dd class="mono">09:14:02.156</dd><dt>Kind of failure</dt><dd>Value or state: wrong value, configuration or state</dd></dl><p>The cached token is used although it is 3,911 seconds old and valid for 3,600.</p><div class="refs"><a href="#ev-3" data-ref="/inputs/device.log:420" title="/inputs/device.log:420">device.log:420</a> · <a href="#ev-4" data-ref="/inputs/device.log:421" title="/inputs/device.log:421">device.log:421</a></div></section><section class="s" id="s-root_cause"><h2><span class="n">05</span>Root cause</h2><div class="rc"><span class="lbl confirmed">Confirmed</span><div class="st"><p><code>TokenStore.get</code> returns the cached token without looking at its age, so every upload after an hour of sleep is refused.</p></div><div class="cols"><div><h3>Evidence for</h3><ul class="ev"><li><p>The token is 3,911 s old when it is read, and is used anyway.</p><div class="refs"><a href="#ev-3" data-ref="/inputs/device.log:420" title="/inputs/device.log:420">device.log:420</a> · <a href="#ev-4" data-ref="/inputs/device.log:421" title="/inputs/device.log:421">device.log:421</a></div></li><li><p>The server says that it expired 311 s ago.</p><div class="refs"><a href="#ev-5" data-ref="/inputs/server.log:88" title="/inputs/server.log:88">server.log:88</a></div></li></ul></div><div><h3>Evidence against</h3><ul class="ev"><li><p>The log doesn&#x27;t show whether a renewal was tried in the background.</p><div class="refs"><a href="#ev-4" data-ref="/inputs/device.log:421" title="/inputs/device.log:421">device.log:421</a></div></li></ul></div></div><h3>How to confirm</h3><p>Set the validity to 60 s on the bench and wake the phone after two minutes.</p><div class="refs">Fault-tree event <a href="#ft-E3">E3</a></div></div></section><section class="s" id="s-fault_tree"><h2><span class="n">06</span>Fault tree</h2><h3 class="ft-sub">Expected path</h3><div class="ft-path"><div class="st healthy"><b>S1</b> SyncScheduler<small>onWakeUp</small><small>healthy</small><div class="refs"><a href="#ev-6" data-ref="/inputs/device.log:412" title="/inputs/device.log:412">device.log:412</a></div></div><div class="st healthy"><b>S2</b> NetMonitor<small>state</small><small>healthy</small><div class="refs"><a href="#ev-7" data-ref="/inputs/device.log:415" title="/inputs/device.log:415">device.log:415</a></div></div><span class="fence" title="failure fence">┃ fence</span><div class="st diverged"><b>S3</b> TokenStore<small>get</small><small>diverged</small><div class="refs"><a href="#ev-3" data-ref="/inputs/device.log:420" title="/inputs/device.log:420">device.log:420</a> · <a href="#ev-4" data-ref="/inputs/device.log:421" title="/inputs/device.log:421">device.log:421</a> · <a href="#ev-8" data-ref="graph:token_store_get" title="graph:token_store_get">get</a></div></div><div class="st diverged"><b>S4</b> UploadWorker<small>send</small><small>diverged · HTTPS to the photo server</small><div class="refs"><a href="#ev-1" data-ref="/inputs/device.log:424" title="/inputs/device.log:424">device.log:424</a></div></div><div class="st no_data"><b>S5</b> UploadWorker<small>markUploaded</small><small>no data</small></div></div><div class="ft-small">Failure fence: 09:14:02.121 – 09:14:02.156. <p>The network is up and the batch starts. The first step that goes wrong is reading the token; whether a renewal was tried isn&#x27;t logged.</p></div><h3 class="ft-sub">Tree</h3><div class="ft-key"><span>○ basic</span><span>◇ undeveloped</span><span>dashed: no data or not checked</span><span>struck through: ruled out</span><span style="color:var(--red)">red: the suspect path</span><span>click an event for its evidence</span></div><div class="ft-wrap"><svg class="ft-svg" xmlns="http://www.w3.org/2000/svg" width="862" height="338" viewBox="0 0 862 338" role="img" aria-label="Fault tree, 8 events"><line x1="110.0" y1="202" x2="110.0" y2="210" stroke="#d1001f" stroke-width="2"/><path d="M110.0,232 L110.0,242 L110.0,242 L110.0,260" fill="none" stroke="#d1001f" stroke-width="2.2"/><line x1="324.0" y1="202" x2="324.0" y2="210" stroke="#9aa0aa" stroke-width="1.2"/><path d="M324.0,232 L324.0,242 L324.0,242 L324.0,260" fill="none" stroke="#9aa0aa" stroke-width="1.2"/><line x1="645.0" y1="202" x2="645.0" y2="210" stroke="#9aa0aa" stroke-width="1.2"/><path d="M645.0,232 L645.0,242 L538.0,242 L538.0,260" fill="none" stroke="#9aa0aa" stroke-width="1.2"/><path d="M645.0,232 L645.0,242 L752.0,242 L752.0,260" fill="none" stroke="#9aa0aa" stroke-width="1.2"/><line x1="377.5" y1="78" x2="377.5" y2="86" stroke="#d1001f" stroke-width="2"/><path d="M377.5,108 L377.5,118 L110.0,118 L110.0,136" fill="none" stroke="#d1001f" stroke-width="2.2"/><path d="M377.5,108 L377.5,118 L324.0,118 L324.0,136" fill="none" stroke="#9aa0aa" stroke-width="1.2"/><path d="M377.5,108 L377.5,118 L645.0,118 L645.0,136" fill="none" stroke="#9aa0aa" stroke-width="1.2"/><g class="gate"><path d="M97.0,232 Q110.0,225 123.0,232 Q121.0,216 110.0,210 Q99.0,216 97.0,232 Z" fill="#fff" stroke="#d1001f" stroke-width="1.6"/><title>OR gate</title><text x="127.0" y="225" font-size="10" fill="#d1001f">OR</text></g><g class="gate"><path d="M311.0,232 Q324.0,225 337.0,232 Q335.0,216 324.0,210 Q313.0,216 311.0,232 Z" fill="#fff" stroke="#555b66" stroke-width="1.6"/><title>OR gate</title><text x="341.0" y="225" font-size="10" fill="#555b66">OR</text></g><g class="gate"><path d="M632.0,232 L632.0,221 A13.0,11 0 0 1 658.0,221 L658.0,232 Z" fill="#fff" stroke="#555b66" stroke-width="1.6"/><title>AND gate</title><text x="662.0" y="225" font-size="10" fill="#555b66">AND</text></g><g class="gate"><path d="M364.5,108 Q377.5,101 390.5,108 Q388.5,92 377.5,86 Q366.5,92 364.5,108 Z" fill="#fff" stroke="#d1001f" stroke-width="1.6"/><title>OR gate</title><text x="394.5" y="101" font-size="10" fill="#d1001f">OR</text></g><a href="#ft-E3"><g class="ev"><title>E3 The token is used after it expired (Confirmed)</title><rect x="12" y="260" width="196" height="66" rx="6" fill="#e4f3e8" stroke="#d1001f" stroke-width="2.6"/><circle cx="23" cy="272" r="5" fill="none" stroke="#14401f" stroke-width="1.2"/><text x="34" y="276" font-size="10.5" font-weight="600" fill="#d1001f">E3 · Confirmed · root cause</text><text y="293" font-size="11.5" fill="#14401f"><tspan x="22" dy="0">The token is used after it</tspan><tspan x="22" dy="14">expired</tspan></text></g></a><a href="#ft-E2"><g class="ev"><title>E2 The server refuses the upload (Confirmed)</title><rect x="12.0" y="136" width="196" height="66" rx="6" fill="#e4f3e8" stroke="#d1001f" stroke-width="2"/><text x="22.0" y="152" font-size="10.5" font-weight="600" fill="#14401f">E2 · Confirmed</text><text y="169" font-size="11.5" fill="#14401f"><tspan x="22.0" dy="0">The server refuses the upload</tspan></text></g></a><a href="#ft-E5"><g class="ev"><title>E5 No connection after the wake-up (Ruled out)</title><rect x="226" y="260" width="196" height="66" rx="6" fill="#ececec" stroke="#8a8a8a" stroke-width="1.2"/><circle cx="237" cy="272" r="5" fill="none" stroke="#4a4a4a" stroke-width="1.2"/><text x="248" y="276" font-size="10.5" font-weight="600" fill="#4a4a4a">E5 · Ruled out</text><text y="293" font-size="11.5" fill="#4a4a4a" text-decoration="line-through"><tspan x="236" dy="0">No connection after the</tspan><tspan x="236" dy="14">wake-up</tspan></text></g></a><a href="#ft-E4"><g class="ev"><title>E4 The upload never starts (Ruled out)</title><rect x="226.0" y="136" width="196" height="66" rx="6" fill="#ececec" stroke="#8a8a8a" stroke-width="1.2"/><text x="236.0" y="152" font-size="10.5" font-weight="600" fill="#4a4a4a">E4 · Ruled out</text><text y="169" font-size="11.5" fill="#4a4a4a" text-decoration="line-through"><tspan x="236.0" dy="0">The upload never starts</tspan></text></g></a><a href="#ft-E7"><g class="ev"><title>E7 The server&#x27;s disk is full (No data)</title><rect x="440" y="260" width="196" height="66" rx="6" fill="#eef3fb" stroke="#5876a8" stroke-width="1.2" stroke-dasharray="5 3"/><path d="M451,266 L457,272 L451,278 L445,272 Z" fill="none" stroke="#26395c" stroke-width="1.2"/><text x="462" y="276" font-size="10.5" font-weight="600" fill="#26395c">E7 · No data</text><text y="293" font-size="11.5" fill="#26395c"><tspan x="450" dy="0">The server&#x27;s disk is full</tspan></text></g></a><a href="#ft-E8"><g class="ev"><title>E8 The server reports success anyway (Hypothesis)</title><rect x="654" y="260" width="196" height="66" rx="6" fill="#fff0dc" stroke="#b25a00" stroke-width="1.2"/><circle cx="665" cy="272" r="5" fill="none" stroke="#5c2e00" stroke-width="1.2"/><text x="676" y="276" font-size="10.5" font-weight="600" fill="#5c2e00">E8 · Hypothesis</text><text y="293" font-size="11.5" fill="#5c2e00"><tspan x="664" dy="0">The server reports success</tspan><tspan x="664" dy="14">anyway</tspan></text></g></a><a href="#ft-E6"><g class="ev"><title>E6 The server loses the photos (Hypothesis)</title><rect x="547.0" y="136" width="196" height="66" rx="6" fill="#fff0dc" stroke="#b25a00" stroke-width="1.2"/><text x="557.0" y="152" font-size="10.5" font-weight="600" fill="#5c2e00">E6 · Hypothesis</text><text y="169" font-size="11.5" fill="#5c2e00"><tspan x="557.0" dy="0">The server loses the photos</tspan></text></g></a><a href="#ft-E1"><g class="ev"><title>E1 Waiting photos aren&#x27;t uploaded after a wake-up (Confirmed)</title><rect x="279.5" y="12" width="196" height="66" rx="6" fill="#e4f3e8" stroke="#d1001f" stroke-width="2"/><text x="289.5" y="28" font-size="10.5" font-weight="600" fill="#14401f">E1 · Confirmed</text><text y="45" font-size="11.5" fill="#14401f"><tspan x="289.5" dy="0">Waiting photos aren&#x27;t uploaded</tspan><tspan x="289.5" dy="14">after a wake-up</tspan></text></g></a></svg></div><h3 class="ft-sub">Events</h3><table class="ft-ev"><thead><tr><th>ID</th><th>Event and evidence</th><th>Kind</th><th>Label</th></tr></thead><tr id="ft-E1" class="sp"><td class="mono">E1</td><td><b>Waiting photos aren&#x27;t uploaded after a wake-up</b><p>The batch is dropped.</p><div class="refs"><a href="#ev-2" data-ref="/inputs/device.log:432" title="/inputs/device.log:432">device.log:432</a></div></td><td>top, OR gate<div class="ft-small"></div></td><td><span class="lbl confirmed">Confirmed</span><div class="ft-small">log line</div></td></tr><tr id="ft-E2" class="sp"><td class="mono">E2</td><td><b>The server refuses the upload</b><p>The server answers 401 three times.</p><div class="refs"><a href="#ev-1" data-ref="/inputs/device.log:424" title="/inputs/device.log:424">device.log:424</a></div></td><td>intermediate, OR gate<div class="ft-small"></div></td><td><span class="lbl confirmed">Confirmed</span><div class="ft-small">from its causes</div></td></tr><tr id="ft-E3" class="sp"><td class="mono">E3</td><td><b>The token is used after it expired</b><p>It is 3,911 s old and valid for 3,600 s; the server says so too.</p><div class="refs"><a href="#ev-3" data-ref="/inputs/device.log:420" title="/inputs/device.log:420">device.log:420</a> · <a href="#ev-4" data-ref="/inputs/device.log:421" title="/inputs/device.log:421">device.log:421</a> · <a href="#ev-5" data-ref="/inputs/server.log:88" title="/inputs/server.log:88">server.log:88</a></div></td><td>basic<div class="ft-small">value_state · S3</div></td><td><span class="lbl confirmed">Confirmed</span><div class="ft-small">log line</div></td></tr><tr id="ft-E4" class=" ro"><td class="mono">E4</td><td><b>The upload never starts</b><p>The batch starts at 09:14:02.140.</p><div class="refs"><a href="#ev-9" data-ref="/inputs/device.log:418" title="/inputs/device.log:418">device.log:418</a></div></td><td>intermediate, OR gate<div class="ft-small"></div></td><td><span class="lbl ruled_out">Ruled out</span><div class="ft-small">from its causes</div></td></tr><tr id="ft-E5" class=" ro"><td class="mono">E5</td><td><b>No connection after the wake-up</b><p>The Wi-Fi is connected before the upload.</p><div class="refs"><a href="#ev-7" data-ref="/inputs/device.log:415" title="/inputs/device.log:415">device.log:415</a></div></td><td>basic<div class="ft-small">S2</div></td><td><span class="lbl ruled_out">Ruled out</span><div class="ft-small">log line</div></td></tr><tr id="ft-E6" class=""><td class="mono">E6</td><td><b>The server loses the photos</b><p>Neither cause is settled.</p><div class="refs"><a href="#ev-10" data-ref="/inputs/server.log:97" title="/inputs/server.log:97">server.log:97</a></div></td><td>intermediate, AND gate<div class="ft-small"></div></td><td><span class="lbl hypothesis">Hypothesis</span><div class="ft-small">from its causes</div></td></tr><tr id="ft-E7" class=""><td class="mono">E7</td><td><b>The server&#x27;s disk is full</b><p>The server&#x27;s log doesn&#x27;t mention its disk.</p><p><b>Would decide it:</b> The disk usage of the photo server at 09:14.</p></td><td>undeveloped<div class="ft-small">external</div></td><td><span class="lbl no_data">No data</span></td></tr><tr id="ft-E8" class=""><td class="mono">E8</td><td><b>The server reports success anyway</b><p>The health check says ok although nothing was stored.</p><p><b>Would decide it:</b> The server&#x27;s log of stored photos.</p><p><b>For the reviewer:</b> Is a stored photo logged on the server at all?</p><div class="refs"><a href="#ev-10" data-ref="/inputs/server.log:97" title="/inputs/server.log:97">server.log:97</a></div></td><td>basic<div class="ft-small">error_handling</div></td><td><span class="lbl hypothesis">Hypothesis</span><div class="ft-small">log line</div></td></tr></table><h3 class="ft-sub">Minimal cut sets</h3><p class="ft-small">The smallest sets of events that together cause the top event, computed by LUMINA. Eliminated: one of its events is ruled out. Confirmed: all of them are confirmed.</p><table><thead><tr><th>Set</th><th>Events</th><th>Status</th></tr></thead><tr class=""><td class="mono">MCS1</td><td><a class="mono" href="#ft-E3">E3</a> The token is used after it expired</td><td>Confirmed</td></tr><tr class=""><td class="mono">MCS2</td><td><a class="mono" href="#ft-E7">E7</a> The server&#x27;s disk is full + <a class="mono" href="#ft-E8">E8</a> The server reports success anyway</td><td>Suspect</td></tr><tr class="ro"><td class="mono">MCS3</td><td><a class="mono" href="#ft-E5">E5</a> No connection after the wake-up</td><td>Eliminated</td></tr></table><h3 class="ft-sub">Still undecided</h3><ul class="ev"><li><a class="mono" href="#ft-E6">E6</a> The server loses the photos (Hypothesis)</li><li><a class="mono" href="#ft-E7">E7</a> The server&#x27;s disk is full (No data): The disk usage of the photo server at 09:14.</li><li><a class="mono" href="#ft-E8">E8</a> The server reports success anyway (Hypothesis): The server&#x27;s log of stored photos.</li></ul><h3 class="ft-sub">Open points</h3><p><b>Reviewer</b> has open points. <p>The tree holds. One point is open.</p></p><ul class="ev"><li><b>E8</b>: The health check alone doesn&#x27;t show that photos are lost. <span class=ft-small>(Photo server)</span></li></ul></section><section class="s" id="s-findings"><h2><span class="n">07</span>Findings</h2><table><thead><tr><th>ID</th><th>Finding</th><th>Label</th></tr></thead><tr class=""><td class="mono">F1</td><td><b>The token is too old when it is used</b><p>Its age is 3,911 s; the server accepts 3,600 s.</p><div class="refs"><a href="#ev-3" data-ref="/inputs/device.log:420" title="/inputs/device.log:420">device.log:420</a> · <a href="#ev-5" data-ref="/inputs/server.log:88" title="/inputs/server.log:88">server.log:88</a></div></td><td><span class="lbl confirmed">Confirmed</span></td></tr><tr class=""><td class="mono">F2</td><td><b>The worker retries with the same token</b><p>All tries get the same answer, so waiting can&#x27;t help.</p><div class="refs"><a href="#ev-11" data-ref="/inputs/device.log:425" title="/inputs/device.log:425">device.log:425</a> · <a href="#ev-12" data-ref="/inputs/device.log:431" title="/inputs/device.log:431">device.log:431</a></div></td><td><span class="lbl hypothesis">Hypothesis</span></td></tr></table></section><section class="s" id="s-timeline"><h2><span class="n">08</span>Timeline</h2><table><thead><tr><th>Time</th><th>Component</th><th>Event</th></tr></thead><tr class="tl expected"><td class="mono">09:14:02.118</td><td>SyncScheduler</td><td><p>Wake-up, 3 photos are waiting</p><div class="refs"><a href="#ev-6" data-ref="/inputs/device.log:412" title="/inputs/device.log:412">device.log:412</a></div></td></tr><tr class="tl deviation"><td class="mono">09:14:02.156</td><td>TokenStore</td><td><p>The old token is used from the cache</p><div class="refs"><a href="#ev-3" data-ref="/inputs/device.log:420" title="/inputs/device.log:420">device.log:420</a> · <a href="#ev-4" data-ref="/inputs/device.log:421" title="/inputs/device.log:421">device.log:421</a></div></td></tr><tr class="tl failure"><td class="mono">09:14:02.560</td><td>UploadWorker</td><td><p>The server refuses the upload with 401</p><div class="refs"><a href="#ev-1" data-ref="/inputs/device.log:424" title="/inputs/device.log:424">device.log:424</a></div></td></tr><tr class="tl failure"><td class="mono">09:14:04.103</td><td>UploadWorker</td><td><p>The batch is dropped</p><div class="refs"><a href="#ev-2" data-ref="/inputs/device.log:432" title="/inputs/device.log:432">device.log:432</a></div></td></tr></table></section><section class="s" id="s-sequences"><h2><span class="n">09</span>Expected and observed sequence</h2><h3 class="ft-sub">Upload after a wake-up</h3><div class="dg-wrap"><svg class="dg" xmlns="http://www.w3.org/2000/svg" width="788" height="514" viewBox="0 0 788 514" role="img" aria-label="Sequence diagram: Upload after a wake-up" style="font-family:var(--dg-font,system-ui,sans-serif);max-width:none;display:block"><rect x="5.0" y="289.0" width="778.0" height="197.0" style="fill:var(--dg-fail-bg,#fdecee)" opacity=".55"/><rect x="5.0" y="159.0" width="778.0" height="327.0" rx="4" fill="none" style="stroke:var(--dg-line,#7a828e)"/><line x1="5.0" y1="289.0" x2="783.0" y2="289.0" style="stroke:var(--dg-line,#7a828e)" stroke-dasharray="6 4"/><line x1="94.0" y1="47" x2="94.0" y2="496.0" style="stroke:var(--dg-line,#7a828e)" stroke-width="1" stroke-dasharray="3 4" opacity=".7"/><line x1="294.0" y1="47" x2="294.0" y2="496.0" style="stroke:var(--dg-line,#7a828e)" stroke-width="1" stroke-dasharray="3 4" opacity=".7"/><line x1="494.0" y1="47" x2="494.0" y2="496.0" style="stroke:var(--dg-line,#7a828e)" stroke-width="1" stroke-dasharray="3 4" opacity=".7"/><line x1="694.0" y1="47" x2="694.0" y2="496.0" style="stroke:var(--dg-line,#7a828e)" stroke-width="1" stroke-dasharray="3 4" opacity=".7"/><rect x="16.0" y="16" width="156" height="31" rx="5" style="fill:var(--dg-box,#ffffff);stroke:var(--dg-line,#7a828e)"/><text x="94.0" y="36.0" text-anchor="middle" font-size="12" font-weight="600" style="fill:var(--dg-ink,#1a1a1a)"><tspan x="94.0" dy="0">SyncScheduler</tspan></text><rect x="216.0" y="16" width="156" height="31" rx="5" style="fill:var(--dg-box,#ffffff);stroke:var(--dg-line,#7a828e)"/><text x="294.0" y="36.0" text-anchor="middle" font-size="12" font-weight="600" style="fill:var(--dg-ink,#1a1a1a)"><tspan x="294.0" dy="0">UploadWorker</tspan></text><rect x="416.0" y="16" width="156" height="31" rx="5" style="fill:var(--dg-box,#ffffff);stroke:var(--dg-line,#7a828e)"/><text x="494.0" y="36.0" text-anchor="middle" font-size="12" font-weight="600" style="fill:var(--dg-ink,#1a1a1a)"><tspan x="494.0" dy="0">TokenStore</tspan></text><rect x="616.0" y="16" width="156" height="31" rx="5" style="fill:var(--dg-box,#ffffff);stroke:var(--dg-line,#7a828e)"/><text x="694.0" y="36.0" text-anchor="middle" font-size="12" font-weight="600" style="fill:var(--dg-ink,#1a1a1a)"><tspan x="694.0" dy="0">Photo server</tspan></text><text x="194.0" y="75.0" text-anchor="middle" font-size="12" font-weight="400" style="fill:var(--dg-ink,#1a1a1a)"><tspan x="194.0" dy="0">1. start batch 71</tspan></text><line x1="94.0" y1="83.0" x2="293.0" y2="83.0" style="stroke:var(--dg-line,#7a828e)" stroke-width="1.5"/><path d="M293.0,83.0 l-9,-4.5 v9 Z" style="fill:var(--dg-line,#7a828e)"/><text x="194.0" y="97.0" text-anchor="middle" font-size="10.5" style="fill:var(--dg-muted,#555b66)"><a href="#ev-9"><tspan style="fill:var(--dg-muted,#555b66);text-decoration:underline">device.log:418</tspan></a></text><text x="394.0" y="123.0" text-anchor="middle" font-size="12" font-weight="400" style="fill:var(--dg-ink,#1a1a1a)"><tspan x="394.0" dy="0">2. get()</tspan></text><line x1="294.0" y1="131.0" x2="493.0" y2="131.0" style="stroke:var(--dg-line,#7a828e)" stroke-width="1.5" stroke-dasharray="5 4"/><path d="M493.0,131.0 l-9,-4.5 v9 Z" style="fill:var(--dg-line,#7a828e)"/><text x="394.0" y="145.0" text-anchor="middle" font-size="10.5" font-weight="400" style="fill:var(--dg-muted,#555b66)"><tspan x="394.0" dy="0">not in the logs</tspan></text><text x="594.0" y="199.0" text-anchor="middle" font-size="12" font-weight="400" style="fill:var(--dg-ink,#1a1a1a)"><tspan x="594.0" dy="0">3. renew the token</tspan></text><line x1="494.0" y1="207.0" x2="693.0" y2="207.0" style="stroke:var(--dg-line,#7a828e)" stroke-width="1.5" stroke-dasharray="5 4"/><path d="M693.0,207.0 l-9,-4.5 v9 Z" style="fill:var(--dg-line,#7a828e)"/><text x="494.0" y="233.0" text-anchor="middle" font-size="12" font-weight="400" style="fill:var(--dg-ink,#1a1a1a)"><tspan x="494.0" dy="0">4. POST /photos</tspan></text><line x1="294.0" y1="241.0" x2="693.0" y2="241.0" style="stroke:var(--dg-line,#7a828e)" stroke-width="1.5" stroke-dasharray="5 4"/><path d="M693.0,241.0 l-9,-4.5 v9 Z" style="fill:var(--dg-line,#7a828e)"/><text x="494.0" y="267.0" text-anchor="middle" font-size="12" font-weight="400" style="fill:var(--dg-ink,#1a1a1a)"><tspan x="494.0" dy="0">5. 201 created</tspan></text><line x1="694.0" y1="275.0" x2="295.0" y2="275.0" style="stroke:var(--dg-line,#7a828e)" stroke-width="1.5" stroke-dasharray="5 4"/><path d="M295.0,275.0 l9,-4.5 v9 Z" style="fill:var(--dg-line,#7a828e)"/><text x="394.0" y="329.0" text-anchor="middle" font-size="12" font-weight="600" style="fill:var(--dg-fail,#d1001f)"><tspan x="394.0" dy="0">[P1] 6. cached token, 3,911</tspan><tspan x="394.0" dy="15">s old</tspan></text><line x1="494.0" y1="352.0" x2="306.0" y2="352.0" style="stroke:var(--dg-fail,#d1001f)" stroke-width="2.4"/><path d="M301.0,347.0 l10,10 m0,-10 l-10,10" style="stroke:var(--dg-fail,#d1001f)" stroke-width="2.4" fill="none"/><text x="394.0" y="366.0" text-anchor="middle" font-size="10.5" style="fill:var(--dg-muted,#555b66)"><a href="#ev-3"><tspan style="fill:var(--dg-muted,#555b66);text-decoration:underline">device.log:420</tspan></a> · <a href="#ev-4"><tspan style="fill:var(--dg-muted,#555b66);text-decoration:underline">device.log:421</tspan></a></text><text x="494.0" y="392.0" text-anchor="middle" font-size="12" font-weight="600" style="fill:var(--dg-fail,#d1001f)"><tspan x="494.0" dy="0">[P2] 7. 401 expired_token, three times</tspan></text><line x1="694.0" y1="400.0" x2="306.0" y2="400.0" style="stroke:var(--dg-fail,#d1001f)" stroke-width="2.4"/><path d="M301.0,395.0 l10,10 m0,-10 l-10,10" style="stroke:var(--dg-fail,#d1001f)" stroke-width="2.4" fill="none"/><text x="494.0" y="414.0" text-anchor="middle" font-size="10.5" style="fill:var(--dg-muted,#555b66)"><a href="#ev-1"><tspan style="fill:var(--dg-muted,#555b66);text-decoration:underline">device.log:424</tspan></a> · <a href="#ev-12"><tspan style="fill:var(--dg-muted,#555b66);text-decoration:underline">device.log:431</tspan></a></text><path d="M294.0,432.0 h24 v26 h-22" fill="none" style="stroke:var(--dg-line,#7a828e)" stroke-width="1.5"/><path d="M295.0,458.0 l9,-4.5 v9 Z" style="fill:var(--dg-line,#7a828e)"/><text x="326.0" y="445.0" text-anchor="start" font-size="12" font-weight="400" style="fill:var(--dg-ink,#1a1a1a)"><tspan x="326.0" dy="0">8. drop the batch</tspan></text><text x="326.0" y="472.0" text-anchor="start" font-size="10.5" style="fill:var(--dg-muted,#555b66)"><a href="#ev-2"><tspan style="fill:var(--dg-muted,#555b66);text-decoration:underline">device.log:432</tspan></a></text><text x="14.0" y="175.0" text-anchor="start" font-size="11.5" font-weight="700" style="fill:var(--dg-ok,#1f6e35)"><tspan x="14.0" dy="0">Expected</tspan></text><text x="14.0" y="305.0" text-anchor="start" font-size="11.5" font-weight="700" style="fill:var(--dg-fail,#d1001f)"><tspan x="14.0" dy="0">Observed</tspan></text></svg></div></section><section class="s" id="s-component_map"><h2><span class="n">10</span>Component map</h2><table><thead><tr><th>Component</th><th>Role in this bug</th><th>Methods</th><th>Source</th></tr></thead><tr><td><b>SyncScheduler</b></td><td><p>Starts the upload when the phone wakes up.</p><div class="refs"><a href="#ev-6" data-ref="/inputs/device.log:412" title="/inputs/device.log:412">device.log:412</a></div></td><td class="mono">onWakeUp</td><td class="mono"></td></tr><tr><td><b>TokenStore</b></td><td><p>Keeps the login token. It hands out the old one.</p><div class="refs"><a href="#ev-8" data-ref="graph:token_store_get" title="graph:token_store_get">get</a> · <a href="#ev-3" data-ref="/inputs/device.log:420" title="/inputs/device.log:420">device.log:420</a></div></td><td class="mono">get, renew</td><td class="mono">sync/TokenStore.kt:40</td></tr><tr><td><b>UploadWorker</b></td><td><p>Sends the photos, and drops them after three tries.</p><div class="refs"><a href="#ev-13" data-ref="graph:upload_worker_run" title="graph:upload_worker_run">run</a> · <a href="#ev-9" data-ref="/inputs/device.log:418" title="/inputs/device.log:418">device.log:418</a></div></td><td class="mono">run, send</td><td class="mono">sync/UploadWorker.kt:71</td></tr></table></section><section class="s" id="s-log_evidence"><h2><span class="n">11</span>Log lines involved</h2><details open><summary><span class="mono">/inputs/device.log:420-425</span></summary><div class="note"><p>The old token is read, used and refused.</p></div><pre class="x"><span class="ln">420</span>09:14:02.155 D TokenStore: read token, age=3911 s
+<span class="ln">421</span>09:14:02.156 D TokenStore: use cached token
+<span class="ln">422</span>09:14:02.158 D UploadWorker: POST /photos id=71
+<span class="ln">423</span>09:14:02.310 D UploadWorker: sent 4.1 MB
+<span class="ln">424</span>09:14:02.560 E UploadWorker: HTTP 401 for id=71 &lt;expired_token&gt;
+<span class="ln">425</span>09:14:02.561 W UploadWorker: retry 1 of 3 in 500 ms</pre></details></section><section class="s" id="s-code_involved"><h2><span class="n">12</span>Code involved</h2><table class="code"><thead><tr><th>Code</th><th>Role</th><th>Why it matters</th></tr></thead><tr><td><b class="mono">log statement in TokenStore.get</b><div class="mono">sync/TokenStore.kt:46</div><pre class="x">log.d(&quot;use cached token&quot;)</pre><div class="refs"><a href="#ev-14" data-ref="graph:token_store_get:L46" title="graph:token_store_get:L46">get:L46</a></div></td><td>prints the line</td><td><p>It runs before anything looks at the age.</p></td></tr></table><h3>Call path</h3><div class="code-path"><span class="nd">UploadWorker.run<small>UploadWorker.kt:71</small></span><span class="ar">calls →</span><span class="nd">TokenStore.get<small>TokenStore.kt:40</small></span></div><p>The worker asks for the token once per batch.</p></section><section class="s" id="s-alternatives"><h2><span class="n">13</span>Alternative hypotheses</h2><table class="alt"><thead><tr><th>ID</th><th>Hypothesis</th><th>Evidence for</th><th>Evidence against</th><th>Label</th></tr></thead><tr class="ro"><td class="mono">A1</td><td><p>The phone has no connection after the wake-up.</p></td><td><ul class="ev"><li><p>The photos were taken in flight mode.</p><div class="refs"><a href="#ev-6" data-ref="/inputs/device.log:412" title="/inputs/device.log:412">device.log:412</a></div></li></ul></td><td><ul class="ev"><li><p>The Wi-Fi is connected before the upload starts.</p><div class="refs"><a href="#ev-7" data-ref="/inputs/device.log:415" title="/inputs/device.log:415">device.log:415</a></div></li></ul></td><td><span class="lbl ruled_out">Ruled out</span></td></tr><tr class=""><td class="mono">A2</td><td><p>The phone&#x27;s clock is wrong, so the age is computed wrongly.</p><p><b>Would decide it:</b> The clock offset, logged at each sync.</p></td><td><ul class="ev"><li><p>Both logs were written by different clocks.</p><div class="refs"><a href="#ev-3" data-ref="/inputs/device.log:420" title="/inputs/device.log:420">device.log:420</a> · <a href="#ev-5" data-ref="/inputs/server.log:88" title="/inputs/server.log:88">server.log:88</a></div></li></ul></td><td><p class="none">None given.</p></td><td><span class="lbl hypothesis">Hypothesis</span></td></tr></table></section><section class="s" id="s-next_steps"><h2><span class="n">14</span>Recommended next steps</h2><table><thead><tr><th>Priority</th><th>Action</th><th>Owner</th><th>How to tell it worked</th></tr></thead><tr><td class="mono">P1</td><td><p>Check the age in <code>TokenStore.get</code> and renew the token in time.</p></td><td>TokenStore</td><td><p>Wake up after two hours: the first upload gets 201.</p></td></tr><tr><td class="mono">P2</td><td><p>Keep a batch that was refused with 401 instead of dropping it.</p></td><td>UploadWorker</td><td><p>A refused batch is sent again after the renewal.</p></td></tr></table></section><section class="s" id="s-verification"><h2><span class="n">15</span>Verification plan</h2><table><thead><tr><th>#</th><th>Step</th><th>What should be seen</th></tr></thead><tr><td class="mono">1</td><td><p>Set the validity to 60 s and wake the phone after two minutes.</p></td><td><p>Without the fix the upload is refused with 401.</p></td></tr><tr><td class="mono">2</td><td><p>Do the same with the fix.</p></td><td><p>All photos get 201.</p></td></tr></table><p><b>Limits:</b> Only one wake-up is in the logs.</p></section><section class="s" id="s-gaps"><h2><span class="n">16</span>Gaps</h2><table><thead><tr><th>Missing</th><th>Would decide</th></tr></thead><tr><td><p>Log lines of the token renewal.</p></td><td><p>Whether a renewal in the background failed first.</p></td></tr></table></section><section class="s" id="s-assumptions"><h2><span class="n">17</span>Assumptions</h2><ul class="ev"><li><p>Both logs use the same time zone.</p></li></ul></section><section class="s" id="s-evidence"><h2><span class="n">18</span>Evidence<span class="refs">every cited line and code node, as it was when the report was made</span></h2><details open id="ev-1" data-ref="/inputs/device.log:424"><summary><span class="mono">[1] /inputs/device.log:424</span></summary><pre class="x"><span class="ln">424</span>09:14:02.560 E UploadWorker: HTTP 401 for id=71 &lt;expired_token&gt;</pre></details><details open id="ev-2" data-ref="/inputs/device.log:432"><summary><span class="mono">[2] /inputs/device.log:432</span></summary><pre class="x"><span class="ln">432</span>09:14:04.103 E UploadWorker: batch id=71 dropped after 3 tries</pre></details><details open id="ev-3" data-ref="/inputs/device.log:420"><summary><span class="mono">[3] /inputs/device.log:420</span></summary><pre class="x"><span class="ln">420</span>09:14:02.155 D TokenStore: read token, age=3911 s</pre></details><details open id="ev-4" data-ref="/inputs/device.log:421"><summary><span class="mono">[4] /inputs/device.log:421</span></summary><pre class="x"><span class="ln">421</span>09:14:02.156 D TokenStore: use cached token</pre></details><details open id="ev-5" data-ref="/inputs/server.log:88"><summary><span class="mono">[5] /inputs/server.log:88</span></summary><pre class="x"><span class="ln">88</span>09:14:02.402 auth: token rejected, expired 311 s ago</pre></details><details open id="ev-6" data-ref="/inputs/device.log:412"><summary><span class="mono">[6] /inputs/device.log:412</span></summary><pre class="x"><span class="ln">412</span>09:14:02.118 I SyncScheduler: wake-up, 3 photos waiting</pre></details><details open id="ev-7" data-ref="/inputs/device.log:415"><summary><span class="mono">[7] /inputs/device.log:415</span></summary><pre class="x"><span class="ln">415</span>09:14:02.121 I NetMonitor: state CONNECTED (wifi)</pre></details><details open id="ev-8" data-ref="graph:token_store_get"><summary><span class="mono">[8] graph:token_store_get</span></summary><div class="code-x">Code (method) <b>TokenStore.get</b> · <span class="mono">sync/TokenStore.kt:40</span> · graph v3 · release 4.2</div></details><details open id="ev-9" data-ref="/inputs/device.log:418"><summary><span class="mono">[9] /inputs/device.log:418</span></summary><pre class="x"><span class="ln">418</span>09:14:02.140 I UploadWorker: start batch id=71 size=3</pre></details><details open id="ev-10" data-ref="/inputs/server.log:97"><summary><span class="mono">[10] /inputs/server.log:97</span></summary><pre class="x"><span class="ln">97</span>09:14:09.000 health: ok</pre></details><details open id="ev-11" data-ref="/inputs/device.log:425"><summary><span class="mono">[11] /inputs/device.log:425</span></summary><pre class="x"><span class="ln">425</span>09:14:02.561 W UploadWorker: retry 1 of 3 in 500 ms</pre></details><details open id="ev-12" data-ref="/inputs/device.log:431"><summary><span class="mono">[12] /inputs/device.log:431</span></summary><pre class="x"><span class="ln">431</span>09:14:04.102 E UploadWorker: HTTP 401 for id=71 &lt;expired_token&gt;</pre></details><details open id="ev-13" data-ref="graph:upload_worker_run"><summary><span class="mono">[13] graph:upload_worker_run</span></summary><div class="code-x">Code (method) <b>UploadWorker.run</b> · <span class="mono">sync/UploadWorker.kt:71</span> · graph v3 · release 4.2</div></details><details open id="ev-14" data-ref="graph:token_store_get:L46"><summary><span class="mono">[14] graph:token_store_get:L46</span></summary><div class="code-x">Code (method) <b>TokenStore.get</b> · <span class="mono">sync/TokenStore.kt:40</span> · graph v3 · release 4.2</div><pre class="x"><span class="ln">46</span>log.d(&quot;use cached token&quot;)</pre></details></section><section class="s" id="s-appendix"><h2><span class="n">19</span>Appendix</h2><dl class="kv"><dt>Agent</dt><dd>RCA + FTA</dd><dt>Template</dt><dd class="mono">lumina-rca-fta v2</dd><dt>Model</dt><dd>Sample model</dd><dt>Turn</dt><dd>2, asked by Sam</dd><dt>Tokens so far</dt><dd class="mono">182,000 in · 9,400 out</dd><dt>Cost so far</dt><dd class="mono">0.4200</dd><dt>Code graph</dt><dd>v3 · release 4.2</dd><dt>Agent setup</dt><dd>global v2, project v5</dd><dt>LUMINA</dt><dd class="mono">0.11.0</dd></dl><table class="inputs"><thead><tr><th>Input file</th><th>Size</th><th>From</th><th>SHA-256</th></tr></thead><tr><td class="mono">/inputs/device.log</td><td class="mono">47.1 KB</td><td>device.log</td><td class="mono">000000000000</td></tr><tr><td class="mono">/inputs/server.log</td><td class="mono">12.6 KB</td><td>server.log</td><td class="mono">111111111111</td></tr></table></section><div class="foot">Made by LUMINA. Labels say what the evidence shows: Confirmed (direct proof cited), Hypothesis (fits, not proven), Ruled out (cited evidence it didn't happen). No confidence ratings.</div></div></body></html>

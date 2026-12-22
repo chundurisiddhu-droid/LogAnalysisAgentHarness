@@ -1,0 +1,48 @@
+<!doctype html>
+{# A made-up template for the tests: every field a report has, in a plain page. #}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ report.id }} v{{ report.version }}</title>
+<style>body { font: 15px sans-serif; } .confirmed { color: #b00; }</style>
+</head>
+<body>
+<h1 class="{{ root_cause.label }}">House style: {{ report.title }}</h1>
+<nav><a href="#cause">Cause</a>{% if fta %} <a href="#tree">Tree</a>{% endif %}</nav>
+<p>{{ report.agent }} · {{ report.project }} · {{ report.model }} · {{ report.primary_log }}</p>
+{{ summary | rich }}
+<h2>Use case</h2>
+<p>{{ use_case.problem | inline }} {{ use_case.result }}</p>
+<p>{{ expected_actual.expected | inline }} / {{ expected_actual.actual | inline }}</p>
+<h2 id="cause">Cause</h2>
+<p>{{ root_cause.label | label }}: {{ root_cause.statement | inline }}</p>
+{% for e in root_cause.evidence_for %}<p>{{ e.text | inline }} {{ e.refs | links }}</p>{% endfor %}
+<p>{{ failure_point.component }} at {{ failure_point.time }}, {{ failure_point.failure_class | failure_class }}</p>
+<h2>What happened</h2>
+{% for t in timeline %}
+<p class="{{ t.kind or 'expected' }}">{{ t.time }} {{ t.component }}: {{ t.event | inline }}</p>
+{% for e in t.refs | evidence %}{% for l in e.lines %}<pre>{{ l.no }} {{ l.text }}</pre>{% endfor %}{% endfor %}
+{% endfor %}
+{% for s in sequences %}<figure>{{ s.svg }}<figcaption>{{ s.title }}</figcaption></figure>{% endfor %}
+{% if expected_path %}<figure>{{ expected_path.svg }}</figure>{% endif %}
+{% for c in component_map %}<p>{{ c.name }}: {{ c.role | inline }} {{ c.source }}</p>{% endfor %}
+{% for f in findings %}<p>{{ f.id }} {{ f.label | label }}: {{ f.title | inline }}</p>{% endfor %}
+{% for a in alternatives %}<p>{{ a.id }} {{ a.label | label }}: {{ a.hypothesis | inline }}</p>{% endfor %}
+{% for l in log_evidence %}<p>{{ l.why | inline }} {{ l.ref | links }}</p>{% endfor %}
+{% if code_involved %}{% for c in code_involved.items %}<p>{{ c.role }} {{ c.ref | links }}</p>{% endfor %}{% endif %}
+{% for n in next_steps %}<p>{{ n.priority or "" }} {{ n.owner }}: {{ n.action | inline }}</p>{% endfor %}
+{% for v in verification.steps %}<p>{{ v.step | inline }}: {{ v.expected | inline }}</p>{% endfor %}
+{% for g in gaps %}<p>{{ g.missing | inline }}: {{ g.would_decide | inline }}</p>{% endfor %}
+{% for a in assumptions %}<p>{{ a | inline }}</p>{% endfor %}
+{% if fault_tree %}
+<h2 id="tree">Tree</h2>
+{{ fault_tree.svg }}
+{% for e in fault_tree.events %}<p id="ft-{{ e.id }}">{{ e.id }} {{ e.label_text }}: {{ e.title | inline }}</p>{% endfor %}
+{% for c in fault_tree.cut_sets %}<p>{{ c.id }} {{ c.status_text }}</p>{% endfor %}
+<script type="application/json" id="data">{{ fault_tree.data | tojson }}</script>
+{% endif %}
+<h2>Evidence</h2>
+{% for e in evidence %}<div id="{{ e.id }}">{{ e.n }} {{ e.name }}</div>{% endfor %}
+<script>document.title = {{ report.title | tojson }};</script>
+</body>
+</html>

@@ -236,7 +236,7 @@ Where the build differs from, or settles, the proposals above:
   `graph_path`, `graph_tree`, `graph_community` (no `graph_overview`: the agent
   reads `/graph/graph.md` instead). A code reference is `graph:<node id>`, a log
   statement `graph:<node id>:L<line>`.
-- **Report.** "Code involved" (template version 2): cited code with its role, and
+- **Report.** "Code involved" (from template version 2 on): cited code with its role, and
   a call path whose every step must be an edge in the graph; inferred edges are
   marked. Cited nodes are copied into the report (F-3).
 - **Not yet tried on a real graph.** The format follows Graphify 0.9.111 output

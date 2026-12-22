@@ -8,8 +8,8 @@ never moves data.
 /opt/lumina/
   releases/
     lumina-0.10.0/       one folder per release (code + its own venv)
-    lumina-0.10.1/
-  current -> releases/lumina-0.10.1    the release that runs (a symlink)
+    lumina-0.11.0/
+  current -> releases/lumina-0.11.0    the release that runs (a symlink)
 
 /srv/lumina/             the central folder (LUMINA_HOME)
   config/lumina.env      database address and settings, kept across releases
@@ -81,7 +81,7 @@ before. It is for RHEL 9.4 or newer on x86_64; run it as root (`sudo -i`).
 3. **Unpack and install the release** (`V` is the version in the name of the zip):
 
    ```bash
-   V=0.10.1
+   V=0.11.0
    install -d /opt/lumina/releases
    unzip lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
    /opt/lumina/releases/lumina-$V/install.sh
@@ -167,7 +167,7 @@ are happy with the new one.
 ## Roll back
 
 ```bash
-OLD=0.10.1                                      # the release to go back to
+OLD=0.11.0                                      # the release to go back to
 systemctl stop lumina
 ln -sfn /opt/lumina/releases/lumina-$OLD /opt/lumina/current
 systemctl start lumina

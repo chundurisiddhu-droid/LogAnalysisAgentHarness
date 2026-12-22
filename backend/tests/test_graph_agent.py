@@ -1,6 +1,8 @@
 """Phase 5: the agent and the code graph: graph tools, /graph/graph.md, "Code involved" in
 the report with copied nodes, a graph that is deleted while an investigation runs."""
 
+import json
+
 from agent_helpers import call, events, last_tool_message, run_turns, start, upload_graph
 from conftest import USER
 from langchain_core.messages import AIMessage
@@ -38,15 +40,14 @@ def code_section(path: list[str] | None = None) -> dict:
 def test_graph_tools_and_code_involved(client, run_jobs, admin_headers, project, model, settings):
     upload_graph(client, run_jobs, admin_headers)
     inv = start(client, run_jobs, data=GLOG, name="tcu.log")
-    content = {**sections(), "code_involved": code_section([REFRESH, RX])}
-    for s in ("expected_actual", "failure_point"):
-        content[s]["refs"] = ["/inputs/uploads/tcu.log:2"]
-    content["root_cause"]["evidence_for"][0]["refs"] = ["/inputs/uploads/tcu.log:41-42"]
-    content["findings"][0]["refs"] = ["/inputs/uploads/tcu.log:41", f"{REFRESH}:L13"]
-    content["findings"][1]["refs"] = ["/inputs/uploads/tcu.log:2"]
-    for t in content["timeline"]:
-        t["refs"] = ["/inputs/uploads/tcu.log:1"]
-    content["log_evidence"] = [{"ref": "/inputs/uploads/tcu.log:41-42", "why": "The 401s."}]
+    # The same report, but it cites this test's log.
+    text = json.dumps(sections()).replace("tcu_main.log:303-306", "tcu.log:42-43")
+    content = json.loads(
+        text.replace("tcu_main.log:303", "tcu.log:42").replace("tcu_main.log", "tcu.log")
+    )
+    content["code_involved"] = code_section([REFRESH, RX])
+    content["findings"][0]["refs"] = ["/inputs/uploads/tcu.log:42", f"{REFRESH}:L13"]
+    content["component_map"][0]["refs"] = [REFRESH]
     model.script = [
         AIMessage(
             content="",
@@ -106,7 +107,7 @@ def test_graph_tools_and_code_involved(client, run_jobs, admin_headers, project,
     assert "com.example" not in callers and "src/main" not in callers
 
     report = client.get(f"/api/v1/investigations/{inv['id']}/reports/0").json()
-    assert report["template_version"] == "2"
+    assert report["template_version"] == "3"
     assert report["graph_label"].startswith("v1 · code date 2026-12-12")
     page = client.get(f"/api/v1/investigations/{inv['id']}/reports/1/html", headers=USER).text
     assert (

@@ -4,9 +4,11 @@ viewer.
 LUMINA's labels map onto the format's verdicts: confirmed is a confirmed failure, ruled out
 is eliminated, and hypothesis, no data and not checked are all inconclusive there (the
 format has no "hypothesis"). So nothing is lost, each node also carries ``luminaLabel`` and
-``luminaSource``; a cut set that LUMINA calls suspect is an active suspect one.
+``luminaSource``; a cut set that LUMINA calls suspect is an active suspect one. The file of a
+cited line (``luminaFile``) and a stage's hand-over (``luminaIpc``) are extra fields too.
 """
 
+import uuid
 from datetime import datetime
 from typing import Any
 
@@ -64,7 +66,13 @@ def _hits(refs: list[str], excerpts: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         ex = excerpts.get(ref.strip()) or {}
         for i, line in enumerate(ex.get("lines") or []):
-            out.append({"lineNo": int(ex["first"]) + i, "text": str(line)[:240]})
+            out.append(
+                {
+                    "lineNo": int(ex["first"]) + i,
+                    "text": str(line)[:240],
+                    "luminaFile": str(ex.get("path") or "").removeprefix("/inputs/"),
+                }
+            )
             if len(out) >= 5:
                 return out
     return out
@@ -86,6 +94,11 @@ def _graph_ref(refs: list[str], excerpts: dict[str, Any]) -> dict[str, Any] | No
             out["lineEnd"] = line
         return out
     return None
+
+
+def analysis_id(key: str, investigation_id: uuid.UUID, version: int) -> str:
+    """The name of a report's tree in the team's format."""
+    return f"{key}-{str(investigation_id)[:8]}-v{version}"
 
 
 def to_team_format(
@@ -181,6 +194,7 @@ def to_team_format(
                 "returnType": "",
                 "graphifyNodeId": _node_id(st.get("graph_ref") or ""),
                 "ipcBoundary": None,
+                "luminaIpc": st.get("ipc") or "",
                 "stageVerdict": STAGE.get(st.get("status") or "", "INCONCLUSIVE_UNINSTRUMENTED"),
             }
         )

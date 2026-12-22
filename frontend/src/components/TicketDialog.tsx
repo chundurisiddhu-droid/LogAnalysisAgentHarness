@@ -12,6 +12,7 @@ import {
 import { fmtBytes, fmtDate, minutesAgo } from "../format";
 import { FileTreeView, defaultTicks, leaves, pickKey } from "./FileTree";
 import { LabelChip } from "./LabelChip";
+import { ReportLink } from "./ReportLink";
 
 export const ACTIVE = new Set(["preparing", "queued", "running", "waiting"]);
 
@@ -74,13 +75,13 @@ export function InvestigatedBefore({
         <span>
           {fmtDate(last.created_at)} · {last.started_by} · {AGENT_LABELS[last.agent]} ·{" "}
           {last.model_name} ·{" "}
-          {last.root_cause_label ? (
+          {last.root_cause_label && last.report_version ? (
             <>
               root cause <LabelChip label={last.root_cause_label} />{" "}
               <span className="before-rc">{last.root_cause}</span>{" "}
-              <Link to={`/investigations/${last.id}/report/${last.report_version}`}>
+              <ReportLink id={last.id} version={last.report_version}>
                 Report v{last.report_version}
-              </Link>{" "}
+              </ReportLink>{" "}
               · <Link to={`/investigations/${last.id}`}>Open the investigation</Link>
               {last.files_deleted_at && " (its log files are deleted)"}
             </>

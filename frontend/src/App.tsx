@@ -19,6 +19,7 @@ import { AdminPassword } from "./pages/admin/AdminPassword";
 import { AdminProjectSetup } from "./pages/admin/AdminProjectSetup";
 import { AdminProjects } from "./pages/admin/AdminProjects";
 import { AdminDecision } from "./pages/admin/AdminDecision";
+import { AdminReportTemplate } from "./pages/admin/AdminReportTemplate";
 import { AdminSandbox } from "./pages/admin/AdminSandbox";
 import { AdminScripts } from "./pages/admin/AdminScripts";
 import { AdminStorage } from "./pages/admin/AdminStorage";
@@ -37,10 +38,11 @@ export function App() {
           <Route path="new" element={<NewInvestigation />} />
           <Route path="investigations" element={<InvestigationsPage active={false} />} />
           <Route path="investigations/:id" element={<InvestigationPage />} />
-          <Route path="investigations/:id/report" element={<ReportPage />} />
-          <Route path="investigations/:id/report/:version" element={<ReportPage />} />
           <Route path="active" element={<InvestigationsPage active />} />
         </Route>
+        {/* A report fills its window: no header, no menu. */}
+        <Route path="investigations/:id/report" element={<ReportPage />} />
+        <Route path="investigations/:id/report/:version" element={<ReportPage />} />
         <Route path="graphs/:key" element={<GraphPage />} />
         <Route path="manage/:key" element={<ManagePage />} />
         <Route path="admin" element={<AdminLayout />}>
@@ -51,6 +53,7 @@ export function App() {
           <Route path="scripts" element={<AdminScripts />} />
           <Route path="decision-model" element={<AdminDecision />} />
           <Route path="sandbox" element={<AdminSandbox />} />
+          <Route path="report-template" element={<AdminReportTemplate />} />
           <Route path="mcp-keys" element={<AdminMcpKeys />} />
           <Route path="storage" element={<AdminStorage />} />
           <Route path="audit" element={<AdminAudit />} />

@@ -1,6 +1,6 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.10.1.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.11.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages
@@ -13,6 +13,7 @@
 | **Agent setup** | The global bundle, which every project gets |
 | **Script approvals** | Yes or no to one exact Python file |
 | **Python sandbox** | Engine, image, limits, and a test. Off at first |
+| **Report template** | The HTML file that decides how new reports look: upload, preview, make live, go back ([19](19-report-template.md)) |
 | **MCP keys** | One key per person, shown once, can be revoked |
 | **Storage** | Free disk space, deleting old investigations, unused downloads ([13](13-security-and-operations.md#freeing-the-disk)) |
 | **Audit log** | Who changed what, before and after |
@@ -60,7 +61,7 @@ See the [sample](samples/project-config/).
 |--------|:-:|:-:|:-:|:-:|
 | Read investigations and reports, start and continue them, review | ✔ | ✔ | ✔ | ✔ |
 | Cancel or delete an investigation | ✔ | — | — | who started it |
-| Projects, tracker, file rules, models, LLM proxy, sandbox, MCP keys, *Storage*, audit log | ✔ | — | — | — |
+| Projects, tracker, file rules, models, LLM proxy, sandbox, report template, MCP keys, *Storage*, audit log | ✔ | — | — | — |
 | Global agent setup, approve scripts | ✔ | — | — | — |
 | A project's agent setup, test runs | ✔ | own project | — | — |
 | Upload a code graph, make it live, roll back | ✔ | own project | own project | — |
@@ -71,5 +72,5 @@ There is no login. "Everyone" is whoever reaches the address, and "who started i
 
 ## Not built
 
-Report templates in LUMINA Admin ([16](16-analysis-types.md#report-templates)), a page with costs over all
+A report template per project, a page with costs over all
 investigations, and a set of known bugs per project to measure a setup with (phase 9).

@@ -1,6 +1,7 @@
 # 10 – Reports & sharing
 
-**As built, release 0.10.1.** See the **[sample report](samples/sample-report.html)**: open it in a browser.
+**As built, release 0.11.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
+layout; your own HTML template can replace it ([19](19-report-template.md)).
 
 The agent fills a fixed set of sections with checked data; LUMINA makes the HTML from it. An investigation
 has report versions v1, v2, …: each turn that changes the findings makes a new one, and older ones stay as
@@ -29,21 +30,26 @@ the report, the banner about earlier investigations, the dashboard or MCP result
 
 ## Report sections
 
-Both templates are in `backend/lumina/reports/template.py`: `lumina-rca` (version 2) and `lumina-rca-fta`
-(version 1).
+Both templates are in `backend/lumina/reports/template.py`: `lumina-rca` (version 3) and `lumina-rca-fta`
+(version 2). They decide what a report says, not how it looks.
 
 | Section | Content | Required |
 |---------|---------|:--------:|
 | Summary | 2 to 4 sentences anyone can understand | ✔ |
+| Use case | The bug as reported, the result in one line, which logs there are, what is missing, the steps from the ticket | ✔ |
 | Expected and actual behaviour | What should have happened, and what the logs show | ✔ |
-| Failure point | Component, time and the exact log line | ✔ |
+| Failure point | Component, time, the exact log line, and the failure class | ✔ |
 | Root cause | Label, explanation, evidence for and against, how to confirm | ✔ |
 | Findings | Each with its label and evidence | ✔ |
-| Timeline | Events across components | ✔ |
+| Timeline | Events across components, each expected, a deviation or a failure | ✔ |
+| Expected and observed sequence | Who calls whom, as a sequence diagram that LUMINA draws. A step without a log line is marked *not in the logs* | ✔ |
+| Call chain and failure fence | The stages from the trigger to the result, and where it broke. In RCA + FTA it comes from the fault tree | ✔ |
+| Component map | The components, their role in the bug, and where their source is | ✔ |
 | Log lines involved | The key excerpts, and why each matters | ✔ |
 | Code involved | Functions and log statements from the code graph, and the call path between them. Each step must exist in the graph | |
-| Ruled out | What it was not, and the evidence for that | |
-| Recommended next steps | Actions and who owns them | ✔ |
+| Alternative hypotheses | Other causes that were checked: ruled out with evidence, or still open and what would decide it | |
+| Recommended next steps | Actions, who owns them, priority P1 to P3, how to tell that it worked | ✔ |
+| Verification plan | How to prove the cause and the fix, step by step | ✔ |
 | Gaps | What is missing, and what it would decide | |
 | Assumptions | What the agent assumed, for example instead of asking | |
 
@@ -62,13 +68,16 @@ The cited lines are **copied into the report**, so it can be read and checked af
 
 ## Format
 
-One HTML file with everything in it: styles and pictures inside, no scripts, no requests to anywhere. It works
-offline and as an attachment of an e-mail. All text is escaped, so a log line can't bring HTML into the page.
+One HTML file with everything in it: styles and pictures inside, no requests to anywhere. It works
+offline and as an attachment of an e-mail. LUMINA's own layout has no scripts; a template of yours may have some, and
+they run closed off from LUMINA. All text is escaped, so a log line can't bring HTML into the page.
 Reports are HTML only (R-5). The fault tree also downloads as JSON in the
 team's format.
 
 ## Sharing
 
+- *Open report* opens a new window that shows only the report. Next to it, behind the button *Review*: the review, the
+  other versions, *Copy link* and *Download HTML*.
 - The link is the report's page: `/investigations/<id>/report/<n>`. Without `/<n>` it shows the newest version.
 - Whoever can reach LUMINA can open it; there is no login (F-33). It doesn't expire, and works until someone deletes
   the investigation.
@@ -76,7 +85,7 @@ team's format.
 
 ## Review
 
-On the report page an engineer can change the label of the root cause, a finding or an event of the fault tree, say why,
+Behind *Review* an engineer can change the label of the root cause, a finding, an alternative or an event of the fault tree, say why,
 and add a comment. *Send to agent* starts the next turn: the agent checks the review against the evidence, takes it up as
 `engineer: …`, and writes the next version.
 

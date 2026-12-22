@@ -1,6 +1,6 @@
 [project]
 name = "lumina"
-version = "0.10.1"
+version = "0.11.0"
 description = "LUMINA: shared bug investigation platform (API, workers, admin)"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -30,6 +30,8 @@ dependencies = [
     "pyyaml>=6.0,<7",
     # Phase 8: the MCP server (official SDK, Streamable HTTP)
     "mcp>=2.4,<2.5",
+    # The team's own HTML report template, filled in by LUMINA (docs/19)
+    "jinja2>=3.1.6,<3.2",
 ]
 
 [project.optional-dependencies]

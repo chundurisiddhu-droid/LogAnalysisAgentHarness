@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from lumina import __version__
 from lumina.errors import Invalid, NotFound
+from lumina.fta import export
 from lumina.harness import trace, turns
 from lumina.models import (
     Investigation,
@@ -24,6 +25,7 @@ from lumina.models import (
 )
 from lumina.reports import render, template
 from lumina.reports.checks import Checked
+from lumina.services import report_layouts
 
 REVIEW_LABELS = set(template.LABEL_TEXT)
 EVENT_LABELS = {*REVIEW_LABELS, "no_data"}
@@ -125,13 +127,22 @@ def make_version(
             setup_label=setup_label(turn.config_versions),
             template_id=checked.template_id,
             template_version=checked.template_version,
+            analysis_id=export.analysis_id(
+                inv.ticket_key or inv.project.key, inv.id, report.version
+            ),
+            graph_id=str(graph_version_id or ""),
         )
-        page = render.render(checked.content, checked.excerpts, meta)
+        drawn = report_layouts.draw(db, checked.content, checked.excerpts, meta)
+        report.layout_id = drawn.layout_id
+        report.layout_label = drawn.label
+        report.scripts = drawn.scripts
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".html.tmp")
-        tmp.write_text(page, encoding="utf-8")
+        tmp.write_text(drawn.page, encoding="utf-8")
         tmp.replace(path)
 
+        if drawn.problem:
+            trace.add(db, inv.id, turn_id, "status", {"text": drawn.problem})
         latest = db.scalar(
             select(func.max(Report.version)).where(Report.investigation_id == inv.id)
         )
@@ -219,6 +230,9 @@ def labelled_items(report: Report) -> dict[str, tuple[str, str]]:
     items = {"root_cause": ("Root cause", report.content["root_cause"]["label"])}
     for f in report.content.get("findings", []):
         items[f"finding:{f['id']}"] = (f"Finding {f['id']}: {f['title']}", f["label"])
+    for a in report.content.get("alternatives") or []:
+        title = render_short(a["hypothesis"], 160)
+        items[f"alternative:{a['id']}"] = (f"Alternative {a['id']}: {title}", a["label"])
     tree = (report.content.get("fault_tree") or {}).get("tree") or {}
     for eid, e in (tree.get("events") or {}).items():
         items[f"event:{eid}"] = (f"Event {eid}: {e.get('title', '')}", e.get("label", "open"))
