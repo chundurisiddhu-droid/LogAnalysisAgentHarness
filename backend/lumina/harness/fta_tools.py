@@ -1,4 +1,4 @@
-"""The fault-tree tools of RCA + FTA (phase 7).
+"""The fault-tree tools of RCA + FTA and FTA.
 
 The main agent builds and labels the tree in ``/notes/fault-tree.json`` with the
 ``fault_tree_*`` tools and merges the sub-agents' results with ``merge_results``. Sub-agents
@@ -19,7 +19,7 @@ from pydantic import ValidationError
 
 from lumina.fta import results as fr
 from lumina.fta import tree as ft
-from lumina.reports.checks import ABSENCE, CONFIDENCE, EvidenceReader
+from lumina.reports.checks import ABSENCE, CONFIDENCE, ENGINEER_REF, LINE_REF, EvidenceReader
 
 MAIN_TOOLS = (
     "fault_tree_add_event",
@@ -73,6 +73,20 @@ def _wording(label: str, reasoning: str, where: str) -> list[str]:
     return out
 
 
+def _nothing_ran(label: str, source: str, refs: list[str], where: str) -> list[str]:
+    """Without logs only the ticket or a person can show that something happened: the code
+    graph shows what the code can do."""
+    if label != "confirmed" or source == "derived" or not refs:
+        return []
+    if any(LINE_REF.match(r.strip()) or ENGINEER_REF.match(r.strip()) for r in refs):
+        return []
+    return [
+        f"{where}: this investigation has no logs, and the code graph shows what the code can "
+        "do, not what happened. Confirmed needs a line of the ticket (/inputs/ticket.md:<line>) "
+        "or 'engineer: <who, what>'; without one it is a hypothesis."
+    ]
+
+
 def _as_list(value: Any) -> Any:
     if isinstance(value, str):
         with contextlib.suppress(ValueError):
@@ -86,9 +100,10 @@ def make_fta_tools(
     *,
     turn_number: int,
     on_change: Callable[[ft.Tree], None] | None = None,
+    logs: bool = True,
 ) -> tuple[list[BaseTool], list[BaseTool]]:
     """(the main agent's tools, the tools only sub-agents get). Both lists hold
-    fault_tree_view."""
+    fault_tree_view. ``logs``: whether the investigation has log files (FTA may not)."""
     lock = ft.lock_for(root)
 
     def changed(tree: ft.Tree) -> None:
@@ -238,7 +253,8 @@ def make_fta_tools(
             event: The event (E<n>).
             label: confirmed, hypothesis, ruled_out or no_data.
             source: Where the proof comes from: log, good_run_diff (a good run's log
-                compared with the failing one), code, engineer, or derived.
+                compared with the failing one), code, ticket (what a line of
+                /inputs/ticket.md says), engineer, or derived.
             reasoning: Why the evidence gives this label, in a few sentences.
             refs: The evidence: /inputs/<file>:<line> or :<first>-<last>, #<tool call>,
                 graph:<node id>, or 'engineer: <who said what>'.
@@ -248,6 +264,8 @@ def make_fta_tools(
         """
         refs = [str(r) for r in (_as_list(refs) or [])]
         problems = _refs_problems(reader, refs, event) + _wording(label, reasoning, event)
+        if not logs:
+            problems += _nothing_ran(label.strip().lower(), source.strip().lower(), refs, event)
         if problems:
             return "Error: the label was not set.\n- " + "\n- ".join(problems)
         with lock:
@@ -344,8 +362,8 @@ def make_fta_tools(
     def merge_results(tool_call_id: Annotated[str, InjectedToolCallId] = "") -> str:
         """Merge the branch results the sub-agents handed in (/notes/subagents/) into the
         fault tree: new events are added, labels applied in a fixed order of evidence
-        (engineer, code, good-run diff, log), and every disagreement is kept as a conflict
-        for you or the reviewer to settle. Results already merged are skipped.
+        (engineer, code, good-run diff, log, ticket), and every disagreement is kept as a
+        conflict for you or the reviewer to settle. Results already merged are skipped.
         """
         with lock:
             tree = ft.load(root)
@@ -373,8 +391,9 @@ def make_fta_tools(
             summary: What you found, in a few sentences.
             labels: Your labels, each {"event": "E<n>" or the ref of a new event,
                 "label": "confirmed" | "hypothesis" | "ruled_out" | "no_data",
-                "source": "log" | "good_run_diff" | "code" | "engineer", "refs": [...],
-                "reasoning": "...", "would_decide": "..." (for no_data and hypothesis)}.
+                "source": "log" | "good_run_diff" | "code" | "ticket" | "engineer",
+                "refs": [...], "reasoning": "...", "would_decide": "..." (for no_data and
+                hypothesis)}.
             new_events: Causes to add, each {"ref": "n1", "parent": "E<n>" or another
                 new event's ref, "title": "...", "kind": "intermediate" | "basic" |
                 "undeveloped", "gate": "or" | "and" | "pand" (intermediate only),
@@ -415,6 +434,8 @@ def make_fta_tools(
                 problems.append(f"{where}: say what would decide it (would_decide)")
             problems += _refs_problems(reader, lp.refs, where)
             problems += _wording(lp.label, lp.reasoning, where)
+            if not logs:
+                problems += _nothing_ran(lp.label, lp.source, lp.refs, where)
         if problems:
             return "Error: the result was not saved.\n- " + "\n- ".join(problems)
         path = fr.save_branch(root, result)

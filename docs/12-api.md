@@ -38,7 +38,7 @@ same as a page, but loads its viewer from the internet, so it stays empty on a c
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| POST | `/investigations` | Start one: `{project_key, ticket_id, description, additional_request, agent, model_id, comment_ids, files}` |
+| POST | `/investigations` | Start one: `{project_key, ticket_id, description, additional_request, agent, model_id, comment_ids, files}`. `agent` is `rca`, `rca_fta` or `fta`; `files` may be empty only for `fta` |
 | GET | `/investigations` | List: `project`, `ticket`, `active`, `limit` |
 | GET | `/investigations/search` | `q`, `project`, `agent`, `status`, `label`, `started_by`, `days`, `limit`, `offset` |
 | GET | `/investigations/{id}` | One, with its turns, reports and open question |
@@ -48,7 +48,7 @@ same as a page, but loads its viewer from the internet, so it stays empty on a c
 | GET | `/investigations/{id}/events?after=` | The trace since a number |
 | GET | `/investigations/{id}/stream?after=` | The same, live (**server-sent events**) |
 | GET | `/investigations/{id}/usage`, `/notes`, `/workspace?path=`, `/workspace/file?path=` | Cost, notes, files |
-| POST | `/investigations/{id}/add-fta` | RCA becomes RCA + FTA |
+| POST | `/investigations/{id}/add-fta` | RCA becomes RCA + FTA. Refused for FTA, which has a tree already |
 | GET | `/investigations/{id}/fault-tree` | The current fault tree |
 
 ## Reports

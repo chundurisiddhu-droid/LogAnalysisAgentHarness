@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { AGENT_LABELS, api, type Investigation, type TraceEvent } from "../api";
+import { AGENT_LABELS, CAUSE_LABELS, api, type Investigation, type TraceEvent } from "../api";
 import { useShell } from "../components/AppShell";
 import { DeleteInvestigation } from "../components/DeleteInvestigation";
 import { GraphLine } from "../components/GraphLine";
@@ -94,7 +94,7 @@ export function InvestigationPage() {
       <div className="page-head">
         <div style={{ minWidth: 0 }}>
           <div className="mono" style={{ fontSize: 13, color: "var(--red)", fontWeight: 500 }}>
-            {i.ticket_key ?? "Local files"} · {i.project_name}
+            {i.ticket_key ?? (i.file_count ? "Local files" : "No ticket")} · {i.project_name}
             {i.ticket_url?.startsWith("http") && (
               <>
                 {" "}
@@ -106,8 +106,8 @@ export function InvestigationPage() {
           <p>
             Started by <strong style={{ color: "var(--ink)" }}>{i.started_by}</strong>
             {i.started_via === "mcp" && " via MCP"} · {fmtWhen(i.created_at)}{" "}
-            · <span className="tag-ag">{AGENT_LABELS[i.agent]}</span> · {i.model_name} · {i.file_count} files,{" "}
-            {fmtBytes(i.input_bytes)} · <GraphLine graph={i.graph} />
+            · <span className="tag-ag">{AGENT_LABELS[i.agent]}</span> · {i.model_name} ·{" "}
+            {i.file_count ? `${i.file_count} files, ${fmtBytes(i.input_bytes)}` : "no log files"} · <GraphLine graph={i.graph} />
           </p>
         </div>
         <div className="inv-actions">
@@ -172,7 +172,7 @@ export function InvestigationPage() {
           usageVersion={usageVersion}
           openFile={openFile}
           setOpenFile={setOpenFile}
-          fta={i.agent === "rca_fta"}
+          fta={i.agent !== "rca"}
           treeVersion={treeVersion}
         />
       </div>
@@ -274,6 +274,7 @@ function Conversation({
             open={it === lastActivity && !it.done}
             showFile={showFile}
             mcpTurns={mcpTurns}
+            cause={CAUSE_LABELS[inv.agent]}
           />
         ))}
         <Working inv={inv} />
@@ -296,6 +297,13 @@ function Conversation({
   );
 }
 
+/** "3 input files (1.2 MB, 2 ticket comments)", or that it started without logs (FTA). */
+function inputsText(inv: Investigation) {
+  const comments = inv.comment_ids.length ? `${inv.comment_ids.length} ticket comments` : "";
+  const extra = [inv.file_count ? fmtBytes(inv.input_bytes) : "", comments].filter(Boolean).join(", ");
+  return `${inv.file_count ? `${inv.file_count} input files` : "No log files"}${extra && ` (${extra})`}`;
+}
+
 function StartCard({ inv }: { inv: Investigation }) {
   return (
     <div className="msg user start">
@@ -314,8 +322,7 @@ function StartCard({ inv }: { inv: Investigation }) {
         </p>
       )}
       <p className="muted msg-meta">
-        {inv.file_count} input files ({fmtBytes(inv.input_bytes)}
-        {inv.comment_ids.length ? `, ${inv.comment_ids.length} ticket comments` : ""})
+        {inputsText(inv)}
       </p>
     </div>
   );
@@ -345,11 +352,13 @@ function FeedRow({
   open,
   showFile,
   mcpTurns,
+  cause,
 }: {
   item: FeedItem;
   open: boolean;
   showFile: (path: string) => void;
   mcpTurns: Set<number>;
+  cause: string;
 }) {
   switch (item.type) {
     case "user":
@@ -414,11 +423,11 @@ function FeedRow({
     case "note":
       return <div className="endnote">{item.text}</div>;
     case "report":
-      return <ReportCard item={item} />;
+      return <ReportCard item={item} cause={cause} />;
   }
 }
 
-function ReportCard({ item }: { item: Extract<FeedItem, { type: "report" }> }) {
+function ReportCard({ item, cause }: { item: Extract<FeedItem, { type: "report" }>; cause: string }) {
   const { id = "" } = useParams();
   return (
     <div className="msg agent rcard">
@@ -427,7 +436,7 @@ function ReportCard({ item }: { item: Extract<FeedItem, { type: "report" }> }) {
         <span className="muted">{fmtWhen(item.at)}</span>
       </div>
       <div className="rcard-rc">
-        <LabelChip label={item.label} prefix="Root cause" />
+        <LabelChip label={item.label} prefix={cause} />
         <span>{item.rootCause}</span>
       </div>
       <div className="rcard-sum">

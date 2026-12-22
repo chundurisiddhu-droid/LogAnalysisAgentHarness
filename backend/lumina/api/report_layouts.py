@@ -19,7 +19,7 @@ from lumina.services import report_layouts as layouts
 
 router = APIRouter(prefix="/api/v1/admin/report-layouts", tags=["report templates"])
 
-Agent = Literal["rca", "rca_fta"]
+Agent = Literal["rca", "rca_fta", "fta"]
 
 
 def _out(

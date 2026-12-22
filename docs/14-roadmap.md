@@ -80,7 +80,8 @@ CI builds the zip on every push (download it from the run's artifacts).
 decision model for tool results (0.9.0), clearer tool outputs (0.9.1), the MCP tool for
 past investigations (0.9.2), deleting investigations (0.10.0), LUMINA's own log
 (0.10.1), the team's report template (0.11.0), fixes for lists and names that were cut off or
-squeezed in the web app (0.11.1, 0.11.3) and a fix for downloading attachments from RTC (0.11.4).
+squeezed in the web app (0.11.1, 0.11.3), a fix for downloading attachments from RTC (0.11.4) and
+FTA as an agent of its own that needs no logs (0.12.0).
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -389,3 +390,21 @@ report and asked why reports didn't use it, then: *Open report* should open a ne
   and isn't in this repository.
 - Tested with the scripted and the demo model. Whether a real model fills the new sections well needs the LLM proxy
   (F-26).
+
+### FTA on its own, without logs (between phases 8 and 9)
+
+**As built (22 Dec 2026, release 0.12.0):** see [16](16-analysis-types.md#fta-on-its-own). Siddhu asked for a third
+agent, FTA, that doesn't need log files; RCA and RCA + FTA still do (22 Dec). It replaces "no FTA on its own" (18 Dec).
+
+- Code: `AgentType.fta`, `harness/prompt.py` (the FTA texts and what changes without logs), `builtin/fta/`
+  (the skill `fta-from-code`, `branch-checker`, `reviewer`), the template `lumina-fta` in `reports/template.py`,
+  `reports/sample_fta.py`, `harness/demo_fta_only.py` for the demo model. No migration. Tests:
+  `backend/tests/test_fta_only.py`, `frontend/src/start.test.tsx`.
+- Without files the agent has no log tools, no log skill and no log index, and its prompt doesn't speak of them. The
+  prompts of RCA and RCA + FTA are the same as before, to the letter.
+- The evidence source `ticket` is new in the fault tree, for what the ticket confirms. It is weaker than a log line.
+- Proposed here, not confirmed by Siddhu yet: the report says *Leading cause* and not *Root cause*; without logs only the
+  ticket or an engineer can confirm a cause; the reviewer is required; an FTA can't get logs later or become RCA + FTA.
+- Not built: adding log files to an FTA that has run.
+- Tested with the scripted and the demo model. How good the trees of a real model are, from a real ticket and a real code
+  graph, needs the LLM proxy (F-26).

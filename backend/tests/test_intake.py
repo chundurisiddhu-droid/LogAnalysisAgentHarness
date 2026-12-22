@@ -435,7 +435,8 @@ def test_limits_and_rules_when_starting(client, demo_project, run_jobs, settings
     assert image.status_code == 422 and "Images: later" in image.json()["detail"]
     missing = start([{**main, "member": "nope.txt"}])
     assert missing.status_code == 422
-    assert start([main], agent="fta").status_code == 422
+    assert start([main], agent="fmea").status_code == 422
+    assert "Only the FTA agent" in start([], agent="rca_fta").json()["detail"]
     assert start([main], description=" ").status_code == 422
     assert start([main], comment_ids=["no-such"]).status_code == 422
 

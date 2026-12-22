@@ -27,7 +27,7 @@ def upload(client, headers, html: str = GOOD, name: str = "house.html"):
 
 
 # -- the made-up reports -------------------------------------------------------------------
-@pytest.mark.parametrize("agent", ["rca", "rca_fta"])
+@pytest.mark.parametrize("agent", ["rca", "rca_fta", "fta"])
 @pytest.mark.parametrize("small", [False, True])
 def test_the_made_up_reports_follow_the_rules_of_real_ones(agent, small):
     content, excerpts, meta = sample.report(agent, small)
@@ -40,7 +40,8 @@ def test_the_made_up_reports_follow_the_rules_of_real_ones(agent, small):
         assert not problems and value == content[s.id]
         assert not checks.language_problems(s.id, value)
     assert set(checks.walk_refs(content)) <= set(excerpts)
-    assert ("fault_tree" in content) == (agent == "rca_fta")
+    assert ("fault_tree" in content) == (agent != "rca")
+    assert bool(meta.inputs) == (agent != "fta")
     own = render.render(content, excerpts, meta)
     assert "<script" not in own and "http://" not in own.replace("http://www.w3.org", "")
 
@@ -120,7 +121,7 @@ def test_upload_preview_make_live_and_go_back(client, admin_headers):
     assert client.get(API, headers=USER).status_code == 401
     assert upload(client, USER).status_code == 401
     assert client.get(API, headers=admin_headers).json() == {
-        "live": {"rca": None, "rca_fta": None},
+        "live": {"rca": None, "rca_fta": None, "fta": None},
         "layouts": [],
     }
     r = upload(client, admin_headers, in_body("{{ nope }}")).json()
@@ -151,7 +152,7 @@ def test_upload_preview_make_live_and_go_back(client, admin_headers):
 
     assert live("rca", 7).status_code == 404
     page = live("rca", 1).json()
-    assert page["live"] == {"rca": 1, "rca_fta": None}
+    assert page["live"] == {"rca": 1, "rca_fta": None, "fta": None}
     assert page["layouts"][0]["live_for"] == ["rca"]
     r = client.delete(f"{API}/1", headers=admin_headers)
     assert r.status_code == 409 and "is live for RCA" in r.json()["detail"]
@@ -169,6 +170,27 @@ def test_upload_preview_make_live_and_go_back(client, admin_headers):
         "delete",
     ]
     assert "House style" not in str(mine)  # the file itself isn't in the audit log
+
+
+def test_a_template_from_before_fta_still_works_for_the_others(client, admin_headers):
+    """It may use the failure point without asking whether there is one: FTA has none."""
+    old = in_body("{{ failure_point.component }}")
+    found = layout.check(old)
+    assert found.ok and list(found.fails) == ["fta"]
+    assert any("can't show FTA reports" in w for w in found.warnings)
+    r = upload(client, admin_headers, old).json()
+    assert r["errors"] == [] and "can't show FTA" in r["layout"]["warnings"][0]
+
+    def live(agent):
+        return client.put(f"{API}/live", json={"agent": agent, "number": 1}, headers=admin_headers)
+
+    assert live("rca").status_code == 200 and live("rca_fta").status_code == 200
+    r = live("fta")
+    assert r.status_code == 409 and "can't show FTA reports" in r.json()["detail"]
+    r = client.get(f"{API}/preview", params={"number": 1, "agent": "fta"}, headers=admin_headers)
+    assert r.status_code == 409 and "can't show FTA reports" in r.json()["detail"]
+    r = client.get(f"{API}/preview", params={"agent": "fta"}, headers=admin_headers).json()
+    assert "Leading cause" in r["html"] and "No log files were given" in r["html"]
 
 
 # -- reports --------------------------------------------------------------------------------------

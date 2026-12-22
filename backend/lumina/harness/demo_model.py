@@ -16,9 +16,10 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
-from lumina.harness import demo_fta
+from lumina.harness import demo_fta, demo_fta_only
 from lumina.harness.demo_fta import result_text
 from lumina.harness.llm import PROVIDER
+from lumina.reports import template
 
 PRICE_PER_1K_IN = Decimal("0.0025")
 PRICE_PER_1K_OUT = Decimal("0.01")
@@ -102,11 +103,13 @@ class DemoModel(BaseChatModel):
             if "review_result" in self.tool_names
             else None
         )
-        if role and not fta:  # LUMINA's own sub-agents of RCA + FTA
+        if role and not fta:  # LUMINA's own sub-agents of a fault tree
             return demo_fta.subagent_step(role, human, turn, n)
 
         if not first_turn:
             return self._follow_up(human, done, results, n, messages[: last_human + 1], turn)
+        if fta and "log_inventory" not in self.tool_names:  # FTA without logs
+            return demo_fta_only.step(self.tool_names, _title(ticket), turn, n)
         if "write_todos" not in done:
             plan = [
                 {"content": "List the inputs and their time ranges", "status": "in_progress"},
@@ -238,6 +241,9 @@ class DemoModel(BaseChatModel):
                 sections.pop("expected_path")  # the fault tree has it
                 if rc_event:
                     sections["root_cause"]["event"] = rc_event
+                if "Template lumina-fta " in str(messages[0].content):  # FTA on its own
+                    known = template.FTA.by_id
+                    sections = {k: v for k, v in sections.items() if k in known}
             if sections:
                 return AIMessage(
                     content="Demo model: filling the report template.",
@@ -619,7 +625,7 @@ def _last_sections(history: list[BaseMessage]) -> dict[str, Any]:
 
 
 _CHANGE = re.compile(
-    r"^- (Root cause|Finding (F\d+)[^\n]*?|Alternative (A\d+)[^\n]*?): (\w[\w ]*) -> "
+    r"^- (Root cause|Leading cause|Finding (F\d+)[^\n]*?|Alternative (A\d+)[^\n]*?): (\w[\w ]*) -> "
     r"(\w[\w ]*?)(?: \(|$)",
     re.M,
 )
@@ -637,7 +643,7 @@ def _apply_review(human: str, sections: dict[str, Any]) -> dict[str, Any]:
         new = _LABELS.get(m.group(5).strip())
         if new is None:
             continue
-        if m.group(1) == "Root cause":
+        if m.group(1) in ("Root cause", "Leading cause"):
             rc = json.loads(json.dumps(sections["root_cause"]))
             rc["label"] = "confirmed" if new == "confirmed" else "hypothesis"
             rc["evidence_for" if new == "confirmed" else "evidence_against"].append(

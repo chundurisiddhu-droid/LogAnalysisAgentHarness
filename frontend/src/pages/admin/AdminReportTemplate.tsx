@@ -11,7 +11,7 @@ import { ReportFrame } from "../../components/ReportFrame";
 import { fmtBytes, fmtWhen } from "../../format";
 import { useAsync } from "../../useAsync";
 
-const AGENTS: AgentType[] = ["rca", "rca_fta"];
+const AGENTS: AgentType[] = ["rca", "rca_fta", "fta"];
 const OWN = "LUMINA's own layout";
 
 /** /admin/report-template: the HTML template that decides how new reports look (docs/19). */

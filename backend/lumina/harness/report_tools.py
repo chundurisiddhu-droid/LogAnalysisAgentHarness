@@ -129,8 +129,9 @@ def make_report_tools(
             )
         version = submit(checked)
         rc = checked.content["root_cause"]
+        cause = tpl.by_id["root_cause"].title.lower()
         return (
-            f"Report v{version} is made (root cause: {template.LABEL_TEXT[rc['label']]}). "
+            f"Report v{version} is made ({cause}: {template.LABEL_TEXT[rc['label']]}). "
             "The engineers can open it now. Give your reply."
         )
 

@@ -247,7 +247,7 @@ def create(
         reason = f": {project.locked_reason}" if project.locked_reason else ""
         raise Conflict(f"{project.name} is locked{reason}. New investigations can't start.")
     if agent not in {a.value for a in AgentType}:
-        raise Invalid("Pick the agent: RCA, or RCA + FTA.")
+        raise Invalid("Pick the agent: RCA, RCA + FTA, or FTA.")
     description = description.strip()
     if not description:
         raise Invalid("Describe the bug (or fetch the ticket, which fills it in).")
@@ -266,8 +266,12 @@ def create(
     if any(c not in known_comments for c in picked_comments):
         raise Invalid("A picked comment is not on the ticket. Fetch it again.")
 
-    if not files:
-        raise Invalid("Add at least one log file: tick files from the ticket, or upload your own.")
+    # RCA and RCA + FTA work from what the logs show; FTA can work without (AT-9).
+    if not files and agent != AgentType.fta:
+        raise Invalid(
+            "Add at least one log file: tick files from the ticket, or upload your own. Only "
+            "the FTA agent can start without logs."
+        )
     classifier = Classifier(FileRules.from_json(project.file_rules))
     seen: set[tuple[str, uuid.UUID, str]] = set()
     resolved: list[_Resolved] = []
@@ -300,7 +304,9 @@ def create(
         input_bytes=total,
         started_by=user,
         started_via=started_via,
-        status_detail="Copying and unpacking the ticked files.",
+        status_detail="Copying and unpacking the ticked files."
+        if resolved
+        else "Getting the ticket ready.",
         # The graph that is live now stays this investigation's graph (docs/08).
         graph_version_id=db.scalar(
             select(GraphVersion.id).where(

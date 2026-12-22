@@ -168,7 +168,7 @@ const layout = (over: Partial<ReportLayout> = {}): ReportLayout => ({
 
 describe("LUMINA Admin, Report template", () => {
   const page = (over: Partial<ReportLayouts> = {}): ReportLayouts => ({
-    live: { rca: null, rca_fta: null },
+    live: { rca: null, rca_fta: null, fta: null },
     layouts: [layout()],
     ...over,
   });
@@ -187,7 +187,7 @@ describe("LUMINA Admin, Report template", () => {
     vi.spyOn(reportLayoutsApi, "list").mockResolvedValue(page());
     const live = vi
       .spyOn(reportLayoutsApi, "setLive")
-      .mockResolvedValue(page({ live: { rca: null, rca_fta: 1 }, layouts: [layout({ live_for: ["rca_fta"] })] }));
+      .mockResolvedValue(page({ live: { rca: null, rca_fta: 1, fta: null }, layouts: [layout({ live_for: ["rca_fta"] })] }));
     render(<AdminReportTemplate />);
     expect(await screen.findByText("Doesn't show: Gaps")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();

@@ -26,7 +26,7 @@ class _M(BaseModel):
 class LabelProposal(_M):
     event: str = Field(min_length=1, max_length=40)  # E<n>, or a new event's ref
     label: Literal["confirmed", "hypothesis", "ruled_out", "no_data"]
-    source: Literal["log", "good_run_diff", "code", "engineer"]
+    source: Literal["log", "good_run_diff", "code", "ticket", "engineer"]
     refs: list[str] = []
     reasoning: str = Field(min_length=1, max_length=6_000)
     would_decide: str = Field(default="", max_length=2_000)
@@ -201,7 +201,7 @@ def merge(root: Path, tree: ft.Tree) -> MergeReport:
             target = names.get(lp.event, lp.event)
             order += 1
             proposals.append((-ft.SOURCE_RANK[lp.source], order, target, lp, path.name))
-    # Strongest evidence first: engineer, code, good-run diff, log.
+    # Strongest evidence first: engineer, code, good-run diff, log, ticket.
     for _, _, target, lp, name in sorted(proposals, key=lambda x: (x[0], x[1])):
         event = tree.events.get(target)
         if event is None:

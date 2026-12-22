@@ -1,6 +1,6 @@
 # 10 – Reports & sharing
 
-**As built, release 0.11.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
+**As built, release 0.12.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
 layout; your own HTML template can replace it ([19](19-report-template.md)).
 
 The agent fills a fixed set of sections with checked data; LUMINA makes the HTML from it. An investigation
@@ -22,7 +22,7 @@ evidence shows, not how sure the agent feels:
 
 Each root cause also lists **evidence for**, **evidence against** and **how to
 confirm** it (for example a bench test, or a log to collect). In the fault tree
-of an RCA + FTA report, events use the same labels, plus *no data* for events
+of an RCA + FTA or FTA report, events use the same labels, plus *no data* for events
 the logs can't show ([16](16-analysis-types.md#fta-in-detail)). Engineers can
 change a label in the report review, and "Send to agent" starts the next turn
 with that feedback. Nothing anywhere in LUMINA shows a confidence score: not
@@ -30,8 +30,8 @@ the report, the banner about earlier investigations, the dashboard or MCP result
 
 ## Report sections
 
-Both templates are in `backend/lumina/reports/template.py`: `lumina-rca` (version 3) and `lumina-rca-fta`
-(version 2). They decide what a report says, not how it looks.
+The templates are in `backend/lumina/reports/template.py`: `lumina-rca` (version 3), `lumina-rca-fta` (version 2) and
+`lumina-fta` (version 1, [below](#fta-reports)). They decide what a report says, not how it looks. For RCA and RCA + FTA:
 
 | Section | Content | Required |
 |---------|---------|:--------:|
@@ -54,8 +54,22 @@ Both templates are in `backend/lumina/reports/template.py`: `lumina-rca` (versio
 | Assumptions | What the agent assumed, for example instead of asking | |
 
 LUMINA adds the header and the **appendix**: inputs, agent setup versions, template, graph version, model, tokens and
-cost. For RCA + FTA it also adds the expected path, the fault tree, its events and cut sets
+cost. For RCA + FTA and FTA it also adds the expected path, the fault tree, its events and cut sets
 ([16](16-analysis-types.md#reports)).
+
+### FTA reports
+
+An FTA can run without logs ([16](16-analysis-types.md#fta-on-its-own)), so its report asks for less from them.
+[A sample](samples/sample-report-fta.html), made without logs:
+
+| Section | Compared with the table above | Required |
+|---------|-------------------------------|:--------:|
+| Summary, use case, expected and actual behaviour | The same. *Based on* says what the tree was built from | ✔ |
+| **Leading cause** | In place of *Root cause*: the cause to check first. The same fields and the same rules for its label | ✔ |
+| **Logs and data to collect** | In place of *Gaps*: each log, trace or test, and which cause it decides | while a cause of the tree is open |
+| Recommended next steps, verification plan | The same | ✔ |
+| Component map, code involved, timeline, expected and observed sequence, log lines involved, assumptions | The same, when there is something to show | |
+| Failure point, findings, call chain, alternatives | Not in it: they need logs, or the fault tree shows them | |
 
 ## Checks before a report is accepted
 

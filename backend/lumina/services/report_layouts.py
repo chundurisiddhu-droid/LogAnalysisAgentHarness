@@ -154,8 +154,7 @@ def upload(db: Session, filename: str, data: bytes, who: AdminContext) -> Upload
 
 def set_live(db: Session, agent: str, number: int | None, who: AdminContext) -> None:
     """New reports of this agent use template ``number``; None is LUMINA's own layout."""
-    if agent not in layout.AGENTS:
-        raise Invalid("The agent is rca or rca_fta.")
+    _known(agent)
     row = get_layout(db, number) if number is not None else None
     if row is not None:
         # This release may give a template other content than the one it was uploaded to.
@@ -164,6 +163,8 @@ def set_live(db: Session, agent: str, number: int | None, who: AdminContext) -> 
             raise Conflict(
                 f"Report {label(row)} doesn't work with this release: {' '.join(found.errors[:3])}"
             )
+        if agent in found.fails:
+            raise Conflict(_cant_show(row, agent, found.fails[agent][0]))
     before = {a: str(i) if i else None for a, i in live_ids(db).items()}
     after = {**before, agent: str(row.id) if row else None}
     if after == before:
@@ -203,8 +204,7 @@ def delete(db: Session, number: int, who: AdminContext) -> None:
 
 def preview(db: Session, number: int | None, agent: str, small: bool) -> Drawn:
     """A made-up report in a template, or in LUMINA's own layout (None)."""
-    if agent not in layout.AGENTS:
-        raise Invalid("The agent is rca or rca_fta.")
+    _known(agent)
     content, excerpts, meta = sample.report(agent, small)
     if number is None:
         return Drawn(render.render(content, excerpts, meta), label=BUILTIN)
@@ -212,8 +212,20 @@ def preview(db: Session, number: int | None, agent: str, small: bool) -> Drawn:
     try:
         page = layout.make(row.html, row.scripts, content, excerpts, meta)
     except Exception as exc:
-        raise Conflict(f"Report {label(row)} doesn't work with this release: {exc}") from exc
+        raise Conflict(_cant_show(row, agent, str(exc))) from exc
     return Drawn(page, row.scripts, row.id, label(row))
+
+
+def _known(agent: str) -> None:
+    if agent not in layout.AGENTS:
+        raise Invalid(f"The agent is one of: {', '.join(layout.AGENTS)}.")
+
+
+def _cant_show(row: ReportLayout, agent: str, why: str) -> str:
+    return (
+        f"Report {label(row)} can't show {render.AGENT_TEXT[agent]} reports: {why}. "
+        f"docs/19-report-template.md says what a report of each agent has."
+    )
 
 
 def _filename(name: str) -> str:

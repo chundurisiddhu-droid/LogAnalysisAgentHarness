@@ -47,6 +47,8 @@ from lumina.harness.middleware import LuminaTrace, TurnCancelled, TurnState, _te
 from lumina.harness.report_tools import make_report_tools
 from lumina.harness.tools import ToolContext, make_ask_user, make_log_tools
 from lumina.models import (
+    WITH_FAULT_TREE,
+    AgentType,
     Investigation,
     LlmModel,
     Project,
@@ -218,6 +220,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             return
         inv_id: uuid.UUID = inv.id
         agent_type, started_by = inv.agent, inv.started_by
+        logs = bool(inv.files)  # only FTA can start without
         number, kind, channel = turn.number, turn.kind, turn.channel
         requested_by, text, resume = turn.requested_by, turn.message, turn.resume
         model_name = turn.model_name
@@ -284,7 +287,8 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
     conn: sqlite3.Connection | None = None
     graph: GraphIndex | None = None
     try:
-        _index_logs(st, inputs, index_path)
+        if logs:
+            _index_logs(st, inputs, index_path)
         st.check_cancel()
         if graph_index_path is not None:
             graph = GraphIndex(graph_index_path)
@@ -342,19 +346,20 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
                 )
             return model_factory(m, proxy, key), m.name, ""
 
-        fta = agent_type == "rca_fta"
+        fta = agent_type in WITH_FAULT_TREE
         fta_main, fta_sub = (
             make_fta_tools(
                 root,
                 reader,
                 turn_number=number,
                 on_change=lambda t: st.event("fault_tree", fta_tools.summary(t)),
+                logs=logs,
             )
             if fta
             else ([], [])
         )
         tools = (
-            make_log_tools(tools_ctx)
+            (make_log_tools(tools_ctx) if logs else [])
             + (make_graph_tools(graph, tools_ctx.fit, graph_label) if graph else [])
             + python_tools
             + fta_main
@@ -367,9 +372,10 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             graph_label=graph_label or None,
             extra_tools=fta_sub,
             checks=decider.prompt_rules(),
+            logs=logs,
         )
-        # RCA + FTA needs a review from this turn before a report, when the reviewer can
-        # hand one in.
+        # A report with a fault tree needs a review from this turn first, when the reviewer
+        # can hand one in.
         review_required = fta and any(
             s["name"] == "reviewer" and any(t.name == "review_result" for t in s["tools"])
             for s in subagents
@@ -384,7 +390,13 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             ),
             reader,
             tpl,
-            attach_fault_tree(root, reader, turn=number, review_required=review_required)
+            attach_fault_tree(
+                root,
+                reader,
+                turn=number,
+                review_required=review_required,
+                needs_gaps=agent_type == AgentType.fta,
+            )
             if fta
             else None,
         ) + ([make_ask_user()] if ui else [])
@@ -404,6 +416,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
                 graph_label or None,
                 setup=setup_text,
                 checks=decider.prompt_rules(),
+                logs=logs,
             ),
             middleware=[
                 # Replaces Deep Agents' summarisation in the main agent (same name).

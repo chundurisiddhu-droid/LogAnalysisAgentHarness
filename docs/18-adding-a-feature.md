@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.11.4**. Where this page and the code differ, the code is right: fix the
+It describes release **0.12.0**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -207,7 +207,8 @@ existing kind; old investigations have it.
 - Everything is escaped, in both layouts: a log line may contain HTML. The frame of a report never gets
   `allow-same-origin`: a template's scripts must not reach LUMINA.
 - Update [10](10-reports-and-sharing.md), [16](16-analysis-types.md) and
-  [the sample](samples/sample-report.html): it is `sample.report("rca_fta")` made with `render.render`.
+  [the sample](samples/sample-report.html): it is `sample.report("rca_fta")` made with `render.render`,
+  and [the one without logs](samples/sample-report-fta.html) is `sample.report("fta")`.
 
 ### Files and deleting
 
@@ -251,7 +252,8 @@ change, or old measurements count for the new ones.
 | **Log files deleted** (`files_deleted_at`) | Report, chat and steps stay readable; continuing is refused (`can_continue`) |
 | **Test run** (`test_of_id`) | Not in lists, search or numbers; is deleted with the investigation it copies |
 | **Started over MCP** | `ask_user` doesn't exist in that turn |
-| **RCA, and RCA + FTA** | Both agents need it, or say why not. RCA can become RCA + FTA, never back |
+| **RCA, RCA + FTA, and FTA** | All agents need it, or say why not. RCA can become RCA + FTA, never back. FTA stays FTA. A new agent type touches `AgentType`, the prompt, `builtin/`, the report template, the sample report, both layouts, MCP and the web app: see the pull request that added FTA (0.12.0) |
+| **No log files** (FTA only) | `/inputs/` holds only `ticket.md`, and the agent has no log tools and no log skill. Don't assume that an investigation has files: pass `logs=bool(inv.files)` on, and don't name a tool in a prompt that the agent doesn't have |
 | **A turn that waits for an answer** | Holds no thread, and can wait for days, over a restart and an upgrade |
 | **No code graph, no sandbox, no decision model** | The normal state of a new install. The agent isn't told about what it doesn't have |
 
@@ -263,7 +265,7 @@ change, or old measurements count for the new ones.
 | How logs are indexed | `INDEX_VERSION` in `harness/logindex.py`. An investigation's index is then built again at its next turn |
 | How code graphs are indexed | `SCHEMA` in `graphs/index.py`. It is only stored so far: the change must also read old indexes, or build them again from the `graph.json.gz` next to them |
 | What is read out of an archive | `INVENTORY_VERSION` in `files/archives.py`. Also only stored: old file lists stay as they are until code looks at the number |
-| Report sections | `TEMPLATE_VERSION` and `FTA_TEMPLATE_VERSION` in `reports/template.py` |
+| Report sections | `TEMPLATE_VERSION` (RCA), `RCA_FTA_TEMPLATE_VERSION` and `FTA_TEMPLATE_VERSION` in `reports/template.py` |
 | The saved fault tree, or its export | `SCHEMA` in `fta/tree.py`, `FORMAT_VERSION` in `fta/export.py` |
 | The decision model's instructions | `RULES_VERSION` in `harness/decision.py` |
 | The accepted Graphify builds | `TESTED_BUILDS` in `graphs/checks.py`, only after testing that build |
