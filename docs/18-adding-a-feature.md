@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.11.1**. Where this page and the code differ, the code is right: fix the
+It describes release **0.11.3**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -70,6 +70,11 @@ for Siddhu, not a side effect of a feature.
   scroll as a whole; its panels do. Engineer pages use IBM Plex and red `#d1001f`, LUMINA Admin uses
   Inter and indigo `#3451d1`. Use the classes in `styles.css`. An Admin page with a table *and* other
   blocks puts them in one `.adm-scroll`, otherwise the table is squeezed in a low window.
+- **Try a screen with much data, long names and a low window.** Many projects, models and
+  investigations, a project name of 50 characters, a class name in a title, and windows of 1536 x 730 and
+  1280 x 580 (a 1920 x 1080 screen at 125 % and 150 %). No list may shrink to nothing, and no name may
+  push something out of its box: a name in a table cell gets the class `long`, a shortened one gets a
+  `title`, a grid column is `minmax(0, 1fr)`. The tests don't see layout, so look at it.
 - **One process, PostgreSQL, files.** No Redis, no second service, no container for LUMINA itself.
   One developer runs all of this.
 

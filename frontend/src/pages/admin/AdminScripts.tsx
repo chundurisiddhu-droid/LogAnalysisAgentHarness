@@ -166,15 +166,15 @@ export function AdminScripts() {
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id} className={r.id === pick ? "on" : ""} onClick={() => setPick(r.id)}>
-                    <th>
+                    <th className="long wide">
                       <button className="gm-pick mono" style={{ fontWeight: 600, fontSize: 13 }} onClick={() => setPick(r.id)}>
                         {r.path.replace(/^scripts\//, "")}
                       </button>
                     </th>
                     <td>{where(r)}</td>
-                    <td className="nowrap">
+                    <td>
                       {r.requested_by}
-                      <div className="muted" style={{ fontSize: 12 }}>
+                      <div className="muted nowrap" style={{ fontSize: 12 }}>
                         {fmtWhen(r.requested_at)}
                       </div>
                     </td>

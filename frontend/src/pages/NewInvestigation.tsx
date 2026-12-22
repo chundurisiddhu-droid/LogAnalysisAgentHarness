@@ -367,8 +367,8 @@ export function NewInvestigation() {
             {fetchError ? (
               <span className="error">{fetchError}</span>
             ) : (
-              <label className="hint" style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                Run with
+              <label className="hint nrun">
+                <span>Run with</span>
                 <select
                   className="mono msel"
                   aria-label="Model"
@@ -408,9 +408,9 @@ export function NewInvestigation() {
             <button type="button" className="elk" onClick={() => setDialog({ step: selection ? 2 : 1 })}>
               {selection ? "Change selection" : "Pick files"}
             </button>
-            <span style={{ flex: "1 1 240px", textAlign: "right" }}>
+            <div className="tstrip-b">
               <InvestigatedBefore items={ticket.investigations} compact />
-            </span>
+            </div>
           </div>
         )}
 
@@ -450,11 +450,14 @@ export function NewInvestigation() {
                 <div role="listitem" className={`fr${r.type === "archive" ? " head" : ""}`} key={r.key}>
                   <KindIcon type={r.type ?? "file"} />
                   <span style={{ flex: "1 1 auto", minWidth: 0 }}>
-                    <b>{r.name}</b>
-                    <small>
-                      {r.from} · {fmtBytes(r.size)} ·{" "}
+                    <b title={r.name}>{r.name}</b>
+                    <small title={r.from}>
+                      <span>{r.from}</span>
+                      <span>{` · ${fmtBytes(r.size)} · `}</span>
                       {r.status ? (
-                        <span className={r.status.startsWith("Failed") ? "error" : "muted"}>{r.status}</span>
+                        <span className={r.status.startsWith("Failed") ? "error" : "muted"} title={r.status}>
+                          {r.status}
+                        </span>
                       ) : r.type === "archive" ? (
                         <button
                           type="button"

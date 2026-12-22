@@ -170,7 +170,7 @@ export function AdminModels() {
             <tbody>
               {(models.data ?? []).map((m) => (
                 <tr key={m.id}>
-                  <th scope="row" style={{ fontWeight: 600 }}>
+                  <th scope="row" className="long" style={{ fontWeight: 600 }}>
                     {m.name}
                     {m.notes && (
                       <div className="muted" style={{ fontWeight: 400, fontSize: 12.5 }}>
@@ -178,7 +178,7 @@ export function AdminModels() {
                       </div>
                     )}
                   </th>
-                  <td className="mono">
+                  <td className="mono long wide">
                     {m.deployment}
                     {m.provider === "demo" && (
                       <span className="tag warn" style={{ marginLeft: 8 }}>
@@ -196,20 +196,22 @@ export function AdminModels() {
                       <span className="tag old">Disabled</span>
                     )}
                   </td>
-                  <td style={{ whiteSpace: "nowrap", display: "flex", gap: 12 }}>
-                    <button className="lk" onClick={() => setOpen({ model: m })}>
-                      Edit
-                    </button>
-                    <button
-                      className="lk"
-                      onClick={() =>
-                        adminApi
-                          .updateModel(m.id, { enabled: !m.enabled })
-                          .then(models.reload, (e: Error) => setError(e.message))
-                      }
-                    >
-                      {m.enabled ? "Disable" : "Enable"}
-                    </button>
+                  <td>
+                    <div className="row-acts">
+                      <button className="lk" onClick={() => setOpen({ model: m })}>
+                        Edit
+                      </button>
+                      <button
+                        className="lk"
+                        onClick={() =>
+                          adminApi
+                            .updateModel(m.id, { enabled: !m.enabled })
+                            .then(models.reload, (e: Error) => setError(e.message))
+                        }
+                      >
+                        {m.enabled ? "Disable" : "Enable"}
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

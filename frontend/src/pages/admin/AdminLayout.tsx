@@ -161,7 +161,9 @@ export function AdminLayout() {
           )}
         </nav>
         <main className="adm-main">
-          <Outlet />
+          <div className="adm-page">
+            <Outlet />
+          </div>
         </main>
       </div>
     </div>

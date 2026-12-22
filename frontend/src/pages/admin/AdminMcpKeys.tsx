@@ -165,7 +165,7 @@ export function AdminMcpKeys() {
             <tbody>
               {(keys.data ?? []).map((k) => (
                 <tr key={k.id} className={k.revoked_at ? "mk-revoked" : undefined}>
-                  <th scope="row" style={{ fontWeight: 600 }}>
+                  <th scope="row" className="long wide" style={{ fontWeight: 600 }}>
                     {k.user_name}
                     {k.note && (
                       <div className="muted" style={{ fontWeight: 400, fontSize: 12.5 }}>
