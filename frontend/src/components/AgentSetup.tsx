@@ -862,7 +862,9 @@ function TestRuns({
               <label className={`as-cand${pick?.id === c.id ? " on" : ""}`}>
                 <input type="radio" name="cand" checked={pick?.id === c.id} onChange={() => setPick(c)} />
                 <span className="mono">{c.ticket_key ?? "local"}</span>
-                <span className="as-cand-t">{c.title}</span>
+                <span className="as-cand-t" title={c.title}>
+                  {c.title}
+                </span>
                 {c.root_cause_label && <LabelChip label={c.root_cause_label} />}
                 {scope === "global" && <span className="muted">{c.project_key}</span>}
               </label>

@@ -102,7 +102,7 @@ export function InvestigationPage() {
               </>
             )}
           </div>
-          <h1 className="inv-title">{i.title}</h1>
+          <h1 className="inv-title" title={i.title}>{i.title}</h1>
           <p>
             Started by <strong style={{ color: "var(--ink)" }}>{i.started_by}</strong>
             {i.started_via === "mcp" && " via MCP"} · {fmtWhen(i.created_at)}{" "}
@@ -521,7 +521,9 @@ function Activity({
                   <span className="mono act-n">#{s.n}</span>
                   {s.agent && <span className="act-agent">{s.agent}</span>}
                   <span className="mono act-name">{s.name}</span>
-                  <span className="mono act-args">{argSummary(s.name, s.args)}</span>
+                  <span className="mono act-args" title={argSummary(s.name, s.args)}>
+                    {argSummary(s.name, s.args)}
+                  </span>
                   <span className="muted act-meta">
                     {checkChip(s) && <span className="act-chip">{checkChip(s)}</span>}
                     {res ? `${res.error ? "error · " : ""}${(res.tokens ?? 0).toLocaleString()} tok · ${res.ms} ms` : "running…"}

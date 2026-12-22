@@ -310,7 +310,7 @@ export function AdminProjects() {
           <tbody>
             {(projects.data ?? []).map((p) => (
               <tr key={p.id}>
-                <th scope="row" style={{ fontWeight: 600 }}>
+                <th scope="row" className="long" style={{ fontWeight: 600 }}>
                   {p.name}
                   {p.locked_reason && (
                     <div className="muted" style={{ fontWeight: 400, fontSize: 12.5 }}>
@@ -320,44 +320,46 @@ export function AdminProjects() {
                 </th>
                 <td className="mono">{p.key}</td>
                 <td>{TRACKER_LABELS[p.tracker_type]}</td>
-                <td>{AGENT_LABELS[p.default_agent]}</td>
-                <td>{p.default_model?.name ?? <span className="muted">None</span>}</td>
+                <td className="nowrap">{AGENT_LABELS[p.default_agent]}</td>
+                <td className="long">{p.default_model?.name ?? <span className="muted">None</span>}</td>
                 <td>
                   <StatusTag p={p} />
                 </td>
-                <td style={{ whiteSpace: "nowrap", display: "flex", gap: 12 }}>
-                  {p.status !== "deleted" && (
-                    <>
-                      <button className="lk" onClick={() => setOpen({ kind: "edit", project: p })}>
-                        Edit
-                      </button>
-                      <Link className="lk" to={`/admin/projects/${p.id}`}>
-                        Tracker and files
-                      </Link>
-                      {p.status === "locked" ? (
+                <td>
+                  <div className="row-acts">
+                    {p.status !== "deleted" && (
+                      <>
+                        <button className="lk" onClick={() => setOpen({ kind: "edit", project: p })}>
+                          Edit
+                        </button>
+                        <Link className="lk" to={`/admin/projects/${p.id}`}>
+                          Tracker and files
+                        </Link>
+                        {p.status === "locked" ? (
+                          <button
+                            className="lk"
+                            onClick={() =>
+                              adminApi
+                                .unlockProject(p.id)
+                                .then(projects.reload, (e: Error) => setError(e.message))
+                            }
+                          >
+                            Unlock
+                          </button>
+                        ) : (
+                          <button className="lk" onClick={() => setOpen({ kind: "lock", project: p })}>
+                            Lock
+                          </button>
+                        )}
                         <button
-                          className="lk"
-                          onClick={() =>
-                            adminApi
-                              .unlockProject(p.id)
-                              .then(projects.reload, (e: Error) => setError(e.message))
-                          }
+                          className="lk red"
+                          onClick={() => setOpen({ kind: "delete", project: p })}
                         >
-                          Unlock
+                          Delete
                         </button>
-                      ) : (
-                        <button className="lk" onClick={() => setOpen({ kind: "lock", project: p })}>
-                          Lock
-                        </button>
-                      )}
-                      <button
-                        className="lk red"
-                        onClick={() => setOpen({ kind: "delete", project: p })}
-                      >
-                        Delete
-                      </button>
-                    </>
-                  )}
+                      </>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}

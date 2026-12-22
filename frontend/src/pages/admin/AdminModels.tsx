@@ -145,86 +145,90 @@ export function AdminModels() {
         </button>
       </div>
       {(models.error || error) && <div className="error">{models.error || error}</div>}
-      <section className="card scroll" aria-label="Models">
-        <table className="t">
-          <thead>
-            <tr>
-              <th scope="col">Model</th>
-              <th scope="col">Deployment</th>
-              <th scope="col" className="num">
-                Context window
-              </th>
-              <th scope="col" className="num">
-                Soft limit
-              </th>
-              <th scope="col" className="num">
-                Hard limit
-              </th>
-              <th scope="col">Status</th>
-              <th scope="col">
-                <span className="sr">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {(models.data ?? []).map((m) => (
-              <tr key={m.id}>
-                <th scope="row" style={{ fontWeight: 600 }}>
-                  {m.name}
-                  {m.notes && (
-                    <div className="muted" style={{ fontWeight: 400, fontSize: 12.5 }}>
-                      {m.notes}
-                    </div>
-                  )}
-                </th>
-                <td className="mono">
-                  {m.deployment}
-                  {m.provider === "demo" && (
-                    <span className="tag warn" style={{ marginLeft: 8 }}>
-                      Demo
-                    </span>
-                  )}
-                </td>
-                <td className="num">{fmt(m.context_window)}</td>
-                <td className="num">{fmt(m.soft_limit_tokens)}</td>
-                <td className="num">{fmt(m.hard_limit_tokens)}</td>
-                <td>
-                  {m.enabled ? (
-                    <span className="tag ok">Enabled</span>
-                  ) : (
-                    <span className="tag old">Disabled</span>
-                  )}
-                </td>
-                <td style={{ whiteSpace: "nowrap", display: "flex", gap: 12 }}>
-                  <button className="lk" onClick={() => setOpen({ model: m })}>
-                    Edit
-                  </button>
-                  <button
-                    className="lk"
-                    onClick={() =>
-                      adminApi
-                        .updateModel(m.id, { enabled: !m.enabled })
-                        .then(models.reload, (e: Error) => setError(e.message))
-                    }
-                  >
-                    {m.enabled ? "Disable" : "Enable"}
-                  </button>
-                </td>
-              </tr>
-            ))}
-            {models.data?.length === 0 && (
+      <div className="adm-scroll">
+        <section className="card scroll" aria-label="Models">
+          <table className="t">
+            <thead>
               <tr>
-                <td colSpan={7} className="muted" style={{ padding: 24, textAlign: "center" }}>
-                  No models yet. Add the models the LLM proxy offers.
-                </td>
+                <th scope="col">Model</th>
+                <th scope="col">Deployment</th>
+                <th scope="col" className="num">
+                  Context window
+                </th>
+                <th scope="col" className="num">
+                  Soft limit
+                </th>
+                <th scope="col" className="num">
+                  Hard limit
+                </th>
+                <th scope="col">Status</th>
+                <th scope="col">
+                  <span className="sr">Actions</span>
+                </th>
               </tr>
-            )}
-          </tbody>
-        </table>
-      </section>
-      <div className="proxy-grid">
-        <ProxyCard models={models.data ?? []} />
-        <HarnessCard />
+            </thead>
+            <tbody>
+              {(models.data ?? []).map((m) => (
+                <tr key={m.id}>
+                  <th scope="row" className="long" style={{ fontWeight: 600 }}>
+                    {m.name}
+                    {m.notes && (
+                      <div className="muted" style={{ fontWeight: 400, fontSize: 12.5 }}>
+                        {m.notes}
+                      </div>
+                    )}
+                  </th>
+                  <td className="mono long wide">
+                    {m.deployment}
+                    {m.provider === "demo" && (
+                      <span className="tag warn" style={{ marginLeft: 8 }}>
+                        Demo
+                      </span>
+                    )}
+                  </td>
+                  <td className="num">{fmt(m.context_window)}</td>
+                  <td className="num">{fmt(m.soft_limit_tokens)}</td>
+                  <td className="num">{fmt(m.hard_limit_tokens)}</td>
+                  <td>
+                    {m.enabled ? (
+                      <span className="tag ok">Enabled</span>
+                    ) : (
+                      <span className="tag old">Disabled</span>
+                    )}
+                  </td>
+                  <td>
+                    <div className="row-acts">
+                      <button className="lk" onClick={() => setOpen({ model: m })}>
+                        Edit
+                      </button>
+                      <button
+                        className="lk"
+                        onClick={() =>
+                          adminApi
+                            .updateModel(m.id, { enabled: !m.enabled })
+                            .then(models.reload, (e: Error) => setError(e.message))
+                        }
+                      >
+                        {m.enabled ? "Disable" : "Enable"}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {models.data?.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="muted" style={{ padding: 24, textAlign: "center" }}>
+                    No models yet. Add the models the LLM proxy offers.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </section>
+        <div className="proxy-grid">
+          <ProxyCard models={models.data ?? []} />
+          <HarnessCard />
+        </div>
       </div>
       {open && <ModelForm model={open.model} onDone={done} onClose={() => setOpen(null)} />}
     </>

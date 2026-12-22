@@ -79,7 +79,8 @@ CI builds the zip on every push (download it from the run's artifacts).
 **Status (22 Dec 2026):** Phases 1 to 8 are built and tested (release 0.8.0), and so are the
 decision model for tool results (0.9.0), clearer tool outputs (0.9.1), the MCP tool for
 past investigations (0.9.2), deleting investigations (0.10.0), LUMINA's own log
-(0.10.1), the team's report template (0.11.0) and a fix for downloading attachments from RTC (0.11.2).
+(0.10.1), the team's report template (0.11.0), fixes for lists and names that were cut off or
+squeezed in the web app (0.11.1, 0.11.3) and a fix for downloading attachments from RTC (0.11.4).
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of

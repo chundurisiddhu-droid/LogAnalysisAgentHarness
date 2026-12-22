@@ -86,7 +86,7 @@ export function AppShell() {
         <nav className="ps-projects" aria-label="Projects" tabIndex={0}>
           {list.map((p) => (
             <NavLink key={p.id} className="ps-proj" to={`/projects/${p.key}`}>
-              <span>{p.name}</span>
+              <span title={p.name}>{p.name}</span>
               <span className="ps-cnt">{projectCount(p)}</span>
             </NavLink>
           ))}
@@ -105,12 +105,14 @@ export function AppShell() {
                 <b className="mono">{i.ticket_key ?? "Local"}</b>
                 <span className={`st ${i.status}`}>{STATUS_LABELS[i.status].toLowerCase()}</span>
               </span>
-              <span className="ps-rec-s">
+              <span className="ps-rec-s" title={i.project_name}>
                 {fmtWhen(i.created_at)} · {i.project_name}
               </span>
             </NavLink>
           ))}
-          {!recent.length && <span>Investigations show up here.</span>}
+          {!recent.length && (
+            <span>{investigations.data || investigations.error ? "Investigations show up here." : "Loading…"}</span>
+          )}
         </nav>
         <div className="ps-foot">
           <NavLink className="ps-new" to={current ? `/new?project=${current.key}` : "/new"}>

@@ -4,7 +4,7 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.11.2** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.11.4** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
@@ -143,7 +143,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.11.2                                   # the version in the zip's name
+V=0.11.4                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -599,7 +599,7 @@ investigation*, and compare it with the tracker: text, comments, attachments and
   `DEFAULT_PROPERTIES` in `backend/lumina/trackers/rtc.py`.
 - *RTC answers 400 for every attachment:* the message shows what RTC itself says. *"You have followed
   a direct link to content hosted in a Jazz server"* means RTC saw no `Referer` header it accepts.
-  LUMINA sends one since 0.11.2; if the message still comes, a proxy in between may remove it.
+  LUMINA sends one since 0.11.4; if the message still comes, a proxy in between may remove it.
 - *The wrong files are ticked:* that is the project's *file rules* in LUMINA Admin. The
   defaults are a guess (F-16).
 
