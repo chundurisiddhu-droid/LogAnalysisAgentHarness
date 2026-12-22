@@ -36,6 +36,41 @@ function finished(a: Attachment) {
   return a.download_status === "ready" && (a.inventory_status === "ready" || a.inventory_status === "failed");
 }
 
+/** Downloaded, and looked into: its files can be ticked. */
+function usable(a: Attachment) {
+  return a.download_status === "ready" && a.inventory_status === "ready";
+}
+
+/** What step 2 says about the ticked attachments once none is on its way any more. */
+function DownloadResult({ picked }: { picked: Attachment[] }) {
+  const ok = picked.filter(usable).length;
+  const all = picked.length;
+  if (!all) return null;
+  if (!ok) {
+    return (
+      <strong className="error">
+        {all === 1 ? "The attachment" : `None of the ${all} attachments`} could{" "}
+        {all === 1 ? "not " : ""}be downloaded and unpacked
+      </strong>
+    );
+  }
+  if (ok < all) {
+    return (
+      <strong className="error">
+        Downloaded and unpacked only {ok} of {all} attachments
+      </strong>
+    );
+  }
+  return (
+    <div className="ok-line">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M5 12.5l4.5 4.5L19 7" stroke="currentColor" strokeWidth="2.4" fill="none" />
+      </svg>
+      Downloaded and unpacked {all} {all === 1 ? "attachment" : "attachments"}
+    </div>
+  );
+}
+
 function Tick({ on, label, disabled, onClick }: { on: boolean; label: string; disabled?: boolean; onClick: () => void }) {
   return (
     <button
@@ -446,13 +481,7 @@ export function TicketDialog({
                   ))}
                 </div>
               ) : (
-                <div className="ok-line">
-                  <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M5 12.5l4.5 4.5L19 7" stroke="currentColor" strokeWidth="2.4" fill="none" />
-                  </svg>
-                  Downloaded and unpacked {picked.length}{" "}
-                  {picked.length === 1 ? "attachment" : "attachments"}
-                </div>
+                <DownloadResult picked={picked} />
               )}
               {picked
                 .filter((a) => a.download_status === "failed" || a.inventory_status === "failed")
@@ -461,18 +490,22 @@ export function TicketDialog({
                     {a.filename}: {a.download_error || a.inventory_error || "failed"}
                   </div>
                 ))}
-              <p style={{ margin: 0, fontSize: 14, color: "#3a3a3a", lineHeight: 1.55 }}>
-                Files that match {projectName}'s rules, or that look like logs from their first
-                lines, are ticked for you. Tick or untick anything. Only ticked files go to the
-                agent.
-              </p>
-              <div className="legend">
-                Why a file is ticked: <span className="wtag name">Name rule</span>
-                <span className="wtag log">Looks like a log</span>
-                <span className="wtag excl">Excluded by rule</span>
-                <span className="wtag none">Not matched</span>
-                <span className="wtag later">Planned for later</span>
-              </div>
+              {(pending.length > 0 || picked.some(usable)) && (
+                <>
+                  <p style={{ margin: 0, fontSize: 14, color: "#3a3a3a", lineHeight: 1.55 }}>
+                    Files that match {projectName}'s rules, or that look like logs from their first
+                    lines, are ticked for you. Tick or untick anything. Only ticked files go to the
+                    agent.
+                  </p>
+                  <div className="legend">
+                    Why a file is ticked: <span className="wtag name">Name rule</span>
+                    <span className="wtag log">Looks like a log</span>
+                    <span className="wtag excl">Excluded by rule</span>
+                    <span className="wtag none">Not matched</span>
+                    <span className="wtag later">Planned for later</span>
+                  </div>
+                </>
+              )}
               {visibleTrees.length > 0 && (
                 <FileTreeView
                   trees={visibleTrees}

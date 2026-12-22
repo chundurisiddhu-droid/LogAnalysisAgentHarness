@@ -1,13 +1,14 @@
 """RTC (IBM Engineering Workflow Management) adapter, through OSLC CM 2.0.
 
-Not yet tried against a real EWM server: that is spike S2, once Siddhu sets the server
-details in LUMINA Admin (F-13). Everything that may differ between servers is a
-setting: the address (for example ``https://rtc.example.com/ccm``), the login
-(``form`` = Jazz form login with j_security_check, ``basic``, or ``bearer`` for a token)
-and, in *extra*, the OSLC property names.
+On a real EWM server, reading a work item has worked (22 Dec 2026); the rest of spike S2 is
+open. Everything that may differ between servers is a setting: the address (for example
+``https://rtc.example.com/ccm``), the login (``form`` = Jazz form login with
+j_security_check, ``basic``, or ``bearer`` for a token) and, in *extra*, the OSLC property
+names.
 """
 
 import html
+import json
 import re
 from html.parser import HTMLParser
 from typing import IO, Any
@@ -42,6 +43,9 @@ DEFAULT_PROPERTIES = {
     "attachments": ATTACHMENT_LINK,
 }
 AUTH_REQUIRED = "x-com-ibm-team-repository-web-auth-msg"
+CONTENT_PATH = "/resource/content/"
+REASON_BYTES = 64 * 1024
+REASON_CHARS = 300
 
 
 class _Text(HTMLParser):
@@ -93,6 +97,34 @@ def _list(value: Any) -> list[Any]:
     return value if isinstance(value, list) else [value]
 
 
+def _address(value: Any) -> str:
+    """The address in an OSLC link, or a plain value."""
+    if isinstance(value, dict):
+        value = value.get("rdf:resource")
+    return str(value or "")
+
+
+def _reason(response: httpx.Response) -> str:
+    """What RTC itself says about an error, from its JSON message or its HTML page."""
+    body = b""
+    for chunk in response.iter_bytes():
+        body += chunk
+        if len(body) >= REASON_BYTES:
+            break
+    text = body[:REASON_BYTES].decode(response.encoding or "utf-8", "replace")
+    try:
+        data = json.loads(text)
+    except ValueError:
+        said = text
+        if re.search("html|xml", response.headers.get("content-type", "")):
+            said = html_to_text(re.sub(r"(?is)<(script|style|title)\b.*?</\1>", "", text))
+    else:
+        fields = data.items() if isinstance(data, dict) else []
+        said = next((str(v) for k, v in fields if k.lower().endswith("message") and v), "")
+    said = " ".join(said.split())
+    return said if len(said) <= REASON_CHARS else said[:REASON_CHARS].rstrip() + "…"
+
+
 class RtcAdapter:
     def __init__(
         self, config: ConnectionConfig, transport: httpx.BaseTransport | None = None
@@ -136,6 +168,10 @@ class RtcAdapter:
             response = self.client.get(url, params=params, headers=OSLC_HEADERS)
         except httpx.HTTPError as exc:
             raise explain_http(exc, what) from exc
+        self._check(response, what)
+        return response
+
+    def _check(self, response: httpx.Response, what: str) -> None:
         if response.headers.get(AUTH_REQUIRED) == "authrequired" or response.status_code == 401:
             raise TrackerError(
                 "RTC asks for a login. Check the login type, user name and secret in LUMINA Admin."
@@ -145,8 +181,10 @@ class RtcAdapter:
         if response.status_code == 404:
             raise TicketNotFound(f"{what} doesn't exist, or the service account can't see it.")
         if response.status_code >= 400:
-            raise TrackerError(f"RTC answered {response.status_code} for {what}.")
-        return response
+            said = _reason(response)
+            raise TrackerError(
+                f"RTC answered {response.status_code} for {what}" + (f": {said}" if said else ".")
+            )
 
     def _json(self, response: httpx.Response, what: str) -> dict[str, Any]:
         try:
@@ -206,7 +244,6 @@ class RtcAdapter:
             label = str(a.get("dcterms:title") or a.get("oslc:label") or "")
             # Labels look like "12345: trace.log" when the attachment isn't inlined.
             name = re.sub(r"^\d+:\s*", "", label) or resource.rsplit("/", 1)[-1]
-            content = a.get("rtc_cm:content")
             attachments.append(
                 AttachmentData(
                     id=str(a.get("dcterms:identifier") or resource.rsplit("/", 1)[-1] or name),
@@ -214,10 +251,7 @@ class RtcAdapter:
                     size=int(a["rtc_cm:contentLength"]) if a.get("rtc_cm:contentLength") else None,
                     mime_type=str(a.get("rtc_cm:contentType") or ""),
                     created=parse_time(a.get("dcterms:created")),
-                    content_url=str(
-                        (content.get("rdf:resource") if isinstance(content, dict) else content)
-                        or resource
-                    ),
+                    content_url=_address(a.get("rtc_cm:content")) or resource,
                 )
             )
         base = self.config.base_url.rstrip("/")
@@ -235,14 +269,26 @@ class RtcAdapter:
             attachments=attachments,
         )
 
+    def _file_url(self, url: str) -> str:
+        """The address of the file itself. When the work item gave only the address of the
+        attachment's record, the record says where the file is."""
+        if CONTENT_PATH in url:
+            return url
+        with self.client.stream("GET", url, headers={**OSLC_HEADERS, "Referer": url}) as record:
+            if record.status_code >= 400 or "json" not in record.headers.get("content-type", ""):
+                return url
+            record.read()
+            return _address(self._json(record, "the attachment").get("rtc_cm:content")) or url
+
     def download(self, attachment: AttachmentData, out: IO[bytes], progress: Progress) -> int:
         self._login()
         try:
-            with self.client.stream("GET", attachment.content_url) as response:
-                if response.status_code >= 400:
-                    raise TrackerError(
-                        f"RTC answered {response.status_code} for {attachment.filename}."
-                    )
+            url = self._file_url(attachment.content_url)
+            # Jazz refuses a file asked for without a Referer: 400, "You have followed a direct
+            # link to content hosted in a Jazz server". The file's own address is accepted.
+            headers = {"OSLC-Core-Version": "2.0", "Accept": "*/*", "Referer": url}
+            with self.client.stream("GET", url, headers=headers) as response:
+                self._check(response, attachment.filename)
                 return stream_to(response, out, progress)
         except httpx.HTTPError as exc:
             raise explain_http(exc, attachment.filename) from exc

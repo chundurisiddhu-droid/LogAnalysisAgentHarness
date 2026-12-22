@@ -10,11 +10,14 @@ import pytest
 from lumina.trackers.base import ConnectionConfig, TicketNotFound, TrackerError, parse_ref
 from lumina.trackers.demo import DemoAdapter
 from lumina.trackers.jira import JiraAdapter, adf_to_text
-from lumina.trackers.rtc import RtcAdapter, html_to_text
+from lumina.trackers.rtc import RtcAdapter, _reason, html_to_text
 
 JIRA = "https://jira.example.com"
 RTC = "https://rtc.example.com/ccm"
-ATTACHMENT_77 = "resource/itemName/com.ibm.team.workitem.Attachment/77"
+ATTACHMENT = "resource/itemOid/com.ibm.team.workitem.Attachment"
+DIRECT_LINK = """<html><head><title>Jazz</title><style>p { margin: 0 }</style></head><body>
+<h1>Warning</h1><p>You have followed a direct link to content hosted in a Jazz server.</p>
+</body></html>"""
 
 
 @pytest.mark.parametrize(
@@ -215,6 +218,7 @@ def test_adf_to_text():
 class FakeRtc:
     def __init__(self) -> None:
         self.logged_in = False
+        self.full = False  # the server has no room for downloads
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -257,14 +261,29 @@ class FakeRtc:
                     ],
                     "rtc_cm:com.ibm.team.workitem.linktype.attachment.attachment": [
                         {
-                            "rdf:resource": f"{RTC}/{ATTACHMENT_77}",
+                            "rdf:resource": f"{RTC}/{ATTACHMENT}/_rec77",
                             "oslc:label": "77: trace.log",
-                        }
+                        },
+                        {
+                            "rdf:resource": f"{RTC}/{ATTACHMENT}/_rec78",
+                            "dcterms:identifier": 78,
+                            "dcterms:title": "my logs.zip",
+                            "rtc_cm:contentLength": 11,
+                            "rtc_cm:content": {"rdf:resource": f"{RTC}/resource/content/_file78"},
+                        },
                     ],
                 },
             )
-        if path == f"/ccm/{ATTACHMENT_77}":
-            return httpx.Response(200, content=b"rtc bytes")
+        if path == f"/ccm/{ATTACHMENT}/_rec77":
+            assert request.headers["accept"] == "application/json"
+            content = {"rdf:resource": f"{RTC}/resource/content/_file77"}
+            return httpx.Response(200, json={"rtc_cm:content": content})
+        if path.startswith("/ccm/resource/content/"):
+            if not request.headers.get("referer", "").startswith(RTC):
+                return httpx.Response(400, html=DIRECT_LINK)
+            if self.full:
+                return httpx.Response(503, json={"errorMessage": "CRJAZ0000E Try again later."})
+            return httpx.Response(200, content=b"bytes of " + path[-2:].encode())
         if path == "/ccm/oslc/workitems/1":
             return httpx.Response(404)
         return httpx.Response(500)
@@ -289,11 +308,55 @@ def test_rtc_form_login_and_work_item():
     assert item.description == "After deep sleep\n\n- bench 3"
     assert (item.status, item.priority, item.component) == ("New", "High", "TimeSync")
     assert item.comments[0].body == "Seen\xa0twice" and item.comments[0].author == "Tester"
-    att = item.attachments[0]
-    assert (att.id, att.filename) == ("77", "trace.log")
-    out = io.BytesIO()
-    assert rtc.download(att, out, lambda n: None) == 9
     assert rtc.test_connection() == "Connected to RTC as bot."
+
+
+def test_rtc_downloads_attachments_with_a_referer():
+    """Jazz answers 400 when a file is asked for without one."""
+    rtc = _rtc(FakeRtc())
+    by_record, by_file = rtc.fetch_ticket("48211").attachments
+    # The first names only the attachment's record, the second the file itself.
+    assert (by_record.id, by_record.filename) == ("_rec77", "trace.log")
+    assert (by_file.id, by_file.filename, by_file.size) == ("78", "my logs.zip", 11)
+    assert by_file.content_url == f"{RTC}/resource/content/_file78"
+    for att, expected in ((by_record, b"bytes of 77"), (by_file, b"bytes of 78")):
+        out = io.BytesIO()
+        assert rtc.download(att, out, lambda n: None) == 11
+        assert out.getvalue() == expected
+
+
+def test_rtc_download_errors_say_what_rtc_said():
+    fake = FakeRtc()
+    rtc = _rtc(fake)
+    att = rtc.fetch_ticket("48211").attachments[1]
+    fake.full = True
+    with pytest.raises(TrackerError) as failed:
+        rtc.download(att, io.BytesIO(), lambda n: None)
+    assert str(failed.value) == "RTC answered 503 for my logs.zip: CRJAZ0000E Try again later."
+    # A login page instead of the file is an error, not the file.
+    fake.logged_in = False
+    out = io.BytesIO()
+    with pytest.raises(TrackerError, match="asks for a login"):
+        rtc.download(att, out, lambda n: None)
+    assert out.getvalue() == b""
+
+
+@pytest.mark.parametrize(
+    ("response", "said"),
+    [
+        (
+            httpx.Response(400, html=DIRECT_LINK),
+            "Warning You have followed a direct link to content hosted in a Jazz server.",
+        ),
+        (httpx.Response(400, json={"oslc:statusCode": 400, "oslc:message": "No."}), "No."),
+        (httpx.Response(400, json=["odd"]), ""),
+        (httpx.Response(400, text="Bad\n  Request"), "Bad Request"),
+        (httpx.Response(400), ""),
+        (httpx.Response(400, text="x" * 500), "x" * 300 + "…"),
+    ],
+)
+def test_rtc_error_reason(response, said):
+    assert _reason(response) == said
 
 
 def test_rtc_errors():
