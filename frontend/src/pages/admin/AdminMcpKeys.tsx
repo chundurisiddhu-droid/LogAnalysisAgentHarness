@@ -125,95 +125,97 @@ export function AdminMcpKeys() {
           </p>
         </div>
       </div>
-      <form className="card mk-form" onSubmit={create} aria-label="Make a key">
-        <label className="field">
-          Person
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Their name, as they type it in LUMINA"
-            maxLength={80}
-            required
-          />
-        </label>
-        <label className="field wide">
-          Note
-          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional: which laptop, why" />
-        </label>
-        <button className="btn pri" disabled={busy || !name.trim()}>
-          Make a key
-        </button>
-      </form>
-      {error && <div className="error">{error}</div>}
-      {keys.error && <div className="error">{keys.error}</div>}
-      {made && <NewKey made={made} onClose={() => setMade(null)} />}
-      <section className="card scroll" aria-label="Keys">
-        <table className="t">
-          <thead>
-            <tr>
-              <th scope="col">Person</th>
-              <th scope="col">Key</th>
-              <th scope="col">Made</th>
-              <th scope="col">Last used</th>
-              <th scope="col">Status</th>
-              <th scope="col">
-                <span className="sr">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {(keys.data ?? []).map((k) => (
-              <tr key={k.id} className={k.revoked_at ? "mk-revoked" : undefined}>
-                <th scope="row" style={{ fontWeight: 600 }}>
-                  {k.user_name}
-                  {k.note && (
-                    <div className="muted" style={{ fontWeight: 400, fontSize: 12.5 }}>
-                      {k.note}
-                    </div>
-                  )}
-                </th>
-                <td className="mono">{k.prefix}…</td>
-                <td>
-                  {fmtWhen(k.created_at)} by {k.created_by}
-                </td>
-                <td>{k.last_used_at ? fmtWhen(k.last_used_at) : <span className="muted">Never</span>}</td>
-                <td>
-                  <Status k={k} />
-                  {k.revoked_at && (
-                    <div className="muted" style={{ fontSize: 12.5 }}>
-                      {fmtWhen(k.revoked_at)} by {k.revoked_by}
-                    </div>
-                  )}
-                </td>
-                <td style={{ whiteSpace: "nowrap" }}>
-                  {!k.revoked_at &&
-                    (confirm === k.id ? (
-                      <span className="mk-confirm">
-                        <button className="lk red" onClick={() => revoke(k.id)}>
-                          Revoke for good
-                        </button>
-                        <button className="lk" onClick={() => setConfirm(null)}>
-                          Keep
-                        </button>
-                      </span>
-                    ) : (
-                      <button className="lk" onClick={() => setConfirm(k.id)}>
-                        Revoke
-                      </button>
-                    ))}
-                </td>
-              </tr>
-            ))}
-            {keys.data?.length === 0 && (
+      <div className="adm-scroll">
+        <form className="card mk-form" onSubmit={create} aria-label="Make a key">
+          <label className="field">
+            Person
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Their name, as they type it in LUMINA"
+              maxLength={80}
+              required
+            />
+          </label>
+          <label className="field wide">
+            Note
+            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional: which laptop, why" />
+          </label>
+          <button className="btn pri" disabled={busy || !name.trim()}>
+            Make a key
+          </button>
+        </form>
+        {error && <div className="error">{error}</div>}
+        {keys.error && <div className="error">{keys.error}</div>}
+        {made && <NewKey made={made} onClose={() => setMade(null)} />}
+        <section className="card scroll" aria-label="Keys">
+          <table className="t">
+            <thead>
               <tr>
-                <td colSpan={6} className="muted" style={{ padding: 18 }}>
-                  No keys yet. Make one for each person who wants to use LUMINA from an AI assistant.
-                </td>
+                <th scope="col">Person</th>
+                <th scope="col">Key</th>
+                <th scope="col">Made</th>
+                <th scope="col">Last used</th>
+                <th scope="col">Status</th>
+                <th scope="col">
+                  <span className="sr">Actions</span>
+                </th>
               </tr>
-            )}
-          </tbody>
-        </table>
-      </section>
+            </thead>
+            <tbody>
+              {(keys.data ?? []).map((k) => (
+                <tr key={k.id} className={k.revoked_at ? "mk-revoked" : undefined}>
+                  <th scope="row" style={{ fontWeight: 600 }}>
+                    {k.user_name}
+                    {k.note && (
+                      <div className="muted" style={{ fontWeight: 400, fontSize: 12.5 }}>
+                        {k.note}
+                      </div>
+                    )}
+                  </th>
+                  <td className="mono">{k.prefix}…</td>
+                  <td>
+                    {fmtWhen(k.created_at)} by {k.created_by}
+                  </td>
+                  <td>{k.last_used_at ? fmtWhen(k.last_used_at) : <span className="muted">Never</span>}</td>
+                  <td>
+                    <Status k={k} />
+                    {k.revoked_at && (
+                      <div className="muted" style={{ fontSize: 12.5 }}>
+                        {fmtWhen(k.revoked_at)} by {k.revoked_by}
+                      </div>
+                    )}
+                  </td>
+                  <td style={{ whiteSpace: "nowrap" }}>
+                    {!k.revoked_at &&
+                      (confirm === k.id ? (
+                        <span className="mk-confirm">
+                          <button className="lk red" onClick={() => revoke(k.id)}>
+                            Revoke for good
+                          </button>
+                          <button className="lk" onClick={() => setConfirm(null)}>
+                            Keep
+                          </button>
+                        </span>
+                      ) : (
+                        <button className="lk" onClick={() => setConfirm(k.id)}>
+                          Revoke
+                        </button>
+                      ))}
+                  </td>
+                </tr>
+              ))}
+              {keys.data?.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="muted" style={{ padding: 18 }}>
+                    No keys yet. Make one for each person who wants to use LUMINA from an AI assistant.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </section>
+      </div>
     </>
   );
 }

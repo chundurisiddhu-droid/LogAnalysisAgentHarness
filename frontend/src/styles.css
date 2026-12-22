@@ -127,6 +127,10 @@ h2 { margin: 0; font-size: 15px; }
 .adm-head p { margin: 2px 0 0; font-size: 14px; color: var(--a-muted); }
 .card { background: #fff; border: 1px solid var(--a-line); border-radius: 14px; padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; }
 .card.scroll { flex: 0 1 auto; min-height: 0; overflow: auto; padding: 0; }
+/* A page with more than one block: the part under the heading scrolls and every block keeps its height.
+   Without it, a .card.scroll next to blocks that cannot shrink is squeezed until its rows are cut off. */
+.adm-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding-right: 4px; }
+.adm-scroll > *, .adm-scroll > .card.scroll { flex: 0 0 auto; }
 .btn { border: 1px solid #d9dde5; background: #fff; border-radius: 8px; padding: 0 14px; min-height: 38px; font: 600 13.5px Inter, sans-serif; cursor: pointer; color: var(--a-ink); text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
 .btn.pri { background: var(--indigo); border-color: var(--indigo); color: #fff; }
 .btn.pri:hover { background: var(--indigo-dark); }
