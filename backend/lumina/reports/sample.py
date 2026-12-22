@@ -2,7 +2,7 @@
 
 Nothing here comes from a real bug. ``report(agent)`` fills every section; ``report(agent,
 small=True)`` only what a report must have, so that a template is also tried on a report
-without a code graph, alternatives or gaps.
+without a code graph, alternatives or gaps. The FTA report (``sample_fta.py``) has no logs.
 """
 
 from datetime import UTC, datetime
@@ -10,7 +10,7 @@ from typing import Any
 
 from lumina import __version__
 from lumina.fta import tree as ft
-from lumina.reports import render, template
+from lumina.reports import render, sample_fta, template
 from lumina.reports.checks import CODE_PATH
 
 LOG = "/inputs/device.log"
@@ -179,6 +179,8 @@ def _stages(graph: bool) -> tuple[list[dict[str, Any]], dict[str, Any]]:
 
 def content(agent: str, small: bool = False) -> dict[str, Any]:
     """The sections, as the agent would fill them."""
+    if agent == "fta":
+        return sample_fta.content(small)
     graph = not small
     stages, fence = _stages(graph)
     out: dict[str, Any] = {
@@ -508,6 +510,7 @@ def _fault_tree(stages: list[dict[str, Any]], fence: dict[str, Any], small: bool
 def report(agent: str, small: bool = False) -> tuple[dict[str, Any], dict[str, Any], render.Meta]:
     """The made-up report: its content, the cited evidence and what LUMINA knows about it."""
     tpl = template.for_agent(agent)
+    logs = agent != "fta"
     meta = render.Meta(
         project_key="DEMO",
         project_name="Photo backup",
@@ -530,11 +533,19 @@ def report(agent: str, small: bool = False) -> tuple[dict[str, Any], dict[str, A
         inputs=[
             {"path": LOG, "size": 48_200, "from": "device.log", "sha256": "0" * 64},
             {"path": SERVER, "size": 12_900, "from": "server.log", "sha256": "1" * 64},
-        ],
+        ]
+        if logs
+        else [],
         graph_label="" if small else "v3 · release 4.2",
         setup_label="" if small else "global v2, project v5",
         template_id=tpl.id,
         template_version=tpl.version,
         analysis_id="DEMO-482-sample-v2",
     )
-    return content(agent, small), _excerpts(graph=not small), meta
+    excerpts = _excerpts(graph=not small)
+    if not logs:
+        excerpts = {
+            **{k: v for k, v in excerpts.items() if v["kind"] in ("code", "path")},
+            **sample_fta.excerpts(),
+        }
+    return content(agent, small), excerpts, meta

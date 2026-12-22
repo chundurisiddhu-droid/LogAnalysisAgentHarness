@@ -1,4 +1,4 @@
-"""The fault tree in an RCA + FTA report (template ``lumina-rca-fta``).
+"""The fault tree in a report of RCA + FTA or FTA (``lumina-rca-fta``, ``lumina-fta``).
 
 At submit LUMINA checks the tree and the root cause against each other and copies the
 tree, its analysis and the turn's review into the report content (``fault_tree``), with the
@@ -67,8 +67,10 @@ def attach_fault_tree(
     *,
     turn: int,
     review_required: bool,
+    needs_gaps: bool = False,
 ) -> Callable[[Checked], list[str]]:
-    """The ``attach`` of the report tools for RCA + FTA."""
+    """The ``attach`` of the report tools for RCA + FTA and FTA. ``needs_gaps``: while a cause
+    is open, the report says what to collect to decide it (FTA)."""
 
     def attach(checked: Checked) -> list[str]:
         with ft.lock_for(root):
@@ -78,6 +80,17 @@ def attach_fault_tree(
         problems = [f"fault tree: {e}" for e in analysis.errors]
         if tree.top is not None:
             problems += root_cause_problems(tree, analysis, rc)
+        if needs_gaps and not checked.content.get("gaps"):
+            undecided = [
+                e.id
+                for e in tree.events.values()
+                if not e.children and e.label in ("hypothesis", "no_data")
+            ]
+            if undecided:
+                problems.append(
+                    "gaps: say what to collect to decide the open causes "
+                    f"({', '.join(undecided[:12])}{', …' if len(undecided) > 12 else ''})"
+                )
         turn_reviews = fr.reviews(root, turn)
         if review_required and not turn_reviews:
             problems.append(

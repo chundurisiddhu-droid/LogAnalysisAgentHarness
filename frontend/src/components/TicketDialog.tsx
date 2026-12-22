@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import {
   AGENT_LABELS,
   api,
+  CAUSE_LABELS,
   type Attachment,
   type FileTree,
   type InvestigationBrief,
@@ -45,7 +46,7 @@ function usable(a: Attachment) {
 function DownloadResult({ picked }: { picked: Attachment[] }) {
   const ok = picked.filter(usable).length;
   const all = picked.length;
-  if (!all) return null;
+  if (!all) return <span className="muted">No attachments ticked, so no files from the ticket.</span>;
   if (!ok) {
     return (
       <strong className="error">
@@ -112,7 +113,7 @@ export function InvestigatedBefore({
           {last.model_name} ·{" "}
           {last.root_cause_label && last.report_version ? (
             <>
-              root cause <LabelChip label={last.root_cause_label} />{" "}
+              {CAUSE_LABELS[last.agent].toLowerCase()} <LabelChip label={last.root_cause_label} />{" "}
               <span className="before-rc">{last.root_cause}</span>{" "}
               <ReportLink id={last.id} version={last.report_version}>
                 Report v{last.report_version}

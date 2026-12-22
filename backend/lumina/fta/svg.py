@@ -88,7 +88,13 @@ def _gate(x: float, y: float, gate: str, red: bool) -> str:
     )
 
 
-def render(tree: dict[str, Any], analysis: dict[str, Any], root_cause: str | None = None) -> str:
+def render(
+    tree: dict[str, Any],
+    analysis: dict[str, Any],
+    root_cause: str | None = None,
+    cause_title: str = "Root cause",
+) -> str:
+    """``root_cause``: the event the report names, marked with ``cause_title``."""
     events: dict[str, dict[str, Any]] = tree.get("events") or {}
     top = tree.get("top")
     if not top or top not in events:
@@ -171,7 +177,9 @@ def render(tree: dict[str, Any], analysis: dict[str, Any], root_cause: str | Non
             f'<tspan x="{x + 10}" dy="{0 if i == 0 else 14}">{_esc(t)}</tspan>'
             for i, t in enumerate(lines)
         )
-        head = f"{eid} · {LABEL_TEXT.get(label, label)}" + (" · root cause" if is_rc else "")
+        head = f"{eid} · {LABEL_TEXT.get(label, label)}"
+        if is_rc:
+            head += f" · {cause_title.lower()}"
         boxes.append(
             f'<a href="#ft-{_esc(eid)}"><g class="ev">'
             f"<title>{_esc(eid)} {_esc(e.get('title') or '')} "

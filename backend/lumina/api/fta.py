@@ -27,7 +27,9 @@ class FaultTreeOut(BaseModel):
 def fault_tree(investigation_id: uuid.UUID, db: Db, settings: AppSettings) -> FaultTreeOut:
     """The fault tree as it is now (it changes while the agent works)."""
     inv = investigations.get_investigation(db, investigation_id)
-    data = fta.tree_for_page(investigations.workspace(settings, inv.id))
+    made = reports.list_reports(db, inv)
+    cause = (made[-1].content.get("root_cause") or {}).get("event") if made else None
+    data = fta.tree_for_page(investigations.workspace(settings, inv.id), cause)
     return FaultTreeOut(agent=inv.agent, **data)
 
 

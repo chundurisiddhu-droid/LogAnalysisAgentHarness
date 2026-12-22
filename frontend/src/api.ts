@@ -11,7 +11,7 @@ import {
 } from "./identity";
 
 export type TrackerType = "jira" | "rtc";
-export type AgentType = "rca" | "rca_fta";
+export type AgentType = "rca" | "rca_fta" | "fta";
 export type ProjectStatus = "active" | "locked" | "deleted";
 
 export interface ModelRef {
@@ -218,7 +218,7 @@ export interface ReviewItem {
   label: EvidenceLabel | EventLabel;
 }
 
-// -- RCA + FTA (phase 7) ----------------------------------------------------------------
+// -- Fault trees: RCA + FTA and FTA ----------------------------------------------------------------
 export type EventLabel = "open" | "confirmed" | "hypothesis" | "ruled_out" | "no_data";
 export const EVENT_LABEL_TEXT: Record<EventLabel, string> = {
   open: "Not checked",
@@ -662,7 +662,13 @@ export interface GraphPage {
   versions: GraphVersion[];
 }
 
-export const AGENT_LABELS: Record<AgentType, string> = { rca: "RCA", rca_fta: "RCA + FTA" };
+export const AGENT_LABELS: Record<AgentType, string> = { rca: "RCA", rca_fta: "RCA + FTA", fta: "FTA" };
+/** An FTA has no proof from logs, so its report names the leading cause of the fault tree. */
+export const CAUSE_LABELS: Record<AgentType, string> = {
+  rca: "Root cause",
+  rca_fta: "Root cause",
+  fta: "Leading cause",
+};
 export const TRACKER_LABELS: Record<TrackerType, string> = { jira: "Jira", rtc: "RTC" };
 
 export class ApiError extends Error {

@@ -227,7 +227,8 @@ def record_view(db: Session, report: Report, viewer: str, kind: str) -> None:
 
 def labelled_items(report: Report) -> dict[str, tuple[str, str]]:
     """What an engineer can relabel: item id -> (title, label)."""
-    items = {"root_cause": ("Root cause", report.content["root_cause"]["label"])}
+    cause = render.CAUSE_TEXT.get(report.agent, "Root cause")
+    items = {"root_cause": (cause, report.content["root_cause"]["label"])}
     for f in report.content.get("findings", []):
         items[f"finding:{f['id']}"] = (f"Finding {f['id']}: {f['title']}", f["label"])
     for a in report.content.get("alternatives") or []:

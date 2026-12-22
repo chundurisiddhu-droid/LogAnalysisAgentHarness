@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   AGENT_LABELS,
   api,
+  CAUSE_LABELS,
   DISPOSITION_TEXT,
   EVENT_LABEL_TEXT,
   LABEL_TEXT,
@@ -127,11 +128,11 @@ export function ReportPage() {
             </button>
           </div>
           <p className="muted">
-            <span className="mono">{i.ticket_key ?? "Local files"}</span> · {i.project_name} ·{" "}
+            <span className="mono">{i.ticket_key ?? (i.file_count ? "Local files" : "No ticket")}</span> · {i.project_name} ·{" "}
             {AGENT_LABELS[r.agent]} · {r.model_name} · turn {r.turn_number}, asked by {r.requested_by}
             {r.graph_label && <> · code graph {r.graph_label.split(" · commit")[0]}</>}
           </p>
-          <VersionPicker id={id} reports={reports} version={r.version} />
+          <VersionPicker id={id} reports={reports} version={r.version} cause={CAUSE_LABELS[r.agent]} />
           <div className="rw-acts">
             <CopyLink id={id} version={r.version} />
             <DownloadButton id={id} version={r.version} name={`${file}.html`} onDone={counted} />
@@ -182,7 +183,17 @@ export function ReportPage() {
   );
 }
 
-function VersionPicker({ id, reports, version }: { id: string; reports: ReportBrief[]; version: number }) {
+function VersionPicker({
+  id,
+  reports,
+  version,
+  cause,
+}: {
+  id: string;
+  reports: ReportBrief[];
+  version: number;
+  cause: string;
+}) {
   const navigate = useNavigate();
   return (
     <select
@@ -194,7 +205,7 @@ function VersionPicker({ id, reports, version }: { id: string; reports: ReportBr
       {[...reports].reverse().map((b, n) => (
         <option key={b.version} value={b.version}>
           v{b.version}
-          {n === 0 ? " (latest)" : ""} · root cause {LABEL_TEXT[b.label]} · {fmtWhen(b.created_at)}
+          {n === 0 ? " (latest)" : ""} · {cause.toLowerCase()} {LABEL_TEXT[b.label]} · {fmtWhen(b.created_at)}
         </option>
       ))}
     </select>

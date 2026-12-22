@@ -14,10 +14,10 @@
 <h2>Use case</h2>
 <p>{{ use_case.problem | inline }} {{ use_case.result }}</p>
 <p>{{ expected_actual.expected | inline }} / {{ expected_actual.actual | inline }}</p>
-<h2 id="cause">Cause</h2>
+<h2 id="cause">{{ report.cause_title }}</h2>
 <p>{{ root_cause.label | label }}: {{ root_cause.statement | inline }}</p>
 {% for e in root_cause.evidence_for %}<p>{{ e.text | inline }} {{ e.refs | links }}</p>{% endfor %}
-<p>{{ failure_point.component }} at {{ failure_point.time }}, {{ failure_point.failure_class | failure_class }}</p>
+{% if failure_point %}<p>{{ failure_point.component }} at {{ failure_point.time }}, {{ failure_point.failure_class | failure_class }}</p>{% endif %}
 <h2>What happened</h2>
 {% for t in timeline %}
 <p class="{{ t.kind or 'expected' }}">{{ t.time }} {{ t.component }}: {{ t.event | inline }}</p>

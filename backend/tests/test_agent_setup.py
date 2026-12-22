@@ -568,3 +568,29 @@ def test_test_runs_use_the_draft_and_stay_out_of_lists(
     assert [t["id"] for t in page["test_runs"]] == [test["id"]]
     # The live version is unchanged.
     assert page["live_number"] == 1 and page["has_draft"]
+
+
+def test_a_test_run_of_an_fta_without_logs(
+    client, run_jobs, admin_headers, pa_headers, model, settings
+):
+    r = client.post(
+        "/api/v1/investigations",
+        json={"project_key": "SUZ", "description": "It stays idle.", "agent": "fta", "files": []},
+        headers=USER,
+    )
+    assert r.status_code == 201, r.text
+    run_jobs()
+    model.script = [AIMessage(content="Original done.")]
+    run_turns(settings)
+    put(client, pa_headers, "SUZ", "AGENTS.md", "DRAFT-RULE")
+    r = client.post(
+        "/api/v1/agent-setup/SUZ/test-runs",
+        json={"investigation_id": r.json()["id"], "source": "draft"},
+        headers=pa_headers,
+    )
+    assert r.status_code == 201, r.text
+    model.script = [AIMessage(content="Test done.")]
+    model.seen.clear()
+    run_turns(settings)
+    system = str(model.seen[0][0].content)
+    assert "DRAFT-RULE" in system and "# There are no logs" in system

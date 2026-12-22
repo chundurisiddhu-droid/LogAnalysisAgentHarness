@@ -1,4 +1,4 @@
-"""The fault tree of an RCA + FTA investigation (phase 7), and the fixed work done on it.
+"""The fault tree of an RCA + FTA or FTA investigation, and the fixed work done on it.
 
 The tree lives in ``/notes/fault-tree.json``. Only the fault-tree tools and
 ``merge_results`` write it (sub-agents hand in results, they don't edit it). Everything
@@ -27,7 +27,7 @@ SCHEMA = "lumina-fault-tree/1"
 Kind = Literal["top", "intermediate", "basic", "undeveloped"]
 Gate = Literal["or", "and", "pand"]
 EventLabel = Literal["open", "confirmed", "hypothesis", "ruled_out", "no_data"]
-Source = Literal["log", "good_run_diff", "code", "engineer", "derived", "none"]
+Source = Literal["log", "good_run_diff", "code", "ticket", "engineer", "derived", "none"]
 Category = Literal[
     "omission",
     "commission",
@@ -43,7 +43,7 @@ StageStatus = Literal["healthy", "diverged", "no_data"]
 KINDS = ("top", "intermediate", "basic", "undeveloped")
 GATES = ("or", "and", "pand")
 LABELS = ("confirmed", "hypothesis", "ruled_out", "no_data")
-SOURCES = ("log", "good_run_diff", "code", "engineer", "derived")
+SOURCES = ("log", "good_run_diff", "code", "ticket", "engineer", "derived")
 CATEGORIES = (
     "omission",
     "commission",
@@ -65,13 +65,22 @@ SOURCE_TEXT = {
     "log": "log line",
     "good_run_diff": "good-run log diff",
     "code": "code",
+    "ticket": "ticket",
     "engineer": "engineer",
     "derived": "from its causes",
     "none": "none",
 }
 GATE_TEXT = {"or": "OR", "and": "AND", "pand": "priority-AND"}
 # The order of evidence merge_results applies (strongest first).
-SOURCE_RANK = {"engineer": 5, "code": 4, "good_run_diff": 3, "log": 2, "derived": 1, "none": 0}
+SOURCE_RANK = {
+    "engineer": 6,
+    "code": 5,
+    "good_run_diff": 4,
+    "log": 3,
+    "ticket": 2,
+    "derived": 1,
+    "none": 0,
+}
 MAX_EVENTS = 400
 MAX_CUT_SETS = 200
 EVENT_ID = re.compile(r"^E\d+$")
@@ -460,7 +469,9 @@ def label_problems(
                 "tool result #n, a code node graph:<id>, or 'engineer: <who, what>'."
             )
         if source == "none":
-            problems.append("Give the source of the proof: log, good_run_diff, code or engineer.")
+            problems.append(
+                "Give the source of the proof: log, good_run_diff, code, ticket or engineer."
+            )
     if label == "no_data" and not would_decide.strip():
         problems.append("For no data, say what log or data would decide it (would_decide).")
     return problems

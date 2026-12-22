@@ -26,6 +26,10 @@ const AGENTS: { key: AgentType; desc: string }[] = [
     key: "rca_fta",
     desc: "Root cause plus a fault tree: every possible cause marked Confirmed, Hypothesis or Ruled out.",
   },
+  {
+    key: "fta",
+    desc: "Fault tree only: what in the software could cause it, from the ticket and the code. Works without logs.",
+  },
 ];
 
 interface LocalUpload {
@@ -287,6 +291,7 @@ export function NewInvestigation() {
   const busyUploads = uploads.some((u) => u.state === "uploading" || u.state === "processing");
   const lim: Limits | undefined = limits.data;
   const locked = project?.status === "locked";
+  const logsOptional = agent === "fta";
   const chosen = uploads.find((u) => u.upload?.id === chooseUpload);
 
   async function start() {
@@ -318,7 +323,7 @@ export function NewInvestigation() {
         <h1>New investigation</h1>
         <span className="muted" style={{ fontSize: 14 }}>
           Add a {project ? TRACKER_LABELS[project.tracker_type] : "Jira or RTC"} ticket, your own
-          log files, or both.
+          log files, or both.{logsOptional && " An FTA can also start without logs."}
         </span>
       </div>
 
@@ -337,7 +342,12 @@ export function NewInvestigation() {
               ))}
             </select>
             <span className="hint" title={project?.graph?.label}>
-              {graphText(project?.graph, "No code graph yet: the agent works from the logs only")}
+              {graphText(
+                project?.graph,
+                logsOptional
+                  ? "No code graph yet: the agent works from the ticket, and from logs if you add them"
+                  : "No code graph yet: the agent works from the logs only",
+              )}
             </span>
           </div>
           <div className="ncol">
@@ -414,12 +424,40 @@ export function NewInvestigation() {
           </div>
         )}
 
+        <div className="ncol">
+          <span className="lbl" id="aglbl">
+            Agent <i aria-hidden="true">*</i> <small>decides what the report contains, and if logs are needed</small>
+          </span>
+          <div role="radiogroup" aria-labelledby="aglbl" className="agrid">
+            {AGENTS.map((a) => (
+              <button
+                key={a.key}
+                type="button"
+                role="radio"
+                aria-checked={agent === a.key}
+                className={`agc${agent === a.key ? " on" : ""}`}
+                onClick={() => setAgent(a.key)}
+              >
+                <span className="agr" aria-hidden="true" />
+                <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+                  <b>
+                    {AGENT_LABELS[a.key]}
+                    {project?.default_agent === a.key && <small>project default</small>}
+                  </b>
+                  <small>{a.desc}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="ngrid2">
           <div className="ncol" style={{ minWidth: 0 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
               <span className="lbl" id="loglbl">
-                Log <i aria-hidden="true">*</i>{" "}
+                Log {!logsOptional && <i aria-hidden="true">*</i>}{" "}
                 <small>
+                  {logsOptional && "optional for FTA · "}
                   {files.length} {files.length === 1 ? "input" : "inputs"} selected · {fmtBytes(totalBytes)}
                 </small>
               </span>
@@ -478,7 +516,13 @@ export function NewInvestigation() {
                   </button>
                 </div>
               ))}
-              {!rows.length && <div className="muted pad">No files yet. Fetch a ticket or add your own files.</div>}
+              {!rows.length && (
+                <div className="muted pad">
+                  {logsOptional
+                    ? "No files, and an FTA doesn't need any. If you have logs, add them: the agent checks the fault tree against them."
+                    : "No files yet. Fetch a ticket or add your own files. Without logs, pick the FTA agent."}
+                </div>
+              )}
             </div>
             <div
               className={`drop${dragging ? " on" : ""}`}
@@ -522,32 +566,6 @@ export function NewInvestigation() {
               value={request}
               onChange={(e) => setRequest(e.target.value)}
             />
-            <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}>
-              <span className="lbl" id="aglbl">
-                Agent <i aria-hidden="true">*</i> <small>decides what the report contains</small>
-              </span>
-              <div role="radiogroup" aria-labelledby="aglbl" className="agrid">
-                {AGENTS.map((a) => (
-                  <button
-                    key={a.key}
-                    type="button"
-                    role="radio"
-                    aria-checked={agent === a.key}
-                    className={`agc${agent === a.key ? " on" : ""}`}
-                    onClick={() => setAgent(a.key)}
-                  >
-                    <span className="agr" aria-hidden="true" />
-                    <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-                      <b>
-                        {AGENT_LABELS[a.key]}
-                        {project?.default_agent === a.key && <small>project default</small>}
-                      </b>
-                      <small>{a.desc}</small>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
             {error && <div className="error">{error}</div>}
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginTop: 6 }}>
               <span className="hint">
@@ -557,7 +575,14 @@ export function NewInvestigation() {
               <button
                 type="button"
                 className="ebtn red go"
-                disabled={!project || locked || starting || busyUploads || !files.length || !description.trim()}
+                disabled={
+                  !project ||
+                  locked ||
+                  starting ||
+                  busyUploads ||
+                  (!files.length && !logsOptional) ||
+                  !description.trim()
+                }
                 onClick={start}
               >
                 {starting ? "Starting…" : "Start investigation"}

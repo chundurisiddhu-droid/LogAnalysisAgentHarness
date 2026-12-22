@@ -5,7 +5,9 @@ LUMINA's labels map onto the format's verdicts: confirmed is a confirmed failure
 is eliminated, and hypothesis, no data and not checked are all inconclusive there (the
 format has no "hypothesis"). So nothing is lost, each node also carries ``luminaLabel`` and
 ``luminaSource``; a cut set that LUMINA calls suspect is an active suspect one. The file of a
-cited line (``luminaFile``) and a stage's hand-over (``luminaIpc``) are extra fields too.
+cited line (``luminaFile``) and a stage's hand-over (``luminaIpc``) are extra fields too. The
+format has no source for what the ticket says: such a node has no log coverage there, and
+``luminaSource`` says ticket.
 """
 
 import uuid
@@ -15,6 +17,7 @@ from typing import Any
 from lumina.reports.checks import LINE_REF
 
 FORMAT_VERSION = "1.0.0"
+TICKET = "/inputs/ticket.md:"  # cited like a log line, but it isn't one
 PLATFORMS = ("linux", "android", "qnx", "hybrid")
 NODE_TYPE = {
     "top": "TOP_EVENT",
@@ -62,7 +65,7 @@ def _node_id(ref: str) -> str:
 def _hits(refs: list[str], excerpts: dict[str, Any]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for ref in refs:
-        if not LINE_REF.match(ref.strip()):
+        if not LINE_REF.match(ref.strip()) or ref.strip().startswith(TICKET):
             continue
         ex = excerpts.get(ref.strip()) or {}
         for i, line in enumerate(ex.get("lines") or []):
@@ -111,8 +114,10 @@ def to_team_format(
     repo_ref: str = "",
     graph_id: str = "",
     reviews: dict[str, dict[str, Any]] | None = None,
+    logs: bool = True,
 ) -> dict[str, Any]:
-    """``reviews``: event id -> the engineer's review of it ({disposition, notes})."""
+    """``reviews``: event id -> the engineer's review of it ({disposition, notes}).
+    ``logs``: whether the investigation had log files (FTA can do without)."""
     tree = fault_tree.get("tree") or {}
     analysis = fault_tree.get("analysis") or {}
     events: dict[str, dict[str, Any]] = tree.get("events") or {}
@@ -246,7 +251,7 @@ def to_team_format(
             "mcsTruncated": bool(analysis.get("truncated")),
             "treeDepth": depth(top, frozenset()),
             "logContext": {
-                "hasFailureLog": True,
+                "hasFailureLog": logs,
                 "hasIdealLog": good_run,
                 "failureLogPartial": False,
                 "logFormat": "mixed",

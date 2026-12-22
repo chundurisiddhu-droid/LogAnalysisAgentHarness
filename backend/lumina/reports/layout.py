@@ -26,11 +26,15 @@ from markupsafe import Markup
 from lumina.fta import export
 from lumina.fta import svg as ft_svg
 from lumina.fta import tree as ft
+from lumina.models import WITH_FAULT_TREE
 from lumina.reports import diagrams, render, sample, template
 from lumina.reports.checks import CODE_PATH, walk_refs
 
 MAX_BYTES = 5 * 1024 * 1024
-AGENTS = ("rca", "rca_fta")
+AGENTS = ("rca", "rca_fta", "fta")
+# A template must show reports of these. One that can't show the others can still be used
+# for these: templates from before FTA on its own don't know a report without a failure point.
+REQUIRED = ("rca", "rca_fta")
 CUT_SET_TEXT = {"confirmed": "Confirmed", "suspect": "Hypothesis", "eliminated": "Ruled out"}
 # Sections that hold an object; the others are lists.
 OBJECTS = (
@@ -165,7 +169,7 @@ def _primary_log(evidence: _Evidence, inputs: list[dict[str, Any]]) -> str:
     counts: dict[str, int] = {}
     for ref in evidence.refs.order:
         ex = evidence.excerpts.get(ref) or {}
-        if ex.get("kind") == "lines":
+        if ex.get("kind") == "lines" and ex["path"] != "/inputs/ticket.md":
             counts[ex["path"]] = counts.get(ex["path"], 0) + 1
     path = max(counts, key=lambda p: counts[p]) if counts else ""
     return path.removeprefix("/inputs/") or (
@@ -226,7 +230,7 @@ def _tree_view(
         "undecided": [e for e in shown if e.get("label") in ("no_data", "hypothesis")],
         "review": value.get("review"),
         "conflicts": [c for c in tree.get("conflicts") or [] if c.get("open")],
-        "svg": Markup(ft_svg.render(tree, analysis, root_cause)),
+        "svg": Markup(ft_svg.render(tree, analysis, root_cause, m.cause_title)),
         "data": export.to_team_format(
             value,
             excerpts,
@@ -236,6 +240,7 @@ def _tree_view(
             repo_ref=m.graph_label,
             graph_id=m.graph_id,
             reviews=tree.get("reviews") or {},
+            logs=bool(m.inputs),
         ),
     }
 
@@ -280,11 +285,11 @@ def view(
         }
     url = m.ticket_url or ""
     out["fault_tree"] = tree
-    out["fta"] = m.agent == "rca_fta"
+    out["fta"] = m.agent in WITH_FAULT_TREE
     out["evidence"] = evidence.items(evidence.refs.order)
     out["report"] = {
         "version": m.version,
-        "id": m.ticket_key or "Local files",
+        "id": m.subject,
         "title": m.title,
         "ticket_url": url if url.startswith(("https://", "http://")) else "",
         "project": m.project_name,
@@ -295,6 +300,7 @@ def view(
         "requested_by": m.requested_by,
         "turn": m.turn_number,
         "agent": render.AGENT_TEXT.get(m.agent, m.agent),
+        "cause_title": m.cause_title,
         "model": m.model_name,
         "platform": tree["platform"] if tree else "",
         "primary_log": _primary_log(evidence, m.inputs),
@@ -344,6 +350,8 @@ def make(
 class Check:
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    # Agents whose reports it can't show, and why (never one of REQUIRED: that is an error).
+    fails: dict[str, list[str]] = field(default_factory=dict)
     scripts: bool = False
     shows: list[str] = field(default_factory=list)  # titles of the sections it shows
     leaves_out: list[str] = field(default_factory=list)
@@ -498,9 +506,19 @@ def check(source: str) -> Check:
             try:
                 page = _page(source, *sample.report(agent, small))
             except Exception as exc:  # whatever the template does wrong, say where
-                out.errors.append(f"{_line_of(exc)}{exc} (in a sample {what})")
+                problem = f"{_line_of(exc)}{exc} (in a sample {what})"
+                if agent in REQUIRED:
+                    out.errors.append(problem)
+                else:
+                    out.fails.setdefault(agent, []).append(problem)
                 continue
             _look_at(page, what, out)
+    for agent, problems in out.fails.items():
+        out.fails[agent] = list(dict.fromkeys(problems))
+        out.warnings.append(
+            f"It can't show {render.AGENT_TEXT[agent]} reports, so it can't be used for them: "
+            + out.fails[agent][0]
+        )
     out.errors = list(dict.fromkeys(out.errors))
     out.warnings = list(dict.fromkeys(out.warnings))
     return out

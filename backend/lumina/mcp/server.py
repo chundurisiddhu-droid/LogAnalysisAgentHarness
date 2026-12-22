@@ -62,12 +62,13 @@ MAX_TEXT = 4000  # characters of one message in a status answer
 MAX_FILES = 300  # files listed per source
 MAX_EVENTS = 60  # events in one status answer
 MAX_UPLOAD_TEXT = 2 * 1024 * 1024
-AGENTS = {"rca": AgentType.rca, "rca_fta": AgentType.rca_fta}
+AGENTS = {"rca": "RCA", "rca_fta": "RCA + FTA", "fta": "FTA (can start without logs)"}
 
 INSTRUCTIONS = """\
 LUMINA investigates bugs from their logs: it reads a ticket's log files (Jira or RTC), or \
 files you upload, with the project's code graph, and writes an RCA report (RCA + FTA adds a \
-fault tree). An investigation runs for minutes; you start it and follow it.
+fault tree). Without logs, the agent FTA builds the fault tree from the ticket and the code \
+graph. An investigation runs for minutes; you start it and follow it.
 
 The usual flow:
 1. list_projects, then fetch_ticket(project, ticket). If the ticket was investigated \
@@ -84,8 +85,9 @@ For what LUMINA already found, on a ticket or in an earlier investigation, use \
 get_investigation: it starts nothing. search_investigations finds investigations by words.
 
 Findings are labelled Confirmed, Hypothesis or Ruled out (fault-tree events also No data). \
-LUMINA never gives confidence scores; don't add any. Always give the person the link to \
-the report."""
+LUMINA never gives confidence scores; don't add any. An FTA report has no proven root \
+cause unless it says Confirmed: its root_cause is the leading cause, the one to check first. \
+Always give the person the link to the report."""
 
 
 # --- Who is calling ------------------------------------------------------------------------
@@ -525,7 +527,7 @@ def build(settings: Settings) -> MCPServer:
     mcp = MCPServer(
         "LUMINA",
         title="LUMINA",
-        description="Bug investigations from logs: RCA and RCA + FTA reports.",
+        description="Bug investigations from logs and code: RCA, RCA + FTA and FTA reports.",
         instructions=INSTRUCTIONS,
         version=__version__,
         log_level=None,  # LUMINA's own logging stays as it is
@@ -548,7 +550,7 @@ def build(settings: Settings) -> MCPServer:
                         "key": p.key,
                         "name": p.name,
                         "tracker": p.tracker_type,
-                        "agents": {"rca": "RCA", "rca_fta": "RCA + FTA"},
+                        "agents": AGENTS,
                         "default_agent": p.default_agent,
                         "default_model": p.default_model.name
                         if p.default_model and p.default_model.enabled
@@ -710,7 +712,10 @@ def build(settings: Settings) -> MCPServer:
         ] = "",
         attachments: Annotated[
             list[str] | None,
-            Field(description="Attachment ids or names; default: the suggested ones"),
+            Field(
+                description="Attachment ids or names; default: the suggested ones. With agent "
+                "fta, an empty list starts without files"
+            ),
         ] = None,
         uploads: Annotated[list[str] | None, Field(description="Upload ids")] = None,
         files: Annotated[
@@ -725,8 +730,12 @@ def build(settings: Settings) -> MCPServer:
             str, Field(description="What to look at in particular, expected behaviour")
         ] = "",
         agent: Annotated[
-            Literal["rca", "rca_fta"] | None,
-            Field(description="rca, or rca_fta (adds a fault tree); default: the project's"),
+            Literal["rca", "rca_fta", "fta"] | None,
+            Field(
+                description="rca, rca_fta (adds a fault tree) or fta (only the fault tree, from "
+                "the ticket and the code graph; the only one that needs no files); default: the "
+                "project's"
+            ),
         ] = None,
         model: Annotated[
             str | None, Field(description="Model name; default: the project's")
@@ -742,9 +751,9 @@ def build(settings: Settings) -> MCPServer:
             int, Field(ge=0, le=MAX_WAIT, description="Wait this long for downloads")
         ] = 60,
     ) -> dict[str, Any]:
-        """Start an investigation of a ticket's logs or of uploaded files. It runs in the
-        background: follow it with get_status. The agent asks no questions over MCP; it
-        states its assumptions in the report instead."""
+        """Start an investigation of a ticket's logs or of uploaded files, or with agent fta
+        also without any. It runs in the background: follow it with get_status. The agent
+        asks no questions over MCP; it states its assumptions in the report instead."""
 
         def attempt(final: bool) -> dict[str, Any] | None:
             with _session(ctx) as (db, user):
@@ -761,12 +770,18 @@ def build(settings: Settings) -> MCPServer:
                             "mode='new') or continue an earlier one (send_message with its id). "
                             "get_investigation shows what an earlier one found.",
                         }
-                atts = _attachments(db, proj, t, attachments)
+                kind = agent or proj.default_agent
+                needs_files = kind != AgentType.fta
+                atts = (
+                    _attachments(db, proj, t, attachments)
+                    if needs_files or attachments is None or attachments
+                    else []
+                )
                 ups = _uploads(db, proj, uploads)
-                if not atts and not ups:
+                if needs_files and not atts and not ups:
                     raise ToolError(
                         "No files: the ticket has no suggested attachments. Name attachments, "
-                        "or upload files first."
+                        "or upload files first. Without any, the agent fta can start."
                     )
                 found = _collect(db, settings, proj, t, atts, ups)
                 busy = _busy(found)
@@ -784,7 +799,7 @@ def build(settings: Settings) -> MCPServer:
                         "These files can't be used: "
                         + "; ".join(f"{s.name}: {s.error or 'failed'}" for s in failed)
                     )
-                picks = _choose(found, files)
+                picks = _choose(found, files, needed=needs_files)
                 if description.strip():
                     text = description
                 elif t is not None:
@@ -800,7 +815,7 @@ def build(settings: Settings) -> MCPServer:
                     ticket_id=t.id if t else None,
                     description=text,
                     additional_request=request,
-                    agent=agent or proj.default_agent,
+                    agent=kind,
                     model_id=_model(db, model),
                     comment_ids=comment_ids,
                     files=picks,
@@ -859,7 +874,8 @@ def build(settings: Settings) -> MCPServer:
         full: Annotated[bool, Field(description="The whole report content as JSON")] = False,
     ) -> dict[str, Any]:
         """A report: root cause with its label, summary, findings, what to do next, and the
-        link to the HTML report. `items` names what review_report can relabel."""
+        link to the HTML report. `items` names what review_report can relabel. In a report of
+        the agent fta, root_cause is the leading cause: the one to check first."""
         inv_id = _uuid(investigation_id, "an investigation")
         with _session(ctx) as (db, user):
             inv = investigations.get_investigation(db, inv_id)
@@ -887,7 +903,7 @@ def build(settings: Settings) -> MCPServer:
             if full:
                 out["content"] = content
             else:
-                for key in ("next_steps", "open_questions", "assumptions"):
+                for key in ("next_steps", "gaps", "assumptions"):
                     if content.get(key):
                         out[key] = content[key]
                 tree = content.get("fault_tree")
@@ -1198,8 +1214,11 @@ def _last_event(db: Session, inv: Investigation) -> int:
     return int(db.scalar(select(func.max(Event.id)).where(Event.investigation_id == inv.id)) or 0)
 
 
-def _choose(found: list[_Source], picks: list[str] | None) -> list[investigations.FilePick]:
-    """The files to use: the picks named, else every suggested file that can be used."""
+def _choose(
+    found: list[_Source], picks: list[str] | None, *, needed: bool = True
+) -> list[investigations.FilePick]:
+    """The files to use: the picks named, else every suggested file that can be used.
+    ``needed``: refuse when that is none."""
     by_pick = {f["pick"].lower(): (s, f) for s in found for f in s.files}
     chosen: list[investigations.FilePick] = []
     if picks:
@@ -1214,7 +1233,7 @@ def _choose(found: list[_Source], picks: list[str] | None) -> list[investigation
         for f in s.files:
             if f["suggested"] and f["usable"]:
                 chosen.append(investigations.FilePick(s.source, s.id, f["member"]))
-    if not chosen:
+    if needed and not chosen:
         raise Invalid("LUMINA suggests none of these files: pick some with list_files.")
     return chosen
 

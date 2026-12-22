@@ -1,4 +1,4 @@
-"""RCA + FTA outside a turn: the fault tree for the page, Add FTA, the team-format download."""
+"""Fault trees outside a turn: the fault tree for the page, Add FTA, the team-format download."""
 
 import uuid
 from pathlib import Path
@@ -19,13 +19,14 @@ ADD_FTA_MESSAGE = (
 )
 
 
-def tree_for_page(root: Path) -> dict[str, Any]:
-    """The live fault tree and what LUMINA computes from it."""
+def tree_for_page(root: Path, cause: str | None = None) -> dict[str, Any]:
+    """The live fault tree and what LUMINA computes from it. The suspect path leads to `cause`,
+    the event the last report names, if there is one."""
     with ft.lock_for(root):
         tree = ft.load(root)
     if tree.top is None and not tree.events:
         return {"tree": None, "analysis": None}
-    analysis = ft.analyse(tree)
+    analysis = ft.analyse(tree, cause)
     return {"tree": tree.dump(), "analysis": analysis.dump()}
 
 
@@ -41,6 +42,11 @@ def add_fta(
         raise Invalid("A test run keeps the agent it was started with.")
     if inv.agent == AgentType.rca_fta:
         raise Conflict("This investigation is already RCA + FTA.")
+    if inv.agent == AgentType.fta:
+        raise Conflict(
+            "This investigation has a fault tree already. To look for the root cause in logs, "
+            "start a new RCA + FTA investigation with them."
+        )
     busy = db.scalar(
         select(Turn.id)
         .where(Turn.investigation_id == inv.id, Turn.status.in_(list(turns.ACTIVE)))
@@ -75,4 +81,5 @@ def team_format(inv: Investigation, report: Report) -> dict[str, Any]:
         repo_ref=report.graph_label or "",
         graph_id=str(report.graph_version_id or ""),
         reviews=tree.get("reviews") or {},
+        logs=bool(inv.files),
     )

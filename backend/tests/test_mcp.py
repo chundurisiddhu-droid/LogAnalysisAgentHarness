@@ -537,3 +537,35 @@ def test_pages_keep_items_whole():
     assert [i for p in pages for i in p] == items
     assert [len(p) for p in pages] == [3, 1, 1]
     assert details.pages_of([], 600) == [[]]
+
+
+def test_fta_starts_without_files(client, run_jobs, settings, demo):
+    key = demo
+    agents = call(client, key, "list_projects")["projects"][0]["agents"]
+    assert set(agents) == {"rca", "rca_fta", "fta"} and "without logs" in agents["fta"]
+    args = {"project": "SUZ", "description": "The uplink stays down.", "wait_seconds": 0}
+    for agent in ("rca", "rca_fta"):
+        assert "the agent fta can start" in call_error(
+            client, key, "start_investigation", agent=agent, **args
+        )
+    made = call(client, key, "start_investigation", agent="fta", **args)
+    assert made["outcome"] == "started" and made["files"] == [] and made["agent"] == "fta"
+    run_jobs()
+    run_turns(settings)
+    status = call(client, key, "get_status", investigation_id=made["id"])
+    assert status["status"] == "completed", status
+    report = call(client, key, "get_report", investigation_id=made["id"])
+    assert report["template"] == "lumina-fta v1" and report["root_cause_label"] == "hypothesis"
+    assert report["gaps"] and report["items"][0]["title"] == "Leading cause"
+
+    # With a ticket: its suggested files by default, none with an empty list.
+    call(client, key, "fetch_ticket", project="SUZ", ticket="SUZ-4821")
+    args = {"project": "SUZ", "ticket": "SUZ-4821", "agent": "fta", "wait_seconds": 0}
+    first = call(client, key, "start_investigation", **args)
+    assert first["outcome"] == "files_not_ready"
+    made = call(client, key, "start_investigation", attachments=[], **args)
+    assert made["outcome"] == "started" and made["files"] == []
+    # For the others an empty list is the default, as before.
+    args["agent"] = "rca"
+    again = call(client, key, "start_investigation", attachments=[], mode="new", **args)
+    assert again["outcome"] == "files_not_ready"

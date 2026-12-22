@@ -48,10 +48,16 @@ class TrackerType(StrEnum):
 
 
 class AgentType(StrEnum):
-    """The agents users can pick (H-8, AT-8): RCA, or RCA + FTA. No FTA on its own."""
+    """The agents users can pick (AT-8, AT-9): RCA, RCA + FTA, or FTA on its own. Only FTA
+    can start without log files."""
 
     rca = "rca"
     rca_fta = "rca_fta"
+    fta = "fta"
+
+
+# The agents that build a fault tree.
+WITH_FAULT_TREE = frozenset({AgentType.rca_fta, AgentType.fta})
 
 
 class ModelProvider(StrEnum):

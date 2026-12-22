@@ -1,4 +1,4 @@
-"""LUMINA's default RCA report template: its sections, their kinds and their shapes.
+"""LUMINA's report templates: their sections, the sections' kinds and their shapes.
 
 The agent fills a draft section by section (``report_fill_section``) and submits it
 (``submit_report``). Each section has a kind; the kind decides the shape the content
@@ -10,13 +10,15 @@ alternatives (they replace "Ruled out") and the verification plan. RCA + FTA (ph
 its own template, ``lumina-rca-fta``: the same sections, a root cause that names its
 fault-tree event, and the fault tree itself with the expected path, which LUMINA takes from
 ``/notes/fault-tree.json`` when the report is submitted (the agent doesn't fill them).
+FTA on its own has ``lumina-fta``: the fault tree with its leading cause, and what to collect
+to decide the causes that are still open. Nothing in it needs a log.
 
 This is what a report says. How it looks is ``render.py`` (LUMINA's own layout) or the
 HTML template a LUMINA Admin uploaded (``layout.py``); both show the same content.
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -33,7 +35,8 @@ from lumina.fta import tree as ft
 
 TEMPLATE_ID = "lumina-rca"
 TEMPLATE_VERSION = "3"
-FTA_TEMPLATE_VERSION = "2"
+RCA_FTA_TEMPLATE_VERSION = "2"
+FTA_TEMPLATE_VERSION = "1"
 
 Label = Literal["confirmed", "hypothesis", "ruled_out"]
 RootLabel = Literal["confirmed", "hypothesis"]
@@ -588,7 +591,7 @@ RCA = Template(TEMPLATE_ID, TEMPLATE_VERSION, SECTIONS)
 _rc = BY_ID["root_cause"]
 RCA_FTA = Template(
     "lumina-rca-fta",
-    FTA_TEMPLATE_VERSION,
+    RCA_FTA_TEMPLATE_VERSION,
     tuple(
         Section(
             "root_cause",
@@ -616,11 +619,135 @@ RCA_FTA = Template(
         "this turn when the reviewer can run."
     ),
 )
-TEMPLATES = {t.id: t for t in (RCA, RCA_FTA)}
+
+_TICKET = "/inputs/ticket.md:12"
+_CODE = "graph:<node id>"
+# The sections of an FTA report. The others aren't in it: the fault tree has the causes, the
+# alternatives and the failure fence.
+_FTA: tuple[Section, ...] = (
+    replace(
+        BY_ID["summary"],
+        guidance="2-5 sentences anyone can understand: what goes wrong, how the software could "
+        "cause it, the leading cause with its label, and what would decide it. If there were "
+        "no logs, say that the causes come from the ticket and the code.",
+        example="After ignition ON the uplink stays down. The code allows three causes ...",
+    ),
+    replace(
+        BY_ID["use_case"],
+        guidance="The setting of the bug. problem: the bug as reported. result: what was "
+        "observed, in one line. scope: what the analysis is based on: the ticket, the code "
+        "graph, and which logs, or that there are none. missing: what isn't there. steps: what "
+        "the user did, from the ticket (leave it empty if the ticket doesn't say).",
+    ),
+    replace(
+        BY_ID["expected_actual"],
+        guidance="What should have happened and what happened instead, from the ticket, the "
+        "user's request and the logs if there are any. Cite the ticket's lines.",
+        example={"expected": "...", "actual": "...", "refs": [_TICKET]},
+    ),
+    replace(
+        BY_ID["root_cause"],
+        title="Leading cause",
+        guidance="The cause to check first, labelled hypothesis, or confirmed when it is "
+        "proven, with evidence for and against and how to confirm it (required for a "
+        "hypothesis). statement: the cause, and why it comes first. event: the basic or "
+        "undeveloped event of the fault tree it is (E<n>): on an active minimal cut set, with "
+        "the same label, and sharing at least one piece of evidence with evidence_for.",
+        shape=RootCauseFta,
+        example={
+            "statement": "...",
+            "label": "hypothesis",
+            "evidence_for": [{"text": "...", "refs": [_TICKET, _CODE]}],
+            "evidence_against": [],
+            "how_to_confirm": "...",
+            "event": "E7",
+        },
+    ),
+    replace(
+        BY_ID["component_map"],
+        required=False,
+        guidance="The components that take part, each with its role in this failure, the methods "
+        "or messages that matter, where its source is (path, if known) and a code node or line "
+        "that shows it.",
+        example=[
+            {
+                "name": "ConnMgr",
+                "role": "...",
+                "methods": ["requestLink"],
+                "source": "net/ConnMgr.cpp",
+                "refs": [_CODE],
+            }
+        ],
+    ),
+    BY_ID["code_involved"],
+    replace(
+        BY_ID["timeline"],
+        required=False,
+        guidance="Only when logs or the ticket give times: the events that matter, in order, "
+        "each with its line(s) and its kind: expected, deviation or failure.",
+    ),
+    replace(
+        BY_ID["sequences"],
+        required=False,
+        guidance="Only when logs show what happened: who calls or messages whom, for a sequence "
+        "diagram that LUMINA draws. steps: what went as expected. expected: what should have "
+        "followed. observed: what the logs show instead, each step with its line(s), and "
+        "failed: true where it broke. from and to are names from participants. Without logs "
+        "leave it out: the expected path of the fault tree shows what should happen.",
+    ),
+    replace(
+        BY_ID["log_evidence"],
+        required=False,
+        guidance="Only with logs: the key log excerpts (path:line or path:first-last, at most "
+        "200 lines) and why each matters. LUMINA copies the lines into the report.",
+    ),
+    replace(
+        BY_ID["gaps"],
+        title="Logs and data to collect",
+        guidance="What would decide the open causes, the most useful first. missing: the log "
+        "statement, component and level, the data or the test. would_decide: which events "
+        "(E<n>) it decides, and what each outcome means. Required while a cause of the tree is "
+        "a hypothesis or has no data.",
+        example=[
+            {
+                "missing": "Log of ConnMgr at level debug, the line 'reuse session'",
+                "would_decide": "E7: the line right before the failure confirms it; ...",
+            }
+        ],
+    ),
+    replace(
+        BY_ID["next_steps"],
+        guidance="What to do now, most urgent first: checks, logs to collect, and fixes that are "
+        "right whatever the cause is; each with the component, file or team it concerns, "
+        "priority P1 (now) to P3 (later), and how to tell that it worked.",
+    ),
+    replace(
+        BY_ID["verification"],
+        guidance="How to prove the leading cause and tell it from the others: steps in order, "
+        "each with what should be seen. notes: limits of this analysis that a reader must know. "
+        "LUMINA adds the tools, the model and the versions itself.",
+    ),
+    BY_ID["assumptions"],
+)
+FTA = Template(
+    "lumina-fta",
+    FTA_TEMPLATE_VERSION,
+    _FTA,
+    ignored=("expected_path",),
+    note=(
+        "The fault tree is not a section you fill: LUMINA copies /notes/fault-tree.json into "
+        "the report when you submit (the expected path, the tree, the events, the minimal cut "
+        "sets and the reviewer's open points). submit_report refuses a tree with events not "
+        "checked or other errors, and an FTA report without a review from this turn when the "
+        "reviewer can run."
+    ),
+)
+TEMPLATES = {t.id: t for t in (RCA, RCA_FTA, FTA)}
+_BY_AGENT = {"rca": RCA, "rca_fta": RCA_FTA, "fta": FTA}
 
 
 def for_agent(agent: str) -> Template:
-    return RCA_FTA if agent == "rca_fta" else RCA
+    return _BY_AGENT.get(agent, RCA)
 
 
 def by_template_id(template_id: str | None) -> Template:

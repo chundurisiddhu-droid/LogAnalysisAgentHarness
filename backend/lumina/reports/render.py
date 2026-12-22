@@ -22,7 +22,9 @@ from lumina.fta import tree as ft
 from lumina.reports import diagrams, template
 from lumina.reports.checks import CODE_PATH, LINE_REF
 
-AGENT_TEXT = {"rca": "RCA", "rca_fta": "RCA + FTA"}
+AGENT_TEXT = {"rca": "RCA", "rca_fta": "RCA + FTA", "fta": "FTA"}
+# What the root_cause section is called: FTA names the cause to check first.
+CAUSE_TEXT = {"fta": "Leading cause"}
 # The kinds of failure, as people read them (the fault tree's categories).
 CLASS_TEXT = {
     "omission": "Omission: a step or message didn't happen",
@@ -176,6 +178,15 @@ class Meta:
     template_version: str = template.TEMPLATE_VERSION
     analysis_id: str = ""  # for the fault tree in the team's format
     graph_id: str = ""
+
+    @property
+    def subject(self) -> str:
+        """The ticket's key, or what the investigation has instead of one."""
+        return self.ticket_key or ("Local files" if self.inputs else "No ticket")
+
+    @property
+    def cause_title(self) -> str:
+        return CAUSE_TEXT.get(self.agent, "Root cause")
 
 
 def esc(value: Any) -> str:
@@ -384,14 +395,14 @@ def _expected_path(stages: list[dict[str, Any]], fence: dict[str, Any], refs: _R
     return out
 
 
-def _section_body(sid: str, value: Any, refs: _Refs) -> str:
+def _section_body(sid: str, value: Any, refs: _Refs, agent: str = "rca") -> str:
     if sid == "summary":
         return text(value)
     if sid == "use_case":
         rows = [
             ("Problem", text(value["problem"])),
             ("Observed", esc(value["result"])),
-            ("Logs", text(value["scope"])),
+            ("Based on" if agent == "fta" else "Logs", text(value["scope"])),
             ("Missing", text(value["missing"]) if value.get("missing") else ""),
             (
                 "Steps",
@@ -548,7 +559,14 @@ def _section_body(sid: str, value: Any, refs: _Refs) -> str:
             f"<tr><td>{text(g['missing'])}</td><td>{text(g['would_decide'])}</td></tr>"
             for g in value
         )
-        return f"<table><thead><tr><th>Missing</th><th>Would decide</th></tr></thead>{rows}</table>"
+        heads = (
+            ("What to collect", "What it decides")
+            if agent == "fta"
+            else ("Missing", "Would decide")
+        )
+        return (
+            f"<table><thead><tr><th>{heads[0]}</th><th>{heads[1]}</th></tr></thead>{rows}</table>"
+        )
     if sid == "assumptions":
         return '<ul class="ev">' + "".join(f"<li>{text(a)}</li>" for a in value) + "</ul>"
     return f"<pre>{esc(value)}</pre>"
@@ -562,7 +580,9 @@ def _ev_link(eid: str) -> str:
     return f'<a class="mono" href="#ft-{esc(eid)}">{esc(eid)}</a>'
 
 
-def _fault_tree(value: dict[str, Any], refs: _Refs, root_cause: str | None) -> str:
+def _fault_tree(
+    value: dict[str, Any], refs: _Refs, root_cause: str | None, cause_title: str
+) -> str:
     tree = value.get("tree") or {}
     analysis = value.get("analysis") or {}
     events: dict[str, dict[str, Any]] = tree.get("events") or {}
@@ -572,7 +592,7 @@ def _fault_tree(value: dict[str, Any], refs: _Refs, root_cause: str | None) -> s
     fence = tree.get("fence") or {}
     if stages:
         out.append('<h3 class="ft-sub">Expected path</h3>' + _expected_path(stages, fence, refs))
-    picture = ft_svg.render(tree, analysis, root_cause)
+    picture = ft_svg.render(tree, analysis, root_cause, cause_title)
     if picture:
         out.append(
             '<h3 class="ft-sub">Tree</h3><div class="ft-key"><span>○ basic</span>'
@@ -603,12 +623,12 @@ def _fault_tree(value: dict[str, Any], refs: _Refs, root_cause: str | None) -> s
         detail = text(e["description"]) if e.get("description") else ""
         reasoning = text(e["reasoning"]) if e.get("reasoning") else ""
         decide = (
-            f"<p><b>Would decide it:</b> {esc(e['would_decide'])}</p>"
+            f"<p><b>Would decide it:</b> {inline(e['would_decide'])}</p>"
             if e.get("would_decide")
             else ""
         )
         ask = (
-            f"<p><b>For the reviewer:</b> {esc(e['review_prompt'])}</p>"
+            f"<p><b>For the reviewer:</b> {inline(e['review_prompt'])}</p>"
             if e.get("review_prompt")
             else ""
         )
@@ -664,7 +684,7 @@ def _fault_tree(value: dict[str, Any], refs: _Refs, root_cause: str | None) -> s
         items = "".join(
             f"<li>{_ev_link(eid)} {esc(events[eid].get('title', ''))} "
             f"({esc(ft.LABEL_TEXT[events[eid]['label']])})"
-            + (f": {esc(events[eid]['would_decide'])}" if events[eid].get("would_decide") else "")
+            + (f": {inline(what)}" if (what := events[eid].get("would_decide")) else "")
             + "</li>"
             for eid in undecided
         )
@@ -721,6 +741,13 @@ def _appendix(meta: Meta) -> str:
         f'<td class="mono">{esc(f.get("sha256", "")[:12])}</td></tr>'
         for f in meta.inputs
     )
+    inputs = (
+        '<table class="inputs"><thead><tr><th>Input file</th><th>Size</th><th>From</th>'
+        f"<th>SHA-256</th></tr></thead>{rows}</table>"
+        if rows
+        else '<p class="none">No log files were given: the tree comes from the ticket'
+        + (" and the code graph.</p>" if meta.graph_label else ".</p>")
+    )
     cost = f"{meta.cost:,.4f}" + (" (some calls reported no cost)" if meta.cost_missing else "")
     return (
         f'<dl class="kv"><dt>Agent</dt><dd>{esc(AGENT_TEXT.get(meta.agent, meta.agent))}</dd>'
@@ -732,15 +759,14 @@ def _appendix(meta: Meta) -> str:
         f"<dt>Code graph</dt><dd>{esc(meta.graph_label) if meta.graph_label else 'None'}</dd>"
         + (f"<dt>Agent setup</dt><dd>{esc(meta.setup_label)}</dd>" if meta.setup_label else "")
         + f'<dt>LUMINA</dt><dd class="mono">{esc(meta.lumina_version)}</dd></dl>'
-        f'<table class="inputs"><thead><tr><th>Input file</th><th>Size</th><th>From</th>'
-        f"<th>SHA-256</th></tr></thead>{rows}</table>"
+        + inputs
     )
 
 
 def render(content: dict[str, Any], excerpts: dict[str, Any], meta: Meta) -> str:
     refs = _Refs(excerpts)
     rc = content["root_cause"]
-    ticket = esc(meta.ticket_key) if meta.ticket_key else "Local files"
+    ticket = esc(meta.subject)
     ticket_link = (
         f' · <a href="{esc(meta.ticket_url)}" target="_blank" rel="noopener">open the ticket</a>'
         if meta.ticket_url and meta.ticket_url.startswith(("http://", "https://"))
@@ -752,7 +778,7 @@ def render(content: dict[str, Any], excerpts: dict[str, Any], meta: Meta) -> str
         if s.id not in content or content[s.id] in (None, "", []):
             continue
         n += 1
-        body = _section_body(s.id, content[s.id], refs)
+        body = _section_body(s.id, content[s.id], refs, meta.agent)
         sections.append(
             f'<section class="s" id="s-{s.id}"><h2><span class="n">{n:02d}</span>'
             f"{esc(s.title)}</h2>{body}</section>"
@@ -761,8 +787,9 @@ def render(content: dict[str, Any], excerpts: dict[str, Any], meta: Meta) -> str
             n += 1
             sections.append(
                 f'<section class="s" id="s-fault_tree"><h2><span class="n">{n:02d}</span>'
-                f"Fault tree</h2>{_fault_tree(content['fault_tree'], refs, rc.get('event'))}"
-                "</section>"
+                "Fault tree</h2>"
+                + _fault_tree(content["fault_tree"], refs, rc.get("event"), meta.cause_title)
+                + "</section>"
             )
     # The evidence appendix: every cited reference, in the order of first citation.
     ev = []
@@ -801,7 +828,8 @@ def render(content: dict[str, Any], excerpts: dict[str, Any], meta: Meta) -> str
         f"{esc(meta.started_by)} · {_when(meta.started_at)}</span>"
         f"<span>Model {esc(meta.model_name)}</span>{ticket_link}</div></div>"
         f'<div class="badges"><span class="tag">{esc(AGENT_TEXT.get(meta.agent, meta.agent))}'
-        f'</span><span class="rc-badge">Root cause {label(rc["label"])}</span></div></header>'
+        f'</span><span class="rc-badge">{meta.cause_title} '
+        f"{label(rc['label'])}</span></div></header>"
         f"{''.join(sections)}"
         '<div class="foot">Made by LUMINA. Labels say what the evidence shows: Confirmed '
         "(direct proof cited), Hypothesis (fits, not proven), Ruled out (cited evidence it "

@@ -579,7 +579,7 @@ def _approved(db: Session, cfg: AgentConfig, files: dict[str, str], scope: str) 
 def for_turn(db: Session, inv: Investigation) -> TurnSetup:
     from lumina import builtin  # noqa: PLC0415
 
-    setup = TurnSetup(builtin_bundle=builtin.for_agent(inv.agent))
+    setup = TurnSetup(builtin_bundle=builtin.for_agent(inv.agent, bool(inv.files)))
     test: AgentConfigVersion | None = (
         db.get(AgentConfigVersion, inv.test_config_version_id)
         if inv.test_run and inv.test_config_version_id

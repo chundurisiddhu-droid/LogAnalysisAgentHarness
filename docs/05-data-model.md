@@ -43,7 +43,7 @@ Investigation 0..1─* Investigation           (test runs, test_of_id)
 | `tickets`, `ticket_attachments` | The last fetched state of a ticket; each attachment and its download |
 | `uploads` | Files from someone's PC, sent in pieces |
 | `stored_files` | One row per different file in `data/files`, and whether LUMINA has looked inside |
-| `investigations` | Ticket or description, extra request, agent (`rca`, `rca_fta`), model, status, who started it and how (web or MCP), totals of cost and tokens, last root cause and label, graph version, who deleted its log files and when |
+| `investigations` | Ticket or description, extra request, agent (`rca`, `rca_fta`, `fta`), model, status, who started it and how (web or MCP), totals of cost and tokens, last root cause and label, graph version, who deleted its log files and when |
 | `investigation_files` | Each input: where it came from, the path inside its archive, the path the agent sees, why it was suggested |
 | `turns` | One run of the agent, from a message to its reply: number, kind (`start`, `message`, `retry`), channel (web or MCP), status, setup versions, error. This table is also the agent's queue |
 | `events` | The trace: every message, model call, tool call, result, plan and question in order |

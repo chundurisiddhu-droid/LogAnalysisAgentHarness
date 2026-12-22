@@ -59,9 +59,9 @@ Behind a reverse proxy, pass `/mcp` through without buffering, keep the
 | `list_files` | project, ticket, attachments (ids or names; default the suggested ones), uploads, filter, wait_seconds | downloads what is missing, then every file inside the attachments and uploads, archives opened, each with a `pick`, size, suggested, why |
 | `upload_text` | project, filename, text (up to 2 MB) | upload id |
 | `create_upload` | project, filename, size | upload id and the two `curl` commands that send the file (any size, resumable) |
-| `start_investigation` | project, ticket, description, attachments, uploads, files (picks; default the suggested files), comments (`none`, `all` or ids), request, agent (`rca` / `rca_fta`), model, mode (`ask` / `new`), wait_seconds | `started` with the id and link, or `already_investigated` with the earlier ones, or `files_not_ready` |
+| `start_investigation` | project, ticket, description, attachments, uploads, files (picks; default the suggested files), comments (`none`, `all` or ids), request, agent (`rca` / `rca_fta` / `fta`; only `fta` can start without files: `attachments=[]`), model, mode (`ask` / `new`), wait_seconds | `started` with the id and link, or `already_investigated` with the earlier ones, or `files_not_ready` |
 | `get_status` | investigation id, after, wait_seconds (up to 60) | status, turns (with who and via), the agent's messages, plan, reports, compactions and errors since `after`, the last reply when done, the next call to make |
-| `get_report` | investigation id, version (0 = latest), full | root cause and label, summary, next steps, open questions, the items a review can relabel, the fault tree's size and JSON link, the report link; `full` adds the whole content |
+| `get_report` | investigation id, version (0 = latest), full | root cause and label, summary, next steps, what is missing (`gaps`), the items a review can relabel, the fault tree's size and JSON link, the report link; `full` adds the whole content |
 | `send_message` | investigation id, text, model | the new turn; the agent works on it and updates the report |
 | `review_report` | investigation id, version, changes (`item`, `label`, `why`; for fault-tree events also `disposition`, `notes`), comment | the new turn; the agent checks the review against the evidence and writes the next version |
 | `cancel_investigation` | investigation id | turns cancelled (only the person who started it) |
@@ -97,7 +97,7 @@ cause, and `available`, which counts what there is of each part. The parts:
 |------|-------------|------------|
 | `report` | every section of the report, in the template's order | yes |
 | `evidence` | the log lines, tool results, code nodes and engineers' statements the report cites, each with what cites it; the root cause's come first | yes |
-| `fault_tree` | RCA + FTA: every event with its label, reasoning and references, the minimal cut sets, the suspect path, the reviewer's points | if there is one |
+| `fault_tree` | RCA + FTA and FTA: every event with its label, reasoning and references, the minimal cut sets, the suspect path, the reviewer's points | if there is one |
 | `files` | the input files, with size and where each came from | yes |
 | `conversation` | the chat, questions with their answers, report versions, and turns that failed or were cancelled | only if there is no report |
 | `steps` | every tool call of the agent and its sub-agents: tool, arguments, start of the result | no |

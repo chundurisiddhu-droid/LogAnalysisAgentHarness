@@ -12,6 +12,12 @@ import {
 import { Dialog } from "../../components/Dialog";
 import { useAsync } from "../../useAsync";
 
+const AGENT_HINTS: Record<AgentType, string> = {
+  rca: "Root cause analysis. The lighter run.",
+  rca_fta: "Builds and checks a fault tree first.",
+  fta: "Fault tree only. Works without logs.",
+};
+
 function StatusTag({ p }: { p: AdminProject }) {
   if (p.status === "deleted")
     return <span className="tag fail">Deleted{p.keep_reports ? ", reports kept" : ""}</span>;
@@ -124,8 +130,8 @@ function ProjectForm({
         </div>
         <div className="field">
           Default agent
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-            {(["rca", "rca_fta"] as AgentType[]).map((a) => (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+            {(["rca", "rca_fta", "fta"] as AgentType[]).map((a) => (
               <label key={a} className={`choice${agent === a ? " on" : ""}`}>
                 <input
                   type="radio"
@@ -136,9 +142,7 @@ function ProjectForm({
                 <span>
                   {AGENT_LABELS[a]}
                   <small>
-                    {a === "rca"
-                      ? "Root cause analysis. The lighter run."
-                      : "Builds and checks a fault tree first."}
+                    {AGENT_HINTS[a]}
                   </small>
                 </span>
               </label>

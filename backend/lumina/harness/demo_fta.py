@@ -1,4 +1,4 @@
-"""The demo model's RCA + FTA steps (phase 7): a small fault tree built with the real tools,
+"""The demo model's fault-tree steps (phase 7): a small fault tree built with the real tools,
 one branch handed to branch-checker, merged, labelled, reviewed by reviewer, and a report
 on the combined template. Like the rest of the demo it decides nothing: every event stays a
 hypothesis or no data, and the demo reviewer never approves.
@@ -249,15 +249,20 @@ def subagent_step(role: str, brief: str, turn: list[BaseMessage], n: int) -> AIM
     if role == "branch-checker":
         if "branch_result" not in names:
             ref = _REF.search(brief)
+            no_logs = "There are no logs" in brief
             label = {
                 "event": event,
                 "label": "hypothesis",
-                "source": "log",
+                "source": "ticket" if no_logs else "log",
                 "refs": [ref.group(1)] if ref else [],
-                "reasoning": "Demo model: the error group's first line is the only evidence it "
+                "reasoning": "Demo model: the ticket is the only evidence it looked at; nothing "
+                "shows what ran."
+                if no_logs
+                else "Demo model: the error group's first line is the only evidence it "
                 "looked at; nothing shows that it causes the failure.",
-                "would_decide": "A good-run log of the same scenario, or the code path that "
-                "prints the line.",
+                "would_decide": "A log of the failure with the lines that this code prints."
+                if no_logs
+                else "A good-run log of the same scenario, or the code path that prints the line.",
             }
             return AIMessage(
                 content="",
@@ -267,7 +272,8 @@ def subagent_step(role: str, brief: str, turn: list[BaseMessage], n: int) -> AIM
                         {
                             "event": event,
                             "status": "partial",
-                            "summary": "Demo model: labelled the branch from its first log line.",
+                            "summary": "Demo model: labelled the branch from "
+                            + ("the ticket." if no_logs else "its first log line."),
                             "labels": [label],
                             "not_checked": [
                                 "Other files and the code path: the demo model reads only the "
@@ -301,8 +307,8 @@ def subagent_step(role: str, brief: str, turn: list[BaseMessage], n: int) -> AIM
                         "issues": [
                             {
                                 "about": "root_cause",
-                                "problem": "Nothing in the tree is confirmed: the root cause is "
-                                "a hypothesis taken from the most frequent error group.",
+                                "problem": "Nothing shows what caused the failure: the cause "
+                                "named here is a hypothesis that the demo model didn't check.",
                                 "owner": "main agent",
                             }
                         ],
@@ -326,7 +332,7 @@ _LABELS = {
 }
 
 
-_RC_CHANGE = re.compile(r"^- Root cause: [A-Z][a-z]+ -> (Confirmed|Hypothesis)", re.M)
+_RC_CHANGE = re.compile(r"^- (?:Root|Leading) cause: [A-Z][a-z]+ -> (Confirmed|Hypothesis)", re.M)
 
 
 def event_changes(human: str, rc_event: str | None = None) -> list[tuple[str, str, str]]:

@@ -523,7 +523,7 @@ class ReportLayoutUploaded(BaseModel):
 
 
 class ReportLayoutLiveIn(BaseModel):
-    agent: Literal["rca", "rca_fta"]
+    agent: Literal["rca", "rca_fta", "fta"]
     number: int | None = None
 
 
