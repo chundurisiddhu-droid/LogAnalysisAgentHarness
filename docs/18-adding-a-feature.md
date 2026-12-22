@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.11.0**. Where this page and the code differ, the code is right: fix the
+It describes release **0.11.1**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -68,7 +68,8 @@ for Siddhu, not a side effect of a feature.
   Project Admins and Graph Managers have passwords.
 - **Say "investigation"** in the web app, not session, run or analysis. Desktop only. A page doesn't
   scroll as a whole; its panels do. Engineer pages use IBM Plex and red `#d1001f`, LUMINA Admin uses
-  Inter and indigo `#3451d1`. Use the classes in `styles.css`.
+  Inter and indigo `#3451d1`. Use the classes in `styles.css`. An Admin page with a table *and* other
+  blocks puts them in one `.adm-scroll`, otherwise the table is squeezed in a low window.
 - **One process, PostgreSQL, files.** No Redis, no second service, no container for LUMINA itself.
   One developer runs all of this.
 
