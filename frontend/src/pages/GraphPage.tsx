@@ -920,7 +920,7 @@ function Manager({ page, reload }: { page: Page; reload: () => void }) {
                     <td>
                       {v.uploaded_by}
                       <br />
-                      <span className="muted" style={{ fontSize: 12.5 }}>
+                      <span className="muted nowrap" style={{ fontSize: 12.5 }}>
                         {fmtWhen(v.created_at)}
                       </span>
                     </td>

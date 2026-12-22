@@ -83,9 +83,9 @@ export function InvestigationsTable({
                   <span className="muted">No report yet</span>
                 )}
               </td>
-              {showProject && <td>{i.project_name}</td>}
-              <td>{i.started_by}</td>
-              <td className="mono">{fmtWhen(i.created_at)}</td>
+              {showProject && <td className="long">{i.project_name}</td>}
+              <td className="long">{i.started_by}</td>
+              <td className="mono nowrap when">{fmtWhen(i.created_at)}</td>
               <td>
                 <span className="tag-ag">{AGENT_LABELS[i.agent]}</span>
               </td>

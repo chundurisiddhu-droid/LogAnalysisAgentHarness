@@ -101,11 +101,11 @@ function Row({
         </a>
         {r.test_runs > 0 && <div className="muted sto-sub">with {count(r.test_runs, "test run")}</div>}
       </th>
-      <td>
+      <td className="long">
         {r.project_name}
         {r.project_deleted && <div className="muted sto-sub">deleted project</div>}
       </td>
-      <td>{r.started_by}</td>
+      <td className="long">{r.started_by}</td>
       <td className="nowrap">{fmtDate(r.last_activity)}</td>
       <td>
         <StatusChip status={r.status} />

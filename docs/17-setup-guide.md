@@ -4,7 +4,7 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.11.1** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.11.4** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
@@ -143,7 +143,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.11.1                                   # the version in the zip's name
+V=0.11.4                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -582,7 +582,8 @@ api -X POST $B/admin/projects/$P/tracker/test
 | Jira Data Center | the address people open | `bearer` | empty | personal access token |
 | RTC / EWM | usually ends in `/ccm` | `form` (Jazz login), `basic` or `bearer` | the account | its password or token |
 
-**[not tried]** Neither Jira nor RTC has been tried against a real server. **Check** more than the
+**[not tried]** Jira has not been tried against a real server. From a real RTC, tickets were read, but no
+attachment downloaded yet. **Check** more than the
 test button: fetch a real ticket that has comments and a zip of logs, in the browser under *New
 investigation*, and compare it with the tracker: text, comments, attachments and their sizes.
 
@@ -596,6 +597,9 @@ investigation*, and compare it with the tracker: text, comments, attachments and
   `<base_url>/oslc/workitems/<id>.json` with the account, and put the names into
   `extra: {"properties": {"description": "dcterms:description", …}}`. The list of names is
   `DEFAULT_PROPERTIES` in `backend/lumina/trackers/rtc.py`.
+- *RTC answers 400 for every attachment:* the message shows what RTC itself says. *"You have followed
+  a direct link to content hosted in a Jazz server"* means RTC saw no `Referer` header it accepts.
+  LUMINA sends one since 0.11.4; if the message still comes, a proxy in between may remove it.
 - *The wrong files are ticked:* that is the project's *file rules* in LUMINA Admin. The
   defaults are a guess (F-16).
 
@@ -781,7 +785,8 @@ which shows that `secret.key` fits. *`Peer authentication failed`:* the local ru
 |------|-----------------------|-----------|
 | RHEL itself: packages, SELinux, firewall, the systemd units | The same steps on another Linux, without SELinux and systemd | `ausearch -m avc`, paths |
 | A real model through the company's proxy (F-26) | A made-up proxy in both API styles, and a scripted model | tool calls over many turns, cost field, long answers cut by a gateway, how good the reports are |
-| Real Jira and RTC (S1, S2) | Made-up servers in the tests | login type, property names, big attachments |
+| Real Jira (S1) | Made-up servers in the tests | login type, big attachments |
+| Attachments from a real RTC (S2). Reading its tickets has worked | Made-up servers in the tests | a 400 for each attachment, big attachments |
 | A real code graph (S3) | Graphify output for made-up code | size, time, warnings of the checks |
 | Podman without root on RHEL (SV-2, SV-7) | Docker | step 12 |
 | Claude Code on the company network | The official MCP Python client | the company CA in the assistant's own settings |

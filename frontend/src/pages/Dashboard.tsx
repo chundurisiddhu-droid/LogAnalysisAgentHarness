@@ -9,8 +9,8 @@ import { useAsync } from "../useAsync";
 export function ProjectTile({ p, s }: { p: Project; s?: ProjectStats }) {
   return (
     <Link to={`/projects/${p.key}`} className="tile" style={{ color: "inherit", textDecoration: "none" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-        <b>{p.name}</b>
+      <div className="tile-h">
+        <b title={p.name}>{p.name}</b>
         {p.status === "locked" ? (
           <span className="chip old">Locked</span>
         ) : s?.active ? (
@@ -51,12 +51,12 @@ export function Dashboard() {
   const byKey = new Map((stats.data ?? []).map((s) => [s.key, s]));
 
   return (
-    <main className="page">
+    <main className="page dash">
       <div className="page-head">
         <div>
           <h1>Dashboard</h1>
           <p>
-            Every investigation in all {list.length} {list.length === 1 ? "project" : "projects"}.
+            Every investigation{projects.data && ` in all ${list.length} ${list.length === 1 ? "project" : "projects"}`}.
             Search, filter, open a report or continue an investigation in the chat.
           </p>
         </div>

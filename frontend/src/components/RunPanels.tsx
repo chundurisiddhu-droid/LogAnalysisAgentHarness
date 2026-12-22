@@ -230,7 +230,9 @@ function TreeOutline({
               <span className="mono ftp-id">{id}</span>
               {e.gate && <span className="ftp-gate">{GATE[e.gate]}</span>}
               {e.kind === "undeveloped" && <span className="ftp-gate">◇</span>}
-              <span className={`ftp-t${e.label === "ruled_out" ? " ro" : ""}`}>{e.title}</span>
+              <span className={`ftp-t${e.label === "ruled_out" ? " ro" : ""}`} title={e.title}>
+                {e.title}
+              </span>
               <LabelChip label={e.label} />
             </button>
             {open === id && (
@@ -349,7 +351,9 @@ function FilesTab({
               onClick={() => (e.type === "dir" ? setDir(e.path) : setOpenFile(e.path))}
             >
               <span aria-hidden="true">{e.type === "dir" ? "📁" : "📄"}</span>
-              <span className="mono nm">{e.name}</span>
+              <span className="mono nm" title={e.name}>
+                {e.name}
+              </span>
               <span className="muted">{e.type === "dir" ? "" : fmtBytes(e.size)}</span>
               <span className="muted">{fmtWhen(e.modified)}</span>
             </button>
