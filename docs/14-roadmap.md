@@ -8,6 +8,8 @@
 > all data lives in one central folder that every release uses. See
 > [Releases and the central folder](#releases-and-the-central-folder).
 > The harness steps H1–H10 come from [09](09-analysis-engine.md#build-order-fits-roadmap-phase-3).
+> Three short names for things only the real systems can answer: **S1** Jira (can the service account read tickets
+> and attachments?), **S2** RTC (which login and OSLC addresses work?), **S3** a real code graph (size, speed).
 
 ## How we build
 
@@ -31,7 +33,7 @@ Small enough for one developer to run, back up and fix
 |---------|--------|-----|
 | Backend | Python 3.12, **FastAPI**, SQLAlchemy 2, Alembic | One language with the agent (Deep Agents is Python) |
 | Database | **PostgreSQL 16** | Projects, investigations, events, audit, LangGraph checkpoints |
-| Files | **Files on disk** under one data folder (`LUMINA_DATA_DIR`) | Attachments, workspaces, graph indexes, reports. No MinIO |
+| Files | **Files on disk** in the central folder (`LUMINA_HOME`) | Attachments, workspaces, graph indexes, reports. No MinIO |
 | Job queue | **A Postgres table** (`SELECT … FOR UPDATE SKIP LOCKED`) | No Redis. 6 turns at a time is small |
 | Agent | **deepagents 0.7.53** (pinned), LangGraph | See [09](09-analysis-engine.md) |
 | Log index | SQLite + FTS5, one file per investigation | Fast search without loading logs whole |
@@ -74,19 +76,24 @@ CI builds the zip on every push (download it from the run's artifacts).
 
 ## Phases
 
-**Status (22 Dec 2026):** Phases 1 to 8 are built and tested (pull request #2,
-not merged yet; release 0.8.0), and so are the decision model for tool results (release
-0.9.0, on top of it), clearer tool outputs (release 0.9.1, on top of that) and the MCP
-tool for past investigations (release 0.9.2, on top of that) and deleting investigations
-(release 0.10.0, on top of that) and LUMINA's own log (release 0.10.1, on top of that). The
-agent has run only with a scripted test model
-and the demo model; the real model waits for a sample proxy request and response
+**Status (22 Dec 2026):** Phases 1 to 8 are built and tested (release 0.8.0), and so are the
+decision model for tool results (0.9.0), clearer tool outputs (0.9.1), the MCP tool for
+past investigations (0.9.2), deleting investigations (0.10.0) and LUMINA's own log
+(0.10.1).
+
+**Next is the setup on the company server**, done by an AI model inside the company from the
+[setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
+everything that needed the real systems (S1 to S3, F-26, SV-1 to SV-9), so expect findings.
+Whoever adds a feature starts with [18](18-adding-a-feature.md).
+
+The agent has run only with a scripted test model
+and the demo model; the real model waits for the company's LLM proxy
 (F-26). The graph checks have run on Graphify 0.9.111 output for made-up code, not
 yet on a graph from the pinned build. The Python sandbox ran in Docker here, not yet
 in Podman on RHEL (SV-2, SV-7). The fault-tree download was checked against the
 team's format locally, not yet in the team's viewer. The MCP server was used with the
-official MCP Python client, not yet from Claude Code on the company network. Next is
-phase 9 (golden set, hardening, go-live).
+official MCP Python client, not yet from Claude Code on the company network. After the
+setup comes phase 9 (golden set, hardening, go-live).
 
 | # | Phase | Main contents | Siddhu can check | Waiting on |
 |---|-------|---------------|------------------|------------|

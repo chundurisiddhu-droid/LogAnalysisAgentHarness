@@ -5,29 +5,30 @@ logs and attachments of a **Jira** or **RTC** ticket (or files uploaded
 locally), correlates them with the project's **Graphify** knowledge graph, and
 produces an **HTML report** you can share with a link.
 
-It is one platform for all users and all projects. An analysis is done once and
+It is one platform for all users and all projects. An investigation is done once and
 everyone can see it, reuse it and build on it, instead of each person running
 their own.
 
 - **LUMINA UI**: web app for engineers (fetch a ticket, pick attachments, run, read, share).
 - **LUMINA MCP**: the same capabilities as tools for AI assistants (Claude, IDE agents).
-- **LUMINA Admin**: per-project setup (agent files, skills, tools, tracker connection, Graphify graphs).
+- **LUMINA Admin**: setup (LLM proxy and models, projects and their trackers, agent files and skills, Graphify graphs, MCP keys).
 
-> **Status:** Building. Phases 1 (foundation), 2 (ticket intake), 3 (the agent
-> harness), 4 (reports and dashboard), 5 (Graphify code graph), 6 (agent setup
-> in Admin: AGENTS.md, skills, sub-agents, Python scripts in a sandbox, context
-> compaction, test runs) and 7 (RCA + FTA: the fault tree, LUMINA's own
-> sub-agents and skills, the combined report, the review of events, Add FTA) and 8
-> (MCP server: AI assistants such as Claude Code use LUMINA with a person's key)
-> are built, and so is the decision model (a small model that reads big tool results
-> before the agent; it only watches until you turn hiding on per project); phase 9
-> (golden set, hardening, go-live) is next.
-> Without real Jira or RTC details, set a project's tracker to **Demo** in LUMINA
-> Admin to try the intake. Without the LLM proxy, add a model with the provider
-> **Demo** to see the agent's steps, questions, notes, cost and report, and to send
-> a review that makes report v2 (no LLM behind it). The phases are in the
-> [implementation plan](docs/14-roadmap.md). Start with the [plan](docs/00-plan.md)
-> and the [open questions](docs/15-open-questions.md).
+> **Status:** release 0.10.1. Everything up to the MCP server (phases 1 to 8) is built: ticket intake, the
+> agent, reports, the Graphify code graph, agent setup, RCA + FTA, and deleting old investigations. **Next:**
+> setting it up on the company server. Not tried for real yet: the company's LLM proxy, Jira, RTC, a real code
+> graph, and the RHEL install itself. Then phase 9 (known bugs to measure with, go-live).
+
+## Start here
+
+| You want to | Read |
+|-------------|------|
+| **Set LUMINA up**: env file, LLM key, HTTPS, trackers, backups | [Setup guide](docs/17-setup-guide.md). Written so that an AI model can follow it alone; it lists what only a person can give |
+| Upgrade or roll back | [INSTALL.md](deploy/release/INSTALL.md) |
+| **Add or change a feature** | [Adding a feature](docs/18-adding-a-feature.md): what to consider, rules, what else to touch |
+| Find out why something failed | [Finding out what went wrong](docs/13-security-and-operations.md#finding-out-what-went-wrong) |
+| Try it on your own computer | [Run it](#run-it), below |
+
+AI coding assistants find the short version in [CLAUDE.md](CLAUDE.md).
 
 ## Run it
 
@@ -38,9 +39,8 @@ their own.
 | Release zip | [`deploy/release/`](deploy/release/) | Built by CI; installed offline with `install.sh`, run by systemd |
 
 **On a server:** each release is a zip with code only; all data lives in one central
-folder (`LUMINA_HOME`) that every release uses. Install, upgrade and rollback steps:
-[deploy/release/INSTALL.md](deploy/release/INSTALL.md). Build a zip yourself with
-`python deploy/release/build.py`, or download it from a CI run's artifacts.
+folder (`LUMINA_HOME`) that every release uses. Follow the [setup guide](docs/17-setup-guide.md).
+Build a zip yourself with `python deploy/release/build.py`, or download it from a CI run's artifacts.
 
 **For development** (needs PostgreSQL 16 with a `lumina` database and user):
 
@@ -51,37 +51,40 @@ LUMINA_HOME=../lumina-home lumina serve     # API on :8000, migrates on start
 cd frontend && npm install && npm run dev                      # UI on :5173, forwards /api to :8000
 ```
 
+Set the first admin password with `LUMINA_HOME=../lumina-home lumina set-admin-password` (in `backend/`). Without Jira or RTC, set a project's tracker to
+**Demo** in LUMINA Admin. Without an LLM, add a model with the provider **Demo**: it shows the agent's steps,
+questions, notes, cost and report, with no LLM behind it.
+
 Tests: `pytest` in `backend/` (uses `LUMINA_TEST_DATABASE_URL`, default
 `postgresql+psycopg://lumina:lumina@localhost:5432/lumina_test`), and `npm test` in `frontend/`.
 
-Settings live in `$LUMINA_HOME/config/lumina.env` (environment variables win):
-`LUMINA_DATABASE_URL`, `LUMINA_ADMIN_PASSWORD` (first start only), `LUMINA_MIGRATE_ON_START`,
-`LUMINA_LOG_LEVEL`. LUMINA's own log is `$LUMINA_HOME/logs/lumina.log`; how to use it is in
-[13](docs/13-security-and-operations.md#finding-out-what-went-wrong).
-`lumina status` shows the release, the central folder and the database schema.
-To reset a lost admin password on the server: `lumina set-admin-password`.
+Settings live in `$LUMINA_HOME/config/lumina.env` (environment variables win); [all of them](docs/17-setup-guide.md#all-settings).
+**The LLM key is not one of them:** it is entered in LUMINA Admin, *Models and limits*, and stored encrypted.
+LUMINA's own log is `$LUMINA_HOME/logs/lumina.log`. `lumina status` shows the release, the central folder and the
+database schema.
 
 ## Documentation
 
+These describe what is built. The first design (plan, overview, workflows, requirements, docs 00 to 03) was deleted on
+22 Dec 2026 because the product had moved on; it is in the git history.
+
 | # | Doc | Covers |
 |---|-----|--------|
-| 00 | [Plan](docs/00-plan.md) | How we get from idea to product, and the order of work |
-| 01 | [Product overview](docs/01-product-overview.md) | Vision, users, roles, glossary |
-| 02 | [User workflows & screens](docs/02-user-workflows.md) | Step-by-step flows with wireframes |
-| 03 | [Requirements](docs/03-requirements.md) | Functional and non-functional requirements |
-| 04 | [Architecture](docs/04-architecture.md) | Components, deployment, tech stack |
-| 05 | [Data model](docs/05-data-model.md) | Entities, relationships, statuses |
+| 04 | [Architecture](docs/04-architecture.md) | Parts, what is stored where, an investigation from start to report |
+| 05 | [Data model](docs/05-data-model.md) | Tables, relationships, statuses |
 | 06 | [Ticket sources](docs/06-ticket-sources.md) | Jira, RTC and local uploads |
-| 07 | [LUMINA Admin](docs/07-lumina-admin.md) | Projects, agent files, skills, tools |
+| 07 | [LUMINA Admin](docs/07-lumina-admin.md) | Its pages, the agent setup, who may do what |
 | 08 | [Graphify integration](docs/08-graphify.md) | Graph upload, indexing, versions, agent graph tools |
 | 09 | [Agent harness](docs/09-analysis-engine.md) | Sessions, tools, sub-agents, skills, Python sandbox, notes, questions to the user, cost tracking |
-| 10 | [Reports & sharing](docs/10-reports-and-sharing.md) | HTML report content, share links, download |
+| 10 | [Reports & sharing](docs/10-reports-and-sharing.md) | Sections, evidence labels, checks, sharing, review |
 | 11 | [MCP server](docs/11-mcp-server.md) | MCP tools for AI assistants |
 | 12 | [REST API](docs/12-api.md) | Endpoints behind the UI and MCP |
-| 13 | [Security & operations](docs/13-security-and-operations.md) | Auth, permissions, secrets, retention, monitoring |
+| 13 | [Security & operations](docs/13-security-and-operations.md) | Who can do what, secrets, freeing the disk, finding errors, running it |
 | 14 | [Implementation plan](docs/14-roadmap.md) | Phases 1–9, build stack, what each phase delivers |
 | 15 | [**Open questions**](docs/15-open-questions.md) | Everything we need you to confirm |
-| 16 | [Analysis types](docs/16-analysis-types.md) | RCA, or RCA + FTA: how users pick, how the agent runs each, report templates, admin |
-| — | [Deep Agents features](docs/deep-agents-features.md) | Research on the agent framework (v0.7.53) |
+| 16 | [Analysis types](docs/16-analysis-types.md) | RCA, or RCA + FTA: how each works, the fault tree |
+| 17 | [**Setup guide**](docs/17-setup-guide.md) | From an empty server to a working LUMINA: every step with its check, and what to do when it fails |
+| 18 | [**Adding a feature**](docs/18-adding-a-feature.md) | What a change has to consider, rules that must not break, what else to touch, how to test and release |
+| — | [Deep Agents features](docs/deep-agents-features.md) | Reference for the agent framework LUMINA is built on (0.7.53) |
 | — | [Sample report](docs/samples/sample-report.html) | What a finished LUMINA report looks like |
 | — | [Sample project config](docs/samples/project-config/) | Example `AGENTS.md` and skill for one project |

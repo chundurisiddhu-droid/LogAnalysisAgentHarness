@@ -1,8 +1,8 @@
 # Deep Agents: feature reference (researched 17 Dec 2026)
 
 This is a review of everything the **Deep Agents** Python library (`deepagents`)
-can do as of its latest release, written so we can decide which features the
-Log Analysis Agent should use.
+can do as of release 0.7.53, the one LUMINA is pinned to. It was written to decide what
+LUMINA uses; it is a reference for changes to the agent.
 
 | | |
 |---|---|
@@ -324,34 +324,11 @@ context.
 
 ---
 
-## 17. What this means for the Log Analysis Agent
+## 17. What LUMINA uses
 
-These are proposals for us to discuss. Nothing is decided yet.
-
-| Feature | Use it? | Why |
-|---------|---------|-----|
-| `FilesystemBackend(root_dir=runs/<id>, virtual_mode=True)` | **Yes** | Lets the agent read downloaded logs on disk, confined to the run folder. |
-| Permissions: deny writes and deletes on `/raw/**` and `/extracted/**`, allow `/notes/**` | **Yes** | Logs must stay read-only (the new `delete` tool makes this important). |
-| `read_file` paging + `grep` with `max_count` | **Yes** | Lets the agent work through large logs page by page. Note that built-in `grep` is **literal only**, so we still need our own regex and time-window tools. |
-| Large tool-result offload + summarisation | **Yes** (defaults) | Covers our requirement NFR-1, keeping big logs out of the model's context. |
-| `TodoListMiddleware` (`write_todos`) | **Yes, add explicitly** | Our design relies on a written investigation plan, and it is now opt-in. |
-| Sync sub-agents (`log-investigator`, `timeline-builder`) with `response_format` | **Yes** | Investigate each file in isolation and get structured findings back. |
-| `response_format` on the main agent | **Yes** | Gives us the validated `AnalysisResult` our reporter needs. |
-| `RubricMiddleware` | **Probably** | A grader can check "every finding has a valid citation" and "a root cause and its evidence label are given" before the report is accepted. |
-| Skills (e.g. `java-stacktraces`, `log4j-format`, `rtc-build-logs`) | **Later (M5)** | Domain know-how loaded only when relevant, so it doesn't bloat the prompt. |
-| `AGENTS.md` memory | **Maybe** | Team-wide facts such as known noisy errors or component names. |
-| `checkpointer` | **Yes (M5+)** | Needed for interactive follow-up questions and human approval. |
-| `interrupt_on` / HITL | **Later** | Only if the agent itself ever posts to Jira/RTC. In the current design, posting stays a separate, non-agent step. |
-| `execute`, `LocalShellBackend`, sandboxes | **No (v1)** | We don't need a shell, and `LocalShellBackend` has no isolation. |
-| Async sub-agents, code interpreter, `delete` | **No (v1)** | Need a server, are experimental, or are unnecessary. `execute` and `delete` are off for the agent and its sub-agents: `excluded_tools` in the harness profile (`harness/runner.py`). |
-| Profiles | **Default** | Built-in Claude profiles apply automatically when we use Claude. |
-| LangSmith tracing | **Optional** | Useful for tracing, but it sends log data to LangSmith, so it's subject to the data policy. |
-
-**Version policy:** pin `deepagents==0.7.53` (or whatever is latest when coding
-starts) and read the changelog before each upgrade. The project ships several
-releases a week.
-
----
+See [09](09-analysis-engine.md). In short: the agent loop, the file tools on the investigation's folder, sub-agents and
+the checkpointer come from Deep Agents. LUMINA replaces the summarisation with its own compaction, lists skills in its own
+prompt, and switches off the shell, the general-purpose sub-agent and the `delete` tool.
 
 ## Sources
 

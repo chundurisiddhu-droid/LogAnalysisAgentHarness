@@ -164,7 +164,7 @@ graph" can mean two things:
 |--------|-----|----------|
 | **A. Full upload, automatic diff** | Admin uploads the new full `graphify-out.zip`. LUMINA indexes it as a new version and computes the delta itself. | ✅ Start here: simple and safe |
 | **B. Delta upload** | Upload only changed parts and merge into the active version | Later, only if graphs are too large to re-upload |
-| **C. CI push** | Pipeline runs `graphify --update` and calls the LUMINA API to upload | Later (FR-76) |
+| **C. CI push** | Pipeline runs `graphify --update` and calls the LUMINA API to upload | Later, not built |
 
 The change summary shows nodes and edges added, removed and changed, the files
 affected, and the commit before and after.

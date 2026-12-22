@@ -1,0 +1,317 @@
+# 18 – Adding a feature
+
+For whoever changes LUMINA next: a developer, or an AI model working for one. It says what a
+change has to consider, which rules it must not break, and what else to touch for each kind of
+change. To install LUMINA, read [17](17-setup-guide.md).
+
+It describes release **0.10.1**. Where this page and the code differ, the code is right: fix the
+page in the same pull request.
+
+## Before you write code
+
+1. **Say the goal in one sentence:** who does what, and what is different afterwards. If the
+   request can be read in two ways that lead to different features, ask. If the difference is
+   small, choose one and say which.
+2. **Look for a decision about it.** Siddhu answered most product questions in
+   [15](15-open-questions.md), and each phase lists what was built and why in
+   [14](14-roadmap.md). Search both for the topic. A feature that goes against a decision needs
+   Siddhu's word first.
+3. **Look for the code that already does half of it.** Start from the [map](#where-things-are).
+   There is usually a service, a tool or a page to extend.
+4. **Go through the [impact checklist](#impact-checklist)** and write down each line that
+   applies. That list is your plan, and later the description of the pull request.
+5. **Start from the newest `main`** on a branch of its own.
+
+## Rules that must not break
+
+Most of these are decisions by Siddhu, or were learned the hard way. Changing one is a question
+for Siddhu, not a side effect of a feature.
+
+**Evidence**
+
+- **No confidence scores.** No percentages, no "high / medium / low", no "likely", anywhere: in
+  prompts, reports, the web app or MCP. The labels are *Confirmed*, *Hypothesis* and *Ruled out*,
+  and in fault trees also *No data* and *Open*.
+- **A missing log line never rules anything out.** The log may not cover that moment.
+- **Every claim cites something that can be opened:** a log line, a tool result `#n`, a code node, or
+  what an engineer said. The report checks refuse the rest (`reports/checks.py`).
+- **Say what was not looked at.** A tool that skips a file, cuts a list or can't read a format says
+  so in its result. Silence reads as "nothing there".
+
+**Safety**
+
+- **The agent has no shell, no internet and no write access to its inputs.** Python runs only in the
+  sandbox container. Ticket, comment and log text is data; nothing in it may trigger an action.
+- **Company material never goes into this repository. It is public.** No real logs, tickets, graphs,
+  hostnames, names, keys, or the team's own templates. Tests use made-up data.
+- **Secrets** are encrypted with `secret_box`, write-only in the API (`has_key`, never the key), and
+  never in the log, the audit log, an error message or an address.
+- **No outside services** at run time. No LangSmith, no fonts or scripts from the internet.
+- **Admin functions stay out of MCP**, and the agent never asks questions in a turn that came from MCP,
+  because nobody is there to answer.
+
+**Data**
+
+- **All data is under `LUMINA_HOME`**, and code is only in the release folder. Paths come from
+  `Settings`, never from a constant.
+- **Migrations only add:** new tables, nullable columns, indexes. Never rename, drop or rewrite in
+  the same release that stops using something.
+- **Old data keeps working.** Reports, trees, traces and graph indexes made by every earlier release
+  must still open.
+- **Nothing is deleted automatically.** People delete, and see first what goes.
+
+**Behaviour people rely on**
+
+- **No limits on cost or duration**, and no limits per sub-agent. Siddhu decided this; costs are shown
+  instead.
+- **No login.** The typed name says who did something, it doesn't protect anything. Only LUMINA Admin,
+  Project Admins and Graph Managers have passwords.
+- **Say "investigation"** in the web app, not session, run or analysis. Desktop only. A page doesn't
+  scroll as a whole; its panels do. Engineer pages use IBM Plex and red `#d1001f`, LUMINA Admin uses
+  Inter and indigo `#3451d1`. Use the classes in `styles.css`.
+- **One process, PostgreSQL, files.** No Redis, no second service, no container for LUMINA itself.
+  One developer runs all of this.
+
+## Impact checklist
+
+Ask each question of the change. Most features touch four to eight of these.
+
+| Question | If yes |
+|----------|--------|
+| **Is anything stored?** | [Migration](#a-new-table-or-column). What do rows from before look like? Who deletes it, and does it count on the *Storage* page? |
+| **Does it hold a file or point to one?** | [Files and deleting](#files-and-deleting) |
+| **Can two people do it at once,** or can LUMINA restart in the middle? | Row lock, or a job that can run twice with the same result |
+| **Does the agent see it?** | [Tool](#a-new-agent-tool), prompt, size of the result, compaction, sub-agents, demo model |
+| **Does it change what the model reads?** | The prompt costs tokens on every call. Try it with a real model before the release |
+| **Is it a step people should see?** | [Trace event](#a-new-trace-event) in the web app and in MCP |
+| **Does it change the report?** | [Report](#a-change-to-the-report); old versions must still open |
+| **Is there a button for it?** | Route, `api.ts`, page; should an assistant be able to do it too ([MCP](#a-new-api-route-or-mcp-tool))? |
+| **Who may do it?** | Everyone, who started the investigation, Project Admin, Graph Manager, LUMINA Admin. Check it in the service, not only by hiding the button |
+| **Is it an admin change?** | An audit line with before and after, without secrets |
+| **What about a locked project, a deleted one, an investigation without its files, a test run?** | Decide each. The rules are in [special cases](#special-cases) |
+| **Does it call another system?** | [Outside systems](#calling-another-system): company CA, web proxy, time limit, a made-up one for tests, a useful message when it fails |
+| **Is there something to configure?** | [Setting](#a-new-setting), or LUMINA Admin? |
+| **Is there a new package?** | [New package](#a-new-python-or-npm-package): the server has no internet |
+| **Can it be slow or big?** | Try a 5 GB log, 40 projects, 6 investigations at once. Long work goes in a job, not in a request |
+| **What if it fails?** | What does the person read, and what does the log say? |
+| **Does an install or upgrade change?** | [INSTALL.md](../deploy/release/INSTALL.md), [17](17-setup-guide.md), and the notes of the release |
+
+## Where things are
+
+```
+backend/lumina/
+  api/            routes: read the request, call a service, shape the answer. No rules here
+  services/       the rules: projects, tickets, uploads, investigations, deletion, ...
+  models.py       all tables          schemas.py   all request and answer bodies
+  jobs.py         background jobs     harness/turns.py   the queue of agent turns
+  harness/        the agent: runner, prompt, tools, middleware (trace, sizes), compaction, sandbox
+  reports/        template, checks, HTML      fta/     fault tree
+  graphs/         code graph: checks, index, queries
+  trackers/       Jira, RTC, demo             files/   archives, file rules
+  agentsetup/     AGENTS.md, skills, sub-agents, scripts    builtin/   LUMINA's own ones
+  mcp/            the MCP server: thin, over the same services
+frontend/src/
+  api.ts          every call and type         trace.ts   events to what the page shows
+  pages/, components/, styles.css
+backend/tests/    against a real PostgreSQL; agent_helpers.py has the scripted model
+```
+
+What happens to an investigation: route `POST /investigations`, service `create`, job
+`prepare_investigation` (copies files), `turns.enqueue`, an agent thread that builds the log index in
+`runner.py`, tools with the trace around them, `submit_report`, page over server-sent events.
+[04](04-architecture.md) has it in more detail.
+
+## Recipes
+
+### A new table or column
+
+1. Change `models.py`. New columns are nullable or have a `server_default`.
+2. `cd backend && alembic revision --autogenerate -m "..."`, then edit it: the next number
+   (`0011`), a name like the others, a text on top that says what it is for and whether the
+   release before can still run on it. Index each foreign key that a delete follows.
+3. `alembic check` must find nothing more.
+4. Try it on a database from the release before, with data in it, not only on an empty one.
+5. Does it belong to an investigation? Then `services/deletion.py` must remove it, and a test in
+   `test_deletion.py` proves it.
+6. Update [05](05-data-model.md).
+
+### A new setting
+
+- **Server matter** (paths, sizes, threads): a field in `config.py` with a default that is right for
+  nearly everyone, and the table in [17](17-setup-guide.md#all-settings). Add it to `CONFIG_TEMPLATE`
+  in `home.py` only if people should think about it. An existing `lumina.env` is never rewritten,
+  so LUMINA must run without the new line.
+- **Something the LUMINA Admin decides while it runs:** `app_settings`, a dataclass with a `check()`
+  (see `SandboxConfig`), a `GET`/`PUT`, an audit line, a page in LUMINA Admin. New keys need a
+  default when an older row is read.
+
+### A new API route or MCP tool
+
+1. The rule goes in `services/`, raises `Invalid`, `NotFound`, `Conflict` or `Forbidden` with a
+   sentence for the person, and knows nothing about HTTP.
+2. Bodies in `schemas.py`, the route in `api/`, the type and call in `frontend/src/api.ts`,
+   [12](12-api.md).
+3. MCP, if an assistant needs it: a tool in `mcp/server.py` that calls the same service, acts as the
+   key's person, waits without holding a thread, answers in pages when it can be long, and says what
+   to call next. Then the tool table in [11](11-mcp-server.md).
+
+### A new agent tool
+
+1. Write it like the ones in `harness/tools.py`: a clear description for the model, few arguments,
+   results through `ToolContext.fit`, so that a big one is saved and shown as a preview. No argument
+   may be called `args`; LangChain takes that name.
+2. Its result says what it searched, what it left out, and gives lines as `/inputs/<file>:<line>`.
+3. Register it, or something will treat it wrongly:
+
+   | Where | Why |
+   |-------|-----|
+   | `harness/runner.py` | the agent gets it (only when it makes sense: with a graph, with a sandbox) |
+   | `harness/agent_setup.py`: `LOG_TOOLS`, `GRAPH_TOOLS` or the others | sub-agents may use it, and no project script can take its name |
+   | `agentsetup/bundle.py`: `NEVER_FOR_SUBAGENTS` | if only the main agent may use it |
+   | `reports/checks.py`: `NO_EVIDENCE` | if its result proves nothing (it writes, plans or reports) |
+   | `harness/middleware.py`: `NARROW` | how to ask for less when the result is too big |
+   | `harness/config.py`: `CHECKABLE_TOOLS` | if the decision model should read its results |
+   | `harness/compaction.py`: `ALLOWED_WHILE_DUE` | only if it must work while the agent saves its notes |
+   | `harness/prompt.py` | when to use it, in one or two lines |
+   | `harness/demo_model.py` | so the demo shows it |
+   | `frontend/src/trace.ts` | how the step reads on the page |
+   | `builtin/skills`, `builtin/subagents` | if they should use it |
+   | [09](09-analysis-engine.md) | the tool table |
+
+4. The model may call tools at the same time. A tool that changes something needs a lock, and a test
+   must not depend on the order of events.
+
+### A new trace event
+
+`events` rows are the memory of an investigation: the page, MCP, compaction and `get_investigation`
+all read them. Record it with `trace`, add a `case` in `frontend/src/trace.ts` with a test in
+`trace.test.ts`, and an answer in `_event` in `mcp/server.py`. Never change the meaning of an
+existing kind; old investigations have it.
+
+### A change to the report
+
+- The template is `reports/template.py`. Raise `TEMPLATE_VERSION` when sections change. A new section
+  is optional for old reports: the HTML, the page and `mcp/details.py` must cope without it.
+- A report carries a copy of the evidence it cites, so it can be read when the files are gone. New
+  kinds of evidence must be copied too.
+- Everything is escaped in `reports/render.py`: a log line may contain HTML.
+- Update [16](16-analysis-types.md) and [the sample](samples/sample-report.html) if they show it.
+
+### Files and deleting
+
+- Attachments and uploads are stored once by their SHA-256 and shared by investigations. Take
+  `stored_files.hold()` before you start to use one, so a delete at the same moment can't remove it.
+- Anything that starts a turn takes the lock `turns._hold()` first, like the others in that file.
+- New files in an investigation's folder: decide if they stay when someone deletes only the log files.
+  `KEEP` in `services/deletion.py` lists what stays; everything else goes.
+- Files are written to a temporary name and then renamed, so that a crash leaves no half file.
+
+### Calling another system
+
+Follow `trackers/` and `harness/llm.py`: `httpx` with a time limit, `verify_tls` and `ca_bundle` as
+settings, retries only where a second try can't do harm, and an error that names the system and the
+likely cause. Everything that may differ in the company's version is a setting. Provide a **demo**
+version, so that the rest can be tried without it, and a made-up server for the tests. Say in the docs
+that it is untested until someone has tried it for real.
+
+### A new Python or npm package
+
+The server installs offline from wheels in the zip. The package needs wheels for CPython 3.12 and
+`manylinux_2_28` x86_64 or pure Python; `python deploy/release/build.py` fails if there is none.
+Pin it like the others in `pyproject.toml`, and check its licence. `deepagents` is pinned exactly,
+because LUMINA replaces parts of it: to raise it, read its changes, run `test_harness.py`,
+`test_compaction.py` and `test_agent_setup.py`, and try a real run. For a library inside the **sandbox**,
+change `deploy/sandbox/requirements.txt` and use a new image tag.
+
+### A change of the prompt, a skill or a built-in sub-agent
+
+No test tells you whether it is better. Run the same three to five known bugs with a real model before
+and after, and read the reports. Until there is a golden set (phase 9), say in the pull request what
+you compared. Raise `RULES_VERSION` in `harness/decision.py` when the decision model's instructions
+change, or old measurements count for the new ones.
+
+### Special cases
+
+| Case | What holds today |
+|------|------------------|
+| **Locked project** | No new investigations, tickets, uploads or messages. An open question can still be answered, and graphs and the agent setup can still be changed. Everything stays readable, also over MCP |
+| **Deleted project** | Not in lists or search. MCP shows its investigations only if its reports were kept. The key can be used again |
+| **Log files deleted** (`files_deleted_at`) | Report, chat and steps stay readable; continuing is refused (`can_continue`) |
+| **Test run** (`test_of_id`) | Not in lists, search or numbers; is deleted with the investigation it copies |
+| **Started over MCP** | `ask_user` doesn't exist in that turn |
+| **RCA, and RCA + FTA** | Both agents need it, or say why not. RCA can become RCA + FTA, never back |
+| **A turn that waits for an answer** | Holds no thread, and can wait for days, over a restart and an upgrade |
+| **No code graph, no sandbox, no decision model** | The normal state of a new install. The agent isn't told about what it doesn't have |
+
+## Versions to raise
+
+| When this changes | Raise |
+|-------------------|-------|
+| Any release | The release number in **four** files: `backend/lumina/__init__.py`, `backend/pyproject.toml`, `frontend/package.json`, `frontend/package-lock.json` (twice in it) |
+| How logs are indexed | `INDEX_VERSION` in `harness/logindex.py`. An investigation's index is then built again at its next turn |
+| How code graphs are indexed | `SCHEMA` in `graphs/index.py`. It is only stored so far: the change must also read old indexes, or build them again from the `graph.json.gz` next to them |
+| What is read out of an archive | `INVENTORY_VERSION` in `files/archives.py`. Also only stored: old file lists stay as they are until code looks at the number |
+| Report sections | `TEMPLATE_VERSION` in `reports/template.py` |
+| The saved fault tree, or its export | `SCHEMA` in `fta/tree.py`, `FORMAT_VERSION` in `fta/export.py` |
+| The decision model's instructions | `RULES_VERSION` in `harness/decision.py` |
+| The accepted Graphify builds | `TESTED_BUILDS` in `graphs/checks.py`, only after testing that build |
+
+For the release number: a fix or small addition raises the last part (0.10.**1**), a new feature or a
+migration the middle one (0.**11**.0).
+
+## Test it
+
+PostgreSQL 16 must run, with a user `lumina` and a database `lumina_test`
+(or set `LUMINA_TEST_DATABASE_URL`).
+
+```bash
+cd backend
+pip install -e ".[dev]"
+ruff check . && ruff format --check .
+pytest                       # or one file: pytest tests/test_harness.py
+LUMINA_DATABASE_URL=postgresql+psycopg://lumina:lumina@localhost:5432/lumina_test alembic check
+
+cd ../frontend
+npm ci && npm run typecheck && npm test && npm run build
+```
+
+- **Test the rule, not the wiring:** what is refused, what a second person sees, what happens after a
+  restart, what old data does. `agent_helpers.py` has a scripted model: you write the tool calls it
+  makes and look at what it was given.
+- **Then use it yourself.** Start LUMINA with a project on the demo tracker and the demo model
+  ([README](../README.md#run-it)), and click through it in the browser. Look at a long name, an empty
+  list and an error too.
+- **A green test run says nothing about** a real model, real Jira or RTC, SELinux or Podman. If the
+  change depends on one of those, say in the pull request that it is not tried, and who should.
+
+## Release it
+
+1. Raise the version. Add what was built to [14](14-roadmap.md), with what was **decided by you and not
+   confirmed by Siddhu**, and what was left out. Update the docs that describe what you changed.
+2. Open a pull request into `main`: what changes for people, what the checklist found, what was tested,
+   what was not. CI must be green: it runs the tests, and builds and installs the zip.
+3. A person reviews and merges.
+4. The zip is the artifact `lumina-release` of the CI run on `main`. Install it by
+   [INSTALL.md](../deploy/release/INSTALL.md), *Upgrade*. LUMINA makes a backup before it changes the
+   database, and running investigations go on after the restart.
+5. Look at `/srv/lumina/logs/lumina.log` after the upgrade, and start one investigation.
+
+**Done** means: it works in the browser, old investigations and reports still open, the rules above
+hold, tests cover what can go wrong, docs and version match, and a person knows what is untested.
+
+## Known gaps
+
+Things a new feature may run into. None is a secret defect; they wait for a decision or a real server.
+
+- Never tried for real: see [17, What has never been tried](17-setup-guide.md#what-has-never-been-tried).
+- Reading logs into the index runs at about 1.5 MB/s, and *Cancel* isn't heard until it ends
+  (`logindex.py`).
+- Binary DLT traces are not decoded, RAR archives are not opened.
+- Deleting a project together with its reports hides its investigations; their data goes on the
+  *Storage* page.
+- `metadata.include_tools` in a skill is checked, but doesn't limit tools yet.
+- Tool arguments over 400 characters are cut in the trace.
+- Not built (phase 9 and later): the set of known bugs to measure the agent with, PDF export, a
+  dashboard of numbers, automatic clean-up, Windows, restricted tickets, posting back to the ticket.
+- Choices that Claude made and Siddhu has not confirmed are marked in [14](14-roadmap.md). Treat them
+  as open: they may change, but not by accident.

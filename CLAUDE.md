@@ -1,0 +1,60 @@
+# LUMINA
+
+A shared bug-investigation platform. An agent reads the logs of a Jira or RTC ticket, matches them with
+the project's code graph, and writes an HTML report (RCA, or RCA + FTA) that people share. Web app, REST
+API and MCP server in one Python process, with PostgreSQL and files on disk. Release: see
+`backend/lumina/__init__.py`. Phases 1 to 8 are built; phase 9 (known bugs to measure with, go-live) is
+next.
+
+## What are you here for?
+
+| Job | Read |
+|-----|------|
+| **Set LUMINA up on a server:** env file, LLM key, hosting | `docs/17-setup-guide.md`, from top to bottom |
+| Upgrade or roll back a running one | `deploy/release/INSTALL.md` |
+| **Add or change a feature** | `docs/18-adding-a-feature.md` first, then the doc of that part |
+| Find out why something failed | `docs/13-security-and-operations.md`, "Finding out what went wrong" |
+| Know why something is the way it is | `docs/15-open-questions.md` (Siddhu's answers), `docs/14-roadmap.md` (what was built) |
+
+The docs describe release 0.10.1. 06, 08 and 09 began as designs and say where the build differs. When a doc and
+the code differ, the code is right: fix the doc. Words used everywhere are explained in `docs/04-architecture.md`.
+
+## Rules
+
+- **This repository is public.** Never commit company logs, tickets, code graphs, hostnames, names, keys or
+  internal documents, also not in tests, commit messages or pull requests.
+- **Never print a secret**, and never put one in a command line, a log or the audit log. The LLM key and
+  tracker secrets are entered in LUMINA Admin (stored encrypted), not in the env file.
+- **No confidence scores or percentages** for findings: only Confirmed, Hypothesis, Ruled out (and No data
+  and Open in fault trees). A missing log line never rules something out.
+- **The agent gets no shell and no internet.** Python only in the sandbox container.
+- **No cost, time or sub-agent limits**, no login, nothing deleted automatically: Siddhu's decisions.
+- **Migrations only add.** Reports and investigations of every earlier release must still open.
+- All data under `LUMINA_HOME`, none in the release folder. No new service, no Redis.
+- Business rules live in `backend/lumina/services/`; routes and MCP tools only call them.
+- In the web app, say "investigation". Desktop only.
+- Ask Siddhu before going against an answer in `docs/15-open-questions.md`.
+
+## Commands
+
+```bash
+cd backend && pip install -e ".[dev]"            # Python 3.12
+ruff check . && ruff format --check . && pytest   # needs PostgreSQL 16, database lumina_test
+alembic check                                     # with LUMINA_DATABASE_URL: migrations match the models
+
+cd frontend && npm ci                             # Node 22
+npm run typecheck && npm test && npm run build
+
+python deploy/release/build.py                    # dist/lumina-<version>-linux-x86_64.zip
+```
+
+Run it for development: `README.md`, "Run it". Without Jira or an LLM, use the tracker mode *Demo* and a
+model with the provider *Demo*.
+
+## Working here
+
+- Branch from `main`, open a pull request into `main`, let a person merge. CI runs the tests and builds
+  and installs the release zip.
+- Raise the version in four files (`docs/18-adding-a-feature.md`, "Versions to raise") when code changes.
+- Say in the pull request what was not tried for real. No one has yet used a real model through the
+  company's proxy, real Jira or RTC, a real code graph, or Podman on RHEL.

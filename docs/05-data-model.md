@@ -1,61 +1,82 @@
-# 05 – Data model (proposal)
+# 05 – Data model
 
-## Entities and relationships
+**As built, release 0.10.1** (migration `0010`). The tables are in
+`backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
+table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
+
+## Relationships
 
 ```
-Project 1─* ProjectMember (user, role)
-Project 1─* TrackerConnection (Jira | RTC)
-Project 1─* AgentConfigVersion ─* Skill, ToolSetting     (one "published" at a time)
-Project 1─* GraphVersion ─* GraphNode, GraphEdge          (one "active" at a time)
-AnalysisType 1─* ReportTemplate (versions; global, or overridden per project)
-Project 1─* ProjectAnalysisTypeSetting *─1 AnalysisType   (enabled, default, notes)
-Project 1─* Ticket (snapshot of Jira/RTC data)
-Ticket  1─* Analysis 1─* Run 1─1 Report 1─* ShareLink
-Run     *─* Input (TicketAttachment | LocalUpload)
-Analysis 1─* Comment, Verdict, FollowUp
-User    1─* (Analyses, Runs, Comments, ...)
-AuditEvent (who, what, when, before/after)
+Project 1─1 TrackerConnection
+Project 1─* Ticket 1─* TicketAttachment ─┐
+Project 1─* Upload ──────────────────────┴─▶ StoredFile   (each different file once, by SHA-256)
+Project 1─* GraphVersion                     (one is live)
+Project 1─0..1 AgentConfig 1─* AgentConfigVersion      (+ one global AgentConfig)
+                AgentConfig 1─* ScriptApproval
+Project 1─* Investigation *─0..1 Ticket
+Investigation 1─* InvestigationFile ─▶ StoredFile
+Investigation 1─* Turn 1─* Event, ModelCall, Question, OutputCheck
+Investigation 1─* Report 1─* ReportView      (v1, v2, …)
+Investigation 0..1─* Investigation           (test runs, test_of_id)
 ```
 
-## Main tables
+## Tables
 
-| Entity | Key fields |
-|--------|-----------|
-| **Project** | id, key (`SUZUKI`), name, description, status (active/inactive/deleted), default_source (jira/rtc), created_by |
-| **ProjectMember** | project_id, user_id, role (user / project_admin) |
-| **TrackerConnection** | project_id, type, base_url, auth_type, secret_ref (vault), jira_project_keys / rtc_project_area, attachment filters |
-| **AgentConfigVersion** | project_id, version, status (draft/published/archived), agents_md (text, or several files), model, budgets, notes, created_by |
-| **Skill** | config_version_id, name, description, bundle_uri (object storage), enabled |
-| **ToolSetting** | config_version_id, tool_name, enabled, settings (JSON) |
-| **GraphVersion** | project_id, version, repo (Q G-4), status (uploaded/indexing/ready/failed/active/archived), source_commit, node_count, edge_count, zip_uri, report_md, stats, diff_summary, uploaded_by |
-| *(18 Dec)* | The graph index is now a **SQLite file per graph version** (built at upload by LUMINA, an approach learned from the team's toolkit), so GraphNode / GraphEdge below become columns of that file rather than Postgres tables. GraphVersion gains `index_uri` and an optional `source_snapshot_uri` (H-7). |
-| **GraphNode** | graph_version_id, node_id, label, norm_label, file_type, source_file, source_location, community, attrs (JSON), search vector |
-| **GraphEdge** | graph_version_id, source, target, relation, confidence, confidence_score, source_file, weight |
-| **Ticket** | project_id, source (jira/rtc/local), external_id, url, summary, description, status, priority, component, reporter, fetched_at, raw (JSON) |
-| **TicketAttachment** | ticket_id, external_id, filename, size, mime, created_at, author, sha256 (after download) |
-| **LocalUpload** | id, uploaded_by, filename, size, sha256, object_uri |
-| **AnalysisType** | key (`rca` / `rca_fta`), version, name, description, method_prompt, extra_tools, subagents, pinned_skills, rubric, status |
-| **ReportTemplate** | analysis_type_key, project_id (null = global), version, html (with `data-lumina-*` section markers), sections (derived: id, title, kind, required, guidance), status (draft/published/archived) |
-| **ProjectAnalysisTypeSetting** | project_id, analysis_type_key, enabled, is_default, project_notes, pinned_skills, model |
-| **Analysis** | id, project_id, ticket_id, title, **analysis_type** (current), created_by, status (derived from latest run), latest_run_id, verdict summary |
-| **Run** | id, analysis_id, number, parent_run_id (when "continue"), status, question, include_comments, **analysis_type, analysis_type_version, template_version**, config_version_id, graph_version_id, model, started/finished, tokens, cost, error |
-| **RunInput** | run_id, kind (attachment/local/comments), role (failure log / good-run reference log), ref_id |
-| **Report** | run_id, analysis_type, template_version, result_json (the filled template), html_uri, pdf_uri, summary, root_cause, root_cause_label (confirmed / hypothesis) |
-| **ShareLink** | report_id (or analysis_id → latest), token, created_by, expires_at, access (Q R-3), revoked |
-| **Comment** | analysis_id, run_id, anchor (finding id / log ref), author, body, created_at |
-| **Verdict** | analysis_id, run_id, user_id, value (confirmed/partial/wrong), reason |
-| **FollowUp** | run_id, question, answer, asked_by |
-| **OutputCheck** *(22 Dec)* | The [decision model](09-analysis-engine.md#decision-model)'s answer for one tool result: investigation_id, turn_id, call_number, tool, args, agent_name, model_name, basis (model deployment and instructions), mode (watch / on), answer (relevant / nothing / unsure / failed), reason, noticed, hidden, opened_at, saved_tokens, duration_ms, measured_at, wrong, wrong_refs. **Project** gains decision_mode and decision_basis. |
-| **AuditEvent** | actor, action, entity, entity_id, before, after, at |
+**Set up by admins**
 
-## Duplicate-check key
+| Table | What it holds |
+|-------|---------------|
+| `projects` | Key, name, tracker type, default agent and model, status (`active`, `locked`, `deleted`), whether a deleted project's reports were kept, file rules, hashed passwords of its Graph Manager and Project Admin, the decision model's mode |
+| `tracker_connections` | Address, login type, user, **encrypted** secret, ticket prefixes, CA file; mode `live` or `demo` |
+| `llm_models` | Name, deployment, provider (`proxy`, `demo`), context window, soft and hard limit, enabled |
+| `agent_configs`, `agent_config_versions` | The draft and the published versions of a bundle: `AGENTS.md`, skills, sub-agents, docs, scripts. One global, one per project |
+| `script_approvals` | The LUMINA Admin's yes or no to one exact script (by SHA-256) |
+| `graph_versions` | One uploaded code graph: status, date and version of the code, checks, counts, comparison with the live one, who made it live. The row stays when the files are deleted |
+| `app_settings` | Settings for the whole instance as key and value: admin password (hashed), LLM proxy (key encrypted), limits, sandbox, decision model |
+| `admin_sessions`, `mcp_keys` | Sign-ins and MCP keys, only as SHA-256 |
+| `audit_events` | Who changed what, with before and after |
 
-`(project_id, ticket.source, ticket.external_id)`. Case-insensitive. A URL is
-resolved to the key first. Local-only analyses are never duplicates, unless we
-match by file hash (Q A-3).
+**Work**
 
-## "What changed since last analysis"
+| Table | What it holds |
+|-------|---------------|
+| `tickets`, `ticket_attachments` | The last fetched state of a ticket; each attachment and its download |
+| `uploads` | Files from someone's PC, sent in pieces |
+| `stored_files` | One row per different file in `data/files`, and whether LUMINA has looked inside |
+| `investigations` | Ticket or description, extra request, agent (`rca`, `rca_fta`), model, status, who started it and how (web or MCP), totals of cost and tokens, last root cause and label, graph version, who deleted its log files and when |
+| `investigation_files` | Each input: where it came from, the path inside its archive, the path the agent sees, why it was suggested |
+| `turns` | One run of the agent, from a message to its reply: number, kind (`start`, `message`, `retry`), channel (web or MCP), status, setup versions, error. This table is also the agent's queue |
+| `events` | The trace: every message, model call, tool call, result, plan and question in order |
+| `questions` | What the agent asked, and the answer |
+| `model_calls` | Tokens, cost and time of each call, also of sub-agents |
+| `output_checks` | What the [decision model](09-analysis-engine.md#decision-model) said about a tool result, and whether that was wrong |
+| `reports` | One version of a report: the checked sections, a copy of the cited evidence, label, root cause, template version. Never changed afterwards |
+| `report_views` | Who opened or downloaded which version |
+| `jobs` | Background work and its state |
 
-Compare the latest run's inputs against the current ticket snapshot: new or
-removed attachments (by external ID and hash), new comments (by ID / date),
-description changed (hash).
+**Releases**
+
+| Table | What it holds |
+|-------|---------------|
+| `releases` | Each release that has run on this data |
+| `release_heartbeats` | The processes that are alive now, so that two releases never run together |
+
+## Statuses
+
+| Of | Values |
+|----|--------|
+| Investigation | `preparing`, `queued`, `running`, `waiting` (for an answer), `completed`, `failed`, `cancelled` |
+| Turn | `queued`, `running`, `waiting`, `done`, `failed`, `cancelled` |
+| Graph version | `receiving`, `checking`, `checked`, `live`, `retired`, `failed`, `deleted` |
+| Root cause | `confirmed`, `hypothesis` |
+
+## Not in the database
+
+The log index, the agent's conversation, its notes, the full tool results, code graphs and the files
+themselves are in the central folder ([04](04-architecture.md#what-is-stored-where)). A backup needs both.
+
+## Has this ticket been investigated before?
+
+LUMINA looks for investigations with the same project and ticket key (a link is turned into the key first,
+upper and lower case don't matter). Test runs and deleted investigations don't count. An investigation
+without a ticket is never a repeat.

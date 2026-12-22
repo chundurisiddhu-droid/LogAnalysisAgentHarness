@@ -1,85 +1,130 @@
-# 12 – REST API (outline)
+# 12 – REST API
 
-Base path `/api/v1`. JSON. Auth: SSO session (UI) or bearer token (MCP/CI).
-Live progress uses Server-Sent Events.
+**As built, release 0.10.1.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
+same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
-## Users & projects
+- **Base path** `/api/v1`, JSON.
+- **Who you are:** the header `X-Lumina-User` with the typed name, URL-encoded (`Ana%20M`). There is no login;
+  the name is only recorded. Routes that change something refuse to work without it.
+- **Admin routes** also need `Authorization: Bearer <token>` from `POST /admin/sign-in`; it lasts 12 hours.
+  Graph Managers and Project Admins sign in at their project's own route and get a token for that project.
+- **Errors:** a 4xx status and `{"detail": "a sentence for the person"}`. Every answer has `X-Request-Id`, which
+  finds its lines in LUMINA's log.
+- Examples with `curl`: [17](17-setup-guide.md#8-sign-in-to-lumina-admin-and-try-it-without-an-llm).
 
-| Method | Path | Purpose |
-|--------|------|---------|
-| GET | `/me` | current user, roles |
-| GET | `/projects` | projects visible to me |
-| GET | `/projects/{p}/analysis-types` | enabled analysis types and the default |
-
-## Tickets & uploads
-
-| Method | Path | Purpose |
-|--------|------|---------|
-| POST | `/projects/{p}/tickets/fetch` | `{source, ticket_ref}` → ticket snapshot with attachments + comments |
-| POST | `/uploads` | start an upload (resumable) → upload id + URL |
-| PUT | `/uploads/{id}` | upload content (chunks) |
-
-## Analyses & runs
+## For everyone
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/projects/{p}/tickets/{t}/analyses` | duplicate check: previous analyses + what changed |
-| POST | `/analyses` | start: `{project, ticket, attachments[], uploads[], include_comments, question, analysis_type, mode}` |
-| GET | `/analyses?project=&q=&status=&user=&verdict=&type=` | list / search |
-| GET | `/analyses/{id}` | analysis with runs, comments, verdicts |
-| GET | `/runs/{id}` | run details |
-| GET | `/runs/{id}/events` | **SSE** progress stream |
-| POST | `/runs/{id}/cancel` | cancel |
-| POST | `/analyses/{id}/followups` | ask a follow-up |
-| POST | `/analyses/{id}/comments` | comment |
-| PUT | `/analyses/{id}/verdict` | my verdict |
-| POST | `/runs/{id}/post-to-ticket` | comment summary + link on Jira/RTC |
+| GET | `/health` | Is LUMINA up, its release and database. No name needed |
+| GET | `/me`, `/projects`, `/projects/{key}`, `/models`, `/limits` | The name sent, projects, models to pick from, file limits |
+| GET | `/stats` | Numbers for the dashboard |
+
+## Tickets and uploads
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| POST | `/projects/{key}/tickets/fetch` | `{ref, refresh}`: fetch a ticket by key or link |
+| GET | `/tickets/{id}` | The ticket again, with the state of its downloads |
+| POST | `/tickets/{id}/downloads` | Download attachments (a background job) |
+| GET | `/attachments/{id}/tree` | The files inside an attachment, archives opened |
+| POST | `/uploads` | Start an upload: `{project_key, filename, size}` |
+| PUT | `/uploads/{id}?offset=` | Send a piece, from this position. `GET` says how far it is |
+| POST | `/uploads/{id}/complete` | All sent |
+| GET, DELETE | `/uploads/{id}/tree`, `/uploads/{id}` | The files inside; take it back |
+
+## Investigations
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| POST | `/investigations` | Start one: `{project_key, ticket_id, description, additional_request, agent, model_id, comment_ids, files}` |
+| GET | `/investigations` | List: `project`, `ticket`, `active`, `limit` |
+| GET | `/investigations/search` | `q`, `project`, `agent`, `status`, `label`, `started_by`, `days`, `limit`, `offset` |
+| GET | `/investigations/{id}` | One, with its turns, reports and open question |
+| POST | `/investigations/{id}/messages` | Continue: `{text, model_id}` |
+| POST | `/investigations/{id}/retry`, `/cancel` | Run a failed turn again; stop (who started it, or the LUMINA Admin) |
+| POST | `/investigations/{id}/questions/{qid}/answer` | Answer the agent's question |
+| GET | `/investigations/{id}/events?after=` | The trace since a number |
+| GET | `/investigations/{id}/stream?after=` | The same, live (**server-sent events**) |
+| GET | `/investigations/{id}/usage`, `/notes`, `/workspace?path=`, `/workspace/file?path=` | Cost, notes, files |
+| POST | `/investigations/{id}/add-fta` | RCA becomes RCA + FTA |
+| GET | `/investigations/{id}/fault-tree` | The current fault tree |
+
+## Reports
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/investigations/{id}/reports`, `/reports/{v}` | Versions; one version as data |
+| GET | `/investigations/{id}/reports/{v}/html?download=` | The HTML file |
+| GET | `/investigations/{id}/reports/{v}/fault-tree.json` | The fault tree in the team's format |
+| GET | `/investigations/{id}/reports/{v}/views` | Who opened it |
+| POST | `/investigations/{id}/reports/{v}/review` | Send a review; the agent's next turn works on it |
+
+People share the page `/investigations/<id>/report/<v>`.
 
 ## Deleting investigations
 
-*As built, release 0.10.0.* Rules: [13, Freeing the disk](13-security-and-operations.md#freeing-the-disk).
-`mode` is `files` (the log files) or `all` (everything).
+Rules: [13, Freeing the disk](13-security-and-operations.md#freeing-the-disk). `mode` is `files` (the log
+files) or `all` (everything).
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/investigations/{id}/delete-plan` | how much each mode would free; changes nothing |
-| DELETE | `/investigations/{id}?mode=files\|all` | delete, for who started it or the LUMINA Admin |
-| GET | `/admin/storage` | disk space, stored files, and those no investigation uses |
-| DELETE | `/admin/storage/unused` | delete downloads and uploads that no investigation uses |
-| GET | `/admin/storage/investigations` | list with sizes; `project_id`, `q`, `older_than_days`, `kept`, `sort`, `limit`, `offset`. `ids` has every match, up to 5,000 |
+| GET | `/investigations/{id}/delete-plan` | How much each mode would free; changes nothing |
+| DELETE | `/investigations/{id}?mode=files\|all` | Delete, for who started it or the LUMINA Admin |
+| GET | `/admin/storage` | Disk space, stored files, and those no investigation uses |
+| DELETE | `/admin/storage/unused` | Delete downloads and uploads that no investigation uses |
+| GET | `/admin/storage/investigations` | List with sizes; `project_id`, `q`, `older_than_days`, `kept`, `sort`, `limit`, `offset`. `ids` has every match, up to 5,000 |
 | POST | `/admin/storage/investigations/plan` | `{ids}`: what deleting them together frees, and which can't be deleted and why |
 | POST | `/admin/storage/investigations/delete` | `{ids, mode}`, up to 50 at a time; what can't be deleted is in `skipped` |
 
-## Reports & sharing
+## Code graphs
+
+For the project's Graph Manager, its Project Admin or the LUMINA Admin.
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/reports/{run_id}` | report JSON |
-| GET | `/reports/{run_id}/download?format=html\|pdf\|json` | download |
-| POST | `/reports/{run_id}/share-links` | create link (expiry, access) |
-| DELETE | `/share-links/{id}` | revoke |
-| GET | `/r/{token}` | (web route) open shared report |
+| POST | `/projects/{key}/graphs/sign-in`, `/sign-out` | With the Graph Manager's password |
+| GET, POST | `/projects/{key}/graphs` | Versions; start an upload `{filename, size, code_date, software_version, notes, make_live_if_pass}` |
+| PUT | `/projects/{key}/graphs/{vid}/content?offset=` | Send a piece; then `POST …/complete` starts the checks |
+| GET | `/projects/{key}/graphs/{vid}`, `/graph.md` | Checks and counts; the map the agent reads |
+| POST | `/projects/{key}/graphs/{vid}/live` | Make it live, also an older one (roll back) |
+| PUT, DELETE | `/projects/{key}/graphs/{vid}/notes`, `/projects/{key}/graphs/{vid}` | Notes; delete the files (LUMINA Admin) |
 
-## Admin
+## Agent setup
+
+`{scope}` is `global` (LUMINA Admin) or a project's key (its Project Admin or the LUMINA Admin).
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| POST/PATCH/DELETE | `/admin/projects[/{p}]` | project CRUD |
-| PUT | `/admin/projects/{p}/tracker` | tracker connection; `POST …/tracker/test` |
-| GET/POST | `/admin/projects/{p}/configs` | list versions / create draft |
-| PUT | `/admin/projects/{p}/configs/{v}/agents-md` | edit AGENTS.md |
-| POST/DELETE | `/admin/projects/{p}/configs/{v}/skills[/{name}]` | upload (zip) / remove skill |
-| PUT | `/admin/projects/{p}/configs/{v}/tools` | enable/configure tools |
-| POST | `/admin/projects/{p}/configs/{v}/test-run` | test on a ticket |
-| POST | `/admin/projects/{p}/configs/{v}/publish` | publish |
-| GET/PUT | `/admin/analysis-types[/{key}]` | built-in types: description, method prompt, rubric, sub-agents |
-| GET/POST | `/admin/analysis-types/{key}/templates` | global template versions / new draft (upload or edit) |
-| PUT | `/admin/projects/{p}/analysis-types/{key}` | enable, default, project notes, pinned skills, model |
-| POST | `/admin/projects/{p}/analysis-types/{key}/templates` | project override of a type's template |
-| POST | `/admin/projects/{p}/graphs` | upload Graphify zip → indexing job |
-| GET | `/admin/projects/{p}/graphs[/{v}]` | versions, status, progress, diff summary |
-| POST | `/admin/projects/{p}/graphs/{v}/activate` | activate / roll back |
-| GET/PUT | `/admin/decision-model` | decision model: settings, and the numbers per project |
-| PUT | `/admin/decision-model/projects/{p}` | off, watch, on or the default for one project (`reason` when it isn't ready for on) |
-| GET | `/admin/decision-model/checks` | checked results, newest first (`show`: wrong, nothing, unsure, failed, all) |
-| GET | `/admin/audit` | audit log |
+| POST | `/projects/{key}/manage/sign-in`, `/sign-out` | With the Project Admin's password |
+| GET | `/agent-setup/{scope}` | Draft, versions, what the agent gets, problems |
+| GET | `/agent-setup/{scope}/file?path=&which=`, `/diff?old=&new=`, `/download?which=` | Read, compare, download |
+| PUT, DELETE | `/agent-setup/{scope}/draft/file?path=` | Change the draft |
+| POST | `/agent-setup/{scope}/draft/upload`, `/draft/discard`, `/draft/from/{n}` | Upload a file or zip; start again |
+| POST | `/agent-setup/{scope}/publish`, `/versions/{n}/live` | Publish; go back to an older version |
+| GET, POST | `/agent-setup/{scope}/investigations`, `/test-runs` | Pick a past investigation and run it with the draft |
+
+## LUMINA Admin
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/admin/status` | Is a password set |
+| POST | `/admin/sign-in`, `/sign-out`, `/password` | `{password}` gives a token; change the password |
+| GET | `/admin/session` | Whose token, until when |
+| GET, POST | `/admin/projects` | List; create `{key, name, description, tracker_type, default_agent, default_model_id}` |
+| GET, PATCH, DELETE | `/admin/projects/{id}` | One project; `DELETE ?keep_reports=true\|false` |
+| POST | `/admin/projects/{id}/lock`, `/unlock` | Stop and allow new work |
+| GET, PUT | `/admin/projects/{id}/tracker` | Connection; the secret is write-only. `POST …/tracker/test` tries it |
+| GET, PUT, DELETE | `/admin/projects/{id}/file-rules` | Which files are ticked; `DELETE` goes back to the defaults |
+| PUT | `/admin/projects/{id}/graph-password`, `/admin-password` | Passwords of the Graph Manager and Project Admin |
+| GET, POST, PATCH | `/admin/models`, `/admin/models/{id}` | Models and their limits |
+| GET, PUT | `/admin/llm-proxy` | LLM proxy; the key is write-only, **a field left out goes back to its default**. `POST …/test` `{model_id}` |
+| GET, PUT | `/admin/harness` | Sizes of tool results, calls before compaction |
+| GET, PUT | `/admin/sandbox` | Python sandbox. `POST …/test` tries it |
+| GET, POST | `/admin/scripts`, `/admin/scripts/{id}`, `/approve`, `/reject` | Script approvals |
+| GET, PUT | `/admin/decision-model` | Decision model: settings, and the numbers per project |
+| PUT | `/admin/decision-model/projects/{id}` | Off, watch, on or the default for one project (`reason` when it isn't ready for on) |
+| GET | `/admin/decision-model/checks` | Checked results, newest first (`show`: wrong, nothing, unsure, failed, all) |
+| GET, POST | `/admin/mcp-keys`, `/admin/mcp-keys/{id}/revoke` | MCP keys; a new key is shown once |
+| GET | `/admin/audit` | Audit log |

@@ -1,19 +1,36 @@
 # 13 – Security & operations
 
-## Authentication & authorisation
+How LUMINA protects data and how to run it, as built in release 0.10.1. Setting it up:
+[17](17-setup-guide.md).
 
-- Company **SSO (OIDC)** for UI and MCP. No local passwords.
-- Roles: User, Project Admin, LUMINA Admin (see [07](07-lumina-admin.md#permissions)).
-- Project visibility (Q P-2): all projects visible to all employees, or membership-based.
-- **Tracker permission leak risk:** with a shared service account (Q T-5), a
-  report may show content of a ticket a viewer can't open in Jira/RTC.
-  Options: check the viewer's tracker access before showing, restrict by
-  project membership, or accept the risk for internal projects.
+## Who can do what
+
+- **There is no login** (F-21, F-33). People type their name once; it is recorded, not checked. **Whoever can
+  reach the address can read every ticket, log and report in LUMINA.** Keep it on the internal network, and
+  don't publish the address outside.
+- **Passwords exist for three roles:** the LUMINA Admin (everything), and per project a Project Admin (agent
+  setup, code graph) and a Graph Manager (code graph). They are stored hashed (scrypt). A sign-in lasts 12
+  hours, and 10 wrong tries block for 15 minutes. What each may do: [07](07-lumina-admin.md#permissions).
+- **MCP** needs a key per person, which the LUMINA Admin makes and can revoke. Only its SHA-256 is stored.
+- **Restricted tickets:** LUMINA fetches tickets with one service account and shows them to everyone. An account
+  that can't see restricted tickets is the only protection until v2 (F-14).
+- **HTTPS** comes from the reverse proxy in front. LUMINA itself speaks HTTP and should listen only on
+  `127.0.0.1` ([17, step 6](17-setup-guide.md#6-start-lumina)).
 
 ## Secrets
 
-- Tracker credentials and LLM keys in a secret store (Vault / cloud KMS / K8s secrets). Never in the DB in plain text, never in logs or reports.
-- Credentials can be rotated per project from Admin.
+| Secret | Where it is | Who sees it again |
+|--------|-------------|-------------------|
+| LLM proxy key, tracker tokens and passwords | In the database, encrypted with `config/secret.key` | nobody: LUMINA Admin only shows that there is one |
+| Database password | `config/lumina.env`, readable only by the user `lumina` | root |
+| Passwords of the admins, MCP keys, sign-ins | In the database, hashed | nobody |
+| TLS key | nginx, `/etc/pki/tls/private` | root |
+
+- To replace the LLM key or a tracker secret, enter the new one in LUMINA Admin. No restart.
+- **Keep `config/secret.key` with every database backup, and protect both.** A backup with the key can be read; a
+  backup without it needs all secrets entered again.
+- Secrets never go into the log, the audit log or an answer of the API. The names and values of *extra headers* of
+  the LLM proxy do, so no key belongs there.
 
 ## Data handling
 
@@ -29,10 +46,10 @@ Admin and a Delete button for users).
 | Audit log | database | always |
 | LUMINA's own log | `logs/` | newer entries replace it, at about 400 MB ([below](#finding-out-what-went-wrong)) |
 
-- Logs may contain **personal data** (e.g. VINs, phone numbers, emails) and
-  **secrets**. Optional per-project **redaction** before data reaches the LLM
-  and before evidence goes into reports (Q S-2).
-- The LLM provider/endpoint must be approved for this data (Q M-1, S-1).
+- Siddhu's answer (S-1, S-2): the logs contain no personal data, so LUMINA **doesn't redact** anything, neither
+  before the LLM nor in reports. If a project's logs do, that has to be solved before it uses LUMINA.
+- Log lines, ticket text and code names go to the company's LLM proxy, and to the AI assistant of anyone with an MCP
+  key who asks for them. LUMINA sends them nowhere else.
 
 ### Freeing the disk
 
@@ -69,10 +86,16 @@ Admin and a Delete button for users).
 
 ## Agent safety
 
-- No shell, no internet, read-only inputs, capped tool output (see [09](09-analysis-engine.md#budgets--safety)).
-- Ticket, comment and log text is untrusted: it can contain instructions ("ignore previous…"). The prompt and tools are designed so such text can't trigger actions.
-- Reports escape all content (no HTML/script injection through logs).
-- Skills are reviewed Markdown/text. Tools are code from the catalogue only.
+- No shell, no internet, read-only inputs, and results of limited size (see [09](09-analysis-engine.md#safety)).
+- Ticket, comment and log text is untrusted: it can contain instructions ("ignore previous…"). The prompt says so, and
+  the agent has no tool that could act outside its workspace.
+- Reports escape all content, so a log line can't bring HTML or a script into the page.
+- Skills and sub-agents are text, published by a Project Admin or the LUMINA Admin. **Python scripts run only after the
+  LUMINA Admin approved that exact file**, and only in the sandbox container. The agent's own scripts
+  (`run_python`) run in the same container: no network, inputs read-only, limits on time, memory and processes. The
+  sandbox is off until the LUMINA Admin turns it on.
+- **No limit on cost or time** stops an investigation (Siddhu's decision). The page shows the cost while it runs, and the
+  person who started it or the LUMINA Admin can cancel it.
 
 ## Finding out what went wrong
 
@@ -109,12 +132,15 @@ what it was doing. A traceback is indented under its line:
 
 ## Operations
 
-| Area | Plan |
-|------|------|
-| Monitoring | API latency/errors, queue length, run durations, success rate, LLM cost per project |
-| Tracing | The trace and LUMINA's own log (above). OpenTelemetry later, if LUMINA grows to several servers or the company has a collector; only inside the company (M-4). |
-| Scaling | Worker pool autoscaling on queue length. Concurrency limits per project and per user. |
-| Reliability | Runs checkpointed (LangGraph checkpointer). A crashed worker leads to resume or a clean retry. |
-| Backups | DB daily + point-in-time recovery. Object storage versioning. |
-| Environments | dev → staging → prod. Pilot with 1–2 projects. |
-| Upgrades | `deepagents` and model versions pinned. Golden-set evaluation before upgrades. |
+| Area | How |
+|------|-----|
+| **Is it up?** | `GET /api/v1/health`; `lumina status` on the server; `systemctl status lumina` |
+| **What to watch** | Free space on the disk of `/srv/lumina`, new lines with ` ERROR ` in `logs/lumina.log`, last night's backup, the end date of the TLS certificate. LUMINA sends no alerts itself |
+| **Backups** | `lumina backup` dumps the database; the nightly job and the restore are in [17, step 14](17-setup-guide.md#14-backups-and-proof-that-they-work). LUMINA makes a dump by itself only before a schema change |
+| **Upgrade, roll back** | [INSTALL.md](../deploy/release/INSTALL.md). One release at a time; the database is backed up first |
+| **Restart** | `systemctl restart lumina`. Running investigations and downloads continue afterwards |
+| **More work at once** | `LUMINA_AGENT_WORKERS` (6) and `LUMINA_JOB_WORKERS` (3), as far as the server and the LLM proxy allow |
+| **Lost admin password** | `lumina set-admin-password` on the server |
+| **Cost** | On each investigation, per model call. There is no report over all of them yet |
+| **Tracing** | The trace and LUMINA's own log (above). OpenTelemetry later, if LUMINA grows to several servers or the company has a collector; only inside the company (M-4) |
+| **Raising `deepagents` or a model version** | Both are fixed on purpose. Compare on known bugs first ([18](18-adding-a-feature.md#a-new-python-or-npm-package)) |
