@@ -51,3 +51,8 @@ export function fmtDay(isoDate: string | null | undefined): string {
 export function fmtCount(n: number | null | undefined): string {
   return n == null ? "–" : n.toLocaleString("en-GB");
 }
+
+/** "3 investigations", "1 investigation". */
+export function count(n: number, one: string, many = `${one}s`): string {
+  return `${n.toLocaleString("en-GB")} ${n === 1 ? one : many}`;
+}

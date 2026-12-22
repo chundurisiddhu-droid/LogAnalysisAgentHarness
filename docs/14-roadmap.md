@@ -77,7 +77,8 @@ CI builds the zip on every push (download it from the run's artifacts).
 **Status (22 Dec 2026):** Phases 1 to 8 are built and tested (pull request #2,
 not merged yet; release 0.8.0), and so are the decision model for tool results (release
 0.9.0, on top of it), clearer tool outputs (release 0.9.1, on top of that) and the MCP
-tool for past investigations (release 0.9.2, on top of that). The agent has
+tool for past investigations (release 0.9.2, on top of that) and deleting investigations
+(release 0.10.0, on top of that). The agent has
 run only with a scripted test model
 and the demo model; the real model waits for a sample proxy request and response
 (F-26). The graph checks have run on Graphify 0.9.111 output for made-up code, not
@@ -329,3 +330,20 @@ found in them ("fix all", 22 Dec).
   that decoder.
 - Tested with made-up logs and the scripted model. Whether a real model reads the new form
   better needs the LLM proxy (F-26) and the golden set (phase 9).
+
+### Deleting investigations (between phases 8 and 9)
+
+**As built (22 Dec 2026, release 0.10.0):** see
+[13, Freeing the disk](13-security-and-operations.md#freeing-the-disk). Tickets can be several
+GB and nothing was ever cleaned up. Siddhu asked for a bulk delete in LUMINA Admin and a
+Delete button for users (22 Dec).
+
+- Code: `backend/lumina/services/deletion.py`, `backend/lumina/api/storage.py`, the *Storage*
+  page in LUMINA Admin, `frontend/src/components/DeleteInvestigation.tsx`. Migration `0010`
+  adds two nullable columns to `investigations` and the indexes that keep a delete fast.
+  Tests: `backend/tests/test_deletion.py`, `frontend/src/storage.test.tsx`.
+- Proposed here, not confirmed by Siddhu yet: the choice between the log files and
+  everything, that only the person who started it or the LUMINA Admin may delete, that
+  nothing is deleted automatically, and the 24 hours for a file someone else just fetched.
+- Not built: an automatic cleanup after some days, an undo, and removing the data of a
+  deleted project in one step.

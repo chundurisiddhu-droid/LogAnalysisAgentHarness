@@ -311,6 +311,9 @@ class InvestigationBrief(BaseModel):
     root_cause: str | None = None
     test_run: bool = False  # a test run of an agent setup (phase 6)
     started_via: str = "ui"  # ui | mcp (phase 8)
+    # Its log files were deleted to free the disk: readable, but it can't be continued.
+    files_deleted_at: datetime | None = None
+    files_deleted_by: str | None = None
 
 
 class InvestigationList(BaseModel):
@@ -1022,3 +1025,76 @@ class McpKeyOut(Orm):
 
 class McpKeyCreated(McpKeyOut):
     key: str  # shown once, never again
+
+
+# --- Deleting investigations, and the Storage page ------------------------------------------
+
+DeleteMode = Literal["files", "all"]
+
+
+class DeleteSkipped(Orm):
+    id: uuid.UUID
+    title: str
+    reason: str
+
+
+class DeletePlan(Orm):
+    """What deleting would do: how much each kind of delete frees, and what is in the way."""
+
+    investigations: int
+    test_runs: int
+    reports: int
+    files_bytes: int
+    all_bytes: int
+    skipped: list[DeleteSkipped]
+
+
+class DeleteResult(BaseModel):
+    investigations: int
+    test_runs: int
+    freed_bytes: int
+    skipped: list[DeleteSkipped] = Field(default_factory=list)
+
+
+class StorageOut(BaseModel):
+    disk_total: int
+    disk_free: int
+    stored_files: int  # attachments and uploads, stored once each
+    stored_bytes: int
+    unused_files: int  # of those: used by no investigation
+    unused_bytes: int
+    investigations: int  # with their files
+
+
+class StorageInvestigation(BaseModel):
+    id: uuid.UUID
+    project_key: str
+    project_name: str
+    project_deleted: bool
+    ticket_key: str | None
+    title: str
+    started_by: str
+    created_at: datetime
+    last_activity: datetime
+    status: str
+    report_version: int | None
+    root_cause_label: str | None
+    test_runs: int
+    bytes: int
+    files_deleted_at: datetime | None
+    files_deleted_by: str | None
+
+
+class StoragePage(BaseModel):
+    items: list[StorageInvestigation]
+    # Every match, in the same order, for "select all".
+    ids: list[uuid.UUID]
+
+
+class DeletePlanIn(BaseModel):
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=5000)
+
+
+class DeleteIn(BaseModel):
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=50)
+    mode: DeleteMode

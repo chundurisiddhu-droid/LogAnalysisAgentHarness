@@ -21,6 +21,7 @@ import { AdminProjects } from "./pages/admin/AdminProjects";
 import { AdminDecision } from "./pages/admin/AdminDecision";
 import { AdminSandbox } from "./pages/admin/AdminSandbox";
 import { AdminScripts } from "./pages/admin/AdminScripts";
+import { AdminStorage } from "./pages/admin/AdminStorage";
 
 export function App() {
   const name = useUserName();
@@ -51,6 +52,7 @@ export function App() {
           <Route path="decision-model" element={<AdminDecision />} />
           <Route path="sandbox" element={<AdminSandbox />} />
           <Route path="mcp-keys" element={<AdminMcpKeys />} />
+          <Route path="storage" element={<AdminStorage />} />
           <Route path="audit" element={<AdminAudit />} />
           <Route path="password" element={<AdminPassword />} />
         </Route>

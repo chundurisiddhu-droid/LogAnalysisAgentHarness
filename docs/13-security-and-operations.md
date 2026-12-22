@@ -17,18 +17,54 @@
 
 ## Data handling
 
-| Data | Stored | Retention (proposal, Q S-5) |
-|------|--------|-----------------------------|
-| Raw attachments & uploads | Object storage, encrypted | 90 days after the last run |
-| Extracted files / workspace | Object storage / worker disk | Deleted after the run (keep the log index) |
-| Reports (HTML/JSON) | Object storage + DB | Kept until the project is deleted |
-| Graph zips + index | Object storage + DB | Last N versions |
-| Audit log | DB | 1 year+ |
+Nothing is deleted automatically (S-5; Siddhu, 22 Dec 2026: a bulk delete in LUMINA
+Admin and a Delete button for users).
+
+| Data | Stored | Kept until |
+|------|--------|------------|
+| Attachments and uploads | `data/files`, each different file once (by SHA-256) | the last investigation that uses it is deleted |
+| Extracted files, log index, agent state | `data/investigations/<id>` | someone deletes the investigation's log files, or the investigation |
+| Reports, conversation, steps, notes | database and `data/investigations/<id>` | someone deletes the investigation |
+| Code graphs | `data/graphs` and the database | the LUMINA Admin deletes the version |
+| Audit log | database | always |
 
 - Logs may contain **personal data** (e.g. VINs, phone numbers, emails) and
   **secrets**. Optional per-project **redaction** before data reaches the LLM
   and before evidence goes into reports (Q S-2).
 - The LLM provider/endpoint must be approved for this data (Q M-1, S-1).
+
+### Freeing the disk
+
+*Added in release 0.10.0.* Someone who deletes chooses between two things:
+
+| | Goes | Stays |
+|--|------|-------|
+| **Delete the log files, keep the report** | input files, log index, agent state | reports and their links, conversation, steps with their saved results, notes, costs. The investigation can be read, but not continued |
+| **Delete everything** | all of it, also reports; links to them stop working, and the dashboard no longer counts it | one line in the audit log: what it was, who deleted it, how much it freed |
+
+- **Where:** users have *Delete* on an investigation's page and next to it in the lists.
+  The LUMINA Admin has **Storage** in LUMINA Admin: free disk space, a list of
+  investigations by last activity, project (also deleted ones), text and size, and a
+  delete for all that are ticked.
+- **Who:** the person who started it, or the LUMINA Admin (the rule for Cancel). In a
+  locked project only the LUMINA Admin. Names are typed, not checked (F-21), so this
+  stops mistakes, not someone who types another name.
+- **When:** not while it is working; cancel it first. One that waits for an answer is
+  cancelled by the delete. Test runs made from an investigation go with it.
+- **No undo.** The dialog says how much each choice frees before anything happens. A
+  nightly backup of the central folder is the only way back.
+- **Shared files:** two investigations of one ticket use the same stored file. It stays
+  until no investigation needs it. It also stays for 24 hours after someone else
+  downloaded or uploaded it, because they may be about to start. A ticket's attachment
+  that is gone is downloaded again when someone needs it.
+- **Downloads nobody uses:** files that were downloaded or uploaded without starting an
+  investigation are counted on the Storage page and deleted there with one button, once
+  they are a day old.
+- **If LUMINA stops half way:** files are moved to `data/trash` together with the change
+  in the database, then removed. If the change fails they are moved back; what is left
+  in the trash is removed at the next start.
+- **Deleted projects:** "delete the reports too" hides a project's investigations but
+  doesn't remove their data yet. Choose the project on the Storage page to do that.
 
 ## Agent safety
 

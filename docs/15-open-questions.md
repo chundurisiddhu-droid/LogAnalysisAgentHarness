@@ -131,7 +131,7 @@ can't build that part without it.
 | S-2 | Is redaction required before sending to the LLM? Which patterns? | Pipeline | Optional per project |  ✅ **Answered:** no. |
 | S-3 | Do you need audit logs of who viewed which report? | Audit | Yes |  ✅ **Answered:** yes. |
 | S-4 | Encryption requirements (at rest, in transit, customer-managed keys)? | Infra | TLS + encryption at rest |  ✅ **Answered:** asked what keys this means. Explained [below](#s-4-which-keys); see F-31. |
-| S-5 | Retention: how long to keep raw attachments, reports, graphs? | Storage, compliance | See [13](13-security-and-operations.md) |  ✅ **Answered:** keep everything until an admin deletes it. |
+| S-5 | Retention: how long to keep raw attachments, reports, graphs? | Storage, compliance | See [13](13-security-and-operations.md) |  ✅ **Answered:** keep everything until an admin deletes it. *22 Dec 2026:* bulk delete in LUMINA Admin, and a Delete button for users ([13](13-security-and-operations.md#freeing-the-disk)). |
 
 ## NF. Non-functional
 

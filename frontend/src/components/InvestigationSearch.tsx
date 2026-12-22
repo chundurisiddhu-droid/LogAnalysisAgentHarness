@@ -16,7 +16,7 @@ export function InvestigationSearch({
   showProject?: boolean;
   lockProject?: string;
 }) {
-  const { projects, investigations } = useShell();
+  const { projects, investigations, reloadInvestigations } = useShell();
   const [f, setF] = useState<SearchParams>({ ...initial, project: lockProject ?? initial.project });
   const [q, setQ] = useState(initial.q ?? "");
   const [offset, setOffset] = useState(0);
@@ -131,6 +131,10 @@ export function InvestigationSearch({
       <InvestigationsTable
         items={result.data?.items ?? []}
         showProject={showProject}
+        onDeleted={() => {
+          result.reload();
+          reloadInvestigations();
+        }}
         empty={
           result.loading && !result.data
             ? "Loading…"

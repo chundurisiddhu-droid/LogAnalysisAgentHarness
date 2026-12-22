@@ -11,12 +11,23 @@ from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
 
 from lumina import __version__, admin_auth, db, jobs, migrate, releases
-from lumina.api import admin, agentsetup, fta, graphs, intake, investigations, public, reports
+from lumina.api import (
+    admin,
+    agentsetup,
+    fta,
+    graphs,
+    intake,
+    investigations,
+    public,
+    reports,
+    storage,
+)
 from lumina.config import Settings, get_settings
 from lumina.errors import LuminaError
 from lumina.harness import turns
 from lumina.home import ensure_layout
 from lumina.mcp import server as mcp_server
+from lumina.services import deletion
 
 log = logging.getLogger("lumina")
 
@@ -82,6 +93,9 @@ def _start_up(settings: Settings) -> _Running:
     workers = jobs.Workers(sessions, settings, settings.job_workers)
     workers.start()
 
+    # Finish a delete that a stop cut off.
+    deletion.purge_trash(settings)
+
     # 5. Agent turns: continue the ones a stop cut off, then start the agent workers.
     with sessions() as session:
         resumed = turns.recover(session, live_workers={jobs.worker_name()})
@@ -142,6 +156,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(fta.router)
     app.include_router(graphs.router)
     app.include_router(agentsetup.router)
+    app.include_router(storage.router)
     app.include_router(admin.router)
 
     web_dir = settings.resolved_web_dir()

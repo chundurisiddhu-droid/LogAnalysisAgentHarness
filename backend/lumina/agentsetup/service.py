@@ -626,6 +626,12 @@ def start_test_run(
         raise Invalid("Pick an investigation of this project.")
     if of.status in (InvestigationStatus.preparing,):
         raise Conflict("That investigation's files are still being prepared.")
+    # Hold it until the copy is made, so its files can't be deleted in the middle.
+    db.refresh(of, with_for_update={"key_share": True, "of": Investigation})
+    if of.files_deleted_at is not None:
+        raise Conflict(
+            "The log files of that investigation were deleted. Pick one that still has them."
+        )
     src = workspace(settings, of.id) / "inputs"
     if not (src / "ticket.md").is_file():
         raise Conflict("That investigation has no inputs to copy.")

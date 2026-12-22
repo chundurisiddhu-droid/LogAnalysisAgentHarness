@@ -5,6 +5,7 @@ const ENTITIES = [
   { value: "", label: "Everything" },
   { value: "project", label: "Projects" },
   { value: "model", label: "Models" },
+  { value: "investigation", label: "Deleted investigations" },
   { value: "admin", label: "Admin sign-in and password" },
 ];
 
@@ -63,7 +64,7 @@ export function AdminAudit() {
       <div className="adm-head">
         <div>
           <h1>Audit log</h1>
-          <p>Every change made in LUMINA Admin: who, what and when, with before and after.</p>
+          <p>Every change made in LUMINA Admin, and every deleted investigation: who, what and when.</p>
         </div>
         <div className="filters">
           <label className="field">

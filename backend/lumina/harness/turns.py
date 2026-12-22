@@ -125,7 +125,26 @@ def enqueue(
     return turn
 
 
-def _check_open(inv: Investigation) -> None:
+def _hold(db: Session, inv: Investigation) -> None:
+    """Hold the investigation's row until the caller commits, so its files can't be deleted
+    under a turn that is about to start (services/deletion.py locks the same row)."""
+    held = db.scalar(
+        select(Investigation.id)
+        .where(Investigation.id == inv.id)
+        .with_for_update(key_share=True, of=Investigation)
+    )
+    if held is None:
+        raise NotFound("Investigation not found.")
+    db.refresh(inv)
+    if inv.files_deleted_at is not None:
+        from lumina.services.investigations import files_deleted_text  # noqa: PLC0415
+
+        raise Conflict(files_deleted_text(inv))
+
+
+def _check_open(db: Session, inv: Investigation) -> None:
+    """May someone add a turn?"""
+    _hold(db, inv)
     if inv.project.status == ProjectStatus.locked:
         raise Conflict(f"{inv.project.name} is locked. Reports stay readable.")
     if inv.status == InvestigationStatus.preparing:
@@ -149,7 +168,7 @@ def post_message(
     channel: str = "ui",
 ) -> Turn:
     """Someone writes in the chat: a new turn, after any that are queued or running."""
-    _check_open(inv)
+    _check_open(db, inv)
     message = message.strip()
     if not message:
         raise Invalid("Write a message first.")
@@ -167,7 +186,7 @@ def post_message(
 
 
 def retry(db: Session, inv: Investigation, by: str, model_id: uuid.UUID | None = None) -> Turn:
-    _check_open(inv)
+    _check_open(db, inv)
     if inv.status not in (InvestigationStatus.failed, InvestigationStatus.cancelled):
         raise Conflict("Only a failed or cancelled investigation can be tried again.")
     turn = enqueue(db, inv, TurnKind.retry, by, "", "ui", model_id)
@@ -187,6 +206,7 @@ def answer(
 ) -> Question:
     """An answer (or a skip) to the agent's questions: the paused turn continues (H-1:
     anyone who can see the investigation may answer; their name is recorded)."""
+    _hold(db, inv)
     q = db.get(Question, question_id)
     if q is None or q.investigation_id != inv.id:
         raise NotFound("Question not found.")

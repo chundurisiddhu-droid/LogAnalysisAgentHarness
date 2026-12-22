@@ -9,6 +9,7 @@ Phase 5: code graph versions, the Graph Manager password per project.
 Phase 6: agent setup bundles and their versions, script approvals, the Project Admin
 password, test runs.
 Phase 8: MCP keys. Decision model (22 Dec 2026): checks of tool results, a mode per project.
+Freeing the disk (22 Dec 2026): investigations whose log files were deleted.
 """
 
 import uuid
@@ -316,6 +317,9 @@ class TrackerConnection(Base):
 class StoredFile(Base):
     """A file in the central folder, stored once per SHA-256 (attachments and uploads).
 
+    Several tickets, uploads and investigations can share it: it is deleted only when no
+    investigation that still has its files uses it (services/deletion.py).
+
     ``inventory_*`` describe what LUMINA found inside: for an archive, its file list
     (nested archives too) in ``<path>.inventory.json``; for a plain file, one entry.
     """
@@ -372,6 +376,7 @@ class TicketAttachment(Base):
     __tablename__ = "ticket_attachments"
     __table_args__ = (
         Index("uq_ticket_attachments_external", "ticket_id", "external_id", unique=True),
+        Index("ix_ticket_attachments_sha256", "sha256"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -406,6 +411,7 @@ class Upload(Base):
     """A file a user uploads from their PC. Resumable: sent in chunks at an offset."""
 
     __tablename__ = "uploads"
+    __table_args__ = (Index("ix_uploads_sha256", "sha256"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     project_id: Mapped[uuid.UUID] = mapped_column(
@@ -435,6 +441,7 @@ class Investigation(Base):
     __table_args__ = (
         Index("ix_investigations_project_ticket", "project_id", "ticket_key"),
         Index("ix_investigations_created", "created_at"),
+        Index("ix_investigations_test_of", "test_of_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -497,6 +504,12 @@ class Investigation(Base):
     started_via: Mapped[str] = mapped_column(
         String(8), nullable=False, default="ui", server_default="ui"
     )
+    # Someone deleted its log files to free the disk (services/deletion.py): the report, chat,
+    # steps and notes stay readable, but the agent can't continue it.
+    files_deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    files_deleted_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
     created_at: Mapped[datetime] = _now_col()
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
@@ -518,6 +531,10 @@ class InvestigationFile(Base):
     """
 
     __tablename__ = "investigation_files"
+    __table_args__ = (
+        Index("ix_investigation_files_investigation", "investigation_id"),
+        Index("ix_investigation_files_sha256", "sha256"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     investigation_id: Mapped[uuid.UUID] = mapped_column(
@@ -621,7 +638,10 @@ class Event(Base):
     """
 
     __tablename__ = "events"
-    __table_args__ = (Index("ix_events_investigation_id", "investigation_id", "id"),)
+    __table_args__ = (
+        Index("ix_events_investigation_id", "investigation_id", "id"),
+        Index("ix_events_turn", "turn_id"),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     investigation_id: Mapped[uuid.UUID] = mapped_column(
@@ -645,6 +665,10 @@ class Question(Base):
     """Questions the agent asked in a UI turn (``ask_user``); the turn waits for the answer."""
 
     __tablename__ = "questions"
+    __table_args__ = (
+        Index("ix_questions_investigation", "investigation_id"),
+        Index("ix_questions_turn", "turn_id"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     investigation_id: Mapped[uuid.UUID] = mapped_column(
@@ -663,7 +687,10 @@ class ModelCall(Base):
     """Tokens and cost of one model call, from the main agent or a sub-agent (M-1)."""
 
     __tablename__ = "model_calls"
-    __table_args__ = (Index("ix_model_calls_investigation", "investigation_id", "id"),)
+    __table_args__ = (
+        Index("ix_model_calls_investigation", "investigation_id", "id"),
+        Index("ix_model_calls_turn", "turn_id"),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     investigation_id: Mapped[uuid.UUID] = mapped_column(
@@ -693,6 +720,7 @@ class OutputCheck(Base):
     __table_args__ = (
         Index("ix_output_checks_investigation", "investigation_id", "call_number"),
         Index("ix_output_checks_basis", "basis", "answer"),
+        Index("ix_output_checks_turn", "turn_id"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -734,7 +762,10 @@ class Report(Base):
     """
 
     __tablename__ = "reports"
-    __table_args__ = (UniqueConstraint("investigation_id", "version", name="uq_reports_version"),)
+    __table_args__ = (
+        UniqueConstraint("investigation_id", "version", name="uq_reports_version"),
+        Index("ix_reports_turn", "turn_id"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     investigation_id: Mapped[uuid.UUID] = mapped_column(

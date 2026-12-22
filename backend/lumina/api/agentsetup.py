@@ -416,7 +416,8 @@ def candidates(scope: str, db: Db, ctx: OptionalSignIn, q: str = "") -> list[Inv
     rows, _ = investigations.search(
         db, investigations.Filters(q=q[:200], project=project), limit=30
     )
-    return [_brief(db, i) for i in rows if i.status not in ("preparing",)]
+    usable = [i for i in rows if i.status != "preparing" and i.files_deleted_at is None]
+    return [_brief(db, i) for i in usable]
 
 
 @router.post("/agent-setup/{scope}/test-runs", response_model=SetupTestRunOut, status_code=201)

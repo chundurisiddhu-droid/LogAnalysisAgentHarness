@@ -34,7 +34,8 @@ LUMINA Admin
 ├── Analysis types           built-in RCA and RCA + FTA: description, method prompt, report template, rubric, sub-agents (see 16)
 ├── Decision model           small model that reads big tool results before the agent: settings; off, watch or on per project; its numbers and wrong answers (see 09)
 ├── Tool catalogue           global list of available tools (built by developers)
-├── Global settings          models allowed, default budgets, retention, share-link policy
+├── Storage                  free disk space, bulk delete of old investigations, unused downloads (see 13)
+├── Global settings          models allowed, default budgets, share-link policy
 └── Audit log
 ```
 
@@ -121,4 +122,6 @@ Examples for the catalogue:
 | Manage tool catalogue | ✔ | — | — |
 | Edit global analysis types and their templates | ✔ | — | — |
 | Enable analysis types, set the default, override a type's template (own project) | ✔ | ✔ (own) | — |
+| Delete an investigation, or only its log files (see [13](13-security-and-operations.md#freeing-the-disk)) | ✔ | — | own, unless the project is locked |
+| Bulk delete, unused downloads (*Storage*) | ✔ | — | — |
 | View audit log | ✔ | own project | — |
