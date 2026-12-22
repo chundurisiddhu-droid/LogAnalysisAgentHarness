@@ -1,12 +1,13 @@
-"""The harness middleware: numbers tool calls, records the trace, tokens and cost, keeps
-every full tool result, shortens big ones, has the decision model check them, and stops a
-turn that was cancelled.
+"""The harness middleware: numbers tool calls and puts the number on every result, records
+the trace, tokens and cost, keeps every full tool result, shortens big ones, has the
+decision model check them, and stops a turn that was cancelled.
 
 It wraps every model call and every tool call of the agent (Deep Agents builds on
 LangChain's agent middleware). Sub-agents get the same middleware, with their own
 ``agent_name``, so their calls show in the trace under their name.
 """
 
+import sqlite3
 import time
 import uuid
 from collections.abc import Callable
@@ -24,11 +25,24 @@ from sqlalchemy.orm import Session, sessionmaker
 from lumina.harness import llm, output, trace
 from lumina.harness.config import HarnessConfig
 from lumina.harness.decision import Decider
-from lumina.harness.tools import ToolContext
+from lumina.harness.logindex import LogQueryError
+from lumina.harness.tools import ToolContext, undecodable
 from lumina.models import Turn
 
 NOTE_TOOLS = {"write_file", "edit_file"}
 REPORT_DRAFT_TOOLS = {"report_fill_section", "report_clear_section"}
+# How to get less from a tool that has no preview of its own.
+NARROW = {
+    "grep": "a longer text, or a narrower path or glob",
+    "glob": "a narrower pattern or path",
+    "ls": "a folder further down",
+    "run_python": "print less, and write big results to files in $LUMINA_OUT",
+    "fault_tree_view": "one event's branch",
+}
+MEDIA_ERROR = (
+    "Error: this is an image or another media file, too big for LUMINA to show you. Nothing in "
+    "it counts as checked: ask the engineers what it shows, or list it under gaps."
+)
 
 
 class TurnCancelled(Exception):
@@ -129,7 +143,7 @@ def record_call(
 
 
 def record_refused(st: "TurnState", call: dict[str, Any], text: str, agent_name: str) -> int:
-    """Number and trace a tool call that LUMINA answered without running it."""
+    """Number and trace a tool call that LUMINA answered without running it; the number."""
     call_id, name, args = call.get("id") or "", call.get("name") or "?", call.get("args") or {}
     st.check_cancel()
     number = trace.next_tool_number(st.sessions, st.investigation_id)
@@ -230,15 +244,27 @@ class LuminaTrace(AgentMiddleware):
             )
             return result
 
-        content = message.content if isinstance(message.content, str) else str(message.content)
+        media: list[Any] | None = None
+        if isinstance(message.content, str):
+            content = message.content
+            if name == "read_file" and "codec can't decode" in content[:1000]:
+                content = self._undecodable(args)
+        else:  # read_file on an image: blocks, not text
+            content = str(message.content)
+            if output.estimate_tokens(content) <= st.harness.large_output_tokens:
+                media = list(message.content)
+            else:
+                content = MEDIA_ERROR
         if not output.result_path(st.root, number).exists():
             # Keep every full result with the investigation (read-only for the agent); a
             # big one reaches the agent only as a preview.
-            if output.estimate_tokens(content) > st.harness.large_output_tokens:
-                content = output.fit(st.root, number, content, st.harness)
-                message.content = content
+            if name == "read_file":
+                path = str(args.get("file_path") or args.get("path") or "")
+                content = output.fit_read(st.root, number, content, path, st.harness)
             else:
-                output.save(st.root, number, content)
+                content = output.fit(
+                    st.root, number, content, st.harness, narrow=NARROW.get(name, "")
+                )
         error = content.startswith("Error") or getattr(message, "status", "") == "error"
         event = {
             "n": number,
@@ -250,6 +276,7 @@ class LuminaTrace(AgentMiddleware):
             "error": error,
             "file": f"/{output.RESULTS_DIR}/{number}.txt",
         }
+        seen = content
         if st.decider is not None and not error:
             st.decider.note_read(name, args)
             facts, fatal = st.tools.about.pop(number, ("", False))
@@ -267,7 +294,13 @@ class LuminaTrace(AgentMiddleware):
                 # chars, tokens and preview stay those of the result itself, for the trace.
                 event["check"] = checked.event(st.decider.setup.mode, st.decider.setup.model_name)
                 if checked.note is not None:
-                    message.content = checked.note
+                    seen = checked.note
+        # The number comes last, on the message alone: the saved file, the trace and the
+        # decision model have it already.
+        if media is not None and seen is content:
+            message.content = [{"type": "text", "text": output.numbered(number, "")}, *media]
+        else:
+            message.content = output.numbered(number, seen)
         st.event("tool_result", event)
         if name in NOTE_TOOLS and not error:
             path = str(args.get("file_path") or args.get("path") or "")
@@ -281,3 +314,13 @@ class LuminaTrace(AgentMiddleware):
                 # Admins see which skills the agent opens (docs/09).
                 st.event("skill", {"n": number, "path": path, "agent": self.agent_name})
         return result
+
+    def _undecodable(self, args: dict[str, Any]) -> str:
+        """What to say when read_file could not decode a file: which kind it is, and what to
+        do about it."""
+        path = str(args.get("file_path") or args.get("path") or "")
+        try:
+            kinds = {f.path: f.kind for f in self.state.tools.index.files()}
+        except (LogQueryError, sqlite3.Error):
+            kinds = {}
+        return undecodable(path, kinds.get(path))

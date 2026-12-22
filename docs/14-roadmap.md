@@ -75,8 +75,9 @@ CI builds the zip on every push (download it from the run's artifacts).
 ## Phases
 
 **Status (22 Dec 2026):** Phases 1 to 8 are built and tested (pull request #2,
-not merged yet; release 0.8.0), and so is the decision model for tool results (release
-0.9.0, on top of it). The agent has run only with a scripted test model
+not merged yet; release 0.8.0), and so are the decision model for tool results (release
+0.9.0, on top of it) and clearer tool outputs (release 0.9.1, on top of that). The agent has
+run only with a scripted test model
 and the demo model; the real model waits for a sample proxy request and response
 (F-26). The graph checks have run on Graphify 0.9.111 output for made-up code, not
 yet on a graph from the pinned build. The Python sandbox ran in Docker here, not yet
@@ -308,3 +309,22 @@ start with watching only (22 Dec).
 
 Not built yet: the model picking the lines of a big preview; a run of the golden set with
 hiding on (phase 9).
+
+### Clearer tool outputs (between phases 8 and 9)
+
+**As built (22 Dec 2026, release 0.9.1):** see
+[09, What a result looks like](09-analysis-engine.md#what-a-result-looks-like). Siddhu asked
+for real examples of every tool's output, as the agent sees it, and then to fix the 13 issues
+found in them ("fix all", 22 Dec).
+
+- Code: `backend/lumina/harness/output.py` (previews, `read_file`), `harness/logindex.py`
+  (what makes two lines the same, clocks, files left out), `harness/tools.py`,
+  `harness/graph_tools.py`, `fta/tree.py` (the view), `reports/checks.py` (citations of `#n`).
+  Tests: `backend/tests/test_tool_output.py`. No migration.
+- Proposed here, not confirmed by Siddhu yet: three lines of a kind before a preview counts
+  them, 35% of a preview for the warnings and errors in the middle, and which codes
+  `error_groups` keeps.
+- Not built: a DLT decoder. LUMINA says that a binary trace needs one; a project script can be
+  that decoder.
+- Tested with made-up logs and the scripted model. Whether a real model reads the new form
+  better needs the LLM proxy (F-26) and the golden set (phase 9).

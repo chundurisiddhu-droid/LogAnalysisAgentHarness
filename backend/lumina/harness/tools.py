@@ -26,9 +26,12 @@ from lumina.harness.logindex import (
     Line,
     LogIndex,
     LogQueryError,
+    Spans,
     display_ts,
-    signature,
+    kind_of_line,
+    split_line,
 )
+from lumina.harness.output import Entry
 
 MAX_MATCHES = 20_000
 MAX_SLICE = 50_000
@@ -59,20 +62,19 @@ class ToolContext:
     def number(self, tool_call_id: str) -> int:
         return self.numbers.get(tool_call_id, 0)
 
-    def fit(self, tool_call_id: str, text: str, **kwargs: Any) -> str:
+    def fit(self, tool_call_id: str, body: str | list[Entry], **kwargs: Any) -> str:
         n = self.number(tool_call_id)
         if n == 0:
-            return text
-        return output.fit(self.root, n, text, self.harness, **kwargs)
+            text = body if isinstance(body, str) else output.compose(body)
+            title = kwargs.get("title")
+            return f"{title}\n{text}" if title else text
+        return output.fit(self.root, n, body, self.harness, **kwargs)
 
     def describe(self, tool_call_id: str, lines: list[Line]) -> None:
         """Facts about a result that code knows for sure (see harness/decision.py)."""
         files = len({ln.path for ln in lines})
         text = f"{len(lines):,} lines from {files} file{'s' if files != 1 else ''}"
-        timed = [ln for ln in lines if ln.ts is not None]
-        if timed:
-            first = min(timed, key=lambda ln: ln.ts or "")
-            last = max(timed, key=lambda ln: ln.ts or "")
+        for first, last in Spans(lines).all():
             text += f", {first.when()} to {last.when()}"
         levels = Counter(ln.level for ln in lines if ln.level)
         if levels:
@@ -85,18 +87,40 @@ class ToolContext:
             self._index.close()
 
 
+BINARY_NOTE = (
+    "The log tools don't search binary files: nothing in them counts as checked until you read "
+    "them another way."
+)
+DLT_NOTE = (
+    "A binary DLT trace needs a decoder first: a project script for it, or run_python, if you "
+    "have one. Otherwise list the trace under gaps and ask the engineers for a text export "
+    "(DLT Viewer can write one)."
+)
+
+
+def undecodable(path: str, kind: str | None) -> str:
+    """What read_file says about a file that isn't UTF-8 text; ``kind`` is the index's."""
+    if kind == "text":
+        return (
+            f"Error: {path} is text, but not in UTF-8, so read_file can't open it. The log tools "
+            "can: log_lines for its exact lines, log_search, log_slice."
+        )
+    if kind == "dlt-binary":
+        return f"Error: {path} is a binary DLT trace, not text. {DLT_NOTE}"
+    return f"Error: {path} is a binary file, not text. {BINARY_NOTE}"
+
+
 def _err(exc: Exception) -> str:
     return f"Error: {exc}"
 
 
-def _hour(line: Line) -> str:
+def _hour(line: Line, year: bool) -> str:
+    """The hour a line falls in, without the year when some of the lines don't have one."""
     if line.ts is None:
-        return "no time"
+        return f"{int(line.uptime // 3600)}h after boot" if line.uptime is not None else "no time"
     if line.ts_kind == "t":
         return line.ts[11:13] + "h"
-    if line.ts_kind == "md":
-        return line.ts[5:13] + "h"
-    return line.ts[:13] + "h"
+    return line.ts[0 if year else 5 : 13] + "h"
 
 
 def _kind_of(ts: str) -> str:
@@ -105,22 +129,47 @@ def _kind_of(ts: str) -> str:
     return "md" if ts.startswith("0000-") else "f"
 
 
+def _most(items: list[tuple[str, int]], limit: int, what: str) -> str:
+    more = f" · {len(items) - limit:,} more {what}" if len(items) > limit else ""
+    return " · ".join(f"{name} {n:,}" for name, n in items[:limit]) + more
+
+
 def _search_summary(lines: list[Line]) -> str:
     per_file = Counter(ln.path for ln in lines)
-    per_hour = Counter(_hour(ln) for ln in lines)
+    year = not any(ln.ts_kind == "md" for ln in lines)
+    per_hour = Counter(_hour(ln, year) for ln in lines)
     parts = [
-        "matches per file: " + " · ".join(f"{p} {n:,}" for p, n in per_file.most_common(8)),
-        "matches per hour: " + " · ".join(f"{h} {n:,}" for h, n in sorted(per_hour.items())[:24]),
+        "matches per file: " + _most(per_file.most_common(), 8, "files"),
+        "matches per hour: " + _most(sorted(per_hour.items()), 24, "hours"),
     ]
-    timed = [ln for ln in lines if ln.ts is not None]
-    if timed:
-        first = min(timed, key=lambda ln: ln.ts or "")
-        last = max(timed, key=lambda ln: ln.ts or "")
-        parts.append(
-            f"first {first.when()} ({first.path}:{first.line_no}) · "
-            f"last {last.when()} ({last.path}:{last.line_no})"
-        )
+    parts += [
+        f"first {first.when()} ({first.path}:{first.line_no}) · "
+        f"last {last.when()} ({last.path}:{last.line_no})"
+        for first, last in Spans(lines).all()
+    ]
     return "\n".join(parts)
+
+
+def _entry(line: Line, context: bool = False) -> Entry:
+    return Entry(line.body(), line.path, line.line_no, line.level, context)
+
+
+def _left_out(
+    ctx: ToolContext,
+    files: list[str] | None,
+    start: str | None,
+    end: str | None,
+    *,
+    min_level: str | None = None,
+    empty: bool = False,
+) -> str:
+    """A line on the files a call couldn't look at, so silence about them isn't read as
+    "nothing there"."""
+    left = ctx.index.left_out(files, start, end, min_level=min_level, empty=empty)
+    if not left:
+        return ""
+    more = f"; and {len(left) - 5} more files" if len(left) > 5 else ""
+    return "\nNot searched: " + "; ".join(left[:5]) + more + "."
 
 
 def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
@@ -134,10 +183,12 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
             files = ctx.index.files()
         except LogQueryError as exc:
             return _err(exc)
-        rows = []
+        rows: list[str] = []
+        binary: list[str] = []
         for f in files:
             if f.kind != "text":
                 rows.append(f"{f.path} · {f.size:,} bytes · {f.kind}, not indexed")
+                binary.append(f.kind)
                 continue
             if f.first_ts and f.last_ts:
                 when = (
@@ -157,8 +208,11 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
                 + (f" · {f.sessions} boot sessions" if f.sessions > 1 else "")
                 + (f" · levels {levels}" if levels else "")
             )
-        text = f"{len(files)} input files\n" + "\n".join(rows)
-        return ctx.fit(tool_call_id, text, what="files")
+        if binary:
+            rows.append(BINARY_NOTE + (f" {DLT_NOTE}" if "dlt-binary" in binary else ""))
+        return ctx.fit(
+            tool_call_id, "\n".join(rows), title=f"{len(files)} input files", what="files"
+        )
 
     @tool(parse_docstring=True)
     def log_search(
@@ -172,14 +226,16 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
         looking_for: str | None = None,
         tool_call_id: Annotated[str, InjectedToolCallId] = "",
     ) -> str:
-        """Search the logs with a regular expression; returns cited lines (path:line │ text).
+        """Search the logs with a regular expression; returns the matching lines under their
+        file's path, each with its line number (cite one as <path>:<line>).
 
         Args:
             pattern: Python regular expression, matched anywhere in the line.
             files: Only these files: paths, names or glob patterns (e.g. "*logcat*"). Default all.
             start: Start of a time window: "HH:MM[:SS]", "MM-DD HH:MM[:SS]",
                 "YYYY-MM-DD HH:MM[:SS]", or seconds since boot for kernel logs.
-            end: End of the time window, in the same form as start.
+            end: End of the time window, in the same form as start. "10:00" includes that
+                whole minute.
             min_level: Only lines at this level or above: V, D, I, W, E or F.
             context: Lines of context before and after each match (up to 200 matches get context).
             ignore_case: Match without regard to case (default true).
@@ -195,6 +251,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
                 ignore_case=ignore_case,
                 limit=MAX_MATCHES + 1,
             )
+            left = _left_out(ctx, files, start, end, min_level=min_level, empty=not lines)
         except LogQueryError as exc:
             return _err(exc)
         capped = len(lines) > MAX_MATCHES
@@ -205,11 +262,12 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
             return (
                 f"No line matches {pattern!r}{where}{win}. A missing line doesn't prove "
                 "something didn't happen: check that the log covers the time and the component."
+                + left
             )
         head = f"{len(lines):,} matching lines"
         if capped:
             head += f" (only the first {MAX_MATCHES:,}: narrow the search)"
-        body: list[str] = []
+        body: list[Entry] = []
         if context > 0 and len(lines) <= MAX_CONTEXT_MATCHES:
             ctx_n = min(context, 20)
             shown: set[tuple[str, int]] = set()
@@ -218,18 +276,22 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
                 if (ln.path, ln.line_no) in shown:
                     continue
                 if body:
-                    body.append("--")
+                    body.append(Entry("--"))
                 for c in ctx.index.around(ln, ctx_n, ctx_n):
                     if (c.path, c.line_no) in shown:
                         continue
                     shown.add((c.path, c.line_no))
-                    mark = "│" if (c.path, c.line_no) in hits else "┆"
-                    body.append(f"{c.path}:{c.line_no} {mark} {c.text[:600]}")
+                    body.append(_entry(c, context=(c.path, c.line_no) not in hits))
         else:
-            body = [ln.cite() for ln in lines]
-        text = head + "\n" + "\n".join(body)
+            body = [_entry(ln) for ln in lines]
         ctx.describe(tool_call_id, lines)
-        return ctx.fit(tool_call_id, text, summary=_search_summary(lines))
+        return ctx.fit(
+            tool_call_id,
+            body,
+            title=head + left,
+            summary=_search_summary(lines),
+            narrow="narrow files, start and end, min_level or the pattern",
+        )
 
     @tool(parse_docstring=True)
     def log_slice(
@@ -240,12 +302,13 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
         looking_for: str | None = None,
         tool_call_id: Annotated[str, InjectedToolCallId] = "",
     ) -> str:
-        """All lines in a time window, from several files merged by time.
+        """All lines in a time window, from several files merged by time. The lines stand
+        under their file's path, each with its line number (cite one as <path>:<line>).
 
         Args:
             start: Start: "HH:MM[:SS]", "MM-DD HH:MM[:SS]", "YYYY-MM-DD HH:MM[:SS]",
                 or seconds since boot.
-            end: End, in the same form as start.
+            end: End, in the same form as start. "10:00" includes that whole minute.
             files: Only these files (paths, names or glob patterns). Default all.
             min_level: Only lines at this level or above: V, D, I, W, E or F.
             looking_for: One sentence: what you hope to find or settle with this call.
@@ -254,6 +317,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
             lines = ctx.index.slice(
                 files=files, start=start, end=end, min_level=min_level, limit=MAX_SLICE + 1
             )
+            left = _left_out(ctx, files, start, end, min_level=min_level, empty=not lines)
         except LogQueryError as exc:
             return _err(exc)
         capped = len(lines) > MAX_SLICE
@@ -261,14 +325,19 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
         if not lines:
             return (
                 f"No lines between {start} and {end}. "
-                "Check the files' time ranges with log_inventory."
+                "Check the files' time ranges with log_inventory." + left
             )
         head = f"{len(lines):,} lines from {start} to {end}, merged by time"
         if capped:
             head += f" (only the first {MAX_SLICE:,}: narrow the window)"
-        text = head + "\n" + "\n".join(f"{ln.when()} {ln.cite()}" for ln in lines)
         ctx.describe(tool_call_id, lines)
-        return ctx.fit(tool_call_id, text, summary=_search_summary(lines))
+        return ctx.fit(
+            tool_call_id,
+            [_entry(ln) for ln in lines],
+            title=head + left,
+            summary=_search_summary(lines),
+            narrow="a shorter window, fewer files or a higher min_level",
+        )
 
     @tool(parse_docstring=True)
     def error_groups(
@@ -280,7 +349,8 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
         looking_for: str | None = None,
         tool_call_id: Annotated[str, InjectedToolCallId] = "",
     ) -> str:
-        """Group warnings and errors by their message with numbers and ids taken out, with counts.
+        """Group warnings and errors by component and message, with counts. Numbers and ids are
+        taken out of the message; status and error codes (HTTP 401, errno=110) stay.
 
         Shows what repeats and when it first appears. The first significant anomaly before
         the symptom matters more than the loudest one; errors that also occur in healthy
@@ -295,9 +365,10 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
             looking_for: One sentence: what you hope to find or settle with this call.
         """
         groups: dict[str, dict[str, Any]] = {}
+        times: dict[str, Spans] = defaultdict(Spans)
         try:
             for ln in ctx.index.leveled(files=files, start=start, end=end, min_level=min_level):
-                sig = f"[{ln.level}] {signature(_message(ln.text))}"
+                sig = f"[{ln.level}] {kind_of_line(ln.text)}"
                 g = groups.get(sig)
                 if g is None:
                     g = groups[sig] = {
@@ -305,18 +376,25 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
                         "count": 0,
                         "first": ln.when(),
                         "first_at": f"{ln.path}:{ln.line_no}",
+                        "last": ln.when(),
+                        "last_at": f"{ln.path}:{ln.line_no}",
                         "example": ln.text[:300],
                         "files": Counter(),
                     }
                 g["count"] += 1
-                g["last"] = ln.when()
-                g["last_at"] = f"{ln.path}:{ln.line_no}"
                 g["files"][ln.path] += 1
+                times[sig].add(ln)
+            left = _left_out(ctx, files, start, end, min_level=min_level, empty=not groups)
         except LogQueryError as exc:
             return _err(exc)
         if not groups:
-            return "No warnings or errors in that range."
-        ordered = sorted(groups.values(), key=lambda g: (-g["count"], g["first"]))
+            return "No warnings or errors in that range." + left
+        for sig, g in groups.items():
+            # In time, not in the order of the files: a rotated log's older part comes later.
+            for first, last in times[sig].all()[:1]:
+                g["first"], g["first_at"] = first.when(), f"{first.path}:{first.line_no}"
+                g["last"], g["last_at"] = last.when(), f"{last.path}:{last.line_no}"
+        ordered = sorted(groups.values(), key=lambda g: -g["count"])
         records = [{**g, "files": dict(g["files"].most_common(5))} for g in ordered]
         n = ctx.number(tool_call_id)
         total = sum(g["count"] for g in ordered)
@@ -335,8 +413,12 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
             f"         e.g. {g['example']}"
             for g in ordered[:top]
         ]
-        text = f"{len(groups):,} groups of {total:,} lines" + full_note + "\n" + "\n".join(rows)
-        return ctx.fit(tool_call_id, text, what="lines")
+        return ctx.fit(
+            tool_call_id,
+            [Entry(row, level="") for row in rows],
+            title=f"{len(groups):,} groups of {total:,} lines" + full_note + left,
+            narrow="a lower top, fewer files, a time window or a higher min_level",
+        )
 
     @tool(parse_docstring=True)
     def stacktraces(
@@ -362,26 +444,30 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
             return "No stack traces found."
         by_sig: dict[str, list[list[Line]]] = defaultdict(list)
         for b in blocks:
-            by_sig[
-                signature(_message(b[0].text))
-                + "|"
-                + "|".join(signature(_message(x.text)) for x in b[1:4])
-            ].append(b)
-        out = [f"{len(blocks):,} stack traces, {len(by_sig):,} different"]
+            by_sig["|".join(kind_of_line(ln.text) for ln in b[:4])].append(b)
+        for same in by_sig.values():  # the earliest first, whatever the order of the files
+            same.sort(key=lambda b: (b[0].ts or "")[5:])
+        out: list[Entry] = []
         for _sig, same in sorted(by_sig.items(), key=lambda kv: -len(kv[1])):
             first = same[0]
+            also = ", ".join(f"{b[0].path}:{b[0].line_no}" for b in same[1:4])
+            more = f" and {len(same) - 4} more" if len(same) > 4 else ""
             out.append(
-                f"\n× {len(same)} · first at {first[0].path}:{first[0].line_no} ({first[0].when()})"
-                + (
-                    f" · also {', '.join(f'{b[0].path}:{b[0].line_no}' for b in same[1:4])}"
-                    if len(same) > 1
-                    else ""
+                Entry(
+                    f"\n× {len(same)} · first at {first[0].when()}"
+                    + (f" · also at {also}{more}" if also else ""),
+                    level="",
                 )
             )
-            out += [f"  {ln.cite()}" for ln in first[:40]]
+            out += [_entry(ln) for ln in first[:40]]
             if len(first) > 40:
-                out.append(f"  … {len(first) - 40} more frames")
-        return ctx.fit(tool_call_id, "\n".join(out))
+                out.append(Entry(f"  … {len(first) - 40} more frames", level=""))
+        return ctx.fit(
+            tool_call_id,
+            out,
+            title=f"{len(blocks):,} stack traces, {len(by_sig):,} different",
+            narrow="fewer files, or contains",
+        )
 
     @tool(parse_docstring=True)
     def log_lines(
@@ -390,7 +476,8 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
         last_line: int,
         tool_call_id: Annotated[str, InjectedToolCallId] = "",
     ) -> str:
-        """The exact lines of one file, for reading around a match and for citations.
+        """The exact lines of one file, for reading around a match and for citations. The
+        path comes first, then the lines with their numbers (cite one as <path>:<line>).
 
         Args:
             file: Path or unique name of the file.
@@ -405,22 +492,17 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
         except LogQueryError as exc:
             return _err(exc)
         if not lines:
-            return f"No lines {first_line}–{last_line} in {file}."
-        return ctx.fit(tool_call_id, "\n".join(ln.cite() for ln in lines))
+            return f"No lines {first_line}–{last_line} in {file}." + _left_out(
+                ctx, [file], None, None, empty=True
+            )
+        return ctx.fit(tool_call_id, [_entry(ln) for ln in lines], narrow="ask for fewer lines")
 
     return [log_inventory, log_search, log_slice, error_groups, stacktraces, log_lines]
 
 
-_LOGCAT_PREFIX = re.compile(r"^\d{2}-\d{2}\s+[\d:.]+\s+\d+\s+\d+\s+[VDIWEFA]\s+[^:]*:\s?")
-_GENERIC_PREFIX = re.compile(r"^\S*\d{2}:\d{2}:\d{2}\S*\s+")
-
-
 def _message(text: str) -> str:
     """The message part of a log line, without its time stamp and prefix."""
-    m = _LOGCAT_PREFIX.match(text)
-    if m:
-        return text[m.end() :]
-    return _GENERIC_PREFIX.sub("", text, count=1)
+    return split_line(text)[1]
 
 
 _TRACE_START = re.compile(

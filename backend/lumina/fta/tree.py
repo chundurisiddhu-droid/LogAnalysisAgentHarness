@@ -743,21 +743,59 @@ def structure_problems(tree: Tree, derived: dict[str, str]) -> tuple[list[str], 
 
 
 # -- the compact view the agent reads ------------------------------------------------------
-def _ev_line(e: Event, derived: dict[str, str]) -> str:
+SHORT_TEXT = 200  # characters of a reasoning in the whole tree; one branch has them whole
+
+
+def _ev_line(e: Event, derived: dict[str, str], whole: bool) -> str:
     gate = f", {GATE_TEXT[e.gate]}" if e.gate else ""
     cat = f", {e.category}" if e.category else ""
     stage = f", {e.stage}" if e.stage else ""
     lab = LABEL_TEXT[e.label]
     if e.label != "open":
+        refs = e.refs if whole else e.refs[:3]
+        more = f" and {len(e.refs) - len(refs)} more" if len(e.refs) > len(refs) else ""
         lab += f" ({SOURCE_TEXT[e.source]}"
-        lab += f": {', '.join(e.refs[:3])}" if e.refs else ""
+        lab += f": {', '.join(refs)}{more}" if refs else ""
         lab += ")"
     d = derived.get(e.id)
     hint = f" · causes say {LABEL_TEXT[d]}" if d and d != e.label else ""
     return f"{e.id} [{e.kind}{gate}{cat}{stage}] {e.title} — {lab}{hint}"
 
 
+def _ev_notes(tree: Tree, e: Event, whole: bool) -> list[str]:
+    """What is behind an event's label: the reviewer checks these against the evidence."""
+    review = tree.reviews.get(e.id)
+    said = ""
+    if review is not None and (review.disposition or review.notes):
+        what = DISPOSITION_TEXT.get(review.disposition or "", "a note")
+        said = f"{review.by or 'an engineer'} on report v{review.report}: {what}"
+        said += f". {review.notes}" if review.notes else ""
+    rows = [
+        ("about", e.description if whole else ""),
+        ("why", e.reasoning),
+        ("would decide it", e.would_decide),
+        ("for the engineer", e.review_prompt if whole else ""),
+        ("engineer", said),
+    ]
+    if whole:
+        rows += [
+            ("open conflict", f"kept {c.kept}; {c.other}" + (f" ({c.note})" if c.note else ""))
+            for c in tree.conflicts
+            if c.open and c.event == e.id
+        ]
+    out = []
+    for name, value in rows:
+        text = " ".join(value.split())
+        if text and not whole and len(text) > SHORT_TEXT:
+            text = text[:SHORT_TEXT].rsplit(" ", 1)[0] + "…"
+        if text:
+            out.append(f"{name}: {text}")
+    return out
+
+
 def view(tree: Tree, event_id: str | None = None, analysis: Analysis | None = None) -> str:
+    """The tree as the agents read it. The whole tree has the start of every reasoning; one
+    event's branch has everything, with its open conflicts."""
     if tree.top is None:
         return (
             "The fault tree is empty. Start it with fault_tree_add_event (no parent): the top "
@@ -767,13 +805,15 @@ def view(tree: Tree, event_id: str | None = None, analysis: Analysis | None = No
     start = event_id.strip() if event_id else tree.top
     if start not in tree.events:
         raise TreeError(f"There is no event {start!r}.")
+    whole = event_id is not None
     lines: list[str] = []
 
     def walk(eid: str, indent: int, seen: frozenset[str]) -> None:
         e = tree.events.get(eid)
         if e is None or eid in seen:
             return
-        lines.append("  " * indent + _ev_line(e, a.derived))
+        lines.append("  " * indent + _ev_line(e, a.derived, whole))
+        lines.extend("  " * indent + "     " + note for note in _ev_notes(tree, e, whole))
         for c in e.children:
             walk(c, indent + 1, seen | {eid})
 
@@ -783,6 +823,8 @@ def view(tree: Tree, event_id: str | None = None, analysis: Analysis | None = No
         f"{sum(1 for e in tree.events.values() if e.label == 'open')} not checked, "
         f"{sum(1 for c in tree.conflicts if c.open)} open conflicts."
     )
+    if any(line.endswith("…") for line in lines) and not whole:
+        head += ' Texts that end in … are cut: fault_tree_view(event="E<n>") has them whole.'
     out = [head, *lines]
     if event_id is None:
         if tree.stages:
@@ -814,7 +856,12 @@ def view(tree: Tree, event_id: str | None = None, analysis: Analysis | None = No
         if a.suspect_path:
             out.append("Suspect path: " + " → ".join(a.suspect_path))
         if a.errors:
-            out.append("Before a report: " + " ".join(a.errors[:12]))
+            out.append("Before a report: " + _some(a.errors, 12))
         if a.warnings:
-            out.append("Notes: " + " ".join(a.warnings[:8]))
+            out.append("Notes: " + _some(a.warnings, 8))
     return "\n".join(out)
+
+
+def _some(texts: list[str], limit: int) -> str:
+    more = f" (And {len(texts) - limit} more.)" if len(texts) > limit else ""
+    return " ".join(texts[:limit]) + more

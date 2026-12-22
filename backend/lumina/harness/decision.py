@@ -572,7 +572,7 @@ def _note(number: int, name: str, looking_for: str, reason: str, noticed: str, f
     goal = f"“{looking_for}”" if looking_for else "the investigation"
     return "\n".join(
         [
-            f"#{number} {name}: nothing in this result helps with {goal}.",
+            f"{name}: nothing in this result helps with {goal}.",
             f"Why: {reason or '(no reason given)'}",
             f"What it was: {facts}",
             f"Also noticed: {noticed or 'nothing unusual.'}",

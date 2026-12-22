@@ -7,6 +7,7 @@ happens. Listeners in this process (the live stream) are woken at once; others p
 import threading
 import uuid
 from collections.abc import Iterable
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
@@ -165,6 +166,48 @@ def next_tool_number(sessions: sessionmaker[Session], investigation_id: uuid.UUI
         ).scalar_one()
         db.commit()
     return int(number)
+
+
+@dataclass
+class ToolCall:
+    """One call as the trace has it: what a citation of ``#n`` points at."""
+
+    n: int
+    name: str
+    args: dict[str, Any]
+    failed: bool
+    first_line: str  # of its result
+
+    def text(self) -> str:
+        shown = {k: v for k, v in self.args.items() if k != "looking_for" and v is not None}
+        args = ", ".join(f"{k}={str(v)[:60]!r}" for k, v in list(shown.items())[:4])
+        return f"#{self.n} {self.name}({args}): {self.first_line[:120]}"
+
+
+def tool_call(
+    sessions: sessionmaker[Session], investigation_id: uuid.UUID, number: int
+) -> ToolCall | None:
+    """The call with this number, or None if there was none."""
+    with sessions() as db:
+        rows = db.scalars(
+            select(Event).where(
+                Event.investigation_id == investigation_id,
+                Event.kind.in_(("tool_call", "tool_result")),
+                Event.data["n"].as_integer() == number,
+            )
+        ).all()
+        found = {e.kind: dict(e.data or {}) for e in rows}
+    if not found:
+        return None
+    call, result = found.get("tool_call") or {}, found.get("tool_result") or {}
+    args = call.get("args")
+    return ToolCall(
+        n=number,
+        name=str(call.get("name") or result.get("name") or "?"),
+        args=args if isinstance(args, dict) else {},
+        failed=bool(result.get("error")),
+        first_line=str(result.get("preview") or "").strip().split("\n", 1)[0],
+    )
 
 
 def events_after(

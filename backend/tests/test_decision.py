@@ -134,7 +134,7 @@ def test_watching_records_the_answer_and_changes_nothing(
 
     def after(messages):
         text = last_tool_message(messages)
-        assert text.startswith("Result too large (301 lines") and "heartbeat ok" in text
+        assert text.startswith("[tool result #1]\n300 matching lines") and "heartbeat ok" in text
         assert "nothing in this result" not in text
         return AIMessage(content="Done.")
 
@@ -149,7 +149,7 @@ def test_watching_records_the_answer_and_changes_nothing(
     assert "What the agent is looking for: Whether the token was refreshed at 09:10." in asked
 
     result = results(client, inv)[0]
-    assert result["preview"].startswith("Result too large")
+    assert result["preview"].startswith("300 matching lines")
     assert result["check"]["answer"] == "nothing" and result["check"]["hidden"] is False
     assert result["check"]["mode"] == "watch" and result["check"]["model"] == "Small"
     row = db.scalars(select(OutputCheck)).one()
@@ -188,7 +188,7 @@ def test_a_hidden_result_becomes_a_note_and_can_be_opened(
     def noted(messages):
         text = last_tool_message(messages)
         assert text.startswith(
-            "#1 log_search: nothing in this result helps with “Whether the token was refreshed"
+            "[tool result #1]\nlog_search: nothing in this result helps with “Whether the token "
         )
         assert "What it was: 300 lines from 1 file, 12-10 09:00:00.000 to 12-10 09:04:59" in text
         assert "levels I:300, no crash." in text
@@ -225,7 +225,7 @@ def test_a_hidden_result_becomes_a_note_and_can_be_opened(
 
     result = results(client, inv)[0]
     assert result["check"]["hidden"] is True
-    assert result["preview"].startswith("Result too large")  # the trace shows the result itself
+    assert result["preview"].startswith("300 matching lines")  # the trace shows the result itself
     row = db.scalars(select(OutputCheck)).one()
     assert row.hidden and row.opened_at is not None
     assert len(judge.asked) == 1  # reading a hidden result isn't checked again
@@ -250,7 +250,7 @@ def test_in_doubt_the_agent_gets_the_result(
     start(client, run_jobs)
 
     def after(messages):
-        assert last_tool_message(messages).startswith("Result too large")
+        assert last_tool_message(messages).startswith("[tool result #1]\n300 matching lines")
         return AIMessage(content="Done.")
 
     model.script = [search(), after]

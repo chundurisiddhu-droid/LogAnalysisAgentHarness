@@ -232,7 +232,8 @@ def _excerpt(ex: dict[str, Any]) -> str:
     if ex.get("kind") == "tool":
         rows = "\n".join(f'<span class="ln"></span>{esc(line)}' for line in ex["lines"])
         cut = '<div class="note">The start of the result is shown.</div>' if ex.get("cut") else ""
-        return f'<pre class="x">{rows}</pre>{cut}'
+        tool = f'<div class="note">Result of {esc(ex["tool"])}</div>' if ex.get("tool") else ""
+        return f'{tool}<pre class="x">{rows}</pre>{cut}'
     if ex.get("kind") == "engineer":
         return f'<div class="note">Engineer: {esc(ex.get("text", ""))}</div>'
     if ex.get("kind") == "code":

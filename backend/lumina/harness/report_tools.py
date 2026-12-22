@@ -90,7 +90,8 @@ def make_report_tools(
             draft = load_draft(root)
             draft[section] = value
             _save(root, draft)
-        return f"Saved {section}. {_status(draft, tpl)}"
+        cited = reader.cited_calls(checks.walk_refs(value))
+        return f"Saved {section}. {_status(draft, tpl)}{cited}"
 
     @tool
     def report_clear_section(

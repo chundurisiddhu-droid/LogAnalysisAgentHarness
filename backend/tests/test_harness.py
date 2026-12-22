@@ -75,8 +75,10 @@ def test_a_turn_uses_tools_keeps_notes_and_records_the_trace(
     inventory = last_tool_message(model.seen[1])
     assert "/inputs/uploads/tcu_main.log · 307 lines · logcat" in inventory
     found = last_tool_message(model.seen[2])
-    assert found.startswith("2 matching lines")
-    assert "/inputs/uploads/tcu_main.log:303 │" in found
+    assert found.startswith(
+        "[tool result #3]\n2 matching lines\n/inputs/uploads/tcu_main.log:\n  303: 12-10 10:14"
+    )
+    assert "delete" not in model.tool_names
 
     evts = events(client, inv["id"])
     ks = kinds(evts)
@@ -84,7 +86,8 @@ def test_a_turn_uses_tools_keeps_notes_and_records_the_trace(
     assert ks.count("model_call") == 4 and ks[-1] == "turn_finished"
     assert "plan" in ks and "notes" in ks
     calls = [e["data"] for e in evts if e["kind"] == "tool_call"]
-    assert [c["n"] for c in calls] == [1, 2, 3, 4, 5]
+    # Calls of one step run in parallel, so their events can come in either order.
+    assert sorted(c["n"] for c in calls) == [1, 2, 3, 4, 5]
     results = {e["data"]["n"]: e["data"] for e in evts if e["kind"] == "tool_result"}
     # The two writes run in parallel, so either may be #4.
     sneaky = next(c["n"] for c in calls if "sneaky" in str(c["args"]))
@@ -104,7 +107,8 @@ def test_a_turn_uses_tools_keeps_notes_and_records_the_trace(
     root = settings.data_dir / "investigations" / inv["id"]
     assert (root / "notes/findings.md").read_text().startswith("# Findings")
     assert not (root / "inputs/sneaky.md").exists()
-    assert "token expired" in (root / "history/tool-results/3.txt").read_text()
+    saved = (root / "history/tool-results/3.txt").read_text()  # each line stands on its own
+    assert saved.startswith("2 matching lines\n/inputs/uploads/tcu_main.log:303 │ 12-10 10:14")
 
     notes = client.get(f"/api/v1/investigations/{inv['id']}/notes").json()
     assert [n["path"] for n in notes] == ["/notes/findings.md"]
@@ -147,10 +151,12 @@ def test_big_results_go_to_a_file_with_a_preview(client, project, run_jobs, sett
     ]
     run_turns(settings)
     preview = last_tool_message(model.seen[1])
-    assert preview.startswith("Result too large (3,001 lines")
+    assert preview.startswith("[tool result #1]\nResult too large (3,001 lines")
     assert "Saved to /history/tool-results/1.txt" in preview
     assert "matches per file: /inputs/uploads/tcu_main.log 3,000" in preview
-    assert "… lines" in preview and len(preview) < 5000 * 4
+    # 3,000 lines that say the same are shown three times and counted.
+    assert preview.count("token expired") == 3 and len(preview) < 2000
+    assert "  ⋮ 2,997 more like the lines above, to line 3000" in preview
     full = (
         settings.data_dir / "investigations" / inv["id"] / "history/tool-results/1.txt"
     ).read_text()

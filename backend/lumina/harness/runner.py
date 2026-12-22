@@ -81,9 +81,10 @@ PERMISSIONS = [
 register_harness_profile(
     llm.PROVIDER,
     HarnessProfile(
-        # No shell: code runs only in the sandbox (run_python). Sub-agents are LUMINA's own
-        # (the agent setup's, and phase 7's), so Deep Agents' general-purpose one is off.
-        excluded_tools=frozenset({"execute"}),
+        # No shell: code runs only in the sandbox (run_python). No delete: the notes and
+        # scripts of an investigation stay. Sub-agents are LUMINA's own (the agent setup's,
+        # and phase 7's), so Deep Agents' general-purpose one is off.
+        excluded_tools=frozenset({"execute", "delete"}),
         general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
     ),
 )
@@ -307,7 +308,13 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             ),
             on_status=lambda text: st.event("status", {"text": text}),
         )
-        reader = EvidenceReader(root, graph, graph_label, unread=decider.unread)
+        reader = EvidenceReader(
+            root,
+            graph,
+            graph_label,
+            unread=decider.unread,
+            call=lambda n: trace.tool_call(sessions, inv_id, n),
+        )
         python_tools = (
             agent_setup.make_python_tools(tools_ctx, sandbox_cfg, setup) if sandbox_cfg.on else []
         )

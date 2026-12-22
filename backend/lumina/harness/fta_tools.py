@@ -111,12 +111,13 @@ def make_fta_tools(
     def fault_tree_view(
         event: str | None = None, tool_call_id: Annotated[str, InjectedToolCallId] = ""
     ) -> str:
-        """Show the fault tree (/notes/fault-tree.json): events with their gates, labels and
-        evidence, the expected path, the failure fence, the minimal cut sets (computed), the
-        suspect path, and what still blocks a report.
+        """Show the fault tree (/notes/fault-tree.json): events with their gates, labels,
+        evidence, reasoning and what would decide them, the expected path, the failure fence,
+        the minimal cut sets (computed), the suspect path, and what still blocks a report.
 
         Args:
-            event: Show only this event's branch (E<n>). Leave it out for the whole tree.
+            event: Show only this event's branch (E<n>), with every text whole and the open
+                conflicts. Leave it out for the whole tree, with long texts cut.
         """
         with lock:
             tree = ft.load(root)
@@ -271,7 +272,8 @@ def make_fta_tools(
                 if d and d not in ("open", e.label)
                 else ""
             )
-            return after(tree, f"{e.id} is {ft.LABEL_TEXT[e.label]}.{hint}")
+            text = after(tree, f"{e.id} is {ft.LABEL_TEXT[e.label]}.{hint}")
+            return text + reader.cited_calls(refs)
 
     @tool(parse_docstring=True)
     def fault_tree_remove_event(
@@ -418,7 +420,7 @@ def make_fta_tools(
         path = fr.save_branch(root, result)
         return (
             f"Saved /{path.relative_to(root).as_posix()}. End now with a short summary; the "
-            "main agent merges it."
+            "main agent merges it." + reader.cited_calls(r for lp in result.labels for r in lp.refs)
         )
 
     @tool(parse_docstring=True)

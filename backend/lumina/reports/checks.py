@@ -2,7 +2,8 @@
 
 - every required section is filled and has its kind's shape;
 - every cited line exists (``/inputs/<file>:<line>`` or ``:<first>-<last>``), every
-  cited tool result (``#<n>``) exists, every cited code node (``graph:<node id>``, or
+  cited tool result (``#<n>``) exists and is one that can show something (not a failed call,
+  nor one that only writes), every cited code node (``graph:<node id>``, or
   ``graph:<node id>:L<line>`` for a log statement) is in the investigation's code graph;
   engineers' statements are cited as ``engineer: <who and what>``;
 - each step of the "Code involved" call path is an edge of the graph;
@@ -15,12 +16,13 @@ readable and checkable without the investigation's files or its graph (F-3).
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from lumina.graphs.query import GraphIndex
+from lumina.harness.trace import ToolCall
 from lumina.reports import template
 
 LINE_REF = re.compile(r"^(?P<path>/inputs/.+?):(?P<a>\d+)(?:-(?P<b>\d+))?$")
@@ -28,6 +30,27 @@ TOOL_REF = re.compile(r"^#(?P<n>\d+)$")
 ENGINEER_REF = re.compile(r"^engineer:\s*\S.*$", re.IGNORECASE)
 GRAPH_REF = re.compile(r"^graph:\S+$")
 CODE_PATH = "code-path"  # the excerpt key of the checked call path
+# Calls that write, plan or report: their result can't be evidence, so a citation of one is a
+# wrong number.
+NO_EVIDENCE = frozenset(
+    {
+        "write_file",
+        "edit_file",
+        "write_todos",
+        "compact_context",
+        "report_fill_section",
+        "report_clear_section",
+        "submit_report",
+        "fault_tree_add_event",
+        "fault_tree_update_event",
+        "fault_tree_set_status",
+        "fault_tree_remove_event",
+        "fault_tree_set_path",
+        "branch_result",
+        "review_result",
+    }
+)
+NUMBERS = "Each result starts with its own number: [tool result #n]"
 MAX_RANGE = 200
 EXCERPT_LINES = 40
 TOOL_EXCERPT_LINES = 25
@@ -63,7 +86,8 @@ class Checked:
 class EvidenceReader:
     """Reads cited lines from the investigation's inputs and tool results, and cited code
     nodes from its graph version (if it has one). ``unread`` says whether the decision
-    model hid a tool result that the agent never opened: that one can't be cited."""
+    model hid a tool result that the agent never opened: that one can't be cited. ``call``
+    says which tool call has a number, from the trace."""
 
     def __init__(
         self,
@@ -71,9 +95,11 @@ class EvidenceReader:
         graph: GraphIndex | None = None,
         graph_label: str = "",
         unread: Callable[[int], bool] | None = None,
+        call: Callable[[int], ToolCall | None] | None = None,
     ) -> None:
         self.root = root
         self.unread = unread
+        self.call = call
         self.graph = graph
         self.graph_label = graph_label
         self._files: dict[str, list[str] | None] = {}
@@ -126,7 +152,15 @@ class EvidenceReader:
             n = int(m["n"])
             f = self.root / "history" / "tool-results" / f"{n}.txt"
             if not f.is_file():
-                return f"{ref}: there is no tool result #{n}", None
+                return f"{ref}: there is no tool result #{n}. {NUMBERS}", None
+            call = self.call(n) if self.call is not None else None
+            if call is not None and call.failed:
+                return f"{ref}: that call failed ({call.text()}), so it shows nothing", None
+            if call is not None and call.name in NO_EVIDENCE:
+                return (
+                    f"{ref} is a {call.name} call, which shows nothing about the bug. {NUMBERS}",
+                    None,
+                )
             if self.unread is not None and self.unread(n):
                 return (
                     f"{ref}: you got only a note for this result (nothing relevant in it) and "
@@ -139,6 +173,7 @@ class EvidenceReader:
             return None, {
                 "kind": "tool",
                 "n": n,
+                "tool": call.name if call is not None else "",
                 "lines": lines[:TOOL_EXCERPT_LINES],
                 "cut": len(lines) > TOOL_EXCERPT_LINES,
             }
@@ -162,6 +197,14 @@ class EvidenceReader:
             "(graph:<node id>:L<line> for a log statement) or 'engineer: <who said what>'",
             None,
         )
+
+    def cited_calls(self, refs: Iterable[str]) -> str:
+        """Which calls the ``#n`` among these references are, so that a wrong number shows."""
+        if self.call is None:
+            return ""
+        numbers = {int(m["n"]) for r in refs if (m := TOOL_REF.match(r.strip()))}
+        calls = [c for n in sorted(numbers) if (c := self.call(n)) is not None]
+        return "".join(f"\nCited: {c.text()}" for c in calls)
 
     def path_steps(self, refs: list[str]) -> tuple[list[dict[str, Any]], list[str]]:
         """The edges between consecutive nodes of a call path, or what is wrong."""
@@ -198,7 +241,7 @@ class EvidenceReader:
         return steps, problems
 
 
-def _walk_refs(value: Any) -> list[str]:
+def walk_refs(value: Any) -> list[str]:
     out: list[str] = []
     if isinstance(value, dict):
         for k, v in value.items():
@@ -207,10 +250,10 @@ def _walk_refs(value: Any) -> list[str]:
             elif k == "ref" and isinstance(v, str):
                 out.append(v)
             else:
-                out.extend(_walk_refs(v))
+                out.extend(walk_refs(v))
     elif isinstance(value, list):
         for v in value:
-            out.extend(_walk_refs(v))
+            out.extend(walk_refs(v))
     return out
 
 
@@ -269,7 +312,7 @@ def check_section(
     if problems:
         return None, problems
     problems = language_problems(section_id, value)
-    for ref in dict.fromkeys(_walk_refs(value)):
+    for ref in dict.fromkeys(walk_refs(value)):
         problem, _ = reader.check(ref)
         if problem:
             problems.append(f"{section_id}: {problem}")
@@ -323,7 +366,7 @@ def check_draft(
         content=content, problems=problems, template_id=tpl.id, template_version=tpl.version
     )
     if checked.ok:
-        for ref in dict.fromkeys(_walk_refs(content)):
+        for ref in dict.fromkeys(walk_refs(content)):
             _, shown = reader.check(ref)
             if shown is not None:
                 checked.excerpts[ref.strip()] = shown

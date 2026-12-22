@@ -17,6 +17,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMe
 from langchain_core.outputs import ChatGeneration, ChatResult
 
 from lumina.harness import demo_fta
+from lumina.harness.demo_fta import result_text
 from lumina.harness.llm import PROVIDER
 
 PRICE_PER_1K_IN = Decimal("0.0025")
@@ -79,7 +80,7 @@ class DemoModel(BaseChatModel):
         human = str(messages[last_human].content) if messages else ""
         turn = messages[last_human + 1 :]
         done = {c["name"] for m in turn if isinstance(m, AIMessage) for c in m.tool_calls}
-        results = {m.name: str(m.content) for m in turn if isinstance(m, ToolMessage) and m.name}
+        results = {m.name: result_text(m) for m in turn if isinstance(m, ToolMessage) and m.name}
         n = len(turn)
         fta = "fault_tree_add_event" in self.tool_names
         # Add FTA (phase 7): run the whole method again, now with the fault tree.
@@ -411,8 +412,8 @@ def _title(ticket: str) -> str:
 
 
 def _line_text(lines: str, loc: re.Match[str]) -> str:
-    """The text of the cited line in a log_lines result (path:line │ text)."""
-    m = re.search(rf"^{re.escape(loc.group(1))}:{loc.group(2)}\s*│\s?(.*)$", lines, re.M)
+    """The text of the cited line in a log_lines result (its lines are "  <line>: <text>")."""
+    m = re.search(rf"^\s*{loc.group(2)}: (.*)$", lines, re.M)
     return m.group(1).strip() if m else ""
 
 

@@ -137,6 +137,37 @@ def test_view_and_path(tmp_path):
     assert "Minimal cut sets: {E2} suspect" in text and "Before a report:" in text
 
 
+def test_the_view_shows_why_and_what_would_decide(tmp_path):
+    t = _tree()
+    long = "The gateway forwarded the frame, " + "and then nothing more was sent, " * 12 + "end."
+    refs = [f"/inputs/a.log:{i}" for i in range(1, 6)]
+    ft.set_status(
+        t,
+        "E2",
+        label="hypothesis",
+        source="log",
+        refs=refs,
+        reasoning=long,
+        would_decide="A CAN trace of the same minute.",
+        review_prompt="Was the gateway updated?",
+    )
+    t.conflicts.append(
+        ft.Conflict(event="E2", kept="Hypothesis (log line)", other="also said: Ruled out (code)")
+    )
+    whole = ft.view(t)
+    assert "     why: The gateway forwarded the frame, and then" in whole and "end." not in whole
+    assert "     would decide it: A CAN trace of the same minute." in whole
+    assert "/inputs/a.log:3 and 2 more)" in whole
+    assert 'fault_tree_view(event="E<n>") has them whole' in whole
+    assert "Conflict on E2: kept Hypothesis (log line)" in whole
+    branch = ft.view(t, "E2")
+    assert branch.splitlines()[0].endswith("1 open conflicts.")
+    assert "end." in branch and "/inputs/a.log:5)" in branch and "…" not in branch
+    assert "for the engineer: Was the gateway updated?" in branch
+    assert "open conflict: kept Hypothesis (log line); also said: Ruled out (code)" in branch
+    assert "conflict:" not in ft.view(t, "E3")
+
+
 # -- the tools --------------------------------------------------------------------------------
 def run(t, args: dict) -> str:
     return str(t.invoke({"args": args, "name": t.name, "type": "tool_call", "id": "c1"}).content)

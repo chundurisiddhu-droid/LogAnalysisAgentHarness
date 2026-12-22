@@ -41,6 +41,7 @@ from langchain_core.tools import InjectedToolCallId, tool
 from langgraph.types import Command
 from sqlalchemy import select
 
+from lumina.harness import output
 from lumina.harness.middleware import TurnState, _text, record_call, record_refused
 from lumina.models import Event
 from lumina.reports.checks import LINE_REF, EvidenceReader
@@ -252,9 +253,12 @@ class LuminaCompaction(AgentMiddleware):
                 f"under /notes/), then call compact_context(handoff=...). {name} works again "
                 "after that."
             )
-            record_refused(self.st, call, text, "main")
+            number = record_refused(self.st, call, text, "main")
             return ToolMessage(
-                content=text, tool_call_id=call.get("id") or "", name=name, status="error"
+                content=output.numbered(number, text),
+                tool_call_id=call.get("id") or "",
+                name=name,
+                status="error",
             )
         return handler(request)
 

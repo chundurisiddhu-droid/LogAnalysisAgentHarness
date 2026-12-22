@@ -5,6 +5,9 @@ Every answer names nodes the way reports cite them: ``graph:<node id>`` for code
 ``graph:<node id>:L<line>`` for a log statement (the function that prints it, and its
 line), with ``file:line``. Edges that Graphify only inferred are marked, because they are
 never enough on their own.
+
+A node id already holds the path of its file, so lists show the file's name and line only;
+``graph_node`` shows the whole path and name. The saved copy of a result has everything.
 """
 
 from collections.abc import Callable
@@ -13,22 +16,56 @@ from typing import Annotated
 from langchain_core.tools import BaseTool, InjectedToolCallId, tool
 
 from lumina.graphs.query import Edge, GraphIndex, Node, neighbours_bfs
+from lumina.harness.output import Entry
 
 Fit = Callable[..., str]
 MAX_RESULTS = 50
 
 
-def _node_line(node: Node, extra: str = "") -> str:
-    return f"{node.ref} · {node.kind} {node.title} · {node.where}{extra}"
+def _full(node: Node) -> str:
+    return f"{node.ref} · {node.kind} {node.title} · {node.where}"
 
 
-def _edge_line(edge: Edge, here: Node) -> str:
+def _short(node: Node) -> str:
+    """The node without its package and folders: its id says them."""
+    return f"{node.ref} · {node.kind} {_name(node)} · {_place(node.where)}"
+
+
+def _name(node: Node) -> str:
+    """``UplinkScheduler.onWake()`` of ``com.acme.uplink.UplinkScheduler.onWake()``."""
+    if node.kind == "file" or "(" in node.title.removesuffix("()"):  # arguments may have dots
+        return node.title
+    parts = node.title.split(".")
+    keep = 2 if node.kind == "function" else 1  # a function keeps its class
+    while len(parts) > keep and parts[0][:1].islower():
+        parts.pop(0)
+    return ".".join(parts)
+
+
+def _place(where: str) -> str:
+    return where.rsplit("/", 1)[-1]
+
+
+def _count(what: str, n: int) -> str:
+    more = ", the first 40" if n > 40 else ""
+    return f"{what} ({n}{'+' if n >= 80 else ''}{more}):"
+
+
+def _node(node: Node, before: str = "", after: str = "") -> Entry:
+    return Entry(f"{before}{_short(node)}{after}", full=f"{before}{_full(node)}{after}", level="")
+
+
+def _edge(edge: Edge, here: Node) -> Entry:
     if edge.src.n == here.n:
         arrow, other = f"─{edge.rel}→", edge.dst
     else:
         arrow, other = f"←{edge.rel}─", edge.src
     at = f" (line {edge.line})" if edge.line else ""
-    return f"  {arrow} {_node_line(other)}{at}{edge.flag}"
+    return _node(other, f"  {arrow} ", f"{at}{edge.flag}")
+
+
+def _plain(text: str) -> Entry:
+    return Entry(text, level="")
 
 
 def _missing(ref: str) -> str:
@@ -56,9 +93,9 @@ def make_graph_tools(graph: GraphIndex, fit: Fit, version_label: str) -> list[Ba
             limit: How many log statements to list at most (default 10).
         """
         found = graph.locate(text, min(max(limit, 1), MAX_RESULTS))
-        parts: list[str] = [f"Graph {version_label}"]
+        parts: list[Entry] = []
         if found.statements:
-            parts.append("Log statements that can print this line:")
+            parts.append(_plain("Log statements that can print this line:"))
             for i, m in enumerate(found.statements, 1):
                 s = m.statement
                 how = (
@@ -67,28 +104,35 @@ def make_graph_tools(graph: GraphIndex, fit: Fit, version_label: str) -> list[Ba
                     else f"{m.got} of {m.total} literal characters match"
                 )
                 same = f"; {m.same_text} statements share this text" if m.same_text > 1 else ""
+                start = f"{i}. {s.ref} · {s.level or '?'} {s.call} in {s.node.title} · "
+                rest = f"\n   {s.text[:300]}\n   match: {how}{same}"
                 parts.append(
-                    f"{i}. {s.ref} · {s.level or '?'} {s.call} in {s.node.title} · {s.where}\n"
-                    f"   {s.text[:300]}\n   match: {how}{same}"
+                    Entry(
+                        f"{start}{_place(s.where)}{rest}",
+                        full=f"{start}{s.where}{rest}",
+                        level="",
+                    )
                 )
+        listed: set[int] = set()
         for label, node, note in found.frames:
             if node is None:
-                parts.append(f"Frame {label}: no file of that name in the graph.")
-            else:
-                parts.append(
-                    f"Frame {label} → {_node_line(node)}"
-                    + (" (nearest function that starts before that line)" if node.line else "")
-                    + (f"; {note}" if note else "")
-                )
+                parts.append(_plain(f"Frame {label}: no file of that name in the graph."))
+                continue
+            listed.add(node.n)
+            nearest = " (nearest function that starts before that line)" if node.line else ""
+            parts.append(_node(node, f"Frame {label} → ", nearest + (f"; {note}" if note else "")))
         for name, nodes in found.names:
-            parts.append(f"Name {name}: " + "; ".join(_node_line(n) for n in nodes[:5]))
-        if len(parts) == 1:
+            new = [n for n in nodes[:5] if n.n not in listed]
+            parts += [_node(n, f"Name {name}: ") for n in new]
+        if not parts:
             parts.append(
-                "Nothing in the graph matches. The text may be built at runtime, come from code "
-                "in a language without log extraction, or from outside this code base. That "
-                "doesn't show anything about what ran."
+                _plain(
+                    "Nothing in the graph matches. The text may be built at runtime, come from "
+                    "code in a language without log extraction, or from outside this code base. "
+                    "That doesn't show anything about what ran."
+                )
             )
-        return fit(tool_call_id, "\n".join(parts), what="lines")
+        return fit(tool_call_id, parts, title=f"Graph {version_label}", narrow="a lower limit")
 
     @tool(parse_docstring=True)
     def graph_search(
@@ -110,9 +154,12 @@ def make_graph_tools(graph: GraphIndex, fit: Fit, version_label: str) -> list[Ba
         nodes = graph.search(query, kind, min(max(limit, 1), MAX_RESULTS))
         if not nodes:
             return f"No node matches {query!r}. Try fewer or other words, or graph_locate."
-        lines = [f"{len(nodes)} nodes (best first):"]
-        lines += [_node_line(n, f" · degree {graph.degree(n.n)}") for n in nodes]
-        return fit(tool_call_id, "\n".join(lines), what="nodes")
+        return fit(
+            tool_call_id,
+            [_node(n, after=f" · degree {graph.degree(n.n)}") for n in nodes],
+            title=f"{len(nodes)} nodes (best first):",
+            narrow="a lower limit, a kind, or more words",
+        )
 
     @tool(parse_docstring=True)
     def graph_node(ref: str, tool_call_id: Annotated[str, InjectedToolCallId] = "") -> str:
@@ -124,28 +171,33 @@ def make_graph_tools(graph: GraphIndex, fit: Fit, version_label: str) -> list[Ba
         node = graph.node(ref)
         if node is None:
             return _missing(ref)
-        lines = [
-            _node_line(node),
-            f"  name: {node.qual or node.name}; language: {node.lang or '?'}",
-        ]
+        about = f"  language: {node.lang or '?'}"
         if node.community is not None:
-            lines.append(f"  community {node.community}")
+            about += f"; community {node.community}"
+        lines: list[Entry] = []
         stmts = graph.statements_of(node, 60)
         if stmts:
-            lines.append(f"Log statements ({len(stmts)}):")
-            lines += [
-                f"  {s.ref} · {s.level or '?'} · line {s.line} · {s.text[:240]}" for s in stmts
-            ]
+            lines.append(_plain(f"Log statements ({len(stmts)}; cite one as {node.ref}:L<line>):"))
+            for s in stmts:
+                text = f"{s.level or '?'} · {s.text[:240]}"
+                lines.append(
+                    Entry(f"  L{s.line or '?'} · {text}", full=f"  {s.ref} · {text}", level="")
+                )
         edges = graph.edges_of(node, "both", None, limit=80)
         out = [e for e in edges if e.src.n == node.n]
         inc = [e for e in edges if e.dst.n == node.n]
         if out:
-            lines.append(f"Outgoing ({len(out)}{'+' if len(out) >= 80 else ''}):")
-            lines += [_edge_line(e, node) for e in out[:40]]
+            lines.append(_plain(_count("Outgoing", len(out))))
+            lines += [_edge(e, node) for e in out[:40]]
         if inc:
-            lines.append(f"Incoming ({len(inc)}{'+' if len(inc) >= 80 else ''}):")
-            lines += [_edge_line(e, node) for e in inc[:40]]
-        return fit(tool_call_id, "\n".join(lines), what="lines")
+            lines.append(_plain(_count("Incoming", len(inc))))
+            lines += [_edge(e, node) for e in inc[:40]]
+        return fit(
+            tool_call_id,
+            lines,
+            title=f"{_full(node)}\n{about}",
+            narrow="graph_neighbors with a direction and relations",
+        )
 
     @tool(parse_docstring=True)
     def graph_neighbors(
@@ -179,15 +231,26 @@ def make_graph_tools(graph: GraphIndex, fit: Fit, version_label: str) -> list[Ba
             return f"{node.title} has no {direction} edges" + (
                 f" with relations {', '.join(relations)}." if relations else "."
             )
-        lines = [f"From {_node_line(node)}:"]
+        lines: list[Entry] = []
         for d, edge in rows:
             if d == 1:
-                lines.append(_edge_line(edge, node))
-            else:
-                lines.append(
-                    f"    step 2: {edge.src.ref} ─{edge.rel}→ {_node_line(edge.dst)}{edge.flag}"
+                lines.append(_edge(edge, node))
+                continue
+            # The first node of a second step is in the list above, with its id.
+            short = f"    step 2: {_name(edge.src)} ─{edge.rel}→ "
+            lines.append(
+                Entry(
+                    f"{short}{_short(edge.dst)}{edge.flag}",
+                    full=f"    step 2: {edge.src.ref} ─{edge.rel}→ {_full(edge.dst)}{edge.flag}",
+                    level="",
                 )
-        return fit(tool_call_id, "\n".join(lines), what="edges")
+            )
+        return fit(
+            tool_call_id,
+            lines,
+            title=f"From {_short(node)}:",
+            narrow="one direction, fewer relations, depth 1 or a lower limit",
+        )
 
     @tool(parse_docstring=True)
     def graph_path(
@@ -223,16 +286,19 @@ def make_graph_tools(graph: GraphIndex, fit: Fit, version_label: str) -> list[Ba
             )
         if not path:
             return "The two references are the same node."
-        lines = [f"Path, {len(path)} steps:", _node_line(a)]
+        lines = [_node(a)]
         arrow = "→" if directed else "─ (direction ignored)"
         for edge in path:
-            lines.append(f"  ─{edge.rel}{arrow} {_node_line(edge.dst)}{edge.flag}")
+            lines.append(_node(edge.dst, f"  ─{edge.rel}{arrow} ", edge.flag))
         if any(e.conf != "EXTRACTED" for e in path):
             lines.append(
-                "Some steps were inferred by Graphify: check them in other evidence before "
-                "relying on this path."
+                _plain(
+                    "Some steps were inferred by Graphify: check them in other evidence before "
+                    "relying on this path."
+                )
             )
-        return fit(tool_call_id, "\n".join(lines), what="lines")
+        steps = f"{len(path)} step{'s' if len(path) != 1 else ''}"
+        return fit(tool_call_id, lines, title=f"Path, {steps}:")
 
     @tool(parse_docstring=True)
     def graph_tree(
@@ -259,7 +325,12 @@ def make_graph_tools(graph: GraphIndex, fit: Fit, version_label: str) -> list[Ba
             f"  {name} · {lang or '?'} · {fn:,} functions · {lg:,} log statements"
             for name, lang, _nodes, fn, lg in files
         ]
-        return fit(tool_call_id, "\n".join(lines), what="entries")
+        return fit(
+            tool_call_id,
+            [_plain(line) for line in lines[1:]],
+            title=lines[0],
+            narrow="a folder further down",
+        )
 
     @tool(parse_docstring=True)
     def graph_community(
@@ -277,9 +348,11 @@ def make_graph_tools(graph: GraphIndex, fit: Fit, version_label: str) -> list[Ba
         if found is None:
             return f"No community {community}."
         name, size, nodes = found
-        lines = [f"Community {community}: {name}, {size:,} nodes. Most connected:"]
-        lines += [_node_line(n) for n in nodes]
-        return fit(tool_call_id, "\n".join(lines), what="nodes")
+        return fit(
+            tool_call_id,
+            [_node(n) for n in nodes],
+            title=f"Community {community}: {name}, {size:,} nodes. Most connected:",
+        )
 
     return [
         graph_locate,

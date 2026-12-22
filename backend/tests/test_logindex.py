@@ -116,8 +116,8 @@ def test_helpers():
     assert li.literal_hint("HTTP 40[13] token") == "http 40"
     assert li.literal_hint("a|b") is None
     assert li.literal_hint("tokens?x") == "token"
-    assert li.signature("HTTP 401 token expired 0xfeedbeef id='abc'") == (
-        "HTTP # token expired <hex> id='…'"
+    assert li.signature("HTTP 401 token expired 0xfeedbeef id='abc' try 7") == (
+        "HTTP 401 token expired <hex> id='…' try #"
     )
 
 
@@ -145,19 +145,21 @@ def test_log_tools(tmp_path, index):
 
     groups = run("error_groups", {"min_level": "E"})
     assert groups.startswith("6 groups of 7 lines")
-    assert "2 × [E] HTTP # token expired <hex>" in groups
+    assert "2 × [E] UPLINK: HTTP 401 token expired <hex>" in groups
     assert "first 12-10 10:14:02.100 (/inputs/ticket/main.log:3)" in groups
 
     traces = run("stacktraces", {})
-    assert "1 stack traces" in traces and "main.log:6 │" in traces and "main.log:7 │" in traces
+    assert traces.startswith("1 stack traces, 1 different\n\n× 1 · first at 12-10 10:14:03.100")
+    assert "\n/inputs/ticket/main.log:\n  4: " in traces and "\n  7: " in traces
 
     ctx_search = run("log_search", {"pattern": "IllegalState", "context": 1})
-    assert "main.log:4 ┆" in ctx_search and "main.log:5 │" in ctx_search
+    assert ctx_search.startswith("1 matching lines\n/inputs/ticket/main.log:\n  4- 12-10 10:14")
+    assert "\n  5: 12-10 10:14:03.101" in ctx_search and "\n  6- " in ctx_search
 
     none = run("log_search", {"pattern": "never-there"})
     assert "doesn't prove" in none
     assert run("log_lines", {"file": "main.log", "first_line": 3, "last_line": 3}).startswith(
-        "/inputs/ticket/main.log:3 │ 12-10 10:14:02.100"
+        "/inputs/ticket/main.log:\n  3: 12-10 10:14:02.100"
     )
     assert run("log_lines", {"file": "*.log", "first_line": 1, "last_line": 2}).startswith("Error")
     index.close()

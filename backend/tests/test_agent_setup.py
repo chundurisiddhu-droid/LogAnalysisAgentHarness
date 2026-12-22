@@ -328,6 +328,7 @@ def test_a_turn_gets_the_setup(client, run_jobs, admin_headers, pa_headers, mode
     publish(client, pa_headers, "SUZ")
 
     inv = start(client, run_jobs)
+    sub_tools: list[str] = []
     model.script = [
         AIMessage(
             content="",
@@ -348,10 +349,15 @@ def test_a_turn_gets_the_setup(client, run_jobs, admin_headers, pa_headers, mode
                 )
             ],
         ),
-        AIMessage(content="Sub-agent result: Confirmed 401 at /inputs/uploads/tcu_main.log:303."),
+        lambda messages: (
+            sub_tools.extend(model.tool_names)
+            or AIMessage(content="Sub-agent result: Confirmed 401 at tcu_main.log:303.")
+        ),
         AIMessage(content="Done."),
     ]
     run_turns(settings)
+    assert "log_search" in sub_tools and not {"delete", "execute", "ask_user"} & set(sub_tools)
+    assert str(model.seen[3][-1].content).startswith("[tool result #2]\nSub-agent result")
     system = str(model.seen[0][0].content)
     assert "GLOBAL-RULE" in system and "PROJECT-RULE" in system
     assert "uplink-sessions (project): Use when logs show UPLINK errors" in system
