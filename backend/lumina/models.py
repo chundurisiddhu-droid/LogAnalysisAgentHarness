@@ -8,6 +8,7 @@ Phase 4: report versions and report views.
 Phase 5: code graph versions, the Graph Manager password per project.
 Phase 6: agent setup bundles and their versions, script approvals, the Project Admin
 password, test runs.
+Phase 8: MCP keys. Decision model (22 Dec 2026): checks of tool results, a mode per project.
 """
 
 import uuid
@@ -185,6 +186,11 @@ class Project(Base):
     graph_password_hash: Mapped[str | None] = mapped_column(String(200), nullable=True)
     # The Project Admin's password: the project's agent setup and graph page (phase 6).
     admin_password_hash: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # The decision model for tool results: off, watch or on. None = LUMINA's default.
+    decision_mode: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    # What "on" was turned on for (decision.basis): with another model or other
+    # instructions the project goes back to watching until it is turned on again.
+    decision_basis: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
     default_model: Mapped[LlmModel | None] = relationship(lazy="joined")
 
@@ -673,6 +679,49 @@ class ModelCall(Base):
     # None when the proxy didn't report a cost for this call.
     cost: Mapped[Any] = mapped_column(Numeric(14, 6), nullable=True)
     duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = _now_col()
+
+
+class OutputCheck(Base):
+    """The decision model's answer for one tool result (docs/09 "Decision model").
+
+    ``wrong`` is set when the agent later cited something that this result showed and the
+    model had called irrelevant: hiding it would have cost evidence.
+    """
+
+    __tablename__ = "output_checks"
+    __table_args__ = (
+        Index("ix_output_checks_investigation", "investigation_id", "call_number"),
+        Index("ix_output_checks_basis", "basis", "answer"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False
+    )
+    turn_id: Mapped[int] = mapped_column(ForeignKey("turns.id", ondelete="CASCADE"), nullable=False)
+    call_number: Mapped[int] = mapped_column(Integer, nullable=False)  # the tool call, #41
+    tool: Mapped[str] = mapped_column(String(80), nullable=False)
+    args: Mapped[Any] = mapped_column(JsonType, nullable=False, default=dict)
+    agent_name: Mapped[str] = mapped_column(String(80), nullable=False, default="main")
+    model_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    # Stands for the model's deployment and the version of LUMINA's instructions for it
+    # (decision.basis). The numbers that allow hiding only count the current basis.
+    basis: Mapped[str] = mapped_column(String(16), nullable=False)
+    mode: Mapped[str] = mapped_column(String(8), nullable=False)  # watch | on
+    answer: Mapped[str] = mapped_column(String(16), nullable=False)  # see decision.ANSWERS
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    noticed: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # The agent got the note instead of the result (mode on, nothing relevant).
+    hidden: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Tokens the note keeps (or would keep) out of the agent's context.
+    saved_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Set once the investigation has a report: only then can citations show a wrong answer.
+    measured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    wrong: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    wrong_refs: Mapped[Any] = mapped_column(JsonType, nullable=False, default=list)
     created_at: Mapped[datetime] = _now_col()
 
 

@@ -536,6 +536,14 @@ def _ledger_and_coverage(st: TurnState, notes: str) -> tuple[list[str], list[str
             entry["result"] = prefix + first[:160]
             entry["error"] = error
             entry.setdefault("name", data.get("name"))
+            check = data.get("check") or {}
+            if check.get("hidden"):  # the decision model: the agent got only a note
+                entry["unread"] = st.decider is None or st.decider.unread(n)
+                entry["result"] = (
+                    f"hidden, not read: {str(check.get('reason') or 'nothing relevant')[:120]}"
+                    if entry["unread"]
+                    else "hidden at first, then opened"
+                )
     cited = {int(x) for x in re.findall(r"#(\d+)", notes)}
     ordered = [calls[n] for n in sorted(calls)]
     lines: list[str] = []
@@ -558,8 +566,8 @@ def _coverage(calls: list[dict[str, Any]]) -> list[str]:
     seen: dict[str, list[str]] = defaultdict(list)
     for c in calls:
         name, args = c.get("name"), c.get("args") or {}
-        if not isinstance(args, dict) or c.get("error"):
-            continue  # a failed or refused call read nothing
+        if not isinstance(args, dict) or c.get("error") or c.get("unread"):
+            continue  # a failed, refused or hidden call: the agent read nothing
         files = args.get("files") or args.get("file")
         targets = files if isinstance(files, list) else [files] if files else ["all files"]
         window = ""

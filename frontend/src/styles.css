@@ -773,3 +773,33 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .mk-key { display: block; }
 .mk-revoked th, .mk-revoked td { color: var(--a-muted); }
 .mk-confirm { display: inline-flex; gap: 12px; }
+
+/* -- the decision model ---------------------------------------------------------------- */
+.act-chip { background: #fff0dc; color: #8a4200; font: 600 11px Inter, sans-serif; border-radius: 3px; padding: 1px 6px; margin-right: 8px; }
+.act-res p { margin: 0; font-size: 12.5px; line-height: 1.5; }
+.act-check { color: #8a4200; }
+.dm { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding-right: 4px; }
+.dm > * { flex: 0 0 auto; }
+.dm h2 { font-size: 16px; }
+.dm p { margin: 0; font-size: 13.5px; color: #3b4456; line-height: 1.5; }
+.dm p.muted { color: var(--a-muted); }
+.dm-top { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+.dm-top form { display: flex; flex-direction: column; gap: 12px; }
+.dm-top .field { font-size: 13px; }
+.dm-top .field input, .dm-top .field select { min-height: 38px; padding: 6px 10px; font-size: 13.5px; width: 100%; }
+.dm-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.dm-tools { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.dm-tools legend { font-size: 13px; padding: 0 0 6px; }
+.dm-tools label { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
+.dm-scroll { overflow-x: auto; margin: 0 -18px; }
+.dm-scroll select { border: 1px solid #c9ceda; border-radius: 8px; min-height: 34px; padding: 4px 8px; font: 13px Inter, sans-serif; background: #fff; }
+.dm-scroll td:last-child { min-width: 190px; font-size: 13px; }
+.dm-sub { font-size: 12px; color: var(--a-muted); white-space: nowrap; }
+.dm-paused { font-size: 12.5px; color: #8a4200; max-width: 260px; margin-top: 4px; }
+.dm-list-h { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.dm-checks { list-style: none; margin: 0; padding: 0; }
+.dm-checks li { border-top: 1px solid #e6e8ee; padding: 10px 0; display: flex; flex-direction: column; gap: 4px; }
+.dm-check-h { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13.5px; }
+.dm-when { margin-left: auto; font-size: 12.5px; }
+.dm .dm-wrong { color: #a81f1f; }
+@media (max-width: 1000px) { .dm-top { grid-template-columns: minmax(0, 1fr); } }

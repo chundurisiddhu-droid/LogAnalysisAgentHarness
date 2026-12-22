@@ -32,6 +32,7 @@ LUMINA Admin
 │       ├── Evaluation       known bugs + expected root causes; scores per config version
 │       └── Usage            runs, cost, success rate, verdict stats
 ├── Analysis types           built-in RCA and RCA + FTA: description, method prompt, report template, rubric, sub-agents (see 16)
+├── Decision model           small model that reads big tool results before the agent: settings; off, watch or on per project; its numbers and wrong answers (see 09)
 ├── Tool catalogue           global list of available tools (built by developers)
 ├── Global settings          models allowed, default budgets, retention, share-link policy
 └── Audit log

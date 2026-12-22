@@ -223,6 +223,7 @@ def make_python_tools(
         script: str,
         arguments: list[str] | None = None,
         timeout_s: int | None = None,
+        looking_for: str | None = None,
         tool_call_id: Annotated[str, InjectedToolCallId] = "",
     ) -> str:
         """Run a Python script in the sandbox (no network, workspace read-only).
@@ -238,6 +239,7 @@ def make_python_tools(
             script: /scripts/session/<name>.py, or an approved one under /scripts/ or /skills/.
             arguments: Command-line arguments for the script.
             timeout_s: Time limit in seconds (at most the limit the LUMINA Admin set).
+            looking_for: One sentence: what you hope to find or settle with this call.
         """
         path, problem = _allowed_script(root, script, approved)
         if problem:
@@ -283,6 +285,14 @@ def _script_tool(
             fields[arg.name] = (kind, Field(description=desc))
         else:
             fields[arg.name] = (kind | None, Field(default=None, description=desc))
+    if "looking_for" not in fields:  # for the decision model; the script doesn't get it
+        fields["looking_for"] = (
+            str | None,
+            Field(
+                default=None,
+                description="One sentence: what you hope to find or settle with this call.",
+            ),
+        )
     schema = create_model(f"{name}_args", **fields)
     root = ctx.root
 
@@ -326,10 +336,12 @@ def subagent_specs(
     *,
     graph_label: str | None,
     extra_tools: list[BaseTool] | None = None,
+    checks: str = "",
 ) -> list[dict[str, Any]]:
     """Deep Agents sub-agent specs. Each gets only the tools its header lists (never
     ask_user, the report tools or task), its skills, and the trace under its own name.
-    ``extra_tools`` are tools only sub-agents get (the result tools of RCA + FTA)."""
+    ``extra_tools`` are tools only sub-agents get (the result tools of RCA + FTA);
+    ``checks`` is what they are told about the decision model."""
     by_name = {
         t.name: t for t in [*tools, *(extra_tools or [])] if t.name not in bb.NEVER_FOR_SUBAGENTS
     }
@@ -355,6 +367,7 @@ def subagent_specs(
                 tools=[t.name for t in chosen],
                 missing=missing,
                 graph=graph_label,
+                checks=checks,
             ),
             "tools": chosen,
             "middleware": [LuminaTrace(st, agent_name=name, model_name=chat_name)],

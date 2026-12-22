@@ -197,12 +197,17 @@ def python_rules(on: bool, script_tools: list[str]) -> str:
     return text
 
 
-def system_prompt(agent: str, ui: bool, graph: str | None = None, setup: str = "") -> str:
+def system_prompt(
+    agent: str, ui: bool, graph: str | None = None, setup: str = "", checks: str = ""
+) -> str:
+    """``checks``: what the agent is told about the decision model (harness/decision.py)."""
     tpl = template.for_agent(agent)
     parts = [BASE.replace("{template}", tpl.guide()), ASK_RULES if ui else NO_USER_RULES]
     parts.append(GRAPH_RULES.replace("{label}", graph) if graph else NO_GRAPH)
     if agent == "rca_fta":
         parts.append(FTA_RULES)
+    if checks:
+        parts.append("\n" + checks)
     if setup:
         parts.append(setup)
     return "\n".join(parts)
@@ -247,6 +252,7 @@ def subagent_prompt(
     tools: list[str],
     missing: list[str],
     graph: str | None,
+    checks: str = "",
 ) -> str:
     tool_text = (
         "read_file, grep, glob, ls, write_file, edit_file"
@@ -261,6 +267,8 @@ def subagent_prompt(
             "the code can do, only the logs show what ran."
         )
     parts = [SUBAGENT_BASE.replace("{name}", name).replace("{tools}", tool_text)]
+    if checks:
+        parts.append(checks)
     parts.append("# Your job\n" + body.strip())
     g, p = agents_md
     if g.strip() or p.strip():

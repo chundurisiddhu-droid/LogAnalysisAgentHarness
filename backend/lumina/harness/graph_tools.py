@@ -95,6 +95,7 @@ def make_graph_tools(graph: GraphIndex, fit: Fit, version_label: str) -> list[Ba
         query: str,
         kind: str | None = None,
         limit: int = 20,
+        looking_for: str | None = None,
         tool_call_id: Annotated[str, InjectedToolCallId] = "",
     ) -> str:
         """Find code nodes by name: classes, functions, files (camelCase and snake_case
@@ -104,6 +105,7 @@ def make_graph_tools(graph: GraphIndex, fit: Fit, version_label: str) -> list[Ba
             query: Words of the name, e.g. "token refresh", "UplinkScheduler", "can_gateway".
             kind: Only this kind: function, class, file.
             limit: At most this many (default 20, at most 50).
+            looking_for: One sentence: what you hope to find or settle with this call.
         """
         nodes = graph.search(query, kind, min(max(limit, 1), MAX_RESULTS))
         if not nodes:
@@ -152,6 +154,7 @@ def make_graph_tools(graph: GraphIndex, fit: Fit, version_label: str) -> list[Ba
         relations: list[str] | None = None,
         depth: int = 1,
         limit: int = 50,
+        looking_for: str | None = None,
         tool_call_id: Annotated[str, InjectedToolCallId] = "",
     ) -> str:
         """List the nodes connected to a node: callers (in), callees (out), or both.
@@ -162,6 +165,7 @@ def make_graph_tools(graph: GraphIndex, fit: Fit, version_label: str) -> list[Ba
             relations: Only these relations, e.g. ["calls"]. Default: all but PRINTS_LOG.
             depth: 1 or 2 steps (default 1).
             limit: At most this many edges (default 50, at most 200).
+            looking_for: One sentence: what you hope to find or settle with this call.
         """
         node = graph.node(ref)
         if node is None:
@@ -231,12 +235,17 @@ def make_graph_tools(graph: GraphIndex, fit: Fit, version_label: str) -> list[Ba
         return fit(tool_call_id, "\n".join(lines), what="lines")
 
     @tool(parse_docstring=True)
-    def graph_tree(path: str = "", tool_call_id: Annotated[str, InjectedToolCallId] = "") -> str:
+    def graph_tree(
+        path: str = "",
+        looking_for: str | None = None,
+        tool_call_id: Annotated[str, InjectedToolCallId] = "",
+    ) -> str:
         """List one folder of the code: its sub-folders and files with counts of
         functions and log statements.
 
         Args:
             path: The folder, e.g. "app/src/main/java/com/acme/uplink". Empty = the top.
+            looking_for: One sentence: what you hope to find or settle with this call.
         """
         folders, files = graph.tree(path)
         if not folders and not files:
@@ -254,12 +263,15 @@ def make_graph_tools(graph: GraphIndex, fit: Fit, version_label: str) -> list[Ba
 
     @tool(parse_docstring=True)
     def graph_community(
-        community: int, tool_call_id: Annotated[str, InjectedToolCallId] = ""
+        community: int,
+        looking_for: str | None = None,
+        tool_call_id: Annotated[str, InjectedToolCallId] = "",
     ) -> str:
         """List the main members of a community (a cluster of closely connected code).
 
         Args:
             community: The community number, as graph.md or graph_node show it.
+            looking_for: One sentence: what you hope to find or settle with this call.
         """
         found = graph.community(community)
         if found is None:

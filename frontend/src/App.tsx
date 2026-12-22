@@ -18,6 +18,7 @@ import { AdminModels } from "./pages/admin/AdminModels";
 import { AdminPassword } from "./pages/admin/AdminPassword";
 import { AdminProjectSetup } from "./pages/admin/AdminProjectSetup";
 import { AdminProjects } from "./pages/admin/AdminProjects";
+import { AdminDecision } from "./pages/admin/AdminDecision";
 import { AdminSandbox } from "./pages/admin/AdminSandbox";
 import { AdminScripts } from "./pages/admin/AdminScripts";
 
@@ -47,6 +48,7 @@ export function App() {
           <Route path="models" element={<AdminModels />} />
           <Route path="agent-setup" element={<AdminAgentSetup />} />
           <Route path="scripts" element={<AdminScripts />} />
+          <Route path="decision-model" element={<AdminDecision />} />
           <Route path="sandbox" element={<AdminSandbox />} />
           <Route path="mcp-keys" element={<AdminMcpKeys />} />
           <Route path="audit" element={<AdminAudit />} />

@@ -64,4 +64,7 @@ Live progress uses Server-Sent Events.
 | POST | `/admin/projects/{p}/graphs` | upload Graphify zip → indexing job |
 | GET | `/admin/projects/{p}/graphs[/{v}]` | versions, status, progress, diff summary |
 | POST | `/admin/projects/{p}/graphs/{v}/activate` | activate / roll back |
+| GET/PUT | `/admin/decision-model` | decision model: settings, and the numbers per project |
+| PUT | `/admin/decision-model/projects/{p}` | off, watch, on or the default for one project (`reason` when it isn't ready for on) |
+| GET | `/admin/decision-model/checks` | checked results, newest first (`show`: wrong, nothing, unsure, failed, all) |
 | GET | `/admin/audit` | audit log |

@@ -19,7 +19,9 @@ their own.
 > compaction, test runs) and 7 (RCA + FTA: the fault tree, LUMINA's own
 > sub-agents and skills, the combined report, the review of events, Add FTA) and 8
 > (MCP server: AI assistants such as Claude Code use LUMINA with a person's key)
-> are built; phase 9 (golden set, hardening, go-live) is next.
+> are built, and so is the decision model (a small model that reads big tool results
+> before the agent; it only watches until you turn hiding on per project); phase 9
+> (golden set, hardening, go-live) is next.
 > Without real Jira or RTC details, set a project's tracker to **Demo** in LUMINA
 > Admin to try the intake. Without the LLM proxy, add a model with the provider
 > **Demo** to see the agent's steps, questions, notes, cost and report, and to send

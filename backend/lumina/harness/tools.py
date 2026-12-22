@@ -45,6 +45,9 @@ class ToolContext:
     index_path: Path
     # tool_call_id -> call number (#37), filled in by the trace middleware before the tool runs.
     numbers: dict[str, int] = field(default_factory=dict)
+    # Call number -> (what the result is, in one line; whether it has a fatal line), for the
+    # decision model.
+    about: dict[int, tuple[str, bool]] = field(default_factory=dict)
     _index: LogIndex | None = None
 
     @property
@@ -61,6 +64,21 @@ class ToolContext:
         if n == 0:
             return text
         return output.fit(self.root, n, text, self.harness, **kwargs)
+
+    def describe(self, tool_call_id: str, lines: list[Line]) -> None:
+        """Facts about a result that code knows for sure (see harness/decision.py)."""
+        files = len({ln.path for ln in lines})
+        text = f"{len(lines):,} lines from {files} file{'s' if files != 1 else ''}"
+        timed = [ln for ln in lines if ln.ts is not None]
+        if timed:
+            first = min(timed, key=lambda ln: ln.ts or "")
+            last = max(timed, key=lambda ln: ln.ts or "")
+            text += f", {first.when()} to {last.when()}"
+        levels = Counter(ln.level for ln in lines if ln.level)
+        if levels:
+            order = sorted(levels, key=lambda lv: LEVEL_ORDER.get(lv, 9), reverse=True)
+            text += ", levels " + " ".join(f"{lv}:{levels[lv]:,}" for lv in order)
+        self.about[self.number(tool_call_id)] = (f"{text}, no crash.", "F" in levels)
 
     def close(self) -> None:
         if self._index is not None:
@@ -151,6 +169,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
         min_level: str | None = None,
         context: int = 0,
         ignore_case: bool = True,
+        looking_for: str | None = None,
         tool_call_id: Annotated[str, InjectedToolCallId] = "",
     ) -> str:
         """Search the logs with a regular expression; returns cited lines (path:line │ text).
@@ -164,6 +183,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
             min_level: Only lines at this level or above: V, D, I, W, E or F.
             context: Lines of context before and after each match (up to 200 matches get context).
             ignore_case: Match without regard to case (default true).
+            looking_for: One sentence: what you hope to find or settle with this call.
         """
         try:
             lines = ctx.index.search(
@@ -208,6 +228,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
         else:
             body = [ln.cite() for ln in lines]
         text = head + "\n" + "\n".join(body)
+        ctx.describe(tool_call_id, lines)
         return ctx.fit(tool_call_id, text, summary=_search_summary(lines))
 
     @tool(parse_docstring=True)
@@ -216,6 +237,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
         end: str,
         files: list[str] | None = None,
         min_level: str | None = None,
+        looking_for: str | None = None,
         tool_call_id: Annotated[str, InjectedToolCallId] = "",
     ) -> str:
         """All lines in a time window, from several files merged by time.
@@ -226,6 +248,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
             end: End, in the same form as start.
             files: Only these files (paths, names or glob patterns). Default all.
             min_level: Only lines at this level or above: V, D, I, W, E or F.
+            looking_for: One sentence: what you hope to find or settle with this call.
         """
         try:
             lines = ctx.index.slice(
@@ -244,6 +267,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
         if capped:
             head += f" (only the first {MAX_SLICE:,}: narrow the window)"
         text = head + "\n" + "\n".join(f"{ln.when()} {ln.cite()}" for ln in lines)
+        ctx.describe(tool_call_id, lines)
         return ctx.fit(tool_call_id, text, summary=_search_summary(lines))
 
     @tool(parse_docstring=True)
@@ -253,6 +277,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
         end: str | None = None,
         min_level: str = "W",
         top: int = 40,
+        looking_for: str | None = None,
         tool_call_id: Annotated[str, InjectedToolCallId] = "",
     ) -> str:
         """Group warnings and errors by their message with numbers and ids taken out, with counts.
@@ -267,6 +292,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
             end: End of the time window.
             min_level: Lowest level to include: W (default), E or F.
             top: How many groups to show, most frequent first (the file has all).
+            looking_for: One sentence: what you hope to find or settle with this call.
         """
         groups: dict[str, dict[str, Any]] = {}
         try:
@@ -293,6 +319,12 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
         ordered = sorted(groups.values(), key=lambda g: (-g["count"], g["first"]))
         records = [{**g, "files": dict(g["files"].most_common(5))} for g in ordered]
         n = ctx.number(tool_call_id)
+        total = sum(g["count"] for g in ordered)
+        ctx.about[n] = (
+            f"{len(groups):,} groups of {total:,} lines, the most frequent: "
+            f"{ordered[0]['signature'][:120]}",
+            any(g["signature"].startswith("[F]") for g in ordered),
+        )
         full_note = ""
         if n and len(records) > top:
             path = output.save(ctx.root, n, "\n".join(json.dumps(r) for r in records), "jsonl")
@@ -303,12 +335,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
             f"         e.g. {g['example']}"
             for g in ordered[:top]
         ]
-        text = (
-            f"{len(groups):,} groups of {sum(g['count'] for g in ordered):,} lines"
-            + full_note
-            + "\n"
-            + "\n".join(rows)
-        )
+        text = f"{len(groups):,} groups of {total:,} lines" + full_note + "\n" + "\n".join(rows)
         return ctx.fit(tool_call_id, text, what="lines")
 
     @tool(parse_docstring=True)

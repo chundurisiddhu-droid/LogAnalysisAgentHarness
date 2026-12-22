@@ -15,6 +15,7 @@ readable and checkable without the investigation's files or its graph (F-3).
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -61,10 +62,18 @@ class Checked:
 
 class EvidenceReader:
     """Reads cited lines from the investigation's inputs and tool results, and cited code
-    nodes from its graph version (if it has one)."""
+    nodes from its graph version (if it has one). ``unread`` says whether the decision
+    model hid a tool result that the agent never opened: that one can't be cited."""
 
-    def __init__(self, root: Path, graph: GraphIndex | None = None, graph_label: str = "") -> None:
+    def __init__(
+        self,
+        root: Path,
+        graph: GraphIndex | None = None,
+        graph_label: str = "",
+        unread: Callable[[int], bool] | None = None,
+    ) -> None:
         self.root = root
+        self.unread = unread
         self.graph = graph
         self.graph_label = graph_label
         self._files: dict[str, list[str] | None] = {}
@@ -118,6 +127,12 @@ class EvidenceReader:
             f = self.root / "history" / "tool-results" / f"{n}.txt"
             if not f.is_file():
                 return f"{ref}: there is no tool result #{n}", None
+            if self.unread is not None and self.unread(n):
+                return (
+                    f"{ref}: you got only a note for this result (nothing relevant in it) and "
+                    f'never opened it. Read it first: read_file("/history/tool-results/{n}.txt")',
+                    None,
+                )
             with f.open("r", encoding="utf-8", errors="replace") as fh:
                 head = zip(range(TOOL_EXCERPT_LINES + 1), fh, strict=False)
                 lines = [ln.rstrip("\n") for _, ln in head]

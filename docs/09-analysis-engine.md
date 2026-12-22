@@ -237,7 +237,8 @@ The workspace is stored with the session, so every turn, and every later
 | Report | `report_fill_section`, `submit_report` | Fill the type's template section by section, then validate and save the next report version |
 
 Every tool call gets a number (`#37`), and its full result is kept in
-`/history/tool-results/`. Big results reach the agent only as a preview (next section).
+`/history/tool-results/`. Big results reach the agent only as a preview (next section), and
+a [decision model](#decision-model) can check them first.
 
 ### Large tool outputs
 
@@ -301,6 +302,75 @@ search it with grep("401", "/history/tool-results/37.txt"), narrow the search
 - **Previews count toward the context.** With about 3,000 tokens per big
   result, the agent should narrow its searches rather than run many broad ones;
   the system prompt says so, and compaction (below) handles the rest.
+
+### Decision model
+
+**As built (22 Dec 2026, release 0.9.0).** Siddhu's idea: after a tool runs, a second,
+small model reads its output before the agent does. If something in it helps, the agent
+gets it as always. If nothing does, the agent gets a short note and goes on. This keeps
+useless output out of the agent's context, where every later model call would pay for it.
+
+```
+tool runs → full result saved → code: may it be checked? ── no ──────────→ the agent gets it
+                                        │ yes
+                                        ▼
+                              decision model reads all of it
+                                        │
+        relevant · not sure · error · too slow ──────────────────────────→ the agent gets it
+                                        │ nothing relevant
+                       watch only: recorded ─────────────────────────────→ the agent gets it
+                       on: ──────────────────────────────→ the agent gets a note, may open it
+```
+
+**Three modes per project** (LUMINA Admin → Decision model). *Off*. *Watch only*, the
+default once a model is picked: LUMINA records what the model would have hidden, and the
+agent gets everything and isn't told. *On*: results are hidden. *On* can only be set per
+project. A project is ready for it after 300 measured "nothing relevant" answers without a
+wrong one; the LUMINA Admin can turn it on earlier with a reason, which goes into the audit
+log. When the model's deployment or LUMINA's instructions for it change, the old numbers no
+longer count and the project only watches until someone turns hiding on again.
+
+**What is checked:** results between 1,000 and 100,000 tokens (settings) of `log_search`,
+`log_slice`, `error_groups`, `grep`, `graph_search`, `graph_neighbors`, `graph_tree`,
+`graph_community`, `run_python` and project scripts, also in sub-agents. Exact lines, files
+the agent opens, stack traces, the inventory, sub-agent results, notes and questions are
+never checked. Search tools have an argument `looking_for` (one sentence); the model judges
+against it, the ticket, the plan, `/notes/hypotheses.md` and what the agent said before the
+call. It reads the full result, not the preview.
+
+**Rules in code, not left to the model:**
+
+- A result with a crash, a stack trace or a fatal line, a failed script, and a result with
+  a line the notes already cite are never checked, so never hidden.
+- "Not sure", an error, an unreadable answer or more than 20 seconds (a setting; one try)
+  means the agent gets the result. After three failures in a row the rest of the turn runs
+  without checks.
+- The note says what the result was (lines, files, times, levels: counted by code), why it
+  was left out, and anything unusual the model noticed. It also says that it proves nothing.
+- The full result stays in `/history/tool-results/`. Opening it counts as reading it.
+- A report can't cite `#n` of a hidden result that was never opened; `submit_report`
+  refuses it. After compaction the ledger says "hidden, not read", and the call doesn't
+  count as coverage.
+- No scores: the model gives an answer and one sentence.
+
+**Was it right?** When a turn ends and the investigation has a report, LUMINA compares the
+"nothing relevant" answers with what the notes and all report versions cite: log lines, code
+nodes, and `#n` in the report's references. If the agent cited something from such a result
+that no earlier result had shown it, the answer was **wrong**: hiding it would have cost
+evidence. The Admin page counts and lists those with the citation. Test runs of an agent
+setup don't count.
+
+The investigation page marks such results *hidden* or *would be hidden*, with the reason and
+the full result; the Cost panel shows the model's calls under *decision model*.
+
+Code: `backend/lumina/harness/decision.py` (checks, note, measuring),
+`backend/lumina/services/decisions.py` (numbers per project, turning it on), table
+`output_checks`. With the provider *Demo* the model only looks for a few words, to try the
+screens without the LLM proxy. No real model has answered yet (F-26, F-35).
+
+**Next (not built):** for results over 5,000 tokens the model could pick the lines worth
+showing, and code would copy them word for word into the preview, instead of the first and
+last lines. The golden set (phase 9) should run with hiding on before go-live.
 
 ## Sub-agents
 

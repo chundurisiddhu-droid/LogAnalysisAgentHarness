@@ -617,6 +617,79 @@ class HarnessSettings(BaseModel):
     grace_calls: int = Field(default=5, ge=1, le=20)
 
 
+class DecisionSettings(BaseModel):
+    """The decision model for tool results (docs/09). The limits are checked on save."""
+
+    model_id: uuid.UUID | None = None
+    default_mode: Literal["off", "watch"] = "watch"
+    min_tokens: int = 1000
+    max_tokens: int = 100_000
+    timeout_seconds: int = 20
+    tools: list[str]
+
+
+class DecisionProjectOut(BaseModel):
+    id: uuid.UUID
+    key: str
+    name: str
+    setting: str | None  # off | watch | on; None = the default
+    mode: str  # what it does now
+    paused: bool  # set to on, but for another model or older instructions
+    checked: int
+    nothing: int
+    unsure: int
+    failed: int
+    measured: int
+    wrong: int
+    hidden: int
+    opened: int
+    saved_tokens: int
+    cost: float
+    cost_missing: bool
+    blocker: str  # why hiding shouldn't be on yet; empty when it may
+
+
+class DecisionOut(DecisionSettings):
+    model_name: str | None = None
+    all_tools: list[str]
+    needed: int  # measured answers a project needs before hiding
+    projects: list[DecisionProjectOut]
+
+
+class DecisionProjectIn(BaseModel):
+    mode: Literal["off", "watch", "on"] | None
+    reason: str = Field(default="", max_length=500)
+
+
+class OutputCheckOut(BaseModel):
+    id: int
+    investigation_id: uuid.UUID
+    project_key: str
+    ticket_key: str | None
+    title: str
+    call_number: int
+    tool: str
+    args: dict
+    agent: str
+    model_name: str
+    mode: str
+    answer: str
+    reason: str
+    noticed: str
+    hidden: bool
+    opened: bool
+    wrong: bool
+    wrong_refs: list[str]
+    saved_tokens: int
+    ms: int
+    created_at: datetime
+
+
+class OutputCheckPage(BaseModel):
+    checks: list[OutputCheckOut]
+    more: bool
+
+
 class Limits(BaseModel):
     max_file_bytes: int
     max_investigation_bytes: int

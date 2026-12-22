@@ -74,8 +74,9 @@ CI builds the zip on every push (download it from the run's artifacts).
 
 ## Phases
 
-**Status (21 Dec 2026):** Phases 1 to 8 are built and tested (pull request #2,
-not merged yet; release 0.8.0). The agent has run only with a scripted test model
+**Status (22 Dec 2026):** Phases 1 to 8 are built and tested (pull request #2,
+not merged yet; release 0.8.0), and so is the decision model for tool results (release
+0.9.0, on top of it). The agent has run only with a scripted test model
 and the demo model; the real model waits for a sample proxy request and response
 (F-26). The graph checks have run on Graphify 0.9.111 output for made-up code, not
 yet on a graph from the pinned build. The Python sandbox ran in Docker here, not yet
@@ -287,3 +288,23 @@ golden set, phase 9).
 Not in phase 8: OAuth or SSO for MCP (M-3: keys for now); MCP progress notifications
 and tasks; MCP resources (`lumina://reports/{id}`); answering a web app question
 over MCP.
+
+### Decision model for tool results (between phases 8 and 9)
+
+**As built (22 Dec 2026, release 0.9.0):** see
+[09, Decision model](09-analysis-engine.md#decision-model). Siddhu's idea; he chose to
+start with watching only (22 Dec).
+
+- Code: `backend/lumina/harness/decision.py`, `backend/lumina/services/decisions.py`, the
+  admin routes `/api/v1/admin/decision-model`, the *Decision model* page. Migration `0009`
+  adds the table `output_checks` and two nullable columns on `projects`.
+- Nothing is checked until the LUMINA Admin picks a model. From then on every project
+  watches unless it is set to off or on.
+- Proposed here, not confirmed by Siddhu yet: 1,000 to 100,000 tokens, 20 seconds, the list
+  of tools, 300 right answers per project before hiding, and that a changed model puts a
+  project back to watching.
+- Tested with scripted models and the demo; the real numbers need the LLM proxy (F-26) and
+  a small model behind it (F-35).
+
+Not built yet: the model picking the lines of a big preview; a run of the golden set with
+hiding on (phase 9).

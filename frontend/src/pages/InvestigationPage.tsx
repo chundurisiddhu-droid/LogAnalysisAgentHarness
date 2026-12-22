@@ -10,7 +10,15 @@ import { QuestionForm } from "../components/QuestionForm";
 import { money, RunPanels, type PanelTab } from "../components/RunPanels";
 import { fmtBytes, fmtWhen } from "../format";
 import { getUserName } from "../identity";
-import { argSummary, buildFeed, compactionText, type ActivityBlock, type FeedItem } from "../trace";
+import {
+  argSummary,
+  buildFeed,
+  checkChip,
+  checkText,
+  compactionText,
+  type ActivityBlock,
+  type FeedItem,
+} from "../trace";
 import { useAsync } from "../useAsync";
 import { useTrace } from "../useTrace";
 
@@ -488,11 +496,18 @@ function Activity({
                   <span className="mono act-name">{s.name}</span>
                   <span className="mono act-args">{argSummary(s.name, s.args)}</span>
                   <span className="muted act-meta">
+                    {checkChip(s) && <span className="act-chip">{checkChip(s)}</span>}
                     {res ? `${res.error ? "error · " : ""}${(res.tokens ?? 0).toLocaleString()} tok · ${res.ms} ms` : "running…"}
                   </span>
                 </button>
                 {ex && res && (
                   <div className="act-res">
+                    {typeof s.args.looking_for === "string" && (
+                      <p className="muted">Looking for: {s.args.looking_for}</p>
+                    )}
+                    {res.check && (
+                      <p className={res.check.answer === "nothing" ? "act-check" : "muted"}>{checkText(res.check)}</p>
+                    )}
                     <pre>{res.preview || "(no output)"}</pre>
                     {res.file && (
                       <button className="lkr" onClick={() => showFile(res.file)}>

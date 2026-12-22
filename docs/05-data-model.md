@@ -45,6 +45,7 @@ AuditEvent (who, what, when, before/after)
 | **Comment** | analysis_id, run_id, anchor (finding id / log ref), author, body, created_at |
 | **Verdict** | analysis_id, run_id, user_id, value (confirmed/partial/wrong), reason |
 | **FollowUp** | run_id, question, answer, asked_by |
+| **OutputCheck** *(22 Dec)* | The [decision model](09-analysis-engine.md#decision-model)'s answer for one tool result: investigation_id, turn_id, call_number, tool, args, agent_name, model_name, basis (model deployment and instructions), mode (watch / on), answer (relevant / nothing / unsure / failed), reason, noticed, hidden, opened_at, saved_tokens, duration_ms, measured_at, wrong, wrong_refs. **Project** gains decision_mode and decision_basis. |
 | **AuditEvent** | actor, action, entity, entity_id, before, after, at |
 
 ## Duplicate-check key

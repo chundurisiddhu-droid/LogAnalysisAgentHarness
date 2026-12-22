@@ -1,11 +1,24 @@
 // Turns the flat trace (events) into what the conversation shows.
 import type { TraceEvent } from "./api";
 
+/** What the decision model said about a tool result. */
+export interface Check {
+  answer: "relevant" | "nothing" | "unsure" | "failed";
+  reason: string;
+  noticed: string;
+  hidden: boolean;
+  mode: string;
+  model: string;
+  ms: number;
+}
+
 export interface ToolStep {
   n: number;
   name: string;
   args: Record<string, unknown>;
-  result?: TraceEvent["data"];
+  result?: TraceEvent["data"] & { check?: Check };
+  /** The agent opened this result later (it matters when the result was hidden). */
+  opened?: boolean;
   /** A sub-agent's call: its name (the main agent's calls have none). */
   agent?: string;
 }
@@ -102,6 +115,7 @@ export function argSummary(name: string, args: Record<string, unknown>): string 
     parts.push(s(a.handoff));
   } else {
     const txt = Object.entries(a)
+      .filter(([k]) => k !== "looking_for") // shown when the row is open
       .map(([k, v]) => `${k}=${s(v)}`)
       .join(" ");
     parts.push(txt);
@@ -203,6 +217,9 @@ export function buildFeed(events: TraceEvent[]): Feed {
       }
       case "tool_call": {
         const step: ToolStep = { n: d.n, name: d.name, args: d.args ?? {} };
+        const file = /^\/history\/tool-results\/(\d+)\./.exec(String(step.args.file_path ?? step.args.path ?? ""));
+        const read = file && steps.get(Number(file[1]));
+        if (read) read.opened = true;
         if (d.agent && d.agent !== "main") step.agent = d.agent;
         steps.set(d.n, step);
         block(e).rows.push({ kind: "tool", step });
@@ -282,6 +299,28 @@ export function buildFeed(events: TraceEvent[]): Feed {
   }
   for (const item of pending.values()) items.push(item); // a turn still running
   return { items, plan, totals };
+}
+
+/** The chip of a result that the decision model hid or would hide; null for the others. */
+export function checkChip(step: ToolStep): string | null {
+  const c = step.result?.check;
+  if (!c || c.answer !== "nothing") return null;
+  if (!c.hidden) return "would be hidden";
+  return step.opened ? "hidden, opened later" : "hidden";
+}
+
+/** What the decision model said, in one sentence for the open row. */
+export function checkText(c: Check): string {
+  const said = {
+    relevant: "found something relevant",
+    nothing: "found nothing relevant",
+    unsure: "wasn't sure, so the agent got the result",
+    failed: "failed, so the agent got the result",
+  }[c.answer];
+  const got =
+    c.answer === "nothing" ? (c.hidden ? "; the agent got a short note instead" : "; the agent still got the result") : "";
+  const noticed = c.noticed ? ` Also noticed: ${c.noticed}` : "";
+  return `Decision model (${c.model}) ${said}${got}. ${c.reason}${noticed}`.trim();
 }
 
 /** 251,400 -> "251k". */

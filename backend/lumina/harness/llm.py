@@ -12,6 +12,7 @@ harness profile (no shell tool, no general-purpose sub-agent yet) to all of them
 
 import json
 import threading
+from dataclasses import replace
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -119,7 +120,9 @@ def http_client(cfg: ProxyConfig, transport: httpx.BaseTransport | None = None) 
 transport: httpx.BaseTransport | None = None
 
 
-def proxy_model(model: LlmModel, cfg: ProxyConfig, key: str | None) -> BaseChatModel:
+def proxy_model(
+    model: LlmModel, cfg: ProxyConfig, key: str | None, retries: int = 2
+) -> BaseChatModel:
     if not cfg.base_url:
         raise ProxyNotConfigured(
             "The LLM proxy is not set up yet. The LUMINA Admin sets it under Models and limits."
@@ -131,7 +134,7 @@ def proxy_model(model: LlmModel, cfg: ProxyConfig, key: str | None) -> BaseChatM
         "api_key": key,
         "http_client": client,
         "timeout": cfg.timeout_seconds,
-        "max_retries": 2,
+        "max_retries": retries,
         "default_headers": dict(cfg.extra_headers) or None,
     }
     if cfg.api_style == "azure":
@@ -161,6 +164,18 @@ def make_model(model: LlmModel, cfg: ProxyConfig, key: str | None) -> BaseChatMo
         demo.profile = {"max_input_tokens": model.context_window}
         return demo
     return proxy_model(model, cfg, key)
+
+
+def make_decision_model(
+    model: LlmModel, cfg: ProxyConfig, key: str | None, timeout: int
+) -> BaseChatModel:
+    """The decision model: one try with a short time limit, because the agent waits for it
+    and a check that fails only means that the result goes through."""
+    if model.provider == ModelProvider.demo:
+        from lumina.harness.demo_model import DemoDecisionModel  # noqa: PLC0415
+
+        return DemoDecisionModel(model_name=model.name)
+    return proxy_model(model, replace(cfg, timeout_seconds=timeout), key, retries=0)
 
 
 def test_model(model: LlmModel, cfg: ProxyConfig, key: str | None) -> dict[str, Any]:

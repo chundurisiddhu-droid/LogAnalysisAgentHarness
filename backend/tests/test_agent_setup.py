@@ -458,7 +458,11 @@ def test_run_python_and_script_tools(
                 call("run_python", {"script": "/scripts/session/seven.py"}, 1),
                 call(
                     "count_lines",
-                    {"file": "/inputs/uploads/tcu_main.log", "pattern": "401"},
+                    {
+                        "file": "/inputs/uploads/tcu_main.log",
+                        "pattern": "401",
+                        "looking_for": "How often the 401 occurs.",  # not passed to the script
+                    },
                     2,
                 ),
                 call("run_python", {"script": "/scripts/project/unapproved/unapproved.py"}, 3),

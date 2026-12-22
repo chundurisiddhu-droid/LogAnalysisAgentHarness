@@ -1370,3 +1370,91 @@ export const mcpKeysApi = {
     request<McpKeyCreated>("POST", "/admin/mcp-keys", { user_name, note }, true),
   revoke: (id: string) => request<McpKey>("POST", `/admin/mcp-keys/${id}/revoke`, undefined, true),
 };
+
+// --- The decision model for tool results -------------------------------------------------
+
+export type DecisionMode = "off" | "watch" | "on";
+export type OutputCheckFilter = "wrong" | "nothing" | "unsure" | "failed" | "all";
+
+export interface DecisionSettings {
+  model_id: string | null;
+  default_mode: "off" | "watch";
+  min_tokens: number;
+  max_tokens: number;
+  timeout_seconds: number;
+  tools: string[];
+}
+
+export interface DecisionProject {
+  id: string;
+  key: string;
+  name: string;
+  /** Its own setting; null follows the default. */
+  setting: DecisionMode | null;
+  /** What it does now. */
+  mode: DecisionMode;
+  /** Set to on, but for another model or older instructions: it only watches. */
+  paused: boolean;
+  checked: number;
+  nothing: number;
+  unsure: number;
+  failed: number;
+  measured: number;
+  wrong: number;
+  hidden: number;
+  opened: number;
+  saved_tokens: number;
+  cost: number;
+  cost_missing: boolean;
+  /** Why hiding shouldn't be on yet; empty when it may. */
+  blocker: string;
+}
+
+export interface DecisionState extends DecisionSettings {
+  model_name: string | null;
+  all_tools: string[];
+  needed: number;
+  projects: DecisionProject[];
+}
+
+export interface OutputCheck {
+  id: number;
+  investigation_id: string;
+  project_key: string;
+  ticket_key: string | null;
+  title: string;
+  call_number: number;
+  tool: string;
+  args: Record<string, unknown>;
+  agent: string;
+  model_name: string;
+  mode: string;
+  answer: "relevant" | "nothing" | "unsure" | "failed";
+  reason: string;
+  noticed: string;
+  hidden: boolean;
+  opened: boolean;
+  wrong: boolean;
+  wrong_refs: string[];
+  saved_tokens: number;
+  ms: number;
+  created_at: string;
+}
+
+export const decisionApi = {
+  get: () => request<DecisionState>("GET", "/admin/decision-model", undefined, true),
+  save: (body: DecisionSettings) => request<DecisionState>("PUT", "/admin/decision-model", body, true),
+  setProject: (id: string, mode: DecisionMode | null, reason: string) =>
+    request<DecisionProject>("PUT", `/admin/decision-model/projects/${id}`, { mode, reason }, true),
+  checks: (show: OutputCheckFilter, project: string | null, before?: number) => {
+    const q = new URLSearchParams({ show });
+    if (project) q.set("project_id", project);
+    if (before) q.set("before_id", String(before));
+    return request<{ checks: OutputCheck[]; more: boolean }>(
+      "GET",
+      `/admin/decision-model/checks?${q}`,
+      undefined,
+      true,
+    );
+  },
+};

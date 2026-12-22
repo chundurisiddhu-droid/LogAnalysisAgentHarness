@@ -37,18 +37,19 @@ from lumina.config import Settings
 from lumina.fta.report import attach_fault_tree
 from lumina.graphs import service as graphs
 from lumina.graphs.query import GraphIndex
-from lumina.harness import agent_setup, fta_tools, llm, logindex, prompt, sandbox, trace
+from lumina.harness import agent_setup, decision, fta_tools, llm, logindex, prompt, sandbox, trace
 from lumina.harness import config as hconfig
 from lumina.harness.compaction import LuminaCompaction
 from lumina.harness.config import ProxyConfig
 from lumina.harness.fta_tools import make_fta_tools
 from lumina.harness.graph_tools import make_graph_tools
-from lumina.harness.middleware import LuminaTrace, TurnCancelled, TurnState, _text
+from lumina.harness.middleware import LuminaTrace, TurnCancelled, TurnState, _text, record_call
 from lumina.harness.report_tools import make_report_tools
 from lumina.harness.tools import ToolContext, make_ask_user, make_log_tools
 from lumina.models import (
     Investigation,
     LlmModel,
+    Project,
     Question,
     Report,
     Turn,
@@ -90,6 +91,10 @@ register_harness_profile(
 ModelFactory = Callable[[LlmModel, ProxyConfig, str | None], BaseChatModel]
 # Tests put a scripted model here.
 model_factory: ModelFactory = llm.make_model
+# The same for the decision model, which also gets its time limit in seconds.
+decision_factory: Callable[[LlmModel, ProxyConfig, str | None, int], BaseChatModel] = (
+    llm.make_decision_model
+)
 # Remind the agent once if its first turn ends without a report (tests of other parts
 # switch it off so their scripts stay short).
 remind_report = True
@@ -220,6 +225,12 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         setup = agentsetup.for_turn(db, inv)
         turn.config_versions = setup.record
         sandbox_cfg = sandbox.get_sandbox(db)
+        # The decision model: its settings, and what this project does with it.
+        decision_cfg = hconfig.get_decision(db)
+        decision_model = decision.model_of(db, decision_cfg)
+        decision_mode = decision.project_mode(
+            decision_cfg, db.get_one(Project, inv.project_id), decision_model
+        )
         sub_models = {
             m.name: m for m in db.scalars(select(LlmModel).where(LlmModel.enabled.is_(True)))
         }
@@ -275,8 +286,28 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         ui = channel == "ui"
         key = hconfig.proxy_key(settings, proxy) if proxy.key_encrypted else None
         chat = model_factory(model, proxy, key)
-        reader = EvidenceReader(root, graph, graph_label)
         agent_setup.materialize(root, setup)
+        decision_setup = decision.make_setup(
+            decision_cfg,
+            decision_mode,
+            decision_model,
+            lambda m, timeout: decision_factory(m, proxy, key, timeout),
+        )
+        if decision_setup.note:
+            st.event("status", {"text": decision_setup.note})
+        decider = st.decider = decision.Decider(
+            sessions,
+            inv_id,
+            turn_id,
+            root,
+            decision_setup,
+            script_tools=agent_setup.scripts(setup),
+            record_call=lambda message, ms, name: record_call(
+                st, decision.AGENT, message, ms, name, text=""
+            ),
+            on_status=lambda text: st.event("status", {"text": text}),
+        )
+        reader = EvidenceReader(root, graph, graph_label, unread=decider.unread)
         python_tools = (
             agent_setup.make_python_tools(tools_ctx, sandbox_cfg, setup) if sandbox_cfg.on else []
         )
@@ -315,7 +346,13 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             + fta_main
         )
         subagents = agent_setup.subagent_specs(
-            setup, tools, st, model_for, graph_label=graph_label or None, extra_tools=fta_sub
+            setup,
+            tools,
+            st,
+            model_for,
+            graph_label=graph_label or None,
+            extra_tools=fta_sub,
+            checks=decider.prompt_rules(),
         )
         # RCA + FTA needs a review from this turn before a report, when the reviewer can
         # hand one in.
@@ -348,7 +385,11 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             model=chat,
             tools=tools,
             system_prompt=prompt.system_prompt(
-                agent_type, ui, graph_label or None, setup=setup_text
+                agent_type,
+                ui,
+                graph_label or None,
+                setup=setup_text,
+                checks=decider.prompt_rules(),
             ),
             middleware=[
                 # Replaces Deep Agents' summarisation in the main agent (same name).
@@ -383,6 +424,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
                 ),
                 "",
             )
+            _measure_checks(sessions, inv_id, root, harness)
             _finish(sessions, turn_id, TurnStatus.done, reply=last or "(No reply.)")
             return
         elif has_message or (kind == TurnKind.retry and snapshot.next):
@@ -446,6 +488,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             ),
             "",
         )
+        _measure_checks(sessions, inv_id, root, harness)
         _finish(
             sessions, turn_id, TurnStatus.done, reply=final or "(The agent ended without a reply.)"
         )
@@ -463,6 +506,16 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             graph.close()
         if conn is not None:
             conn.close()
+
+
+def _measure_checks(
+    sessions: sessionmaker[Session], inv_id: uuid.UUID, root: Path, harness: hconfig.HarnessConfig
+) -> None:
+    """Was the decision model right in this investigation? Never a reason to fail the turn."""
+    try:
+        decision.measure(sessions, inv_id, root, harness.large_output_tokens)
+    except Exception:
+        log.exception("Measuring the decision model failed for investigation %s", inv_id)
 
 
 def _write_graph_map(root: Path, text: str) -> None:

@@ -1,5 +1,6 @@
 """The harness middleware: numbers tool calls, records the trace, tokens and cost, keeps
-every full tool result, shortens big ones, and stops a turn that was cancelled.
+every full tool result, shortens big ones, has the decision model check them, and stops a
+turn that was cancelled.
 
 It wraps every model call and every tool call of the agent (Deep Agents builds on
 LangChain's agent middleware). Sub-agents get the same middleware, with their own
@@ -22,6 +23,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from lumina.harness import llm, output, trace
 from lumina.harness.config import HarnessConfig
+from lumina.harness.decision import Decider
 from lumina.harness.tools import ToolContext
 from lumina.models import Turn
 
@@ -52,6 +54,8 @@ class TurnState:
     asked: tuple[str, int, list[dict[str, Any]]] | None = None
     # True until the turn's first model call (compaction checks the context then).
     turn_start: bool = True
+    # The decision model, which checks tool results before the agent gets them.
+    decider: Decider | None = None
     _cancelled_by: str | None = None
     _plan: list[Any] = field(default_factory=list)
 
@@ -95,9 +99,15 @@ def _text(message: AIMessage) -> str:
 
 
 def record_call(
-    st: "TurnState", agent_name: str, message: AIMessage, ms: int, model_name: str | None = None
+    st: "TurnState",
+    agent_name: str,
+    message: AIMessage,
+    ms: int,
+    model_name: str | None = None,
+    text: str | None = None,
 ) -> None:
-    """Store one model call: tokens, cost (from the response or the proxy), duration."""
+    """Store one model call: tokens, cost (from the response or the proxy), duration.
+    ``text`` replaces the message's own text in the trace."""
     reported = (message.response_metadata or {}).get("lumina_cost")
     cost: Decimal | None = Decimal(str(reported)) if reported is not None else llm.take_cost()
     tokens_in, cached, tokens_out, reasoning = _usage(message)
@@ -113,7 +123,7 @@ def record_call(
         reasoning_tokens=reasoning,
         cost=cost,
         duration_ms=ms,
-        text=_text(message),
+        text=_text(message) if text is None else text,
         tool_calls=[c["name"] for c in message.tool_calls],
     )
 
@@ -201,10 +211,10 @@ class LuminaTrace(AgentMiddleware):
                 content=f"Error: {type(exc).__name__}: {exc}", tool_call_id=call_id, name=name
             )
         ms = int((time.monotonic() - started) * 1000)
-        return self._after_tool(number, name, args, call_id, result, ms)
+        return self._after_tool(number, name, args, result, ms, getattr(request, "state", None))
 
     def _after_tool(
-        self, number: int, name: str, args: dict[str, Any], call_id: str, result: Any, ms: int
+        self, number: int, name: str, args: dict[str, Any], result: Any, ms: int, state: Any
     ) -> Any:
         st = self.state
         message = result
@@ -230,19 +240,35 @@ class LuminaTrace(AgentMiddleware):
             else:
                 output.save(st.root, number, content)
         error = content.startswith("Error") or getattr(message, "status", "") == "error"
-        st.event(
-            "tool_result",
-            {
-                "n": number,
-                "name": name,
-                "ms": ms,
-                "chars": len(content),
-                "tokens": output.estimate_tokens(content),
-                "preview": content[:2000],
-                "error": error,
-                "file": f"/{output.RESULTS_DIR}/{number}.txt",
-            },
-        )
+        event = {
+            "n": number,
+            "name": name,
+            "ms": ms,
+            "chars": len(content),
+            "tokens": output.estimate_tokens(content),
+            "preview": content[:2000],
+            "error": error,
+            "file": f"/{output.RESULTS_DIR}/{number}.txt",
+        }
+        if st.decider is not None and not error:
+            st.decider.note_read(name, args)
+            facts, fatal = st.tools.about.pop(number, ("", False))
+            checked = st.decider.check(
+                number=number,
+                name=name,
+                args=args,
+                agent=self.agent_name,
+                shown=content,
+                state=state if isinstance(state, dict) else {},
+                facts=facts,
+                fatal=fatal,
+            )
+            if checked is not None:
+                # chars, tokens and preview stay those of the result itself, for the trace.
+                event["check"] = checked.event(st.decider.setup.mode, st.decider.setup.model_name)
+                if checked.note is not None:
+                    message.content = checked.note
+        st.event("tool_result", event)
         if name in NOTE_TOOLS and not error:
             path = str(args.get("file_path") or args.get("path") or "")
             if path.startswith("/notes/"):

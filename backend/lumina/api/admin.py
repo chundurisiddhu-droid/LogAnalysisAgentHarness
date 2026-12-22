@@ -14,7 +14,7 @@ from lumina import admin_auth, audit
 from lumina.errors import LuminaError
 from lumina.files.rules import FileRules
 from lumina.harness import config as hconfig
-from lumina.harness import llm
+from lumina.harness import decision, llm
 from lumina.identity import Admin, AppSettings, Db, UserName
 from lumina.mcp import keys as mcp_keys
 from lumina.models import AdminRole, AuditEvent, Project, TrackerConnection
@@ -25,6 +25,10 @@ from lumina.schemas import (
     AdminStatus,
     AuditEventOut,
     AuditPage,
+    DecisionOut,
+    DecisionProjectIn,
+    DecisionProjectOut,
+    DecisionSettings,
     FileRulesIn,
     FileRulesOut,
     HarnessSettings,
@@ -34,6 +38,8 @@ from lumina.schemas import (
     McpKeyCreate,
     McpKeyCreated,
     McpKeyOut,
+    OutputCheckOut,
+    OutputCheckPage,
     ProjectAdminOut,
     ProjectCreate,
     ProjectLock,
@@ -45,7 +51,7 @@ from lumina.schemas import (
     TrackerConnectionOut,
     TrackerTestOut,
 )
-from lumina.services import llm_models, projects, trackers
+from lumina.services import decisions, llm_models, projects, trackers
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 
@@ -428,6 +434,109 @@ def get_harness(_: Admin, db: Db) -> HarnessSettings:
 def put_harness(body: HarnessSettings, admin: Admin, db: Db) -> HarnessSettings:
     cfg = hconfig.save_harness(db, body.model_dump(), admin.actor, admin.role)
     return HarnessSettings(**asdict(cfg))
+
+
+# -- the decision model for tool results ---------------------------------------------------
+def _decision_project_out(s: decisions.ProjectStats) -> DecisionProjectOut:
+    p = s.project
+    return DecisionProjectOut(
+        id=p.id,
+        key=p.key,
+        name=p.name,
+        setting=p.decision_mode,
+        mode=s.mode,
+        paused=s.paused,
+        checked=s.checked,
+        nothing=s.nothing,
+        unsure=s.unsure,
+        failed=s.failed,
+        measured=s.measured,
+        wrong=s.wrong,
+        hidden=s.hidden,
+        opened=s.opened,
+        saved_tokens=s.saved_tokens,
+        cost=s.cost,
+        cost_missing=s.cost_missing,
+        blocker=s.blocker,
+    )
+
+
+def _decision_out(db: Db) -> DecisionOut:
+    cfg = hconfig.get_decision(db)
+    model = decision.model_of(db, cfg)
+    return DecisionOut(
+        **{**asdict(cfg), "model_id": model.id if model else None},
+        model_name=model.name if model else None,
+        all_tools=list(hconfig.CHECKABLE_TOOLS),
+        needed=decisions.NEEDED,
+        projects=[_decision_project_out(s) for s in decisions.stats(db)],
+    )
+
+
+@router.get("/decision-model", response_model=DecisionOut)
+def get_decision_model(_: Admin, db: Db) -> DecisionOut:
+    return _decision_out(db)
+
+
+@router.put("/decision-model", response_model=DecisionOut)
+def put_decision_model(body: DecisionSettings, admin: Admin, db: Db) -> DecisionOut:
+    if body.model_id is not None:
+        llm_models.get_model(db, body.model_id)
+    values = body.model_dump(mode="json")
+    hconfig.save_decision(db, values, admin.actor, admin.role)
+    return _decision_out(db)
+
+
+@router.put("/decision-model/projects/{project_id}", response_model=DecisionProjectOut)
+def put_decision_project(
+    project_id: uuid.UUID, body: DecisionProjectIn, admin: Admin, db: Db
+) -> DecisionProjectOut:
+    row = decisions.set_mode(db, project_id, body.mode, body.reason, admin)
+    db.commit()
+    return _decision_project_out(row)
+
+
+@router.get("/decision-model/checks", response_model=OutputCheckPage)
+def list_decision_checks(
+    _: Admin,
+    db: Db,
+    project_id: uuid.UUID | None = None,
+    show: str = "nothing",
+    before_id: int | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> OutputCheckPage:
+    rows, more = decisions.checks(
+        db, project_id=project_id, show=show, before_id=before_id, limit=limit
+    )
+    return OutputCheckPage(
+        checks=[
+            OutputCheckOut(
+                id=c.id,
+                investigation_id=inv.id,
+                project_key=key,
+                ticket_key=inv.ticket_key,
+                title=inv.title,
+                call_number=c.call_number,
+                tool=c.tool,
+                args=c.args,
+                agent=c.agent_name,
+                model_name=c.model_name,
+                mode=c.mode,
+                answer=c.answer,
+                reason=c.reason,
+                noticed=c.noticed,
+                hidden=c.hidden,
+                opened=c.opened_at is not None,
+                wrong=c.wrong,
+                wrong_refs=c.wrong_refs,
+                saved_tokens=c.saved_tokens,
+                ms=c.duration_ms,
+                created_at=c.created_at,
+            )
+            for c, inv, key in rows
+        ],
+        more=more,
+    )
 
 
 @router.get("/audit", response_model=AuditPage)
