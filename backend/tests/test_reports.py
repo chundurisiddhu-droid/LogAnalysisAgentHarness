@@ -17,6 +17,13 @@ F = "/inputs/uploads/tcu_main.log"
 def sections() -> dict:
     return {
         "summary": "The upload stops because the token expires and is never renewed.",
+        "use_case": {
+            "problem": "The upload stops during a long drive.",
+            "result": "HTTP 401, then a crash",
+            "scope": "One log of the uplink, from start to the crash.",
+            "missing": "A log of a drive where the upload keeps going.",
+            "steps": ["Start the upload", "Drive until the token expires"],
+        },
         "expected_actual": {
             "expected": "The upload continues after the token expires (it is renewed).",
             "actual": "HTTP 401 and then a crash in Token.check.",
@@ -53,10 +60,84 @@ def sections() -> dict:
         ],
         "timeline": [
             {"time": "08:02:11", "component": "UPLINK", "event": "start", "refs": [f"{F}:1"]},
-            {"time": "10:14:02", "component": "UPLINK", "event": "401", "refs": [f"{F}:303"]},
+            {
+                "time": "10:14:02",
+                "component": "UPLINK",
+                "event": "401",
+                "refs": [f"{F}:303"],
+                "kind": "failure",
+            },
+        ],
+        "sequences": [
+            {
+                "title": "Token renewal",
+                "participants": ["UPLINK", "Server"],
+                "steps": [
+                    {"from": "UPLINK", "to": "Server", "text": "start", "refs": [f"{F}:1"]},
+                ],
+                "expected": [{"from": "UPLINK", "to": "Server", "text": "renew the token"}],
+                "observed": [
+                    {
+                        "from": "Server",
+                        "to": "UPLINK",
+                        "text": "401",
+                        "failed": True,
+                        "refs": [f"{F}:303"],
+                    }
+                ],
+            }
+        ],
+        "expected_path": {
+            "stages": [
+                {
+                    "id": "S1",
+                    "component": "UPLINK",
+                    "function": "start",
+                    "status": "healthy",
+                    "refs": [f"{F}:1"],
+                },
+                {
+                    "id": "S2",
+                    "component": "UPLINK",
+                    "function": "Token.check",
+                    "status": "diverged",
+                    "refs": [f"{F}:303"],
+                },
+            ],
+            "fence": {
+                "last_healthy": "S1",
+                "first_divergent": "S2",
+                "summary": "Between the start and the first 401.",
+            },
+        },
+        "component_map": [
+            {
+                "name": "UPLINK",
+                "role": "Keeps the upload going and should renew the token.",
+                "methods": ["Token.check"],
+                "refs": [f"{F}:303"],
+            }
         ],
         "log_evidence": [{"ref": f"{F}:303-306", "why": "The 401 and the crash."}],
-        "next_steps": [{"action": "Renew the token before it expires.", "owner": "UPLINK"}],
+        "alternatives": [
+            {
+                "id": "A1",
+                "hypothesis": "The connection was already gone.",
+                "label": "ruled_out",
+                "evidence_against": [{"text": "The server answers", "refs": [f"{F}:303"]}],
+            }
+        ],
+        "next_steps": [
+            {
+                "action": "Renew the token before it expires.",
+                "owner": "UPLINK",
+                "priority": "P1",
+                "validation": "The upload goes on after the token's end.",
+            }
+        ],
+        "verification": {
+            "steps": [{"step": "Expire the token on the bench.", "expected": "It is renewed."}]
+        },
     }
 
 
@@ -127,6 +208,22 @@ def test_a_complete_draft_passes_and_collects_the_cited_lines(root):
         (lambda s: s["log_evidence"][0].update(ref="#2"), "give a log line or range"),
         (lambda s: s["timeline"][0].update(refs=[f"{F}:1-400"]), "at most 200 lines"),
         (lambda s: s.update(extra="x"), "not a section of the template"),
+        (
+            lambda s: s["sequences"][0]["steps"][0].update(to="Modem"),
+            "'Modem' is not one of the participants",
+        ),
+        (lambda s: s["sequences"][0]["observed"][0].update(refs=[]), "at least 1 item"),
+        (lambda s: s["expected_path"]["stages"][1].update(refs=[]), "S2"),
+        (lambda s: s["expected_path"]["fence"].update(first_divergent="S9"), "S9"),
+        (
+            lambda s: s["alternatives"][0].update(evidence_against=[]),
+            "ruled_out needs evidence_against",
+        ),
+        (
+            lambda s: s["alternatives"][0].update(label="hypothesis"),
+            "needs evidence_for and would_decide",
+        ),
+        (lambda s: s.update(ruled_out=[]), "is now part of alternatives"),
     ],
 )
 def test_the_checks_name_what_to_fix(root, change, problem):
@@ -135,6 +232,14 @@ def test_the_checks_name_what_to_fix(root, change, problem):
     checked = checks.check_draft(draft, checks.EvidenceReader(root))
     assert not checked.ok
     assert any(problem in p for p in checked.problems), checked.problems
+
+
+def test_rca_fta_takes_the_expected_path_from_the_tree(root):
+    """A draft that was started as RCA may still hold one after Add FTA."""
+    draft = {**sections(), "root_cause": {**sections()["root_cause"], "event": "E2"}}
+    checked = checks.check_draft(draft, checks.EvidenceReader(root), template.RCA_FTA)
+    assert checked.ok, checked.problems
+    assert "expected_path" not in checked.content
 
 
 def test_engineer_statements_count_as_evidence(root):
@@ -213,7 +318,12 @@ def test_a_turn_makes_report_v1_and_the_page_can_read_it(
 
     r = client.get(f"/api/v1/investigations/{inv['id']}/reports/0").json()
     assert r["version"] == 1 and r["content"]["root_cause"]["label"] == "hypothesis"
-    assert {i["item"] for i in r["items"]} == {"root_cause", "finding:F1", "finding:F2"}
+    assert {i["item"] for i in r["items"]} == {
+        "root_cause",
+        "finding:F1",
+        "finding:F2",
+        "alternative:A1",
+    }
 
     html = client.get(f"/api/v1/investigations/{inv['id']}/reports/1/html", headers=USER)
     assert (

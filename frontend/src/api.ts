@@ -301,6 +301,10 @@ export interface Report extends ReportBrief {
   items: ReviewItem[];
   /** Set when the code graph it cited was deleted later; the cited code stays in the report. */
   graph_replaced: string;
+  /** The uploaded template it was made with; empty for LUMINA's own layout. */
+  layout_label: string;
+  /** The template has scripts: show the report in a frame that runs them. */
+  scripts: boolean;
 }
 
 export interface ReportView {
@@ -1551,4 +1555,62 @@ export const storageApi = {
     request<DeletePlan>("POST", "/admin/storage/investigations/plan", { ids }, true),
   remove: (ids: string[], mode: DeleteMode) =>
     request<DeleteResult>("POST", "/admin/storage/investigations/delete", { ids, mode }, true),
+};
+
+// --- report templates (docs/19) --------------------------------------------------------
+
+export interface ReportLayout {
+  number: number;
+  filename: string;
+  size: number;
+  scripts: boolean;
+  warnings: string[];
+  /** Titles of the report's sections it shows, and of the ones it leaves out. */
+  shows: string[];
+  leaves_out: string[];
+  uploaded_by: string;
+  created_at: string;
+  live_for: AgentType[];
+  reports: number;
+}
+
+export interface ReportLayouts {
+  /** The template new reports use, by agent; null is LUMINA's own layout. */
+  live: Record<AgentType, number | null>;
+  layouts: ReportLayout[];
+}
+
+export interface ReportLayoutPreview {
+  html: string;
+  scripts: boolean;
+  label: string;
+}
+
+/** LUMINA Admin's Report template page. */
+export const reportLayoutsApi = {
+  list: () => request<ReportLayouts>("GET", "/admin/report-layouts", undefined, true),
+  /** One with errors isn't saved: ``layout`` is null and ``errors`` says what to fix. */
+  upload: (file: File) =>
+    sendBytes<{ layout: ReportLayout | null; errors: string[] }>(
+      "POST",
+      `/admin/report-layouts?name=${encodeURIComponent(file.name.slice(-200))}`,
+      file,
+      true,
+    ),
+  setLive: (agent: AgentType, number: number | null) =>
+    request<ReportLayouts>("PUT", "/admin/report-layouts/live", { agent, number }, true),
+  preview: (number: number | null, agent: AgentType, small: boolean) => {
+    const q = new URLSearchParams({ agent, small: String(small) });
+    if (number !== null) q.set("number", String(number));
+    return request<ReportLayoutPreview>("GET", `/admin/report-layouts/preview?${q}`, undefined, true);
+  },
+  file: async (number: number): Promise<Blob> => {
+    const res = await fetch(`/api/v1/admin/report-layouts/${number}/file`, {
+      headers: { Authorization: `Bearer ${getAdminToken()}` },
+    });
+    if (!res.ok) throw new ApiError(res.status, "The download failed.");
+    return res.blob();
+  },
+  remove: (number: number) =>
+    request<ReportLayouts>("DELETE", `/admin/report-layouts/${number}`, undefined, true),
 };

@@ -69,7 +69,7 @@ def team_format(inv: Investigation, report: Report) -> dict[str, Any]:
     return export.to_team_format(
         ft_content,
         report.excerpts or {},
-        analysis_id=f"{inv.ticket_key or inv.project.key}-{str(inv.id)[:8]}-v{report.version}",
+        analysis_id=export.analysis_id(inv.ticket_key or inv.project.key, inv.id, report.version),
         generated_at=report.created_at,
         problem=problem,
         repo_ref=report.graph_label or "",

@@ -4,21 +4,36 @@ The agent fills a draft section by section (``report_fill_section``) and submits
 (``submit_report``). Each section has a kind; the kind decides the shape the content
 must have (a pydantic model below), how the checks treat it and how the HTML shows it.
 
-Version 2 (phase 5) adds "Code involved", from the code graph. RCA + FTA (phase 7) has
+Version 2 (phase 5) adds "Code involved", from the code graph. Version 3 adds the use case,
+the component map, the sequence diagrams, the expected path with the failure fence, the
+alternatives (they replace "Ruled out") and the verification plan. RCA + FTA (phase 7) has
 its own template, ``lumina-rca-fta``: the same sections, a root cause that names its
-fault-tree event, and the fault tree itself, which LUMINA takes from
-``/notes/fault-tree.json`` when the report is submitted (the agent doesn't fill it).
-Admins' own HTML templates (docs/16) are not in v1.
+fault-tree event, and the fault tree itself with the expected path, which LUMINA takes from
+``/notes/fault-tree.json`` when the report is submitted (the agent doesn't fill them).
+
+This is what a report says. How it looks is ``render.py`` (LUMINA's own layout) or the
+HTML template a LUMINA Admin uploaded (``layout.py``); both show the same content.
 """
 
 import json
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    model_validator,
+)
+
+from lumina.fta import tree as ft
 
 TEMPLATE_ID = "lumina-rca"
-TEMPLATE_VERSION = "2"
+TEMPLATE_VERSION = "3"
+FTA_TEMPLATE_VERSION = "2"
 
 Label = Literal["confirmed", "hypothesis", "ruled_out"]
 RootLabel = Literal["confirmed", "hypothesis"]
@@ -45,10 +60,27 @@ class ExpectedActual(_M):
     refs: Refs
 
 
+class UseCase(_M):
+    problem: Text
+    result: Short
+    scope: Text
+    missing: str = Field(default="", max_length=4_000)
+    steps: Annotated[list[Text], Field(max_length=30)] = []
+
+
 class FailurePoint(_M):
     component: Short
     time: Short
     description: Text
+    refs: Refs
+    failure_class: ft.Category | None = None
+
+
+class Component(_M):
+    name: Short
+    role: Text
+    methods: Annotated[list[Short], Field(max_length=20)] = []
+    source: str = Field(default="", max_length=600)
     refs: Refs
 
 
@@ -77,6 +109,83 @@ class TimelineEntry(_M):
     component: Short
     event: Text
     refs: Refs
+    kind: Literal["expected", "deviation", "failure"] | None = None
+
+
+class SeqStep(BaseModel):
+    """One message of a sequence diagram. Without refs it is drawn as not in the logs."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, populate_by_name=True)
+
+    from_: Short = Field(alias="from")
+    to: Short
+    text: Short
+    refs: Annotated[list[Ref], Field(max_length=10)] = []
+
+
+class SeqObserved(SeqStep):
+    refs: Annotated[list[Ref], Field(min_length=1, max_length=10)]
+    failed: bool = False
+
+
+class Sequence(_M):
+    title: Short
+    participants: Annotated[list[Short], Field(min_length=1, max_length=8)]
+    steps: Annotated[list[SeqStep], Field(max_length=40)] = []
+    expected: Annotated[list[SeqStep], Field(min_length=1, max_length=20)]
+    observed: Annotated[list[SeqObserved], Field(min_length=1, max_length=20)]
+
+    @model_validator(mode="after")
+    def _known(self) -> "Sequence":
+        names = set(self.participants)
+        if len(names) != len(self.participants):
+            raise ValueError("the participants repeat")
+        for part in ("steps", "expected", "observed"):
+            for i, st in enumerate(getattr(self, part)):
+                for who in (st.from_, st.to):
+                    if who not in names:
+                        raise ValueError(f"{part}.{i}: {who!r} is not one of the participants")
+        return self
+
+
+class ExpectedPath(_M):
+    stages: Annotated[list[ft.Stage], Field(min_length=1, max_length=40)]
+    fence: ft.Fence | None = None
+
+
+def _path(value: Any) -> Any:
+    """The same rules as the fault tree's expected path (fault_tree_set_path)."""
+    if not isinstance(value, dict) or set(value) - {"stages", "fence"}:
+        return value  # the model says what is wrong
+    stages = value.get("stages")
+    fence = value.get("fence")
+    if not isinstance(stages, list) or not all(isinstance(s, dict) for s in stages):
+        return value
+    if fence is not None and not isinstance(fence, dict):
+        return value
+    tree = ft.Tree()
+    ft.set_path(tree, stages, fence)
+    return {
+        "stages": [s.model_dump(mode="json") for s in tree.stages],
+        "fence": tree.fence.model_dump(mode="json") if tree.fence else None,
+    }
+
+
+class Alternative(_M):
+    id: Annotated[str, Field(min_length=1, max_length=16)]
+    hypothesis: Text
+    label: Literal["hypothesis", "ruled_out"]
+    evidence_for: Annotated[list[Evidence], Field(max_length=20)] = []
+    evidence_against: Annotated[list[Evidence], Field(max_length=20)] = []
+    would_decide: str = Field(default="", max_length=4_000)
+
+    @model_validator(mode="after")
+    def _shown(self) -> "Alternative":
+        if self.label == "ruled_out" and not self.evidence_against:
+            raise ValueError("ruled_out needs evidence_against: what shows that it didn't happen")
+        if self.label == "hypothesis" and not (self.evidence_for and self.would_decide):
+            raise ValueError("an open hypothesis needs evidence_for and would_decide")
+        return self
 
 
 class LogEvidence(_M):
@@ -97,15 +206,21 @@ class CodeInvolved(_M):
     path_note: str = Field(default="", max_length=2_000)
 
 
-class RuledOut(_M):
-    what: Short
-    why: Text
-    refs: Refs
-
-
 class NextStep(_M):
     action: Text
     owner: Short
+    priority: Literal["P1", "P2", "P3"] | None = None
+    validation: str = Field(default="", max_length=4_000)
+
+
+class VerificationStep(_M):
+    step: Text
+    expected: Text
+
+
+class Verification(_M):
+    steps: Annotated[list[VerificationStep], Field(min_length=1, max_length=30)]
+    notes: str = Field(default="", max_length=4_000)
 
 
 class Gap(_M):
@@ -133,7 +248,7 @@ class Section:
             value = TypeAdapter(self.shape).validate_python(content)
         except ValidationError as exc:
             return None, [_explain(self.id, e) for e in exc.errors()[:12]]
-        return TypeAdapter(self.shape).dump_python(value, mode="json"), []
+        return TypeAdapter(self.shape).dump_python(value, mode="json", by_alias=True), []
 
 
 def _explain(section: str, err: Any) -> str:
@@ -142,6 +257,8 @@ def _explain(section: str, err: Any) -> str:
     msg = err.get("msg", "invalid")
     if err.get("type") == "extra_forbidden":
         msg = "unknown field (remove it)"
+    if err.get("type") == "value_error":
+        msg = msg.removeprefix("Value error, ")
     return f"{where}: {msg}"
 
 
@@ -154,6 +271,24 @@ SECTIONS: tuple[Section, ...] = (
         "2-4 sentences anyone can understand: what went wrong, the root cause and its label.",
         Annotated[str, Field(min_length=20, max_length=3_000)],
         "After ignition ON the uplink stays down because ...",
+    ),
+    Section(
+        "use_case",
+        "Use case",
+        "use_case",
+        True,
+        "The setting of the bug. problem: the bug as reported. result: what was observed, in one "
+        "line. scope: which logs there are and the time they cover. missing: what isn't there, "
+        "for example a log of a good run. steps: what the user did, from the ticket (leave it "
+        "empty if the ticket doesn't say).",
+        UseCase,
+        {
+            "problem": "...",
+            "result": "...",
+            "scope": "...",
+            "missing": "...",
+            "steps": ["..."],
+        },
     ),
     Section(
         "expected_actual",
@@ -170,13 +305,15 @@ SECTIONS: tuple[Section, ...] = (
         "Failure point",
         "failure_point",
         True,
-        "Where and when it first went wrong: component, time, what happened, the line(s).",
+        "Where and when it first went wrong: component, time, what happened, the line(s). "
+        "failure_class: " + ", ".join(ft.CATEGORIES) + ".",
         FailurePoint,
         {
             "component": "ConnMgr",
             "time": "12-10 13:39:18.804",
             "description": "...",
             "refs": ["/inputs/a.log:92"],
+            "failure_class": "timing",
         },
     ),
     Section(
@@ -218,7 +355,8 @@ SECTIONS: tuple[Section, ...] = (
         "Timeline",
         "timeline",
         True,
-        "The events that matter, in order, across components, each with its line(s).",
+        "The events that matter, in order, across components, each with its line(s) and its "
+        "kind: expected (as it should be), deviation (the first signs) or failure.",
         _list(TimelineEntry, 1),
         [
             {
@@ -226,6 +364,92 @@ SECTIONS: tuple[Section, ...] = (
                 "component": "ConnMgr",
                 "event": "...",
                 "refs": ["/inputs/a.log:92"],
+                "kind": "failure",
+            }
+        ],
+    ),
+    Section(
+        "sequences",
+        "Expected and observed sequence",
+        "sequences",
+        True,
+        "Who calls or messages whom, for a sequence diagram; LUMINA draws it. One diagram is "
+        "usually enough. steps: what went as expected, up to the point where it went wrong. "
+        "expected: what should have followed. observed: what the logs show instead, each step "
+        "with its line(s), and failed: true where it broke. A step without refs is drawn as "
+        "not in the logs. from and to are names from participants.",
+        _list(Sequence, 1, 6),
+        [
+            {
+                "title": "...",
+                "participants": ["ConnMgr", "Modem"],
+                "steps": [
+                    {
+                        "from": "ConnMgr",
+                        "to": "Modem",
+                        "text": "request link",
+                        "refs": ["/inputs/a.log:90"],
+                    }
+                ],
+                "expected": [{"from": "Modem", "to": "ConnMgr", "text": "link up"}],
+                "observed": [
+                    {
+                        "from": "Modem",
+                        "to": "ConnMgr",
+                        "text": "no carrier",
+                        "failed": True,
+                        "refs": ["/inputs/a.log:92"],
+                    }
+                ],
+            }
+        ],
+    ),
+    Section(
+        "expected_path",
+        "Call chain and failure fence",
+        "expected_path",
+        True,
+        "The stages the feature should pass, in order, from the trigger to the result: "
+        "component, function, graph_ref with a code graph, ipc if it crosses processes, status "
+        "(healthy and diverged cite the lines that show it; otherwise no_data), refs, note. "
+        "fence: the last healthy stage, the first divergent one, the time window, and what is "
+        "and isn't known about that boundary.",
+        Annotated[ExpectedPath, BeforeValidator(_path)],
+        {
+            "stages": [
+                {
+                    "id": "S1",
+                    "component": "ConnMgr",
+                    "function": "requestLink",
+                    "status": "healthy",
+                    "refs": ["/inputs/a.log:90"],
+                    "note": "...",
+                }
+            ],
+            "fence": {
+                "last_healthy": "S1",
+                "first_divergent": "S2",
+                "window_start": "13:39:18.100",
+                "window_end": "13:39:18.804",
+                "summary": "...",
+            },
+        },
+    ),
+    Section(
+        "component_map",
+        "Component map",
+        "component_map",
+        True,
+        "The components that take part, each with its role in this bug, the methods or messages "
+        "that matter, where its source is (path, if known) and a line or code node that shows it.",
+        _list(Component, 1, 30),
+        [
+            {
+                "name": "ConnMgr",
+                "role": "...",
+                "methods": ["requestLink"],
+                "source": "net/ConnMgr.cpp",
+                "refs": ["/inputs/a.log:90"],
             }
         ],
     ),
@@ -263,23 +487,46 @@ SECTIONS: tuple[Section, ...] = (
         },
     ),
     Section(
-        "ruled_out",
-        "Ruled out",
-        "ruled_out",
+        "alternatives",
+        "Alternative hypotheses",
+        "alternatives",
         False,
-        "Errors or causes that are unrelated, and the evidence that rules each out. A missing "
-        "log line never rules anything out.",
-        _list(RuledOut, 0),
-        [{"what": "...", "why": "...", "refs": ["/inputs/a.log:40"]}],
+        "Other causes you checked, and errors that turned out to be unrelated, each with an id "
+        "(A1, A2...), the evidence for and against, and a label: ruled_out (evidence_against "
+        "shows that it didn't happen; a missing log line never does) or hypothesis (still open: "
+        "would_decide says what would settle it).",
+        _list(Alternative, 0, 40),
+        [
+            {
+                "id": "A1",
+                "hypothesis": "...",
+                "label": "ruled_out",
+                "evidence_for": [{"text": "...", "refs": ["/inputs/a.log:40"]}],
+                "evidence_against": [{"text": "...", "refs": ["/inputs/a.log:44"]}],
+                "would_decide": "",
+            }
+        ],
     ),
     Section(
         "next_steps",
         "Recommended next steps",
         "next_steps",
         True,
-        "Actions, and the component or team that owns each.",
+        "Fixes and further checks, most urgent first: the action, the component, file or team "
+        "it concerns, priority P1 (now) to P3 (later), and how to tell that it worked.",
         _list(NextStep, 1),
-        [{"action": "...", "owner": "ConnMgr"}],
+        [{"action": "...", "owner": "ConnMgr", "priority": "P1", "validation": "..."}],
+    ),
+    Section(
+        "verification",
+        "Verification plan",
+        "verification",
+        True,
+        "How to prove the cause and the fix: steps in order, each with what should be seen. "
+        "notes: limits of this analysis that a reader must know. LUMINA adds the tools, the "
+        "model and the versions itself.",
+        Verification,
+        {"steps": [{"step": "...", "expected": "..."}], "notes": "..."},
     ),
     Section(
         "gaps",
@@ -302,6 +549,11 @@ SECTIONS: tuple[Section, ...] = (
 )
 
 BY_ID = {s.id: s for s in SECTIONS}
+# Sections of earlier versions that a draft may still hold, and what to do about them.
+RETIRED = {
+    "ruled_out": "is now part of alternatives (label ruled_out): move what still matters there, "
+    "then remove it with report_clear_section"
+}
 
 
 @dataclass(frozen=True)
@@ -310,6 +562,8 @@ class Template:
     version: str
     sections: tuple[Section, ...]
     note: str = ""
+    # Sections of the other agent's template that a draft may hold; they are left out.
+    ignored: tuple[str, ...] = ()
 
     @property
     def by_id(self) -> dict[str, Section]:
@@ -334,7 +588,7 @@ RCA = Template(TEMPLATE_ID, TEMPLATE_VERSION, SECTIONS)
 _rc = BY_ID["root_cause"]
 RCA_FTA = Template(
     "lumina-rca-fta",
-    "1",
+    FTA_TEMPLATE_VERSION,
     tuple(
         Section(
             "root_cause",
@@ -351,7 +605,9 @@ RCA_FTA = Template(
         if s.id == "root_cause"
         else s
         for s in SECTIONS
+        if s.id != "expected_path"
     ),
+    ignored=("expected_path",),
     note=(
         "The fault tree is not a section you fill: LUMINA copies /notes/fault-tree.json into "
         "the report when you submit (the expected path and fence, the tree, the events, the "

@@ -7,7 +7,7 @@
 > show the shape of the design; the exact API is checked against the pinned
 > version when coding.
 >
-> **Built since then** (phases 3, 6 and 7, decision model, release 0.10.1). Parts marked *as built* say how it
+> **Built since then** (phases 3, 6 and 7, decision model, release 0.11.0). Parts marked *as built* say how it
 > came out; where a code sketch or a proposal differs from `backend/lumina/harness/`, the code is right. A new
 > tool or a change of the prompt: [18](18-adding-a-feature.md#a-new-agent-tool).
 
@@ -63,8 +63,8 @@
 >   takes new files.
 
 > **As built in phase 4 (20 Dec 2026): H8.** The RCA template is defined in code
-> (`backend/lumina/reports/template.py`); admin HTML templates and the team's
-> template come with phases 6 and 7. `submit_report` runs the checks listed in
+> (`backend/lumina/reports/template.py`); the team's
+> own HTML template came with 0.11.0 ([19](19-report-template.md)). `submit_report` runs the checks listed in
 > [Report versions](#report-versions) except the rubric (that needs the golden set,
 > H10). The draft lives in `/notes/report-draft.json`, written only by the report
 > tools. LUMINA copies the cited evidence into the report at submit and renders the
@@ -775,8 +775,8 @@ checks first, and returns the problems to the agent if any fail:
 
 Then an optional `RubricMiddleware` grader scores the quality, and the agent
 revises if needed. The accepted draft becomes **report vN** and is rendered as
-HTML ([10](10-reports-and-sharing.md)). LUMINA's default RCA template has
-these sections:
+HTML ([10](10-reports-and-sharing.md)). LUMINA's default RCA template had
+these sections in the design; [10](10-reports-and-sharing.md#report-sections) has the ones that are built:
 
 | Field | Content |
 |-------|---------|

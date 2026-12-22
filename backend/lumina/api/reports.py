@@ -15,14 +15,22 @@ from lumina.errors import NotFound
 from lumina.graphs import service as graphs
 from lumina.identity import AppSettings, Db, UserName
 from lumina.models import GraphStatus, GraphVersion, Report
+from lumina.reports import layout
 from lumina.reports import service as reports
 from lumina.schemas import ReportBrief, ReportOut, ReportViewOut, ReviewIn, ReviewItem, TurnOut
 from lumina.services import investigations
 
 router = APIRouter(prefix="/api/v1/investigations", tags=["reports"])
 
-# The report has no scripts and loads nothing; the page shows it in a sandboxed frame too.
-REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'"
+# What the report's frame may do; the page's iframe has the same list (ReportPage.tsx). There
+# is no allow-same-origin, so a template's scripts can't reach LUMINA or the reader's name.
+SANDBOX = "allow-popups allow-popups-to-escape-sandbox allow-downloads"
+
+
+def report_csp(scripts: bool) -> str:
+    """A report loads nothing from anywhere. Only an uploaded template can have scripts."""
+    flags = f"allow-scripts {SANDBOX}" if scripts else SANDBOX
+    return f"{layout.csp(scripts)}; frame-ancestors 'self'; sandbox {flags}"
 
 
 @router.get("/{investigation_id}/reports", response_model=list[ReportBrief])
@@ -49,6 +57,8 @@ def get_report(investigation_id: uuid.UUID, version: int, db: Db) -> ReportOut:
             for k, (title, label) in reports.labelled_items(report).items()
         ],
         graph_replaced=_graph_replaced(db, report),
+        layout_label=report.layout_label,
+        scripts=report.scripts,
     )
 
 
@@ -82,7 +92,7 @@ def report_html(
     if not path.is_file():
         raise NotFound("The report file is missing from the central folder.")
     reports.record_view(db, report, user, "download" if download else "view")
-    headers = {"Content-Security-Policy": REPORT_CSP, "Cache-Control": "no-store"}
+    headers = {"Content-Security-Policy": report_csp(report.scripts), "Cache-Control": "no-store"}
     if download:
         name = f"lumina-{inv.ticket_key or inv.project.key}-v{report.version}.html"
         headers["Content-Disposition"] = f'attachment; filename="{name}"'

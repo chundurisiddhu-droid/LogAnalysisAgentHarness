@@ -1,6 +1,6 @@
 # 05 – Data model
 
-**As built, release 0.10.1** (migration `0010`). The tables are in
+**As built, release 0.11.0** (migration `0011`). The tables are in
 `backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
 table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
 
@@ -50,7 +50,8 @@ Investigation 0..1─* Investigation           (test runs, test_of_id)
 | `questions` | What the agent asked, and the answer |
 | `model_calls` | Tokens, cost and time of each call, also of sub-agents |
 | `output_checks` | What the [decision model](09-analysis-engine.md#decision-model) said about a tool result, and whether that was wrong |
-| `reports` | One version of a report: the checked sections, a copy of the cited evidence, label, root cause, template version. Never changed afterwards |
+| `reports` | One version of a report: the checked sections, a copy of the cited evidence, label, root cause, template version, which HTML template drew it. Never changed afterwards |
+| `report_layouts` | HTML templates for reports, uploaded by the LUMINA Admin ([19](19-report-template.md)). Which one is live is in `app_settings` |
 | `report_views` | Who opened or downloaded which version |
 | `jobs` | Background work and its state |
 

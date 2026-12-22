@@ -490,6 +490,47 @@ class ReportOut(ReportBrief):
     items: list[ReviewItem]
     # Set when the graph this report cited was deleted later (F-3): its nodes stay copied.
     graph_replaced: str = ""
+    # The uploaded template it was made with (empty: LUMINA's own layout). With scripts, the
+    # page has to show it in a frame that runs them, closed off from LUMINA.
+    layout_label: str = ""
+    scripts: bool = False
+
+
+class ReportLayoutOut(BaseModel):
+    """An uploaded report template (docs/19), without its file."""
+
+    number: int
+    filename: str
+    size: int
+    scripts: bool
+    warnings: list[str]
+    shows: list[str]
+    leaves_out: list[str]
+    uploaded_by: str
+    created_at: datetime
+    live_for: list[str]  # agents whose new reports use it
+    reports: int  # how many reports were made with it
+
+
+class ReportLayoutPage(BaseModel):
+    live: dict[str, int | None]  # agent -> template number; null is LUMINA's own layout
+    layouts: list[ReportLayoutOut]
+
+
+class ReportLayoutUploaded(BaseModel):
+    layout: ReportLayoutOut | None  # null: it has errors and wasn't saved
+    errors: list[str]
+
+
+class ReportLayoutLiveIn(BaseModel):
+    agent: Literal["rca", "rca_fta"]
+    number: int | None = None
+
+
+class ReportLayoutPreview(BaseModel):
+    html: str
+    scripts: bool
+    label: str
 
 
 class ReportViewOut(BaseModel):

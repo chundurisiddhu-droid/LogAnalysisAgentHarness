@@ -1,4 +1,7 @@
-"""The report as one self-contained HTML file in LUMINA's own style.
+"""The report as one self-contained HTML file in LUMINA's own layout.
+
+A LUMINA Admin can replace the layout with an HTML template (``layout.py``); this one is
+used until then, and when a template can't show a report.
 
 No scripts, no external requests: styles are inline, the logo is an inline PNG, fonts fall
 back to the system's. Every text from the agent, the ticket or a log is escaped, so log
@@ -16,10 +19,21 @@ from typing import Any
 
 from lumina.fta import svg as ft_svg
 from lumina.fta import tree as ft
-from lumina.reports import template
+from lumina.reports import diagrams, template
 from lumina.reports.checks import CODE_PATH, LINE_REF
 
 AGENT_TEXT = {"rca": "RCA", "rca_fta": "RCA + FTA"}
+# The kinds of failure, as people read them (the fault tree's categories).
+CLASS_TEXT = {
+    "omission": "Omission: a step or message didn't happen",
+    "commission": "Commission: a step did the wrong thing",
+    "timing": "Timing: too late, or a timeout",
+    "sequence": "Sequence: wrong order, or a race",
+    "value_state": "Value or state: wrong value, configuration or state",
+    "resource_ipc": "Resource or IPC: memory, handles, queue or connection",
+    "error_handling": "Error handling: an error swallowed or handled wrongly",
+    "external": "External: hardware, network, another system or the setup",
+}
 
 # The LUMINA logo, inline so the report stays one offline file (img-src data: only).
 LOGO = (
@@ -85,6 +99,7 @@ font-family:var(--mono);font-size:12px;max-width:360px;overflow-wrap:anywhere}
 .code-path .ar{color:var(--muted);font-size:12px;white-space:nowrap}
 .code-path .ar.inf{color:var(--warn)}
 .code-x{margin:6px 0 0;font-size:13px}.code-x .mono{overflow-wrap:anywhere}
+table.alt td:first-child{white-space:nowrap}
 table.code{table-layout:fixed}table.code th:nth-child(1){width:52%}
 table.code th:nth-child(2){width:16%}
 table.code pre.x{white-space:pre-wrap;overflow-wrap:anywhere;padding:6px 10px;margin:6px 0}
@@ -118,6 +133,14 @@ table.ft-ev{table-layout:fixed}table.ft-ev th:nth-child(1){width:62px}
 table.ft-ev th:nth-child(3){width:150px}table.ft-ev th:nth-child(4){width:132px}
 table.ft-ev tr:target td{background:#fff7f8}
 tr.sp td:first-child{box-shadow:inset 3px 0 0 var(--red)}
+tr.tl td:first-child{box-shadow:inset 3px 0 0 #c9ccd1}
+tr.tl.expected td:first-child{box-shadow:inset 3px 0 0 #1f6e35}
+tr.tl.deviation td:first-child{box-shadow:inset 3px 0 0 #b25a00}
+tr.tl.failure td:first-child{box-shadow:inset 3px 0 0 var(--red)}
+tr.tl.failure td:nth-child(3){background:#fff7f8}
+.dg-wrap{overflow-x:auto;border:1px solid #e6e6e6;border-radius:3px;background:#fcfcfc;
+margin:6px 0 14px;padding:4px}
+ol.steps{margin:0;padding-left:20px}ol.steps li{margin-bottom:5px}
 .ft-sub{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;
 margin:14px 0 6px}
 .ft-small{font-size:12.5px;color:var(--muted)}
@@ -151,6 +174,8 @@ class Meta:
     setup_label: str = ""  # the agent setup versions the turn ran with (phase 6)
     template_id: str = template.TEMPLATE_ID
     template_version: str = template.TEMPLATE_VERSION
+    analysis_id: str = ""  # for the fault tree in the team's format
+    graph_id: str = ""
 
 
 def esc(value: Any) -> str:
@@ -171,6 +196,26 @@ def text(value: str) -> str:
         )
         out.append("<p>" + safe.replace("\n", "<br>") + "</p>")
     return "".join(out)
+
+
+def inline(value: str) -> str:
+    """The same for a single line of text, without paragraphs."""
+    safe = _INLINE.sub(
+        lambda m: f"<b>{m.group(1)}</b>" if m.group(1) else f"<code>{m.group(2)}</code>",
+        esc(value.strip()),
+    )
+    return re.sub(r"\s*\n\s*", "<br>", safe)
+
+
+def component_source(component: dict[str, Any], excerpts: dict[str, Any]) -> str:
+    """Where a component's source is: what the agent says, or the file of a cited node."""
+    if component.get("source"):
+        return str(component["source"])
+    for ref in component.get("refs") or []:
+        ex = excerpts.get(ref.strip()) or {}
+        if ex.get("kind") == "code" and (where := _code_where(ex)):
+            return where
+    return ""
 
 
 def label(value: str) -> str:
@@ -210,7 +255,8 @@ class _Refs:
         if not refs:
             return ""
         parts = [
-            f'<a href="#{self.anchor(r)}" title="{esc(r.strip())}">{esc(self.short(r))}</a>'
+            f'<a href="#{self.anchor(r)}" data-ref="{esc(r.strip())}" '
+            f'title="{esc(r.strip())}">{esc(self.short(r))}</a>'
             for r in refs
         ]
         return f'<div class="refs">{" · ".join(parts)}</div>'
@@ -299,9 +345,110 @@ def _evidence_list(items: list[dict[str, Any]], refs: _Refs) -> str:
     return f'<ul class="ev">{lis}</ul>'
 
 
+def _link_of(refs: _Refs) -> diagrams.Link:
+    def link(ref: str) -> tuple[str, str] | None:
+        if ref.strip() not in refs.excerpts:
+            return None
+        return f"#{refs.anchor(ref)}", refs.short(ref)
+
+    return link
+
+
+def _expected_path(stages: list[dict[str, Any]], fence: dict[str, Any], refs: _Refs) -> str:
+    chips = []
+    for st in stages:
+        st_refs = [*st.get("refs", []), *([st["graph_ref"]] if st.get("graph_ref") else [])]
+        chips.append(
+            f'<div class="st {esc(st.get("status", "no_data"))}"><b>{esc(st["id"])}</b> '
+            f"{esc(st.get('component', ''))}<small>{esc(st.get('function', ''))}</small>"
+            f"<small>{esc(diagrams.STATUS_TEXT.get(st.get('status', ''), ''))}"
+            f"{(' · ' + esc(st['ipc'])) if st.get('ipc') else ''}</small>"
+            f"{refs.links(st_refs)}"
+            "</div>"
+        )
+        if fence.get("last_healthy") == st["id"]:
+            chips.append('<span class="fence" title="failure fence">┃ fence</span>')
+    out = '<div class="ft-path">' + "".join(chips) + "</div>"
+    if fence.get("summary") or fence.get("window_start"):
+        start, end = fence.get("window_start", ""), fence.get("window_end", "")
+        window = (
+            f"{esc(start)} – {esc(end)}. "
+            if start and end
+            else f"from {esc(start)}. "
+            if start
+            else ""
+        )
+        out += (
+            f'<div class="ft-small">Failure fence: {window}{text(fence.get("summary", ""))}</div>'
+        )
+    return out
+
+
 def _section_body(sid: str, value: Any, refs: _Refs) -> str:
     if sid == "summary":
         return text(value)
+    if sid == "use_case":
+        rows = [
+            ("Problem", text(value["problem"])),
+            ("Observed", esc(value["result"])),
+            ("Logs", text(value["scope"])),
+            ("Missing", text(value["missing"]) if value.get("missing") else ""),
+            (
+                "Steps",
+                '<ol class="steps">'
+                + "".join(f"<li>{inline(s)}</li>" for s in value.get("steps") or [])
+                + "</ol>"
+                if value.get("steps")
+                else "",
+            ),
+        ]
+        return (
+            '<dl class="kv">' + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in rows if v) + "</dl>"
+        )
+    if sid == "component_map":
+        rows_html = "".join(
+            f"<tr><td><b>{esc(c['name'])}</b></td><td>{text(c['role'])}"
+            f"{refs.links(c['refs'])}</td>"
+            f'<td class="mono">{esc(", ".join(c.get("methods") or []))}</td>'
+            f'<td class="mono">{esc(component_source(c, refs.excerpts))}</td></tr>'
+            for c in value
+        )
+        return _table(("Component", "Role in this bug", "Methods", "Source"), rows_html)
+    if sid == "sequences":
+        point = 1
+        out_seq = []
+        for seq in value:
+            svg, point = diagrams.sequence(seq, _link_of(refs), point)
+            out_seq.append(f'<h3 class="ft-sub">{esc(seq["title"])}</h3>')
+            out_seq.append(f'<div class="dg-wrap">{svg}</div>')
+        return "".join(out_seq)
+    if sid == "expected_path":
+        return _expected_path(value["stages"], value.get("fence") or {}, refs)
+    if sid == "alternatives":
+        rows_html = "".join(
+            f'<tr class="{"ro" if a["label"] == "ruled_out" else ""}"><td class="mono">'
+            f"{esc(a['id'])}</td><td>{text(a['hypothesis'])}"
+            + (
+                f"<p><b>Would decide it:</b> {inline(a['would_decide'])}</p>"
+                if a.get("would_decide")
+                else ""
+            )
+            + f"</td><td>{_evidence_list(a.get('evidence_for') or [], refs)}</td>"
+            f"<td>{_evidence_list(a.get('evidence_against') or [], refs)}</td>"
+            f"<td>{label(a['label'])}</td></tr>"
+            for a in value
+        )
+        return _table(
+            ("ID", "Hypothesis", "Evidence for", "Evidence against", "Label"), rows_html, "alt"
+        )
+    if sid == "verification":
+        rows_html = "".join(
+            f'<tr><td class="mono">{i}</td><td>{text(st["step"])}</td>'
+            f"<td>{text(st['expected'])}</td></tr>"
+            for i, st in enumerate(value["steps"], start=1)
+        )
+        notes = f"<p><b>Limits:</b> {inline(value['notes'])}</p>" if value.get("notes") else ""
+        return _table(("#", "Step", "What should be seen"), rows_html) + notes
     if sid == "expected_actual":
         return (
             f'<div class="ea"><div><h3>Expected</h3>{text(value["expected"])}</div>'
@@ -310,7 +457,13 @@ def _section_body(sid: str, value: Any, refs: _Refs) -> str:
     if sid == "failure_point":
         return (
             f'<dl class="kv"><dt>Component</dt><dd>{esc(value["component"])}</dd>'
-            f'<dt>Time</dt><dd class="mono">{esc(value["time"])}</dd></dl>'
+            f'<dt>Time</dt><dd class="mono">{esc(value["time"])}</dd>'
+            + (
+                f"<dt>Kind of failure</dt><dd>{esc(CLASS_TEXT[value['failure_class']])}</dd>"
+                if value.get("failure_class")
+                else ""
+            )
+            + "</dl>"
             f"{text(value['description'])}{refs.links(value['refs'])}"
         )
     if sid == "root_cause":
@@ -342,7 +495,8 @@ def _section_body(sid: str, value: Any, refs: _Refs) -> str:
         return _table(("ID", "Finding", "Label"), rows)
     if sid == "timeline":
         rows = "".join(
-            f'<tr><td class="mono">{esc(t["time"])}</td><td>{esc(t["component"])}</td>'
+            f'<tr class="tl {esc(t.get("kind") or "")}"><td class="mono">{esc(t["time"])}</td>'
+            f"<td>{esc(t['component'])}</td>"
             f"<td>{text(t['event'])}{refs.links(t['refs'])}</td></tr>"
             for t in value
         )
@@ -381,17 +535,14 @@ def _section_body(sid: str, value: Any, refs: _Refs) -> str:
         return _table(("Code", "Role", "Why it matters"), "".join(rows), "code") + (
             f"<h3>Call path</h3>{path}{note}" if path else ""
         )
-    if sid == "ruled_out":
-        rows = "".join(
-            f"<tr><td><b>{esc(r['what'])}</b></td><td>{text(r['why'])}{refs.links(r['refs'])}</td></tr>"
-            for r in value
-        )
-        return _table(("What", "Why it is ruled out"), rows)
     if sid == "next_steps":
         rows = "".join(
-            f"<tr><td>{text(n['action'])}</td><td>{esc(n['owner'])}</td></tr>" for n in value
+            f'<tr><td class="mono">{esc(n.get("priority") or "-")}</td>'
+            f"<td>{text(n['action'])}</td><td>{esc(n['owner'])}</td>"
+            f"<td>{text(n['validation']) if n.get('validation') else ''}</td></tr>"
+            for n in value
         )
-        return f"<table><thead><tr><th>Action</th><th>Owner</th></tr></thead>{rows}</table>"
+        return _table(("Priority", "Action", "Owner", "How to tell it worked"), rows)
     if sid == "gaps":
         rows = "".join(
             f"<tr><td>{text(g['missing'])}</td><td>{text(g['would_decide'])}</td></tr>"
@@ -420,35 +571,7 @@ def _fault_tree(value: dict[str, Any], refs: _Refs, root_cause: str | None) -> s
     stages = tree.get("stages") or []
     fence = tree.get("fence") or {}
     if stages:
-        chips = []
-        status_text = {"healthy": "healthy", "diverged": "diverged", "no_data": "no data"}
-        for st in stages:
-            st_refs = [*st.get("refs", []), *([st["graph_ref"]] if st.get("graph_ref") else [])]
-            chips.append(
-                f'<div class="st {esc(st.get("status", "no_data"))}"><b>{esc(st["id"])}</b> '
-                f"{esc(st.get('component', ''))}<small>{esc(st.get('function', ''))}</small>"
-                f"<small>{esc(status_text.get(st.get('status', ''), ''))}"
-                f"{(' · ' + esc(st['ipc'])) if st.get('ipc') else ''}</small>"
-                f"{refs.links(st_refs)}"
-                "</div>"
-            )
-            if fence.get("last_healthy") == st["id"]:
-                chips.append('<span class="fence" title="failure fence">┃ fence</span>')
-        out.append(
-            '<h3 class="ft-sub">Expected path</h3><div class="ft-path">' + "".join(chips) + "</div>"
-        )
-        if fence.get("summary") or fence.get("window_start"):
-            start, end = fence.get("window_start", ""), fence.get("window_end", "")
-            window = (
-                f"{esc(start)} – {esc(end)}. "
-                if start and end
-                else f"from {esc(start)}. "
-                if start
-                else ""
-            )
-            out.append(
-                f'<p class="ft-small">Failure fence: {window}{text(fence.get("summary", ""))}</p>'
-            )
+        out.append('<h3 class="ft-sub">Expected path</h3>' + _expected_path(stages, fence, refs))
     picture = ft_svg.render(tree, analysis, root_cause)
     if picture:
         out.append(
@@ -648,7 +771,8 @@ def render(content: dict[str, Any], excerpts: dict[str, Any], meta: Meta) -> str
         if ex is None:
             continue
         ev.append(
-            f'<details open id="ev-{i}"><summary><span class="mono">[{i}] {esc(ref)}</span>'
+            f'<details open id="ev-{i}" data-ref="{esc(ref)}">'
+            f'<summary><span class="mono">[{i}] {esc(ref)}</span>'
             f"</summary>{_excerpt(ex)}</details>"
         )
     n += 1
