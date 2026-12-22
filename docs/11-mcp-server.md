@@ -108,7 +108,9 @@ cause, and `available`, which counts what there is of each part. The parts:
   characters, the remaining parts are named in `not_shown` for a call of their own.
 - **When the files are gone:** all of this comes from the database, except the notes.
   The report keeps a copy of the lines it cites, so the evidence stays readable after
-  an investigation's log files are removed. If the notes are gone, the tool says so.
+  an investigation's log files are deleted. Then `files_deleted_at` and
+  `files_deleted_by` are set, `can_continue` is false, and `next` suggests a new
+  investigation instead of a message. If the notes are gone, the tool says so.
 - **Who sees it:** the same as in the web app, where everyone sees every
   investigation with its full trace. Reading a report this way is recorded as a view
   by the key's person. A deleted project's investigations are readable only if its

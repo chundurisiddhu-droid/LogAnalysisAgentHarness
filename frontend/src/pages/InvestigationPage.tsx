@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { AGENT_LABELS, api, type Investigation, type TraceEvent } from "../api";
 import { useShell } from "../components/AppShell";
+import { DeleteInvestigation } from "../components/DeleteInvestigation";
 import { GraphLine } from "../components/GraphLine";
 import { StatusChip } from "../components/InvestigationsTable";
 import { LabelChip } from "../components/LabelChip";
 import { Md } from "../components/Md";
 import { QuestionForm } from "../components/QuestionForm";
 import { money, RunPanels, type PanelTab } from "../components/RunPanels";
-import { fmtBytes, fmtWhen } from "../format";
+import { fmtBytes, fmtDate, fmtWhen } from "../format";
 import { getUserName } from "../identity";
 import {
   argSummary,
@@ -32,6 +33,7 @@ const RELOAD_ON = new Set([
   "cancel_requested",
   "report",
   "agent_changed",
+  "files_deleted",
 ]);
 
 /** One investigation: the conversation with the agent, its activity, and its panels. */
@@ -40,6 +42,7 @@ export function InvestigationPage() {
   const inv = useAsync(() => api.investigation(id), [id]);
   const models = useAsync(api.models);
   const { reloadInvestigations } = useShell();
+  const navigate = useNavigate();
   const [notesVersion, setNotesVersion] = useState(0);
   const [usageVersion, setUsageVersion] = useState(0);
   const [treeVersion, setTreeVersion] = useState(0);
@@ -122,8 +125,22 @@ export function InvestigationPage() {
               Report v{i.report_version}
             </Link>
           )}
+          <DeleteInvestigation
+            inv={i}
+            onDeleted={(mode) => {
+              reloadInvestigations();
+              if (mode === "all") navigate("/investigations");
+              else inv.reload();
+            }}
+          />
         </div>
       </div>
+      {i.files_deleted_at && (
+        <div className="banner-old" role="note">
+          The log files of this investigation were deleted on {fmtDate(i.files_deleted_at)} by {i.files_deleted_by}.
+          {i.report_version ? " The report, the conversation" : " The conversation"} and the notes are still here.
+        </div>
+      )}
       {i.test_run && (
         <div className="banner-old banner-test" role="note">
           Test run on a copy of{" "}
@@ -189,12 +206,12 @@ function RunButtons({ inv, reload }: { inv: Investigation; reload: () => void })
           Cancel
         </button>
       )}
-      {(inv.status === "failed" || inv.status === "cancelled") && (
+      {(inv.status === "failed" || inv.status === "cancelled") && !inv.files_deleted_at && (
         <button className="ebtn" disabled={busy} onClick={() => run(() => api.retry(inv.id, null))}>
           Try again
         </button>
       )}
-      {inv.agent === "rca" && !inv.test_run && !ACTIVE.has(inv.status) && inv.status !== "preparing" && (
+      {inv.agent === "rca" && !inv.test_run && !inv.files_deleted_at && !ACTIVE.has(inv.status) && inv.status !== "preparing" && (
         <button
           className="ebtn"
           disabled={busy}
@@ -260,7 +277,16 @@ function Conversation({
         ))}
         <Working inv={inv} />
       </div>
-      {inv.question ? (
+      {inv.files_deleted_at ? (
+        <div className="composer composer-off">
+          <span className="muted">This investigation can't be continued: its log files are deleted.</span>
+          {!inv.test_run && (
+            <Link className="ebtn sm" to={`/new?project=${inv.project_key}`}>
+              New investigation
+            </Link>
+          )}
+        </div>
+      ) : inv.question ? (
         <QuestionForm investigationId={inv.id} card={inv.question} onDone={reload} />
       ) : (
         <Composer inv={inv} models={models} reload={reload} />

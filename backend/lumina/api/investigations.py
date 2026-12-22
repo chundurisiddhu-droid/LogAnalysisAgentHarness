@@ -233,6 +233,8 @@ def workspace_file(
     root = investigations.workspace(settings, inv.id)
     target = _resolve(root, path)
     if not target.is_file():
+        if inv.files_deleted_at is not None:
+            raise NotFound(investigations.files_deleted_text(inv))
         raise NotFound("No such file.")
     if download:
         return FileResponse(target, filename=target.name)

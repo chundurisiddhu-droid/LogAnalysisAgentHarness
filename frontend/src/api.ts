@@ -153,6 +153,9 @@ export interface InvestigationBrief {
   /** A test run of an agent setup (left out of lists). */
   test_run?: boolean;
   started_via?: "ui" | "mcp";
+  /** Set once its log files are deleted: it can be read, but not continued. */
+  files_deleted_at?: string | null;
+  files_deleted_by?: string | null;
 }
 
 export interface InvestigationFile {
@@ -850,6 +853,10 @@ export const api = {
   // Sends the admin token too when signed in to LUMINA Admin (admins may cancel any run).
   cancel: (id: string) =>
     request<{ turns: number }>("POST", `/investigations/${id}/cancel`, undefined, true),
+  deletePlan: (id: string) => request<DeletePlan>("GET", `/investigations/${id}/delete-plan`),
+  // Like Cancel: for who started it, and with the admin token for the LUMINA Admin.
+  deleteInvestigation: (id: string, mode: DeleteMode) =>
+    request<DeleteResult>("DELETE", `/investigations/${id}?mode=${mode}`, undefined, true),
   usage: (id: string) => request<Usage>("GET", `/investigations/${id}/usage`),
   notes: (id: string) => request<WorkspaceFile[]>("GET", `/investigations/${id}/notes`),
   faultTree: (id: string) => request<FaultTreeOut>("GET", `/investigations/${id}/fault-tree`),
@@ -1457,4 +1464,91 @@ export const decisionApi = {
       true,
     );
   },
+};
+
+// --- Deleting old investigations and freeing the disk ----------------------------------------
+
+/** "files": the log files go, the report and the conversation stay. "all": everything goes. */
+export type DeleteMode = "files" | "all";
+
+export interface DeleteSkipped {
+  id: string;
+  title: string;
+  reason: string;
+}
+
+export interface DeletePlan {
+  investigations: number;
+  test_runs: number;
+  reports: number;
+  files_bytes: number;
+  all_bytes: number;
+  skipped: DeleteSkipped[];
+}
+
+export interface DeleteResult {
+  investigations: number;
+  test_runs: number;
+  freed_bytes: number;
+  skipped: DeleteSkipped[];
+}
+
+export interface StorageState {
+  disk_total: number;
+  disk_free: number;
+  stored_files: number;
+  stored_bytes: number;
+  unused_files: number;
+  unused_bytes: number;
+  investigations: number;
+}
+
+export interface StorageInvestigation {
+  id: string;
+  project_key: string;
+  project_name: string;
+  project_deleted: boolean;
+  ticket_key: string | null;
+  title: string;
+  started_by: string;
+  created_at: string;
+  last_activity: string;
+  status: InvestigationStatus;
+  report_version: number | null;
+  root_cause_label: RootLabel | null;
+  test_runs: number;
+  bytes: number;
+  files_deleted_at: string | null;
+  files_deleted_by: string | null;
+}
+
+export interface StorageFilters {
+  project_id: string;
+  q: string;
+  /** No activity for this many days; null for any time. */
+  older_than_days: number | null;
+  kept: "with_files" | "files_deleted" | "any";
+  sort: "oldest" | "largest";
+}
+
+/** LUMINA Admin's Storage page. */
+export const storageApi = {
+  state: () => request<StorageState>("GET", "/admin/storage", undefined, true),
+  deleteUnused: () => request<DeleteResult>("DELETE", "/admin/storage/unused", undefined, true),
+  investigations: (f: StorageFilters, limit: number, offset: number) => {
+    const q = new URLSearchParams({ kept: f.kept, sort: f.sort, limit: String(limit), offset: String(offset) });
+    if (f.project_id) q.set("project_id", f.project_id);
+    if (f.q.trim()) q.set("q", f.q.trim());
+    if (f.older_than_days) q.set("older_than_days", String(f.older_than_days));
+    return request<{ items: StorageInvestigation[]; ids: string[] }>(
+      "GET",
+      `/admin/storage/investigations?${q}`,
+      undefined,
+      true,
+    );
+  },
+  plan: (ids: string[]) =>
+    request<DeletePlan>("POST", "/admin/storage/investigations/plan", { ids }, true),
+  remove: (ids: string[], mode: DeleteMode) =>
+    request<DeleteResult>("POST", "/admin/storage/investigations/delete", { ids, mode }, true),
 };

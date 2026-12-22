@@ -295,6 +295,14 @@ export function buildFeed(events: TraceEvent[]): Feed {
           at: e.created_at,
         });
         break;
+      case "files_deleted":
+        items.push({
+          type: "note",
+          key: `x${e.id}`,
+          text: `${d.by} deleted the log files of this investigation.`,
+          at: e.created_at,
+        });
+        break;
     }
   }
   for (const item of pending.values()) items.push(item); // a turn still running

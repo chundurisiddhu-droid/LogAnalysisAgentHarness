@@ -173,7 +173,19 @@ def _brief(base: str, inv: Investigation) -> dict[str, Any]:
         "report_version": inv.report_version,
         "root_cause_label": inv.root_cause_label,
         "root_cause": _short(inv.root_cause, 600) if inv.root_cause else None,
+        **_files_deleted(inv),
         **_links(base, inv),
+    }
+
+
+def _files_deleted(inv: Investigation) -> dict[str, Any]:
+    """Only for an investigation whose log files were deleted: it can't be continued."""
+    if inv.files_deleted_at is None:
+        return {}
+    return {
+        "files_deleted_at": inv.files_deleted_at.isoformat(),
+        "files_deleted_by": inv.files_deleted_by,
+        "can_continue": False,
     }
 
 
@@ -1143,7 +1155,13 @@ def _details_next(inv: Investigation, shown: dict[str, Any], page: int) -> str:
         out.append(
             f"This answer was full: call again with include={shown['not_shown']}, page={page}."
         )
-    out.append("To ask about it or continue it, use send_message with its id.")
+    if inv.files_deleted_at is not None:
+        out.append(
+            "Its log files were deleted, so it can't be continued (send_message is refused): "
+            "start_investigation with mode='new' looks into the ticket again."
+        )
+    else:
+        out.append("To ask about it or continue it, use send_message with its id.")
     return " ".join(out)
 
 
