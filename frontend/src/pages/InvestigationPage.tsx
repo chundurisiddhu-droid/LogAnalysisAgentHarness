@@ -8,6 +8,7 @@ import { StatusChip } from "../components/InvestigationsTable";
 import { LabelChip } from "../components/LabelChip";
 import { Md } from "../components/Md";
 import { QuestionForm } from "../components/QuestionForm";
+import { ReportLink } from "../components/ReportLink";
 import { money, RunPanels, type PanelTab } from "../components/RunPanels";
 import { fmtBytes, fmtDate, fmtWhen } from "../format";
 import { getUserName } from "../identity";
@@ -121,9 +122,9 @@ export function InvestigationPage() {
           <StatusChip status={i.status} />
           <RunButtons inv={i} reload={inv.reload} />
           {i.report_version && (
-            <Link className="ebtn dark" to={`/investigations/${i.id}/report/${i.report_version}`}>
-              Report v{i.report_version}
-            </Link>
+            <ReportLink className="ebtn dark" id={i.id} version={i.report_version}>
+              Open report v{i.report_version}
+            </ReportLink>
           )}
           <DeleteInvestigation
             inv={i}
@@ -432,9 +433,9 @@ function ReportCard({ item }: { item: Extract<FeedItem, { type: "report" }> }) {
       <div className="rcard-sum">
         <Md text={item.summary} />
       </div>
-      <Link className="ebtn sm" to={`/investigations/${id}/report/${item.version}`}>
+      <ReportLink className="ebtn sm" id={id} version={item.version}>
         Open report v{item.version}
-      </Link>
+      </ReportLink>
     </div>
   );
 }

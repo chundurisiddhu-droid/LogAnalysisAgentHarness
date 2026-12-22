@@ -78,8 +78,8 @@ CI builds the zip on every push (download it from the run's artifacts).
 
 **Status (22 Dec 2026):** Phases 1 to 8 are built and tested (release 0.8.0), and so are the
 decision model for tool results (0.9.0), clearer tool outputs (0.9.1), the MCP tool for
-past investigations (0.9.2), deleting investigations (0.10.0) and LUMINA's own log
-(0.10.1).
+past investigations (0.9.2), deleting investigations (0.10.0), LUMINA's own log
+(0.10.1) and the team's report template (0.11.0).
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -274,7 +274,7 @@ later; source snapshots for code deep dive (H-7) are still open.
 
 Not in phase 7: `code-deep-dive` (needs a source snapshot per graph version, H-7);
 marking good-run logs at intake (the agent can still compare with one the engineer
-names); admin-editable analysis types and HTML report templates; the rubric (with the
+names); admin-editable analysis types; HTML report templates (built later, [19](19-report-template.md)); the rubric (with the
 golden set, phase 9).
 
 ### Phase 8 in detail: MCP server
@@ -367,3 +367,24 @@ Siddhu asked how LUMINA logs for later debugging, then to fix the gaps (22 Dec).
   `INFO`, and that the same crash is written at most once a minute.
 - Not built: OpenTelemetry. It becomes useful with several servers, or if the company has a
   collector.
+
+### The team's report template (between phases 8 and 9)
+
+**As built (22 Dec 2026, release 0.11.0):** see [19](19-report-template.md). Siddhu shared the team's combined RCA + FTA
+report and asked why reports didn't use it, then: *Open report* should open a new window that looks like it (22 Dec).
+
+- Code: `backend/lumina/reports/layout.py` (fields, filters, the check), `reports/diagrams.py` (sequence diagrams and
+  the failure fence), `reports/sample.py` (the made-up reports), `services/report_layouts.py`, `api/report_layouts.py`,
+  the *Report template* page, `frontend/src/pages/ReportPage.tsx` (the window). Migration `0011` adds the table
+  `report_layouts` and three columns to `reports`. Tests: `backend/tests/test_report_layouts.py`,
+  `frontend/src/report.test.tsx`.
+- New sections, because the team's report has them: use case, sequences, call chain and failure fence (also in RCA),
+  component map, alternatives (with *Ruled out* in it), verification plan. Every report version of earlier releases still
+  opens as it was made.
+- New library: Jinja2, in its sandbox and with escaping that can't be switched off.
+- Proposed here, not confirmed by Siddhu yet: RCA uses the same template without its fault-tree parts, one template per
+  agent for all projects, scripts in a template (closed off from LUMINA), a window and not a tab.
+- Not built: a template per project, old reports made again in a new template. The template itself is company material
+  and isn't in this repository.
+- Tested with the scripted and the demo model. Whether a real model fills the new sections well needs the LLM proxy
+  (F-26).

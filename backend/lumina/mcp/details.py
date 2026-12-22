@@ -186,6 +186,9 @@ def _cited_by(report: Report) -> dict[str, list[str]]:
         if key == "findings":
             for f in content[key]:
                 cite(f, f"finding:{f['id']}")
+        elif key == "alternatives":
+            for a in content[key]:
+                cite(a, f"alternative:{a['id']}")
         else:
             cite(content[key], key)
     tree = (content.get("fault_tree") or {}).get("tree") or {}

@@ -19,6 +19,7 @@ from lumina.api import (
     intake,
     investigations,
     public,
+    report_layouts,
     reports,
     storage,
 )
@@ -172,6 +173,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(graphs.router)
     app.include_router(agentsetup.router)
     app.include_router(storage.router)
+    app.include_router(report_layouts.router)
     app.include_router(admin.router)
 
     web_dir = settings.resolved_web_dir()

@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.10.1**. Where this page and the code differ, the code is right: fix the
+It describes release **0.11.0**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -105,7 +105,7 @@ backend/lumina/
   models.py       all tables          schemas.py   all request and answer bodies
   jobs.py         background jobs     harness/turns.py   the queue of agent turns
   harness/        the agent: runner, prompt, tools, middleware (trace, sizes), compaction, sandbox
-  reports/        template, checks, HTML      fta/     fault tree
+  reports/        sections, checks, own layout, uploaded templates      fta/     fault tree
   graphs/         code graph: checks, index, queries
   trackers/       Jira, RTC, demo             files/   archives, file rules
   agentsetup/     AGENTS.md, skills, sub-agents, scripts    builtin/   LUMINA's own ones
@@ -190,12 +190,18 @@ existing kind; old investigations have it.
 
 ### A change to the report
 
-- The template is `reports/template.py`. Raise `TEMPLATE_VERSION` when sections change. A new section
+- The sections are in `reports/template.py`. Raise `TEMPLATE_VERSION` when they change. A new section
   is optional for old reports: the HTML, the page and `mcp/details.py` must cope without it.
+- **Two layouts show every section:** `reports/render.py` and the uploaded HTML template, which gets its
+  fields from `view()` in `reports/layout.py`. A new section goes into both, into the made-up reports in
+  `reports/sample.py`, into `backend/tests/data/report-template.html` and into the table of
+  [19](19-report-template.md). Don't rename or remove a field: the team's uploaded template uses it.
 - A report carries a copy of the evidence it cites, so it can be read when the files are gone. New
   kinds of evidence must be copied too.
-- Everything is escaped in `reports/render.py`: a log line may contain HTML.
-- Update [16](16-analysis-types.md) and [the sample](samples/sample-report.html) if they show it.
+- Everything is escaped, in both layouts: a log line may contain HTML. The frame of a report never gets
+  `allow-same-origin`: a template's scripts must not reach LUMINA.
+- Update [10](10-reports-and-sharing.md), [16](16-analysis-types.md) and
+  [the sample](samples/sample-report.html): it is `sample.report("rca_fta")` made with `render.render`.
 
 ### Files and deleting
 
@@ -251,7 +257,7 @@ change, or old measurements count for the new ones.
 | How logs are indexed | `INDEX_VERSION` in `harness/logindex.py`. An investigation's index is then built again at its next turn |
 | How code graphs are indexed | `SCHEMA` in `graphs/index.py`. It is only stored so far: the change must also read old indexes, or build them again from the `graph.json.gz` next to them |
 | What is read out of an archive | `INVENTORY_VERSION` in `files/archives.py`. Also only stored: old file lists stay as they are until code looks at the number |
-| Report sections | `TEMPLATE_VERSION` in `reports/template.py` |
+| Report sections | `TEMPLATE_VERSION` and `FTA_TEMPLATE_VERSION` in `reports/template.py` |
 | The saved fault tree, or its export | `SCHEMA` in `fta/tree.py`, `FORMAT_VERSION` in `fta/export.py` |
 | The decision model's instructions | `RULES_VERSION` in `harness/decision.py` |
 | The accepted Graphify builds | `TESTED_BUILDS` in `graphs/checks.py`, only after testing that build |

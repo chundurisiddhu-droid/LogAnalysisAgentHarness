@@ -10,6 +10,7 @@ Phase 6: agent setup bundles and their versions, script approvals, the Project A
 password, test runs.
 Phase 8: MCP keys. Decision model (22 Dec 2026): checks of tool results, a mode per project.
 Freeing the disk (22 Dec 2026): investigations whose log files were deleted.
+Report templates (22 Dec 2026): uploaded HTML templates, and which one a report used.
 """
 
 import uuid
@@ -792,6 +793,37 @@ class Report(Base):
         ForeignKey("graph_versions.id", ondelete="SET NULL"), nullable=True
     )
     graph_label: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    # The uploaded template it was made with (none: LUMINA's own layout), and whether that
+    # template has scripts: the page then shows the report in a frame that may run them.
+    layout_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("report_layouts.id", ondelete="SET NULL", name="fk_reports_layout"),
+        nullable=True,
+    )
+    layout_label: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    scripts: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    created_at: Mapped[datetime] = _now_col()
+
+
+class ReportLayout(Base):
+    """An HTML template for reports, uploaded in LUMINA Admin (docs/19). Never edited: a
+    changed file is a new number. Which one new reports use is the setting
+    ``report_layouts`` in ``app_settings``, one per agent."""
+
+    __tablename__ = "report_layouts"
+    __table_args__ = (UniqueConstraint("number", name="uq_report_layouts_number"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    number: Mapped[int] = mapped_column(Integer, nullable=False)
+    filename: Mapped[str] = mapped_column(String(200), nullable=False)
+    html: Mapped[str] = mapped_column(Text, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    size: Mapped[int] = mapped_column(Integer, nullable=False)
+    scripts: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    # What the check on upload said: {"warnings": [], "shows": [], "leaves_out": []}
+    checks: Mapped[Any] = mapped_column(JsonType, nullable=False)
+    uploaded_by: Mapped[str] = mapped_column(String(80), nullable=False)
     created_at: Mapped[datetime] = _now_col()
 
 

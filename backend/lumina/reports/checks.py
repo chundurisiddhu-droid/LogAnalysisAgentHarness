@@ -247,8 +247,9 @@ def walk_refs(value: Any) -> list[str]:
         for k, v in value.items():
             if k == "refs" and isinstance(v, list):
                 out.extend(str(r) for r in v)
-            elif k == "ref" and isinstance(v, str):
-                out.append(v)
+            elif k in ("ref", "graph_ref") and isinstance(v, str):
+                if v.strip():
+                    out.append(v)
             else:
                 out.extend(walk_refs(v))
     elif isinstance(value, list):
@@ -261,7 +262,7 @@ def _strings(value: Any, where: str) -> list[tuple[str, str]]:
     if isinstance(value, str):
         return [(where, value)]
     if isinstance(value, dict):
-        skip = ("refs", "ref", "path")
+        skip = ("refs", "ref", "path", "graph_ref", "source")
         return [s for k, v in value.items() if k not in skip for s in _strings(v, f"{where}.{k}")]
     if isinstance(value, list):
         return [s for i, v in enumerate(value) for s in _strings(v, f"{where}.{i}")]
@@ -278,8 +279,13 @@ def language_problems(section_id: str, content: Any) -> list[str]:
                 "confidence: give the label, the evidence for and against, and how to confirm."
             )
     ruled_out_texts: list[tuple[str, str]] = []
-    if section_id == "ruled_out" and isinstance(content, list):
-        ruled_out_texts = [(f"ruled_out.{i}.why", r.get("why", "")) for i, r in enumerate(content)]
+    if section_id == "alternatives" and isinstance(content, list):
+        ruled_out_texts = [
+            (f"alternatives.{i}.evidence_against.{j}", e.get("text", ""))
+            for i, a in enumerate(content)
+            if a.get("label") == "ruled_out"
+            for j, e in enumerate(a.get("evidence_against") or [])
+        ]
     if section_id == "findings" and isinstance(content, list):
         ruled_out_texts = [
             (f"findings.{i}.detail", f.get("detail", ""))
@@ -306,6 +312,10 @@ def check_section(
     by_id = tpl.by_id
     section = by_id.get(section_id)
     if section is None:
+        if section_id in template.RETIRED:
+            return None, [f"{section_id} {template.RETIRED[section_id]}"]
+        if section_id in tpl.ignored:
+            return None, [f"{section_id}: not a section here; the fault tree has it"]
         ids = ", ".join(by_id)
         return None, [f"There is no section {section_id!r}. Sections: {ids}"]
     value, problems = section.validate(content)
@@ -340,6 +350,10 @@ def check_section(
         and not value["how_to_confirm"].strip()
     ):
         problems.append("root_cause.how_to_confirm: say how to confirm a hypothesis")
+    if section_id in ("findings", "alternatives"):
+        ids = [item["id"] for item in value]
+        if len(set(ids)) != len(ids):
+            problems.append(f"{section_id}: the ids repeat; give each its own")
     return value, problems
 
 
@@ -360,7 +374,11 @@ def check_draft(
         if value is not None:
             content[section.id] = value
     for key in draft:
-        if key not in by_id:
+        if key in by_id or key in tpl.ignored:
+            continue
+        if key in template.RETIRED:
+            problems.append(f"{key} {template.RETIRED[key]}")
+        else:
             problems.append(f"{key}: not a section of the template")
     checked = Checked(
         content=content, problems=problems, template_id=tpl.id, template_version=tpl.version

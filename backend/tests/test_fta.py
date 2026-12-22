@@ -384,7 +384,14 @@ def test_export_to_the_team_format():
 
     out = export.to_team_format(
         {"tree": t.dump(), "analysis": a.dump()},
-        {"/inputs/a.log:2": {"kind": "lines", "first": 2, "lines": ["line 2"]}},
+        {
+            "/inputs/a.log:2": {
+                "kind": "lines",
+                "path": "/inputs/uploads/a.log",
+                "first": 2,
+                "lines": ["line 2"],
+            }
+        },
         analysis_id="X-1",
         generated_at=datetime(2026, 12, 21, tzinfo=UTC),
         problem="p",
@@ -395,7 +402,9 @@ def test_export_to_the_team_format():
     assert (
         nodes["E2"]["verdict"] == "FAIL_CONFIRMED" and nodes["E2"]["verdictSource"] == "LOG_DIRECT"
     )
-    assert nodes["E2"]["evidence"]["failLogHits"] == [{"lineNo": 2, "text": "line 2"}]
+    assert nodes["E2"]["evidence"]["failLogHits"] == [
+        {"lineNo": 2, "text": "line 2", "luminaFile": "uploads/a.log"}
+    ]
     assert nodes["E2"]["engineerReview"]["disposition"] == "POTENTIAL_FIX_NEEDED"
     assert nodes["E6"]["nodeType"] == "UNDEVELOPED" and nodes["E6"]["sftaCategory"] is None
     assert (
@@ -462,7 +471,7 @@ def test_demo_model_runs_rca_fta_end_to_end(client, admin_headers, run_jobs, set
     html = client.get(f"/api/v1/investigations/{inv['id']}/reports/1/html", headers=USER).text
     assert '<svg class="ft-svg"' in html and f'id="ft-{rc_event}"' in html
     assert "Minimal cut sets" in html
-    assert "lumina-rca-fta v1" in html and "<script" not in html
+    assert "lumina-rca-fta v2" in html and "<script" not in html
     team = client.get(f"/api/v1/investigations/{inv['id']}/reports/1/fault-tree.json", headers=USER)
     assert team.status_code == 200 and "attachment" in team.headers["content-disposition"]
     assert team.json()["rootNodeId"] == "E1"

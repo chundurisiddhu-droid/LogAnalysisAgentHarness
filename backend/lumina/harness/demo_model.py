@@ -234,8 +234,10 @@ class DemoModel(BaseChatModel):
             code = _code_involved(results.get("graph_locate", ""))
             if sections and code:
                 sections["code_involved"] = code
-            if sections and fta and rc_event:
-                sections["root_cause"]["event"] = rc_event
+            if sections and fta:
+                sections.pop("expected_path")  # the fault tree has it
+                if rc_event:
+                    sections["root_cause"]["event"] = rc_event
             if sections:
                 return AIMessage(
                     content="Demo model: filling the report template.",
@@ -468,20 +470,29 @@ def _demo_report(groups: str, ticket: str, inventory: str = "") -> dict[str, Any
         }
         for i, (c, lv, sg, w, p, ln) in enumerate(found, start=1)
     ]
+    group = sig.strip()[:80]
+    component = sig.split(":", 1)[0].strip()[:80] or "unknown"
     return {
         "summary": f"Demo report, made without an LLM, for: {title[:200].rstrip('.')}. The most "
         "frequent "
-        f"error group ({sig.strip()[:80]}) is a **Hypothesis** for the cause; nothing here "
+        f"error group ({group}) is a **Hypothesis** for the cause; nothing here "
         "is confirmed.",
+        "use_case": {
+            "problem": title[:2_000],
+            "result": f"{count} lines of the error group '{group}'",
+            "scope": f"The input logs (see /notes/findings.md); the first error line is {ref}.",
+            "missing": "A log of a good run of the same scenario.",
+            "steps": [],
+        },
         "expected_actual": {
             "expected": "As described in the ticket (/inputs/ticket.md). The demo model doesn't "
             "read it.",
-            "actual": f"The logs show {count} lines of the error group '{sig.strip()[:80]}', the "
+            "actual": f"The logs show {count} lines of the error group '{group}', the "
             f"first at {when.strip()}.",
             "refs": [ref],
         },
         "failure_point": {
-            "component": sig.split(":", 1)[0].strip()[:80] or "unknown",
+            "component": component,
             "time": when.strip(),
             "description": "The first line of the most frequent error group. A real model would "
             "place the failure fence from the expected sequence of events.",
@@ -504,8 +515,52 @@ def _demo_report(groups: str, ticket: str, inventory: str = "") -> dict[str, Any
                 "component": sg.split(":", 1)[0].strip()[:80] or "-",
                 "event": f"First '{sg.strip()[:100]}'",
                 "refs": [f"{p}:{ln}"],
+                "kind": "failure" if (p, ln) == (path, line) else "deviation",
             }
             for (c, lv, sg, w, p, ln) in sorted(found, key=lambda g: g[3])
+        ],
+        "sequences": [
+            {
+                "title": "The first error, without the steps before it",
+                "participants": [component],
+                "expected": [
+                    {"from": component, "to": component, "text": "works as the ticket describes"}
+                ],
+                "observed": [
+                    {
+                        "from": component,
+                        "to": component,
+                        "text": group,
+                        "failed": True,
+                        "refs": [ref],
+                    }
+                ],
+            }
+        ],
+        "expected_path": {
+            "stages": [
+                {
+                    "id": "S1",
+                    "component": component,
+                    "function": "(not known: the demo model doesn't read the code)",
+                    "status": "diverged",
+                    "refs": [ref],
+                    "note": "Demo model: the first line of the most frequent error group.",
+                }
+            ],
+            "fence": {
+                "first_divergent": "S1",
+                "window_start": when.strip(),
+                "summary": "Demo model: placed at the first line of the most frequent error group.",
+            },
+        },
+        "component_map": [
+            {
+                "name": component,
+                "role": "Writes the most frequent error group. The demo model doesn't know what "
+                "the component does.",
+                "refs": [ref],
+            }
         ],
         "log_evidence": [
             {
@@ -513,9 +568,35 @@ def _demo_report(groups: str, ticket: str, inventory: str = "") -> dict[str, Any
                 "why": "The lines around the first error of the most frequent group.",
             }
         ],
-        "next_steps": [
-            {"action": "Run this investigation with a real model.", "owner": "LUMINA Admin"}
+        "alternatives": [
+            {
+                "id": f"A{i}",
+                "hypothesis": f"The condition behind '{sg.strip()[:100]}' causes the problem.",
+                "label": "hypothesis",
+                "evidence_for": [
+                    {"text": f"The logs have {c} lines of this group.", "refs": [f"{p}:{ln}"]}
+                ],
+                "would_decide": "A log of a good run: does the group appear there too?",
+            }
+            for i, (c, lv, sg, w, p, ln) in enumerate(found[1:3], start=1)
         ],
+        "next_steps": [
+            {
+                "action": "Run this investigation with a real model.",
+                "owner": "LUMINA Admin",
+                "priority": "P1",
+                "validation": "The next report version names a model other than the demo.",
+            }
+        ],
+        "verification": {
+            "steps": [
+                {
+                    "step": f"Look for '{group}' in a log of a good run.",
+                    "expected": "The group isn't there. If it is, it isn't the cause.",
+                }
+            ],
+            "notes": "The demo model only counts error groups; it doesn't analyse anything.",
+        },
         "gaps": [
             {
                 "missing": "A good-run log of the same scenario.",
@@ -538,7 +619,9 @@ def _last_sections(history: list[BaseMessage]) -> dict[str, Any]:
 
 
 _CHANGE = re.compile(
-    r"^- (Root cause|Finding (F\d+)[^\n]*?): (\w[\w ]*) -> (\w[\w ]*?)(?: \(|$)", re.M
+    r"^- (Root cause|Finding (F\d+)[^\n]*?|Alternative (A\d+)[^\n]*?): (\w[\w ]*) -> "
+    r"(\w[\w ]*?)(?: \(|$)",
+    re.M,
 )
 _LABELS = {"Confirmed": "confirmed", "Hypothesis": "hypothesis", "Ruled out": "ruled_out"}
 
@@ -551,14 +634,14 @@ def _apply_review(human: str, sections: dict[str, Any]) -> dict[str, Any]:
     cite = f"engineer: {who}, review of report {version.group(1) if version else ''}".strip()
     out: dict[str, Any] = {}
     for m in _CHANGE.finditer(human):
-        new = _LABELS.get(m.group(4).strip())
+        new = _LABELS.get(m.group(5).strip())
         if new is None:
             continue
         if m.group(1) == "Root cause":
             rc = json.loads(json.dumps(sections["root_cause"]))
             rc["label"] = "confirmed" if new == "confirmed" else "hypothesis"
             rc["evidence_for" if new == "confirmed" else "evidence_against"].append(
-                {"text": f"{who} reviewed it as {m.group(4).strip()}.", "refs": [cite]}
+                {"text": f"{who} reviewed it as {m.group(5).strip()}.", "refs": [cite]}
             )
             out["root_cause"] = rc
         elif m.group(2):
@@ -566,9 +649,19 @@ def _apply_review(human: str, sections: dict[str, Any]) -> dict[str, Any]:
             for f in items:
                 if f["id"] == m.group(2):
                     f["label"] = new
-                    f["detail"] += f" {who} reviewed it as {m.group(4).strip()}."
+                    f["detail"] += f" {who} reviewed it as {m.group(5).strip()}."
                     f["refs"].append(cite)
             out["findings"] = items
+        elif m.group(3) and new != "confirmed":  # a confirmed one would be the root cause
+            items = json.loads(json.dumps(out.get("alternatives", sections["alternatives"])))
+            for alt in items:
+                if alt["id"] == m.group(3):
+                    alt["label"] = new
+                    side = "evidence_against" if new == "ruled_out" else "evidence_for"
+                    alt.setdefault(side, []).append(
+                        {"text": f"{who} reviewed it as {m.group(5).strip()}.", "refs": [cite]}
+                    )
+            out["alternatives"] = items
     note = human.split("Review of report", 1)[-1].strip()[:500]
     assumptions = list(sections.get("assumptions", []))
     assumptions.append(f"Engineer review taken over as given: {note}")

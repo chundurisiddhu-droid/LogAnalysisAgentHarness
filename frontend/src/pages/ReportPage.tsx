@@ -9,14 +9,18 @@ import {
   type Disposition,
   type EvidenceLabel,
   type Report,
+  type ReportBrief,
   type ReviewChange,
   type ReviewItem,
 } from "../api";
 import { LabelChip } from "../components/LabelChip";
+import { ReportFrame } from "../components/ReportFrame";
 import { fmtWhen } from "../format";
 import { useAsync } from "../useAsync";
 
-/** One report version: the report itself, the links, and the engineers' review. */
+/** One report version in a window of its own: only the report, in the look it was made in
+ * (Siddhu, 22 Dec), and a small button that opens the review, the other versions and the
+ * downloads next to it. */
 export function ReportPage() {
   const { id = "", version: v } = useParams();
   const wanted = Number(v ?? 0) || 0; // 0 = the latest
@@ -25,7 +29,8 @@ export function ReportPage() {
   const [html, setHtml] = useState<string | null>(null);
   const [htmlError, setHtmlError] = useState<string | null>(null);
   const [viewsTick, setViewsTick] = useState(0);
-  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [sent, setSent] = useState(false);
   const version = report.data?.version ?? 0;
 
   useEffect(() => {
@@ -47,94 +52,121 @@ export function ReportPage() {
     };
   }, [id, version]);
 
-  if (report.error || inv.error) {
-    return (
-      <main className="page">
-        <div className="notice">{report.error ?? inv.error}</div>
-        <p>
-          <Link to={`/investigations/${id}`}>Back to the investigation</Link>
-        </p>
-      </main>
-    );
-  }
+  const reports = inv.data?.reports ?? [];
+  const latest = reports.length ? reports[reports.length - 1].version : version;
+  const name = inv.data ? (inv.data.ticket_key ?? inv.data.title) : "";
+  useEffect(() => {
+    if (!name || !version) return;
+    const before = document.title;
+    document.title = `${name} · Report v${version}`;
+    return () => {
+      document.title = before;
+    };
+  }, [name, version]);
+
+  // After a review was sent, look for the version the agent makes from it.
+  const reloadInv = inv.reload;
+  useEffect(() => {
+    if (!sent || latest > version) return;
+    const timer = window.setInterval(reloadInv, 10_000);
+    return () => window.clearInterval(timer);
+  }, [sent, latest, version, reloadInv]);
+  useEffect(() => setSent(false), [version]);
+
   if (!report.data || !inv.data) {
+    const error = report.error ?? inv.error;
     return (
       <main className="page">
-        <p className="muted">Loading…</p>
+        {error ? (
+          <>
+            <div className="notice">{error}</div>
+            <p>
+              <Link to={`/investigations/${id}`}>Open the investigation</Link>
+            </p>
+          </>
+        ) : (
+          <p className="muted">Loading…</p>
+        )}
       </main>
     );
   }
   const r = report.data;
   const i = inv.data;
-  const latest = i.reports.length ? i.reports[i.reports.length - 1].version : r.version;
+  const newer = latest > r.version;
+  const file = `lumina-${i.ticket_key ?? i.project_key}-v${r.version}`;
+  const counted = () => setViewsTick((t) => t + 1);
 
   return (
-    <main className="page inv-page">
-      <div className="page-head">
-        <div style={{ minWidth: 0 }}>
-          <div className="mono" style={{ fontSize: 13, color: "var(--red)", fontWeight: 500 }}>
-            {i.ticket_key ?? "Local files"} · {i.project_name}
+    <div className="rw">
+      <main className="rw-main" aria-label={`Report v${r.version}`}>
+        {r.graph_replaced && (
+          <div className="banner-old" role="note">
+            {r.graph_replaced}
           </div>
-          <h1 className="inv-title">{i.title}</h1>
-          <p>
-            Report <strong style={{ color: "var(--ink)" }}>v{r.version}</strong>
-            {r.version === latest ? " (latest)" : ` of ${latest}`} · {fmtWhen(r.created_at)} · turn{" "}
-            {r.turn_number}, asked by {r.requested_by} ·{" "}
-            <span className="tag-ag">{AGENT_LABELS[r.agent]}</span> · {r.model_name} ·{" "}
-            {r.graph_label ? <span title={r.graph_label}>code graph {r.graph_label.split(" · commit")[0]}</span> : "no code graph"}
-          </p>
-        </div>
-        <div className="inv-actions">
-          <LabelChip label={r.label} prefix="Root cause" />
-          <label className="sr" htmlFor="rv">
-            Report version
-          </label>
-          <select
-            id="rv"
-            className="vsel"
-            value={r.version}
-            onChange={(e) => navigate(`/investigations/${id}/report/${e.target.value}`)}
+        )}
+        {htmlError && <div className="error pad">{htmlError}</div>}
+        {html === null && !htmlError && <p className="muted pad">Loading the report…</p>}
+        {html !== null && <ReportFrame title={`Report v${r.version}`} html={html} scripts={r.scripts} />}
+        {!open && (
+          <button
+            className="rw-open"
+            onClick={() => setOpen(true)}
+            title="Review this report, see other versions, download it"
           >
-            {[...i.reports].reverse().map((b) => (
-              <option key={b.version} value={b.version}>
-                v{b.version} · {LABEL_TEXT[b.label]} · {fmtWhen(b.created_at)}
-              </option>
-            ))}
-          </select>
-          <CopyLink id={id} version={r.version} />
-          <DownloadButton id={id} version={r.version} name={`lumina-${i.ticket_key ?? i.project_key}-v${r.version}.html`} onDone={() => setViewsTick((t) => t + 1)} />
-          {r.content.fault_tree && (
-            <TreeDownload
-              id={id}
-              version={r.version}
-              name={`lumina-${i.ticket_key ?? i.project_key}-v${r.version}-fault-tree.json`}
-              onDone={() => setViewsTick((t) => t + 1)}
-            />
-          )}
-          <Link className="ebtn" to={`/investigations/${id}`}>
-            Investigation
-          </Link>
+            Review{newer && <span className="rw-newer">v{latest} is newer</span>}
+          </button>
+        )}
+      </main>
+      {/* Stays in the page when it is closed, so a half-written review isn't lost. */}
+      <aside className="rw-side" aria-label="Review" hidden={!open}>
+        <div className="rw-h">
+          <div className="rw-h1">
+            <h2 title={i.title}>{i.title}</h2>
+            <button className="lk" onClick={() => setOpen(false)}>
+              Close
+            </button>
+          </div>
+          <p className="muted">
+            <span className="mono">{i.ticket_key ?? "Local files"}</span> · {i.project_name} ·{" "}
+            {AGENT_LABELS[r.agent]} · {r.model_name} · turn {r.turn_number}, asked by {r.requested_by}
+            {r.graph_label && <> · code graph {r.graph_label.split(" · commit")[0]}</>}
+          </p>
+          <VersionPicker id={id} reports={reports} version={r.version} />
+          <div className="rw-acts">
+            <CopyLink id={id} version={r.version} />
+            <DownloadButton id={id} version={r.version} name={`${file}.html`} onDone={counted} />
+            {r.content.fault_tree && (
+              <TreeDownload id={id} version={r.version} name={`${file}-fault-tree.json`} onDone={counted} />
+            )}
+            <Link className="ebtn sm" to={`/investigations/${id}`}>
+              Investigation
+            </Link>
+          </div>
         </div>
-      </div>
-      {r.graph_replaced && (
-        <div className="banner-old" role="note">
-          {r.graph_replaced}
-        </div>
-      )}
-      <div className="report-grid">
-        <section className="ecard report-frame" aria-label={`Report v${r.version}`}>
-          {htmlError && <div className="error pad">{htmlError}</div>}
-          {html === null && !htmlError && <p className="muted pad">Loading the report…</p>}
-          {html !== null && (
-            <ReportFrame title={`Report v${r.version}`} html={html} />
-          )}
-        </section>
-        <aside className="ecard review" aria-label="Review">
+        {sent ? (
+          <div className="rw-sent" role="status">
+            <h2>Sent to the agent</h2>
+            <p>
+              It checks your review against the evidence and writes the next version.{" "}
+              {newer ? "The next version is ready." : "This page says so when it is ready."}
+            </p>
+            {newer ? (
+              <Link className="btn-red" to={`/investigations/${id}/report/${latest}`}>
+                Open v{latest}
+              </Link>
+            ) : (
+              <Link className="ebtn" to={`/investigations/${id}`}>
+                Watch it in the investigation
+              </Link>
+            )}
+          </div>
+        ) : (
           <ReviewForm
             report={r}
             investigationId={id}
-            isLatest={r.version === latest}
+            isLatest={!newer}
             latest={latest}
+            onSent={() => setSent(true)}
             blocked={
               i.files_deleted_at
                 ? "The log files of this investigation are deleted, so LUMINA can't revise the report."
@@ -143,24 +175,29 @@ export function ReportPage() {
                   : null
             }
           />
-          <Views id={id} version={r.version} tick={viewsTick} />
-        </aside>
-      </div>
-    </main>
+        )}
+        <Views id={id} version={r.version} tick={viewsTick} />
+      </aside>
+    </div>
   );
 }
 
-/** The report in a sandboxed frame without scripts. ``about:srcdoc`` as the base keeps the
- * report's own #links (citations, evidence) inside the frame. */
-function ReportFrame({ title, html }: { title: string; html: string }) {
-  const doc = useMemo(() => html.replace("<head>", '<head><base href="about:srcdoc">'), [html]);
+function VersionPicker({ id, reports, version }: { id: string; reports: ReportBrief[]; version: number }) {
+  const navigate = useNavigate();
   return (
-    <iframe
-      title={title}
-      srcDoc={doc}
-      // Links to the ticket may open a new tab.
-      sandbox="allow-popups allow-popups-to-escape-sandbox"
-    />
+    <select
+      aria-label="Report version"
+      className="vsel"
+      value={version}
+      onChange={(e) => navigate(`/investigations/${id}/report/${e.target.value}`)}
+    >
+      {[...reports].reverse().map((b, n) => (
+        <option key={b.version} value={b.version}>
+          v{b.version}
+          {n === 0 ? " (latest)" : ""} · root cause {LABEL_TEXT[b.label]} · {fmtWhen(b.created_at)}
+        </option>
+      ))}
+    </select>
   );
 }
 
@@ -174,7 +211,7 @@ function CopyLink({ id, version }: { id: string; version: number }) {
   const url = `${window.location.origin}/investigations/${id}/report/${version}`;
   return (
     <button
-      className="ebtn"
+      className="ebtn sm"
       title={url}
       onClick={() => {
         copyText(url)
@@ -205,7 +242,7 @@ function DownloadButton({
     <>
       {error && <span className="error">{error}</span>}
       <button
-        className="ebtn dark"
+        className="ebtn sm dark"
         disabled={busy}
         onClick={async () => {
           setBusy(true);
@@ -250,7 +287,7 @@ function TreeDownload({
     <>
       {error && <span className="error">{error}</span>}
       <button
-        className="ebtn"
+        className="ebtn sm"
         disabled={busy}
         title="The fault tree in the team's fault-tree format (1.0.0), for the team's viewer"
         onClick={async () => {
@@ -289,14 +326,15 @@ function ReviewForm({
   isLatest,
   latest,
   blocked,
+  onSent,
 }: {
   report: Report;
   investigationId: string;
   isLatest: boolean;
   latest: number;
   blocked: string | null;
+  onSent: () => void;
 }) {
-  const navigate = useNavigate();
   const [labels, setLabels] = useState<Record<string, AnyLabel>>({});
   const [why, setWhy] = useState<Record<string, string>>({});
   const [disp, setDisp] = useState<Record<string, Disposition | "">>({});
@@ -345,7 +383,7 @@ function ReviewForm({
     setError(null);
     try {
       await api.review(investigationId, report.version, changes, comment.trim());
-      navigate(`/investigations/${investigationId}`);
+      onSent();
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);

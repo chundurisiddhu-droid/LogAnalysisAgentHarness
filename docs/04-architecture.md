@@ -1,6 +1,6 @@
 # 04 – Architecture
 
-**As built, release 0.10.1.** The first proposal (SSO, Redis, object storage, Kubernetes, separate
+**As built, release 0.11.0.** The first proposal (SSO, Redis, object storage, Kubernetes, separate
 workers) was dropped on 18 Dec 2026; why is in [14](14-roadmap.md#build-stack).
 
 ## Words
@@ -57,7 +57,7 @@ The database can live in the central folder too (`/srv/lumina/postgres`).
 | **Jobs** | `backend/lumina/jobs.py` | A table in PostgreSQL and a few threads. Jobs survive a restart and run at most three times |
 | **Trackers** | `backend/lumina/trackers/` | Jira, RTC and a demo one behind one interface. See [06](06-ticket-sources.md) |
 | **Agent** | `backend/lumina/harness/` | The queue of turns, prompt, tools, trace, sizes, compaction, sandbox. See [09](09-analysis-engine.md) |
-| **Reports** | `backend/lumina/reports/`, `fta/` | Template, checks, HTML, fault tree. See [10](10-reports-and-sharing.md) and [16](16-analysis-types.md) |
+| **Reports** | `backend/lumina/reports/`, `fta/` | Sections, checks, HTML in LUMINA's own layout or your template, fault tree. See [10](10-reports-and-sharing.md), [19](19-report-template.md) and [16](16-analysis-types.md) |
 | **Code graphs** | `backend/lumina/graphs/` | Reads `graph.json` as a stream, checks it, builds one SQLite index per version. See [08](08-graphify.md) |
 | **Agent setup** | `backend/lumina/agentsetup/` | Versions of `AGENTS.md`, skills, sub-agents and scripts, global and per project. See [07](07-lumina-admin.md) |
 

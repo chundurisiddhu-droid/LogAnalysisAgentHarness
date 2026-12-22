@@ -3,6 +3,7 @@ import { AGENT_LABELS, type InvestigationBrief, type InvestigationStatus } from 
 import { fmtBytes, fmtWhen } from "../format";
 import { DeleteInvestigation } from "./DeleteInvestigation";
 import { LabelChip } from "./LabelChip";
+import { ReportLink } from "./ReportLink";
 
 export const STATUS_LABELS: Record<InvestigationStatus, string> = {
   preparing: "Preparing files",
@@ -72,12 +73,12 @@ export function InvestigationsTable({
                 <StatusChip status={i.status} />
               </td>
               <td className="rc-cell">
-                {i.root_cause_label ? (
-                  <Link to={`/investigations/${i.id}/report/${i.report_version}`} className="rc-link">
+                {i.root_cause_label && i.report_version ? (
+                  <ReportLink id={i.id} version={i.report_version} className="rc-link">
                     <LabelChip label={i.root_cause_label} />
                     <span title={i.root_cause ?? ""}>{i.root_cause}</span>
                     <span className="mono muted">v{i.report_version}</span>
-                  </Link>
+                  </ReportLink>
                 ) : (
                   <span className="muted">No report yet</span>
                 )}

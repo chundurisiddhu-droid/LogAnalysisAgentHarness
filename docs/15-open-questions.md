@@ -73,7 +73,7 @@ can't build that part without it.
 
 | ID | Question | Why it matters | Proposal | Answer |
 |----|----------|----------------|----------|--------|
-| R-1 | Is the sample report's content and layout right? Anything missing or not needed? | Template | See sample |  ✅ **Answered:** Siddhu will share their sample report; LUMINA's should be better than it. ⏳ Waiting for the sample. |
+| R-1 | Is the sample report's content and layout right? Anything missing or not needed? | Template | See sample |  ✅ **Answered:** Siddhu will share their sample report; LUMINA's should be better than it. **22 Dec:** reports should look like the shared RCA + FTA report, in a new window. Built in 0.11.0 as an uploaded template ([19](19-report-template.md)). |
 | R-2 | Company branding (logo, colours) for reports? | Template | LUMINA neutral style |  ✅ **Answered:** create a LUMINA style for now; revisit later. |
 | R-3 ⭐ | "Anyone can open the link": anyone **in the company after login**, or **without login** (e.g. suppliers/external partners)? | Security | Login required |  ✅ **Answered:** login required. When a user opens the link, they can create their own login. It is remembered (cached), with no automatic logout. See F-21. |
 | R-4 | Should share links expire? Can they be revoked? | Security | No expiry by default; revocable |  ✅ **Answered:** no link expiry. |
