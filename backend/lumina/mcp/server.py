@@ -104,6 +104,11 @@ def _session(ctx: Context) -> Iterator[tuple[Session, str]]:
         except LuminaError as exc:
             db.rollback()
             raise ToolError(exc.message) from None
+        except ToolError:
+            raise
+        except Exception:
+            log.exception("An MCP tool crashed")
+            raise
 
 
 def _base_url(settings: Settings, ctx: Context) -> str:

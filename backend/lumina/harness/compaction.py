@@ -42,7 +42,13 @@ from langgraph.types import Command
 from sqlalchemy import select
 
 from lumina.harness import output
-from lumina.harness.middleware import TurnState, _text, record_call, record_refused
+from lumina.harness.middleware import (
+    TurnState,
+    _text,
+    record_call,
+    record_failed_call,
+    record_refused,
+)
 from lumina.models import Event
 from lumina.reports.checks import LINE_REF, EvidenceReader
 
@@ -361,6 +367,7 @@ class LuminaCompaction(AgentMiddleware):
         try:
             answer = request.model.invoke([SystemMessage(content=SAVE_NOTES_PROMPT), ask])
         except Exception as exc:  # compaction still happens; the transcript is kept
+            record_failed_call(st, "compaction", exc, int((time.monotonic() - started) * 1000))
             st.event("status", {"text": f"Saving the notes before compaction failed: {exc}"})
             return []
         if isinstance(answer, AIMessage):

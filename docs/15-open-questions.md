@@ -293,6 +293,11 @@ version.
 
 ### F-27: Server and Podman questions
 
+> **22 Dec 2026:** whoever sets LUMINA up on the server finds most of these out there
+> ([17, step 1](17-setup-guide.md#1-check-the-server)). The guide assumes the most likely answers: RHEL 9, a
+> normal user started by systemd, PostgreSQL 16 on the same server, nginx for HTTPS, an own nightly backup.
+> Company hostnames and addresses go into the handover note on the server, **not into this public repository**.
+
 | ID | Question | Answer |
 |----|----------|--------|
 | SV-1 | Will the real server run **RHEL** (version 8 or 9)? Is Windows only for your own development and testing, or must the real install also run on Windows Server? | |
@@ -307,8 +312,9 @@ version.
 
 ## Follow-up questions (from your answers)
 
-**Still open (17 Dec):** the server questions SV-1 to SV-9 above, F-34
-(languages, Siddhu checking), F-16 (logcat files), and three things to share: a
+**Still open (22 Dec):** the server questions SV-1 to SV-9 above, F-34
+(languages, Siddhu checking), F-16 (logcat files), F-35 (the small model for the
+decision model), and three things that can now come out of the setup: a
 sample LLM proxy request and response (F-26), the sample report (R-1) and an
 `AGENTS.md` (AD-1).
 

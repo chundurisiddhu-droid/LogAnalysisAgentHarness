@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
 
-from lumina import __version__, admin_auth, db, jobs, migrate, releases
+from lumina import __version__, admin_auth, db, jobs, logs, migrate, releases
 from lumina.api import (
     admin,
     agentsetup,
@@ -60,7 +60,7 @@ def _start_up(settings: Settings) -> _Running:
             settings.database_url, settings.backups_dir, allow_newer=settings.allow_newer_schema
         )
         if saved:
-            log.warning("Database schema updated. Backup from before the change: %s", saved)
+            log.info("Database schema updated. Backup from before the change: %s", saved)
     state = migrate.status(settings.database_url)
     migrate.check_not_newer(state, allow_newer=settings.allow_newer_schema)
     if state.current is None or (state.known and not state.up_to_date):
@@ -74,7 +74,7 @@ def _start_up(settings: Settings) -> _Running:
         releases.record_start(session, state.current)
         try:
             if admin_auth.ensure_initial_password(session, settings.admin_password):
-                log.warning("LUMINA Admin password set from LUMINA_ADMIN_PASSWORD.")
+                log.info("LUMINA Admin password set from LUMINA_ADMIN_PASSWORD.")
         except admin_auth.PasswordTooShort as exc:
             session.rollback()
             log.error("LUMINA_ADMIN_PASSWORD was not used: %s", exc)
@@ -103,7 +103,7 @@ def _start_up(settings: Settings) -> _Running:
         log.warning("%s agent turns were interrupted and continue.", resumed)
     agents = turns.TurnWorkers(sessions, settings, settings.agent_workers)
     agents.start()
-    log.warning("LUMINA %s started. Central folder: %s", __version__, settings.home.resolve())
+    log.info("LUMINA %s started. Central folder: %s", __version__, settings.home.resolve())
     return _Running(heartbeat, workers, agents)
 
 
@@ -145,6 +145,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.exception_handler(LuminaError)
     async def lumina_error(_: Request, exc: LuminaError) -> JSONResponse:
         return JSONResponse({"detail": exc.message}, status_code=exc.status_code)
+
+    @app.exception_handler(Exception)
+    async def unexpected_error(_: Request, __: Exception) -> JSONResponse:
+        # The web server logs the traceback, with the same request id.
+        request_id = logs.current("request")
+        return JSONResponse(
+            {
+                "detail": "Something went wrong in LUMINA. The server log has the details "
+                f"under request {request_id}."
+            },
+            status_code=500,
+            headers={logs.REQUEST_HEADER: request_id},
+        )
+
+    app.add_middleware(logs.RequestLog)
 
     app.router.routes.append(
         Route("/mcp", endpoint=mcp_endpoint, methods=["GET", "POST", "DELETE"])

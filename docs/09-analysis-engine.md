@@ -6,6 +6,10 @@
 > research: [deep-agents-features.md](deep-agents-features.md). Code sketches
 > show the shape of the design; the exact API is checked against the pinned
 > version when coding.
+>
+> **Built since then** (phases 3, 6 and 7, decision model, release 0.10.1). Parts marked *as built* say how it
+> came out; where a code sketch or a proposal differs from `backend/lumina/harness/`, the code is right. A new
+> tool or a change of the prompt: [18](18-adding-a-feature.md#a-new-agent-tool).
 
 > **Lessons from the team's FTA/RCA toolkit (Siddhu, 18 Dec 2026).** The team
 > already has a working FTA/RCA agent setup: a coordinator agent, sub-agents,
@@ -722,7 +726,7 @@ UI turn, LUMINA returns "waiting for an answer in the LUMINA UI" with the link.
 ## Trace (internal only)
 
 Every step is stored as an event in Postgres and streamed to the UI: user
-message, model call (with usage and cost), tool call, tool result (preview plus
+message, model call (with usage and cost), failed model call, tool call, tool result (preview plus
 the full result as a file), sub-agent start and end, question and answer, notes
 change, script run, report version, error.
 

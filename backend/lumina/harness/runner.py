@@ -194,6 +194,13 @@ def _finish(
         if inv is not None:
             turns.sync_status(db, inv)
         db.commit()
+        log.log(
+            logging.WARNING if status == TurnStatus.failed else logging.INFO,
+            "Turn %s ended: %s%s",
+            turn.number,
+            status,
+            f" ({error})" if error else "",
+        )
     trace.notify()
 
 
@@ -504,7 +511,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
     except llm.ProxyNotConfigured as exc:
         _finish(sessions, turn_id, TurnStatus.failed, error=str(exc))
     except Exception as exc:
-        log.exception("Turn %s failed", turn_id)
+        log.exception("Turn %s failed", number)
         message = f"{type(exc).__name__}: {exc}"
         _finish(sessions, turn_id, TurnStatus.failed, error=message[:2000])
     finally:

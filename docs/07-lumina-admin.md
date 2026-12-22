@@ -1,127 +1,75 @@
 # 07 – LUMINA Admin
 
-LUMINA Admin is the admin area of the same web app (separate menu, admin roles
-only). Each project carries its own knowledge for the agent.
+**As built, release 0.10.1.** The admin area of the web app, at `/admin`. Setting everything up in order:
+[17](17-setup-guide.md).
 
-> **As built in phase 6 (21 Dec 2026).** LUMINA Admin has: Projects (each with
-> its tracker, file rules, code graph card with the Graph Manager password, and
-> agent setup card with the Project Admin password), Models and limits (with the
-> compaction setting), **Agent setup** (the global bundle), **Script approvals**,
-> **Python sandbox**, Audit log and Admin password. A project's Project Admin signs
-> in with that password at `/manage/<key>` (the same sign-in opens the project's
-> code graph page) and edits the project bundle there. Both bundles use one editor:
-> Files (tree, editor, new file from a template, upload a zip or a file), What the
-> agent gets, Versions (make live, changes, edit from here, download as zip) and
-> Test runs. Not built yet: Analysis types, Tool catalogue, Evaluation, Usage, the
-> create wizard. The tracker connection and file rules stay with the LUMINA Admin.
-> Choices made in phase 6 and not yet confirmed: text-only bundles (1 MB a file,
-> 20 MB and 1,000 files a bundle); a script the LUMINA Admin saves is approved by
-> that save; the sandbox is off until the LUMINA Admin turns it on.
+## Pages
 
-## Screens
+| Page | What for |
+|------|----------|
+| **Projects** | Create, change, lock, delete. Each project has its tracker connection with a test, its file rules, the passwords of its Graph Manager and Project Admin, and links to its code graph and agent setup |
+| **Models and limits** | The LLM proxy and its key, the models with their context window and limits, sizes of tool results, calls before compaction |
+| **Decision model** | A small model that reads big tool results before the agent: off, watch or on per project, its numbers and its wrong answers ([09](09-analysis-engine.md#decision-model)) |
+| **Agent setup** | The global bundle, which every project gets |
+| **Script approvals** | Yes or no to one exact Python file |
+| **Python sandbox** | Engine, image, limits, and a test. Off at first |
+| **MCP keys** | One key per person, shown once, can be revoked |
+| **Storage** | Free disk space, deleting old investigations, unused downloads ([13](13-security-and-operations.md#freeing-the-disk)) |
+| **Audit log** | Who changed what, before and after |
+| **Admin password** | Change it. This ends every admin sign-in |
 
-```
-LUMINA Admin
-├── Projects                 list, create, deactivate, delete
-│   └── <Project>
-│       ├── General          name, key, description, project admins, members/visibility
-│       ├── Tracker          Jira/RTC connection, credentials, field mapping, attachment filters, [Test connection]
-│       ├── Agent config     AGENTS.md files · Skills · Tools · Model & budgets · Versions · [Test run]
-│       ├── Analysis types   enable RCA / RCA + FTA · default type · project notes, skills, model and report template per type
-│       ├── Graphify         graph versions, upload (zip + logging_config.yaml), log-statement counts, indexing status, compare, activate/rollback
-│       ├── Evaluation       known bugs + expected root causes; scores per config version
-│       └── Usage            runs, cost, success rate, verdict stats
-├── Analysis types           built-in RCA and RCA + FTA: description, method prompt, report template, rubric, sub-agents (see 16)
-├── Decision model           small model that reads big tool results before the agent: settings; off, watch or on per project; its numbers and wrong answers (see 09)
-├── Tool catalogue           global list of available tools (built by developers)
-├── Storage                  free disk space, bulk delete of old investigations, unused downloads (see 13)
-├── Global settings          models allowed, default budgets, share-link policy
-└── Audit log
-```
+Two pages are for one project's own people, each with a password that the LUMINA Admin sets:
+`/graphs/<KEY>` (code graphs) and `/manage/<KEY>` (agent setup).
 
-## Project lifecycle
+## Projects
 
-| Action | Behaviour (proposal) |
-|--------|----------------------|
-| Create | Wizard: General → Tracker → Agent config (start from template) → Graphify (optional) → Test → Activate |
-| Deactivate | No new analyses. Existing reports stay readable. |
-| Delete | Soft delete first (30 days, restorable), then hard delete of data and files. Requires typing the project key. Needs LUMINA Admin role. Q P-4 covers what happens to the reports and share links. |
+| Action | What happens |
+|--------|--------------|
+| Create | Key, name, tracker type, default agent and model. The key can't be changed afterwards |
+| Lock | No new work; reports stay readable (F-10) |
+| Delete | The project disappears from the lists. LUMINA asks whether its reports stay readable. Files go on the *Storage* page. The key can be used again |
 
-## Agent config
+## Agent setup
 
-A project's agent config is a **versioned bundle**:
+What the agent knows about a project, as a **bundle** of text files. There is one global bundle and one
+per project; the agent gets both.
 
-| Part | Format | Example |
-|------|--------|---------|
-| **AGENTS.md** (one or more) | Markdown, always loaded into the agent's prompt | System overview, component names, log formats, known noisy errors, how to read timestamps |
-| **Skills** | Folder with `SKILL.md` (+ helper files), uploaded as zip, follows the Agent Skills spec | `can-trace-analysis`, `tcu-state-machine`, `android-logcat` |
-| **Tools** | Pick from the tool catalogue and configure | `graph.*` tools, `jira_search_similar`, `grafana_metrics` (if ever needed) |
-| **Model & budgets** | Settings | model, max tokens, max duration, max cost per run |
+| Part | Where | What it does |
+|------|-------|--------------|
+| `AGENTS.md` | top of the bundle | Always in the prompt: the system, its components, log formats, known harmless errors |
+| Skills | `skills/<name>/SKILL.md` and files beside it | The agent sees name and description, and opens it when it fits |
+| Sub-agents | `subagents/<name>.md` | An agent with its own context and only the tools it lists |
+| Docs | `docs/…` | Specifications and notes to look things up in |
+| Scripts | `scripts/<name>/` with `manifest.yaml` | A Python script that becomes a tool, once the LUMINA Admin approved exactly that file |
 
-See the [sample config](samples/project-config/).
+- **Draft, publish, versions.** Every change goes into the draft. Publishing makes the next version live, from the
+  next turn of each investigation on. An older version can be made live again, and any two compared.
+- **The project adds to the global bundle.** A skill, sub-agent or script with the same name replaces the global
+  one. LUMINA's own evidence and safety rules are not in a bundle, so no setup can remove them.
+- **Test run.** Runs a past investigation again with the draft, next to the original. Test runs don't appear in lists
+  or numbers.
+- **Tools** are LUMINA's own code and always there (graph tools when the project has a graph, Python when the
+  sandbox is on). A project adds tools only as approved scripts.
+- Limits: 1 MB a file, 20 MB and 1,000 files a bundle, text only.
 
-### Versioning workflow
-
-```
-Draft ──(Test run passes)──▶ Published (active) ──(new publish)──▶ Archived
-   ▲                                                      │
-   └───────────── Rollback = publish an old version ◀─────┘
-```
-
-- Edits always go into a **draft**. Publishing creates a new immutable version.
-- Each run stores the config version it used (shown in the report footer).
-- **Diff view** between versions (text diff for AGENTS.md, list diff for skills/tools).
-- **Test run**: run the draft on a chosen ticket and compare with the published version. Results are hidden from normal users.
-
-### Layering (proposal)
-
-```
-Global AGENTS.md (LUMINA-wide rules: report format, evidence rules, safety)
-  + Project AGENTS.md
-  + Project skills  (+ global skills shared by all projects)
-```
-
-Project content can add to the global rules but can't remove them. Q AD-2.
-
-## Analysis types and report templates
-
-Users pick an analysis type when they start an investigation: RCA, or
-RCA + FTA (Siddhu, 18 Dec; FTA is not offered on its own). Each type has its own method and its own **report
-template** that the agent fills in. LUMINA Admin manages the built-in types and
-their default templates; Project Admins enable types, choose the default, and
-can override a type's template and add project notes for it. Templates are
-versioned with the agent config and can be tried with a test run. Full design:
-[16](16-analysis-types.md).
-
-## Tools: what "tools if required" means
-
-Tools are **code**, written and reviewed by the LUMINA developers and
-registered in the **tool catalogue**. Project admins **enable and configure**
-them. They do not upload code (proposal, for security; Q AD-3).
-
-Examples for the catalogue:
-
-| Tool | Purpose |
-|------|---------|
-| `log_search`, `log_slice`, `error_groups`, `stacktraces`, `timeline` | Core log tools (always on) |
-| `graph_search`, `graph_node`, `graph_neighbors`, `graph_path`, `graph_locate` | Graphify tools (on when a graph is active) |
-| `ticket_history` | Read other LUMINA analyses of the same/similar tickets |
-| `decode_can_trace` | Project-specific parser (example) |
-| `symbolicate_crash` | Map crash addresses to symbols (example) |
+See the [sample](samples/project-config/).
 
 ## Permissions
 
-| Action | LUMINA Admin | Project Admin | User |
-|--------|:-:|:-:|:-:|
-| Create / delete project | ✔ | — | — |
-| Edit project settings, tracker | ✔ | ✔ (own) (phase 6: LUMINA Admin only) | — |
-| Edit agent config, publish | ✔ | ✔ (own) | — |
-| Approve a Python script (exact content) | ✔ | — | — |
-| Python sandbox settings | ✔ | — | — |
-| Upload / activate graph | ✔ | ✔ (own) | — (Q G-6) |
-| Manage tool catalogue | ✔ | — | — |
-| Edit global analysis types and their templates | ✔ | — | — |
-| Enable analysis types, set the default, override a type's template (own project) | ✔ | ✔ (own) | — |
-| Delete an investigation, or only its log files (see [13](13-security-and-operations.md#freeing-the-disk)) | ✔ | — | own, unless the project is locked |
-| Bulk delete, unused downloads (*Storage*) | ✔ | — | — |
-| View audit log | ✔ | own project | — |
+| Action | LUMINA Admin | Project Admin | Graph Manager | Everyone |
+|--------|:-:|:-:|:-:|:-:|
+| Read investigations and reports, start and continue them, review | ✔ | ✔ | ✔ | ✔ |
+| Cancel or delete an investigation | ✔ | — | — | who started it |
+| Projects, tracker, file rules, models, LLM proxy, sandbox, MCP keys, *Storage*, audit log | ✔ | — | — | — |
+| Global agent setup, approve scripts | ✔ | — | — | — |
+| A project's agent setup, test runs | ✔ | own project | — | — |
+| Upload a code graph, make it live, roll back | ✔ | own project | own project | — |
+| Delete a graph, make one live that failed its checks | ✔ | — | — | — |
+
+There is no login. "Everyone" is whoever reaches the address, and "who started it" is a typed name
+([13](13-security-and-operations.md#who-can-do-what)).
+
+## Not built
+
+Report templates in LUMINA Admin ([16](16-analysis-types.md#report-templates)), a page with costs over all
+investigations, and a set of known bugs per project to measure a setup with (phase 9).

@@ -1,0 +1,795 @@
+# 17 – Setup guide
+
+For whoever puts LUMINA on the company server for the first time: a person, or an AI
+model working for one. It assumes you have never seen this project. Follow it from top to
+bottom; every step says how to check it and what to do when the check fails.
+
+It covers release **0.10.1** on **RHEL 9.4 or newer, x86_64**. The release's own
+[INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
+**upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
+
+**What has been tried.** On 22 Dec 2026 the commands of steps 3 to 10 and 14 were run in this order,
+from an empty machine to a restored backup. That machine was a Linux container, not RHEL, with
+stand-ins for systemd, SELinux, the firewall and the LLM proxy. The parts nobody has tried for real are marked **[not tried]** and listed in [What has never been tried](#what-has-never-been-tried).
+Expect small surprises there, and write down what you find.
+
+## What you are setting up
+
+One process on one server. It serves the web app, the REST API and the MCP server, and runs
+the agent.
+
+```
+ browsers, AI assistants ──HTTPS──> nginx :443 ──> LUMINA 127.0.0.1:8000 ──> LLM proxy
+                                                     │     │                 Jira / RTC
+                                          PostgreSQL ┘     └ /srv/lumina (files, config, logs)
+```
+
+- **Code** is in `/opt/lumina/releases/lumina-<version>/`; `/opt/lumina/current` points to
+  the one that runs. **All data** is in the central folder `/srv/lumina`.
+- LUMINA has **no login**: people type their name. Whoever can open the page can read every
+  investigation. It belongs on the internal network only. Only LUMINA Admin has a password.
+- LUMINA speaks plain HTTP. nginx in front of it does HTTPS.
+
+| What | Where it is set | Not in |
+|------|-----------------|--------|
+| Database address, first admin password, ports of call, limits, log | `/srv/lumina/config/lumina.env` ([all settings](#all-settings)) | LUMINA Admin |
+| **LLM proxy address and key**, models | LUMINA Admin, *Models and limits*. Stored encrypted in the database | the env file |
+| Jira and RTC addresses and secrets | LUMINA Admin, *Projects*, the project's tracker. Stored encrypted | the env file |
+| MCP keys, sandbox, agent setup, decision model | LUMINA Admin | the env file |
+
+So there is **no `OPENAI_API_KEY` or similar** to fill in. LUMINA ignores such variables.
+
+## Rules while you work
+
+1. **Never let a secret appear in your output.** Keys and passwords live in files under
+   `/root/lumina-setup`, and commands read them from there. Don't `cat` those files, don't
+   put a secret on a command line, and don't repeat one in chat. If one does appear, say so
+   and have it replaced.
+2. **The repository is public.** Don't commit or push company hostnames, addresses, names,
+   keys, certificates, logs, tickets or code graphs, also not in a commit message, an issue
+   or a test. What you learn about this server goes in the [handover note](#15-hand-over),
+   which stays on the server.
+3. **Ask for what only a person can give** (next section). Don't invent an address, a
+   version or a limit. Everything else, decide and write down.
+4. **Don't switch protection off to get further:** not TLS checks (`verify_tls`), not
+   SELinux, not the firewall. The fix for each is in this guide.
+5. **Don't edit the installed code** in `/opt/lumina`. A code change goes through the
+   repository, its tests and a new release zip ([18](18-adding-a-feature.md)).
+6. **Ask before you delete** a database, a file under `/srv/lumina`, or anything you did not
+   create.
+
+## What only a person can give
+
+Ask for all of these at once, before you start. The steps say where each is used.
+
+| # | What | Used in | Without it |
+|---|------|---------|------------|
+| 1 | Root on the server (`sudo`), and that LUMINA may be installed there | all | stop |
+| 2 | The name people will open, for example `lumina.example.com`, and its DNS entry | 7 | use the server's own name |
+| 3 | TLS certificate and private key for that name (F-31: already issued) | 7 | no HTTPS, so no real use |
+| 4 | LLM proxy: address, API style (Azure OpenAI or OpenAI), API version, a key, and the **deployment name and context window** of each model | 9 | the demo model works |
+| 5 | Where the proxy reports the cost of a call: a field in the answer or a header. A sample answer shows it | 9 | tokens are counted, cost stays empty |
+| 6 | The company's CA certificate, if the proxy, Jira or RTC use one | 9, 10 | `Connection error` |
+| 7 | The projects: key (2 to 16 letters and digits), name, Jira or RTC | 10 | use the demo project |
+| 8 | Jira or RTC: address, login type, a **service account** and its token or password | 10 | upload logs by hand |
+| 9 | A `graph.json` zip per project from the pinned Graphify build, the date and version of its code | 11 | the agent works from logs only |
+| 10 | Where backups go: another disk or server, and how long to keep them | 14 | they stay on the same disk, which is not a backup |
+| 11 | An outgoing web proxy, if the server needs one to reach any of the above | 6 | — |
+| 12 | Who keeps the LUMINA Admin password and the handover note | 15 | — |
+
+**How the person hands over a secret.** On the server, once for each file (`llm-key`,
+`tracker-secret`): run this, paste the secret, press Enter, then Ctrl-D.
+
+```bash
+sudo install -d -m 700 /root/lumina-setup
+sudo sh -c 'umask 077; cat > /root/lumina-setup/llm-key'
+```
+
+## 1. Check the server
+
+Run the rest of this guide as root, in one shell, from the setup folder:
+
+```bash
+sudo -i
+install -d -m 700 /root/lumina-setup; cd /root/lumina-setup      # only root can look in here
+umask 022                                     # the user lumina must be able to read /opt/lumina
+
+cat /etc/redhat-release; uname -m             # RHEL 9.4 or newer, x86_64
+nproc; free -g; df -h /srv /opt               # see below
+getenforce                                    # Enforcing is fine
+stat -fc %T /sys/fs/cgroup                    # cgroup2fs (only the sandbox needs it)
+ss -ltnp | grep -E ':(80|443|5432|8000)\b'    # who already uses these ports
+systemctl list-unit-files | grep -Ei 'nginx|httpd|postgres|podman'
+timedatectl | grep -i 'synchronized'          # yes: log times are compared with it
+```
+
+- **Size.** LUMINA itself is small. The space goes to log files (up to 5 GB unpacked for an
+  investigation, and an index about 2.7 times the size of its logs) and code graphs.
+  A guess to start with: 8 cores, 32 GB RAM, 500 GB on a **local** disk for
+  `/srv`. Not a network share: SQLite files live there.
+- **A port is taken:** if 80 or 443 belongs to another web server, add LUMINA to that one
+  (step 7) rather than installing nginx. For 8000, pick another port in step 6.
+- **PostgreSQL is already there** for something else: don't touch its data folder. Create the
+  user and database of step 4 in it, if it is version 16.
+- The first answers to the server questions SV-1 to SV-9 in
+  [15](15-open-questions.md#f-27-server-and-podman-questions) come from here. Put them in the
+  handover note, not in the repository.
+
+## 2. Get the release zip
+
+Either download it: on GitHub, *Actions*, the newest green *CI* run on `main`, artifact
+**`lumina-release`** (needs a GitHub sign-in; kept for 30 days). Or build it on any Linux
+machine with internet access, Node 22 and Python 3.12:
+
+```bash
+git clone https://github.com/chundurisiddhu-droid/LogAnalysisAgentHarness.git
+cd LogAnalysisAgentHarness
+python3.12 -m venv /tmp/build && /tmp/build/bin/python deploy/release/build.py
+ls -lh dist/            # lumina-<version>-linux-x86_64.zip, about 54 MB
+```
+
+The zip holds every Python package it needs, so the server needs no internet for LUMINA.
+Copy it to `/root/lumina-setup/` on the server.
+
+## 3. Install the packages and the release
+
+```bash
+dnf module enable -y postgresql:16         # RHEL 9
+dnf install -y python3.12 postgresql-server postgresql nginx unzip jq openssl rsync \
+  policycoreutils-python-utils
+python3.12 --version; psql --version       # 3.12.x and 16.x
+
+useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
+install -d -o lumina -g lumina -m 755 /srv/lumina
+install -d /opt/lumina/releases
+
+V=0.10.1                                   # the version in the zip's name
+unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
+/opt/lumina/releases/lumina-$V/install.sh
+restorecon -R /opt/lumina
+ln -sfn /opt/lumina/releases/lumina-$V /opt/lumina/current
+```
+
+**Check:** `/opt/lumina/current/venv/bin/lumina --version` prints the version.
+
+- *No matching packages for python3.12 or the module:* the RHEL version is older than 9.4, or
+  the server can't reach its package source. Ask the person who runs the server.
+- *`install.sh` can't find a matching package in `wheels`:* the machine is not x86_64, or
+  Python is not 3.12.
+- Don't rename or move the release folder afterwards. Its Python environment has the path in
+  it. `lumina` needs `/srv/lumina` to be 755, so that PostgreSQL can reach its own folder
+  inside.
+
+## 4. PostgreSQL
+
+With its data in the central folder, where Siddhu wants all data to be. (With a company PostgreSQL 16, skip to
+*User and database*, and ask its owner to run those lines.)
+
+```bash
+install -d -o postgres -g postgres -m 700 /srv/lumina/postgres
+semanage fcontext -a -t postgresql_db_t "/srv/lumina/postgres(/.*)?"
+restorecon -R /srv/lumina/postgres
+install -d /etc/systemd/system/postgresql.service.d
+cat > /etc/systemd/system/postgresql.service.d/lumina.conf <<'EOT'
+[Service]
+Environment=PGDATA=/srv/lumina/postgres
+EOT
+chmod 644 /etc/systemd/system/postgresql.service.d/lumina.conf
+systemctl daemon-reload
+postgresql-setup --initdb
+systemctl enable --now postgresql
+```
+
+*User and database* (the password is made here and never shown):
+
+```bash
+openssl rand -hex 24 > db-password
+sudo -u postgres createuser lumina
+printf "ALTER ROLE lumina PASSWORD '%s';\n" "$(cat db-password)" | sudo -u postgres psql -q
+sudo -u postgres createdb --owner lumina --template template0 --encoding UTF8 lumina
+```
+
+**Let LUMINA sign in with that password.** RHEL's own rules may say `ident` for connections
+over the network address, which refuses every password. Put two lines above them:
+
+```bash
+HBA=$(sudo -u postgres psql -Atc 'show hba_file')
+grep -q '^host lumina lumina' "$HBA" || sed -i \
+  '1i host lumina lumina 127.0.0.1/32 scram-sha-256\nhost lumina lumina ::1/128 scram-sha-256' "$HBA"
+systemctl reload postgresql
+```
+
+**Check:** this prints `UTF8`.
+
+```bash
+PGPASSWORD=$(cat db-password) psql -h localhost -U lumina -d lumina -Atc 'show server_encoding'
+```
+
+- *`SQL_ASCII`:* the database was made without `--encoding UTF8` on a server without a language setting. LUMINA
+  can't use it (`cannot use a string pattern on a bytes-like object`). While it is empty: `dropdb`, then the
+  `createdb` line above.
+- *`Ident authentication failed for user "lumina"`:* the two lines are missing, or below the
+  `ident` lines. The first line that matches wins.
+- *`password authentication failed`:* run the `ALTER ROLE` line again.
+- *PostgreSQL doesn't start:* `journalctl -u postgresql -n 50`. "Permission denied" on
+  `/srv/lumina/postgres` is SELinux or the folder's owner: repeat `semanage`, `restorecon`
+  and `ls -ldZ /srv/lumina/postgres`.
+
+## 5. The central folder and the env file
+
+```bash
+sudo -u lumina /opt/lumina/current/venv/bin/lumina init-home --home /srv/lumina
+openssl rand -hex 12 > admin-password
+cat > /srv/lumina/config/lumina.env <<EOT
+LUMINA_DATABASE_URL=postgresql+psycopg://lumina:$(cat db-password)@localhost:5432/lumina
+LUMINA_ADMIN_PASSWORD=$(cat admin-password)
+LUMINA_MIGRATE_ON_START=true
+LUMINA_PUBLIC_URL=https://lumina.example.com
+LUMINA_LOG_LEVEL=INFO
+EOT
+chmod 750 /srv/lumina/{config,data,logs,backups}
+```
+
+Put the real name in `LUMINA_PUBLIC_URL` (no slash at the end). The password in
+`LUMINA_DATABASE_URL` must be URL-encoded if you didn't make it with the line above
+(`@` is `%40`, `/` is `%2F`).
+
+**Check:**
+
+```bash
+ls -l /srv/lumina/config/lumina.env        # -rw------- lumina lumina
+sudo -u lumina LUMINA_HOME=/srv/lumina /opt/lumina/current/venv/bin/lumina status
+```
+
+`status` shows the release, the config file as *found*, and the database as *empty, needs
+0010*. If the file belongs to root, `chown lumina:lumina` it; LUMINA can't read it otherwise.
+
+### All settings
+
+These are all the settings there are. The five above are enough. Leave out what you don't
+change; each line is `NAME=value` in `config/lumina.env`, and a restart applies it. An
+environment variable with the same name wins over the file.
+
+| Setting | Default | What it does |
+|---------|---------|--------------|
+| `LUMINA_DATABASE_URL` | local `lumina` | PostgreSQL 16, always starting with `postgresql+psycopg://` |
+| `LUMINA_ADMIN_PASSWORD` | empty | The first LUMINA Admin password, 10 characters or more. Used once, when none is stored yet. Remove it after step 8 |
+| `LUMINA_PUBLIC_URL` | empty | The address people open, for links in MCP answers. Empty: taken from each request |
+| `LUMINA_MIGRATE_ON_START` | `true` | Update the database schema at start, after a backup |
+| `LUMINA_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
+| `LUMINA_LOG_FILE_MB`, `LUMINA_LOG_FILES_KEPT` | 20, 20 | Size of `logs/lumina.log` before a new one starts, and how many older ones stay |
+| `LUMINA_ADMIN_SESSION_HOURS` | 12 | How long an admin sign-in lasts |
+| `LUMINA_AGENT_WORKERS` | 6 | Investigations the agent works on at once |
+| `LUMINA_JOB_WORKERS` | 3 | Downloads, unpacking and graph checks at once |
+| `LUMINA_MAX_FILE_BYTES` | 2 GiB | Largest single log file, unpacked. All sizes are in bytes |
+| `LUMINA_MAX_INVESTIGATION_BYTES` | 5 GiB | All files of one investigation, unpacked |
+| `LUMINA_MAX_UPLOAD_BYTES` | 20 GiB | Largest upload or download |
+| `LUMINA_ARCHIVE_MAX_DEPTH`, `LUMINA_ARCHIVE_MAX_ENTRIES`, `LUMINA_ARCHIVE_MAX_INNER_BYTES` | 5, 100000, 8 GiB | Limits when opening archives |
+| `LUMINA_MAX_GRAPH_UPLOAD_BYTES`, `LUMINA_MAX_GRAPH_JSON_BYTES` | 5 GiB, 200 GiB | Code graph: the zip, and `graph.json` inside it |
+| `LUMINA_TICKET_CACHE_SECONDS` | 300 | A ticket fetched again within this time is not asked from Jira or RTC |
+| `LUMINA_ALLOW_NEWER_SCHEMA` | `false` | Only for a rollback, see [INSTALL.md](../deploy/release/INSTALL.md) |
+| `LUMINA_SINGLE_RELEASE_CHECK`, `LUMINA_HEARTBEAT_SECONDS` | `true`, 30 | Refuse to start beside another release. Leave them |
+| `LUMINA_WEB_DIR` | empty | For development only |
+
+Two are **not** read from this file. `LUMINA_HOME` says where the file is, so it is in the
+systemd unit. `LUMINA_SANDBOX_ALLOW_PROCESS` lets scripts run without a sandbox, for tests:
+never set it on a server.
+
+## 6. Start LUMINA
+
+nginx reaches LUMINA on this machine, so LUMINA should listen only there. Changes to the
+service go into a drop-in file, because an upgrade may bring a new `lumina.service`.
+
+```bash
+cp /opt/lumina/current/lumina.service /etc/systemd/system/
+install -d /etc/systemd/system/lumina.service.d
+cat > /etc/systemd/system/lumina.service.d/local.conf <<'EOT'
+[Service]
+ExecStart=
+ExecStart=/opt/lumina/current/venv/bin/lumina serve --host 127.0.0.1 --port 8000
+EOT
+chmod 644 /etc/systemd/system/lumina.service /etc/systemd/system/lumina.service.d/local.conf
+restorecon -R /etc/systemd/system
+systemctl daemon-reload
+systemctl enable --now lumina
+```
+
+If the server reaches the LLM proxy, Jira or RTC only through a web proxy, add these two lines
+to the same file, not to `lumina.env`, which knows only `LUMINA_…` names:
+
+```
+Environment=HTTPS_PROXY=http://webproxy.example.com:3128
+Environment=NO_PROXY=localhost,127.0.0.1,lumina.example.com,.example.com
+```
+
+**Check** (the first start takes up to a minute, because it creates the tables):
+
+```bash
+sleep 20; curl -sS http://127.0.0.1:8000/api/v1/health; echo    # {"status":"ok", ...}
+sudo -u lumina LUMINA_HOME=/srv/lumina /opt/lumina/current/venv/bin/lumina status
+systemctl status lumina --no-pager; tail -n 30 /srv/lumina/logs/lumina.log
+```
+
+- *`status=203/EXEC` in `systemctl status`:* the path is wrong, or SELinux refuses it. Check
+  `ls -lZ /opt/lumina/current/venv/bin/lumina`, run `restorecon -R /opt/lumina`, and look at
+  `ausearch -m avc -ts recent`.
+- *It restarts every 30 seconds:* the reason is the last traceback in the log, or in
+  `journalctl -u lumina -n 80`. Mostly the database address, see step 4.
+- *"another release is still running":* wait 90 seconds after a crash. If it stays, an old
+  process is alive: `lumina status` names it.
+- *`pg_dump was not found`, or `server version mismatch`:* install the PostgreSQL 16 client
+  (`dnf install postgresql`). LUMINA won't change a schema without a backup.
+
+## 7. HTTPS with nginx
+
+Put the certificate (with its chain) and the key in RHEL's own folders, so SELinux lets nginx
+read them:
+
+```bash
+install -m 644 lumina.crt /etc/pki/tls/certs/lumina.crt
+install -m 600 lumina.key /etc/pki/tls/private/lumina.key
+restorecon -R /etc/pki/tls
+
+cat > /etc/nginx/conf.d/lumina.conf <<'EOT'
+server {
+    listen 80;
+    server_name lumina.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name lumina.example.com;
+
+    ssl_certificate     /etc/pki/tls/certs/lumina.crt;
+    ssl_certificate_key /etc/pki/tls/private/lumina.key;
+
+    client_max_body_size 0;          # LUMINA has its own limits
+    proxy_request_buffering off;     # uploads of several GB go straight through
+    proxy_buffering off;             # live steps and MCP answers must not wait
+    proxy_read_timeout 1h;
+    proxy_send_timeout 1h;
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+}
+EOT
+chmod 644 /etc/nginx/conf.d/lumina.conf
+sed -i 's/lumina\.example\.com/THE-REAL-NAME/' /etc/nginx/conf.d/lumina.conf
+setsebool -P httpd_can_network_connect 1
+nginx -t && systemctl enable --now nginx && systemctl reload nginx
+firewall-cmd --permanent --add-service=http --add-service=https && firewall-cmd --reload
+```
+
+Already have Apache or another reverse proxy? It needs the same five things: no limit on the
+body size, no buffering in either direction, a read timeout of an hour, the `Host` and
+`X-Forwarded-*` headers, and the `Authorization` header passed on. It must run on the same
+server, because LUMINA trusts `X-Forwarded-*` only from `127.0.0.1`.
+
+**Check**, from another computer in the company network:
+
+```bash
+curl -sS https://lumina.example.com/api/v1/health      # the same answer, no certificate error
+curl -sSI http://lumina.example.com/ | head -3         # 301 to https
+```
+
+and open the page in a browser: it asks for a name.
+
+- *502 Bad Gateway:* LUMINA is still starting (wait 10 seconds), is down (step 6), or
+  SELinux blocks nginx (`setsebool` above; `ausearch -m avc -ts recent`).
+- *Certificate error:* the certificate file must hold the server's certificate first, then the
+  ones between it and the company CA.
+- *Works on the server, not from outside:* the firewall, or DNS.
+- *`curl` on the server answers 403 or times out:* it went to the web proxy. Add the name to
+  `NO_PROXY`.
+
+## 8. Sign in to LUMINA Admin and try it without an LLM
+
+Everything in LUMINA Admin can be done in the browser at `https://lumina.example.com/admin`, or
+with `curl` as here. These helpers keep the secrets out of the command line:
+
+```bash
+URL=https://lumina.example.com; B=$URL/api/v1
+printf 'X-Lumina-User: LUMINA%%20setup\n' > headers       # the name in the audit log
+jq -n --rawfile p admin-password '{password: ($p | rtrimstr("\n"))}' |
+  curl -sS -H @headers -H 'Content-Type: application/json' -d @- $B/admin/sign-in > session.json
+printf 'Authorization: Bearer %s\n' "$(jq -r .token session.json)" >> headers; rm session.json
+api() { curl -sS -H @headers -H 'Content-Type: application/json' "$@"; echo; }
+api $B/admin/session                                       # who you are, and until when
+```
+
+The sign-in lasts 12 hours. After 10 wrong passwords it is blocked for 15 minutes.
+
+**Take the first password out of the env file now.** It is stored (hashed) in the database, and
+the file `admin-password` stays until step 15:
+
+```bash
+sed -i '/^LUMINA_ADMIN_PASSWORD=/d' /srv/lumina/config/lumina.env
+```
+
+Forgot it later? `sudo -u lumina LUMINA_HOME=/srv/lumina /opt/lumina/current/venv/bin/lumina
+set-admin-password` on the server sets a new one.
+
+**Run a whole investigation with the demo model and the demo tracker.** Nothing leaves the
+server, and it proves the database, files, workers, nginx and MCP:
+
+```bash
+MODEL=$(api -d '{"name":"Demo","deployment":"demo","provider":"demo","context_window":400000}' \
+  $B/admin/models | jq -r .id)
+PROJECT=$(api -d "{\"key\":\"TRY\",\"name\":\"Setup check\",\"tracker_type\":\"jira\",\"default_model_id\":\"$MODEL\"}" \
+  $B/admin/projects | jq -r .id)
+api -X PUT -d '{"mode":"demo"}' $B/admin/projects/$PROJECT/tracker | jq .mode
+
+api -d '{"user_name":"LUMINA setup","note":"setup check"}' $B/admin/mcp-keys > mcp-key.json
+printf 'Authorization: Bearer %s\n' "$(jq -r .key mcp-key.json)" > mcp-headers
+MCP_KEY_ID=$(jq -r .id mcp-key.json); rm mcp-key.json
+mcp() { # mcp <tool> '<arguments as JSON>'
+  jq -nc --arg n "$1" --argjson a "$2" \
+    '{jsonrpc:"2.0",id:1,method:"tools/call",params:{name:$n,arguments:$a}}' |
+  curl -sS -H @mcp-headers -H 'Content-Type: application/json' \
+    -H 'Accept: application/json, text/event-stream' -d @- $URL/mcp |
+  jq '.result.structuredContent // .result.content[0].text // .'
+}
+mcp fetch_ticket '{"project":"TRY","ticket":"TRY-1"}' | jq '{key, summary}'
+INV=$(mcp start_investigation '{"project":"TRY","ticket":"TRY-1","wait_seconds":60}' | jq -r .id)
+wait_for() { # wait_for <investigation id>: until it is done, or needs someone
+  until S=$(mcp get_status "{\"investigation_id\":\"$1\"}" | jq -r .status)
+        [[ $S =~ ^(completed|failed|cancelled|waiting)$ ]]; do sleep 5; done; echo "$S"
+}
+wait_for "$INV"
+mcp get_report "{\"investigation_id\":\"$INV\"}"
+```
+
+**Check:** it ends with `completed` within seconds, and `get_report` has a root cause. Open the link in
+it in a browser: the report, the steps and the input files are there, and while a new one runs, its
+steps appear without a reload.
+
+- *`files_not_ready`:* call `start_investigation` again.
+- *The steps appear all at once at the end:* a proxy is buffering, see step 7.
+- *It fails:* `grep -A60 "$INV" /srv/lumina/logs/lumina.log`. See
+  [Finding out what went wrong](13-security-and-operations.md#finding-out-what-went-wrong).
+
+## 9. The LLM proxy and its key
+
+**First check the proxy without LUMINA**, so that you know which side a problem is on. LUMINA
+needs an *Azure OpenAI* or *OpenAI* style chat completions address with **tool calling**. It
+always asks for the whole answer at once (`stream: false`).
+
+```bash
+LLM=https://llm-proxy.example.com            # what comes before /openai/deployments/
+DEPLOYMENT=the-deployment-name; VERSION=2024-10-21
+CA=/etc/pki/tls/certs/ca-bundle.crt          # RHEL's list of trusted CAs
+printf 'api-key: %s\n' "$(cat llm-key)" > llm-headers
+cat > llm-check.json <<EOT
+{"model": "$DEPLOYMENT", "stream": false,
+ "messages": [{"role": "user", "content": "Use the tool to search the logs for: timeout"}],
+ "tools": [{"type": "function", "function": {"name": "log_search",
+   "description": "Search the logs", "parameters": {"type": "object",
+   "properties": {"query": {"type": "string"}}, "required": ["query"]}}}]}
+EOT
+curl -sS --cacert $CA -H @llm-headers -H 'Content-Type: application/json' -d @llm-check.json \
+  -D llm-answer-headers -o llm-answer.json -w 'HTTP %{http_code} in %{time_total} s\n' \
+  "$LLM/openai/deployments/$DEPLOYMENT/chat/completions?api-version=$VERSION"
+jq '{tool_calls: .choices[0].message.tool_calls, usage, everything_else: del(.choices, .usage)}' llm-answer.json
+grep -i cost llm-answer-headers
+```
+
+For the *OpenAI* style, the address is `$LLM/chat/completions` and the header is
+`Authorization: Bearer <key>` instead of `api-key: <key>`.
+
+Three things must be right: `HTTP 200`, a `tool_calls` entry named `log_search`, and `usage`
+with token numbers. Then look for the cost.
+
+| You see | It means |
+|---------|----------|
+| `SSL certificate problem` | The proxy uses the company CA. Copy its certificate to `/etc/pki/ca-trust/source/anchors/`, run `update-ca-trust`, try again |
+| `Could not resolve host`, `Connection refused`, a timeout | Address, DNS, firewall or web proxy. Not a LUMINA problem |
+| 401 or 403 | The key, or the header it goes in |
+| 404 | The deployment name, the API version, or the part of the address before `/openai` |
+| 400 that mentions `tools` | This model or gateway has no tool calling. LUMINA can't work with it |
+| 200, but text instead of `tool_calls` | Try once more; if it stays, the gateway drops `tools` |
+
+If the proxy speaks neither style (Anthropic Messages, Bedrock, its own format), or wants the
+key in another header, LUMINA needs a code change: `proxy_model` in
+`backend/lumina/harness/llm.py`. Tell the person; don't put the key into *extra headers*, whose
+values are shown in LUMINA Admin and in the audit log.
+
+**Then tell LUMINA.** In the browser: *Models and limits*, *LLM proxy*. With `curl`, always send
+every field, because a field you leave out goes back to its default (only the key is kept):
+
+```bash
+jq -n --rawfile key llm-key --arg url "$LLM" --arg v "$VERSION" --arg ca "$CA" '{
+    api_style: "azure", base_url: $url, api_version: $v, key: ($key | rtrimstr("\n")),
+    cost_field: "cost", cost_header: "", verify_tls: true, ca_bundle: $ca,
+    timeout_seconds: 300, extra_headers: {}}' |
+  api -X PUT -d @- $B/admin/llm-proxy                      # answers has_key: true, never the key
+```
+
+| Field | What to enter |
+|-------|---------------|
+| `api_style` | `azure` or `openai` |
+| `base_url` | The part before `/openai/deployments/…` (azure) or before `/chat/completions` (openai) |
+| `cost_field` | Name of the field with the cost of the call, looked for in `usage` and then at the top of the answer. Dots for deeper ones: `billing.total` |
+| `cost_header` | If the cost is in a header instead: its name |
+| `ca_bundle` | A file the user `lumina` can read. LUMINA doesn't use RHEL's list by itself, so with a company CA enter `/etc/pki/tls/certs/ca-bundle.crt` |
+| `timeout_seconds` | How long one answer may take, 5 to 3600. A gateway in between that gives up earlier wins |
+
+**Add the models**, then test each:
+
+```bash
+REAL=$(api -d '{"name":"Model A","deployment":"the-deployment-name","context_window":400000}' \
+  $B/admin/models | jq -r .id)
+api -d "{\"model_id\":\"$REAL\"}" $B/admin/llm-proxy/test
+```
+
+`name` is what engineers see. `context_window` is the model's real one in tokens. LUMINA
+summarises its context at 250,000 tokens (soft limit) and stops at 275,000 (hard limit); for a
+smaller model, also send `soft_limit_tokens` and `hard_limit_tokens` that fit into it, for
+example 120000 and 150000 for a window of 200,000.
+
+| The test says | Do |
+|---------------|----|
+| an answer, tokens and a cost | Good |
+| `No cost found in the response …` | The model works. Correct `cost_field` or `cost_header` from the raw answer above |
+| `The proxy call failed: Connection error.` | CA, port or DNS. LUMINA can't tell which; the raw check above can |
+| `… Error code: 401 …` / `404` | The key / the deployment name or version |
+| `[Errno 2] No such file or directory` | The path in `ca_bundle` |
+
+**[not tried]** The first real run. The test above only says "Reply OK". Now run a whole
+investigation with a real model on the demo ticket, and watch it in the browser:
+
+```bash
+mcp start_investigation "{\"project\":\"TRY\",\"ticket\":\"TRY-1\",\"model\":\"Model A\",\"mode\":\"new\",\"wait_seconds\":60}"
+```
+
+- **It costs money, and nothing stops it by itself.** LUMINA has no limit on cost or time
+  (Siddhu's decision). Watch the *Cost* panel. A good run searches, takes notes and submits a
+  report. If it repeats the same call, press **Cancel**.
+- *Fails on the second or later call:* a gateway that handles one tool call but not the
+  answers to it. The trace has the failed call with the proxy's request id.
+- *`context_length_exceeded`:* the limits are too high for the model.
+- Judge the report as an engineer would. If the agent is confused by LUMINA's prompt or tools,
+  that is a finding for the [handover note](#15-hand-over), not something to patch here.
+
+Then make it the default: `api -X PATCH -d "{\"default_model_id\":\"$REAL\"}" $B/admin/projects/<id>`
+for each project.
+
+## 10. Projects and their trackers
+
+For each project (key: capitals and digits, 2 to 16; it can't be changed later):
+
+```bash
+P=$(api -d "{\"key\":\"ABC\",\"name\":\"Project name\",\"tracker_type\":\"jira\",\"default_agent\":\"rca\",\"default_model_id\":\"$REAL\"}" \
+  $B/admin/projects | jq -r .id)
+
+jq -n --rawfile s tracker-secret '{mode:"live", base_url:"https://jira.example.com",
+    auth_type:"bearer", username:"", secret:($s|rtrimstr("\n")), ticket_prefixes:["ABC"],
+    verify_tls:true, ca_bundle:"/etc/pki/tls/certs/ca-bundle.crt", timeout_seconds:60, extra:{}}' |
+  api -X PUT -d @- $B/admin/projects/$P/tracker
+api -X POST $B/admin/projects/$P/tracker/test
+```
+
+| Tracker | `base_url` | `auth_type` | `username` | secret |
+|---------|-----------|-------------|------------|--------|
+| Jira Cloud | `https://<company>.atlassian.net` | `basic` | the account's e-mail | API token |
+| Jira Data Center | the address people open | `bearer` | empty | personal access token |
+| RTC / EWM | usually ends in `/ccm` | `form` (Jazz login), `basic` or `bearer` | the account | its password or token |
+
+**[not tried]** Neither Jira nor RTC has been tried against a real server. **Check** more than the
+test button: fetch a real ticket that has comments and a zip of logs, in the browser under *New
+investigation*, and compare it with the tracker: text, comments, attachments and their sizes.
+
+- *Refuses the service account:* wrong token or login type. RTC behind the *Jazz Authorization
+  Server* (a redirect to `/jts` or `/oidc`) doesn't take a form login; ask for an application
+  password and use `basic`.
+- *The test passes but the ticket isn't found:* the account may not see it. Everything the
+  account can see becomes visible to all LUMINA users, so it should not have access to
+  restricted tickets (F-14).
+- *RTC shows empty fields:* its property names differ. Open
+  `<base_url>/oslc/workitems/<id>.json` with the account, and put the names into
+  `extra: {"properties": {"description": "dcterms:description", …}}`. The list of names is
+  `DEFAULT_PROPERTIES` in `backend/lumina/trackers/rtc.py`.
+- *The wrong files are ticked:* that is the project's *file rules* in LUMINA Admin. The
+  defaults are a guess (F-16).
+
+## 11. Code graph (optional)
+
+Per project, **[not tried]** with a real graph. In the browser: the project in LUMINA Admin,
+*Code graph*, or give a Graph Manager a password there and the page `/graphs/<KEY>`. Upload the
+zip with `graph.json`, enter the date and version of the code, read the checks, make it live.
+Only the pinned Graphify build is accepted ([08](08-graphify.md#as-built-phase-5-21-dec-2026)).
+Real graphs are confidential: they stay on this server.
+
+**Check:** start a new investigation; its report has a *Code involved* section. An older
+investigation keeps the graph it started with.
+
+## 12. Python sandbox (optional)
+
+Lets the agent write and run small Python scripts in a container without network. Leave it off
+until the rest works; the agent doesn't need it. **[not tried]** with Podman on RHEL.
+
+```bash
+stat -fc %T /sys/fs/cgroup          # must be cgroup2fs. RHEL 8: see below
+dnf install -y podman
+usermod --add-subuids 200000-265535 --add-subgids 200000-265535 lumina
+loginctl enable-linger lumina
+ID=$(id -u lumina)
+echo "Environment=XDG_RUNTIME_DIR=/run/user/$ID" >> /etc/systemd/system/lumina.service.d/local.conf
+systemctl daemon-reload && systemctl restart lumina
+
+# the image, built on a machine with internet access: see sandbox/README.md in the release
+install -o lumina -m 600 lumina-sandbox-1.tar /srv/lumina/
+cd /srv/lumina && sudo -u lumina XDG_RUNTIME_DIR=/run/user/$ID podman load -i lumina-sandbox-1.tar
+rm /srv/lumina/lumina-sandbox-1.tar; cd /root/lumina-setup
+```
+
+Then in LUMINA Admin, *Python sandbox*: engine **Podman**, image `localhost/lumina-sandbox:1`,
+**Test the sandbox**.
+
+**Check:** the test says all libraries are there, `network: none`, `inputs: read-only`. If it says
+*REACHABLE* or *WRITABLE*, switch the sandbox off again and report it.
+
+- *`cannot find UID/GID` or `newuidmap`:* the `usermod` line, then
+  `sudo -u lumina XDG_RUNTIME_DIR=/run/user/$ID podman system migrate`.
+- *`requested cgroup controller … is not available`:* cgroups v1, or systemd doesn't pass the
+  controllers on to the user. On RHEL 8:
+  `grubby --update-kernel=ALL --args="systemd.unified_cgroup_hierarchy=1"` and a reboot, which
+  a person must agree to.
+- *A file can't be read:* `ausearch -m avc -ts recent`.
+- *Fails after a reboot:* `loginctl enable-linger` is missing.
+
+## 13. Let people and their AI assistants in
+
+- **People** open the address and type their name. Nothing to set up.
+- **AI assistants:** in LUMINA Admin, *MCP keys*, one key per person. The page shows the command
+  for Claude Code. Each key is shown once; give it to its person, not to a group.
+- **Project Admins and Graph Managers** (optional): each project has a password for each, in
+  LUMINA Admin. The Project Admin writes the project's `AGENTS.md`, skills and scripts at
+  `/manage/<KEY>`. A good `AGENTS.md` helps the agent more than anything else here; see the
+  [sample](samples/project-config/AGENTS.md).
+
+**Check:** from a normal computer, one person starts an investigation in the browser, and one
+asks their assistant to list the LUMINA projects.
+
+## 14. Backups, and proof that they work
+
+LUMINA backs up the database before each schema change, never by itself at night. Nothing in
+LUMINA is deleted automatically either, so a deletion by mistake can only be undone from here.
+
+```bash
+cat > /usr/local/sbin/lumina-nightly-backup <<'EOT'
+#!/usr/bin/env bash
+# Dumps the database, then keeps dated copies of the central folder. Unchanged files are
+# hard links to the day before, so a day costs only what is new.
+set -euo pipefail
+umask 077
+TARGET=${1:?usage: lumina-nightly-backup <folder on another disk> [days to keep]}
+KEEP=${2:-14}
+HOME_DIR=/srv/lumina
+test -d "$TARGET"                       # a disk that isn't mounted must be an error
+runuser -u lumina -- env LUMINA_HOME=$HOME_DIR /opt/lumina/current/venv/bin/lumina backup
+today=$(date +%F)
+rsync -aH --delete --exclude=/postgres/ --exclude=/.local/ --exclude=/.config/ \
+  --link-dest="$TARGET/latest" "$HOME_DIR/" "$TARGET/$today/"
+ln -sfn "$today" "$TARGET/latest"
+find "$HOME_DIR/backups" -name 'lumina-db-*-manual-*.sql.gz' -mtime "+$KEEP" -delete
+find "$TARGET" -mindepth 1 -maxdepth 1 -type d -name '20??-??-??' | sort | head -n "-$KEEP" |
+  xargs -r rm -rf --
+EOT
+chmod 755 /usr/local/sbin/lumina-nightly-backup
+
+cat > /etc/systemd/system/lumina-backup.service <<'EOT'
+[Unit]
+Description=Nightly LUMINA backup
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/lumina-nightly-backup /backup/lumina 14
+EOT
+cat > /etc/systemd/system/lumina-backup.timer <<'EOT'
+[Unit]
+Description=Nightly LUMINA backup
+
+[Timer]
+OnCalendar=*-*-* 02:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOT
+chmod 644 /etc/systemd/system/lumina-backup.*
+systemctl daemon-reload && systemctl enable --now lumina-backup.timer
+systemctl start lumina-backup && ls /backup/lumina/latest/backups
+```
+
+Replace `/backup/lumina` with the folder the person named; it must exist, and only root should be able to
+open it. The first run says that `latest` doesn't exist yet; that is fine. **The copy contains
+`config/secret.key`, `lumina.env` and all logs, so protect it like the server.** Without
+`secret.key`, the LLM key and tracker secrets in the database can't be read and must be entered
+again. An investigation that runs during the backup may be copied half way; finished ones are
+complete.
+
+**Restore test.** Do it now, while nothing real is in LUMINA. It replaces the database:
+
+```bash
+DUMP=$(ls -t /srv/lumina/backups/lumina-db-*.sql.gz | head -1); echo "$DUMP"
+systemctl stop lumina
+sudo -u postgres dropdb lumina
+sudo -u postgres createdb --owner lumina --template template0 --encoding UTF8 lumina
+gunzip -c "$DUMP" | sudo -u lumina psql -q -o /dev/null lumina
+systemctl start lumina; sleep 15; mcp list_projects '{}'
+```
+
+**Check:** the projects are there, the demo report opens, and the LLM test of step 9 still works,
+which shows that `secret.key` fits. *`Peer authentication failed`:* the local rule in
+`pg_hba.conf` is not `peer`; use `PGPASSWORD=$(cat db-password) psql -h localhost -U lumina -q lumina`.
+
+## 15. Hand over
+
+1. **Restart test.** With the person's agreement, reboot. LUMINA, PostgreSQL and nginx must come
+   back by themselves: `curl -sS https://lumina.example.com/api/v1/health`.
+2. **Remove the setup check:** in LUMINA Admin, delete its investigations under *Storage*,
+   the project `TRY`, and the demo model, or keep the demo model switched off. Revoke the key:
+   `api -X POST $B/admin/mcp-keys/$MCP_KEY_ID/revoke`.
+3. **Pass on the admin password** the way the person asked, then have them change it in LUMINA
+   Admin, *Admin password*. That also ends your own sign-in.
+4. **Delete the secrets of the setup:** after the person confirms they have what they need,
+   `cd / && rm -rf /root/lumina-setup`. The database password stays in `lumina.env`.
+5. **Write the handover note** to `/srv/lumina/config/SETUP-NOTES.md` (owner `lumina`, mode 640).
+   No secrets in it. It has:
+   - date, release, RHEL version, server size, and the paths and ports you changed;
+   - the answers to SV-1 to SV-9 for this server;
+   - which certificate and when it **expires**, and where backups go;
+   - each **[not tried]** part: tried or not, and what happened, with the exact message;
+   - what you decided yourself, and what is still missing from *What only a person can give*.
+6. **Tell the developer (Siddhu)** what didn't work or was wrong in this guide. Findings without
+   company details can go into the repository.
+
+| Done when | How to see it |
+|-----------|---------------|
+| The page opens over HTTPS from a normal computer | browser |
+| An investigation with a **real** model on a **real** ticket has a report | the report page |
+| The model test shows tokens and cost | *Models and limits* |
+| Last night's backup exists on the other disk, and one was restored | `ls <backup folder>/latest/backups` |
+| It survives a reboot | health address |
+| No secret is left in `/root/lumina-setup`, `lumina.env` has no admin password | `ls`, `grep -c ADMIN_PASSWORD` |
+
+## Looking after it
+
+| When | What |
+|------|------|
+| Daily, or in the company's monitoring | `GET /api/v1/health` is `ok`; `systemctl is-failed lumina lumina-backup postgresql nginx`; free space on `/srv` (`df -h`) |
+| Weekly | `grep -c ' ERROR ' /srv/lumina/logs/lumina.log`, and read the new ones |
+| When the disk fills | *Storage* in LUMINA Admin deletes old investigations and unused downloads ([13](13-security-and-operations.md#freeing-the-disk)). Don't delete files under `data/` by hand |
+| New release | [INSTALL.md](../deploy/release/INSTALL.md), *Upgrade*. Tell people first: running investigations continue after the restart, but wait for it |
+| A certificate, key or token changes | nginx files; LUMINA Admin for the LLM key and tracker secrets. No restart for those |
+
+## What has never been tried
+
+| Part | What was done instead | Watch for |
+|------|-----------------------|-----------|
+| RHEL itself: packages, SELinux, firewall, the systemd units | The same steps on another Linux, without SELinux and systemd | `ausearch -m avc`, paths |
+| A real model through the company's proxy (F-26) | A made-up proxy in both API styles, and a scripted model | tool calls over many turns, cost field, long answers cut by a gateway, how good the reports are |
+| Real Jira and RTC (S1, S2) | Made-up servers in the tests | login type, property names, big attachments |
+| A real code graph (S3) | Graphify output for made-up code | size, time, warnings of the checks |
+| Podman without root on RHEL (SV-2, SV-7) | Docker | step 12 |
+| Claude Code on the company network | The official MCP Python client | the company CA in the assistant's own settings |
+| 30 to 40 people at once, 5 GB of logs | Small logs | Reading logs into the index runs at about 1.5 MB/s, so **5 GB takes about an hour**, and *Cancel* isn't heard until it ends |
+
+## If you are stuck
+
+1. Read the message, then the log: `tail -n 100 /srv/lumina/logs/lumina.log`. The id in an error
+   message, or an investigation's id, finds the lines that belong to it.
+2. Find which side it is on, from the outside in: health on `127.0.0.1:8000`, then through nginx,
+   then the LLM proxy or tracker with plain `curl`.
+3. Look at what changed last. Undo that one thing before trying the next.
+4. Tell the person: the step, the exact message, what you tried, and what you need. Don't work
+   around a check.

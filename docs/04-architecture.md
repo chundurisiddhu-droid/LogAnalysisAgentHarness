@@ -1,100 +1,124 @@
 # 04 – Architecture
 
+**As built, release 0.10.1.** The first proposal (SSO, Redis, object storage, Kubernetes, separate
+workers) was dropped on 18 Dec 2026; why is in [14](14-roadmap.md#build-stack).
+
+## Words
+
+| Word | Meaning |
+|------|---------|
+| **Investigation** | One look into a bug: a ticket (or only files), its inputs, a conversation with the agent, and its reports |
+| **Turn** | One run of the agent in it, from a message to the reply. Older docs say *run*, and *session* for the investigation |
+| **Report version** | v1, v2, …; a turn that changes the findings makes the next one |
+| **RCA, FTA** | Root cause analysis; fault tree analysis, only together with RCA ([16](16-analysis-types.md)) |
+| **Agent setup** | A project's `AGENTS.md`, skills, sub-agents, docs and scripts, in versions |
+| **Code graph** | What [Graphify](08-graphify.md) makes of the source code: functions, calls, and the log statements in them |
+| **LUMINA Admin, Project Admin, Graph Manager** | The three roles with a password ([07](07-lumina-admin.md#permissions)) |
+| **LLM proxy** | The company's gateway to the models. LUMINA knows no other way to a model |
+| **Central folder** | `LUMINA_HOME`, where all data is |
+
 ## Overview
 
+LUMINA is **one Python process on one server**, with PostgreSQL and a folder of files.
+
 ```
-        Browser (LUMINA UI + Admin)          AI assistants (Claude, IDE agents)
-                    │ HTTPS                               │ MCP (Streamable HTTP)
-                    ▼                                     ▼
-        ┌──────────────────────┐              ┌──────────────────────┐
-        │  Web frontend (SPA)   │              │  MCP server           │
-        └──────────┬───────────┘              └──────────┬───────────┘
-                   │ REST + SSE                          │ (calls same services)
-                   ▼                                     ▼
-        ┌────────────────────────────────────────────────────────────┐
-        │                    LUMINA API (backend)                      │
-        │  auth · projects · tickets · analyses · reports · sharing   │
-        │  admin (agent config, skills, tools, graphs) · audit        │
-        └───┬───────────┬──────────────┬───────────────┬─────────────┘
-            │           │              │               │
-            ▼           ▼              ▼               ▼
-     ┌──────────┐ ┌──────────┐  ┌─────────────┐ ┌──────────────────┐
-     │PostgreSQL│ │ Object   │  │ Job queue    │ │ Tracker adapters │──▶ Jira / RTC
-     │ (+ graph │ │ storage  │  │ (Redis)      │ └──────────────────┘
-     │  index)  │ │ (S3/MinIO)│  └──────┬──────┘
-     └────▲─────┘ └────▲─────┘         │
-          │            │               ▼
-          │            │   ┌────────────────────────────────────┐
-          │            └───│ Analysis workers (N)                │──▶ LLM endpoint
-          └────────────────│  Deep Agent per run                 │
-                           │  workspace: attachments, extracted, │
-                           │  index, notes                       │
-                           └────────────────────────────────────┘
-                           ┌────────────────────────────────────┐
-                           │ Graph indexer worker               │
-                           │  zip → graph.json → validate →     │
-                           │  index tables → change summary     │
-                           └────────────────────────────────────┘
+   Browser (LUMINA UI + LUMINA Admin)          AI assistants (Claude Code, IDE agents)
+                 │ HTTPS                                  │ HTTPS, MCP (Streamable HTTP)
+                 └───────────────────┬────────────────────┘
+                                     ▼
+                      reverse proxy (nginx): HTTPS, port 443
+                                     │ HTTP, 127.0.0.1:8000
+┌────────────────────────────────────▼─────────────────────────────────────────────┐
+│ lumina serve  (systemd, user lumina)                                             │
+│                                                                                  │
+│  web app (static files)   REST + server-sent events /api/v1      MCP /mcp        │
+│                                     │                               │            │
+│                            services (all rules) ◄───────────────────┘            │
+│                                     │                                            │
+│  job threads (3): downloads, archives, inputs, graph checks                      │
+│  agent threads (6): one turn each, Deep Agents on LangGraph                      │
+└──────┬──────────────┬──────────────────┬──────────────────┬──────────────────────┘
+       ▼              ▼                  ▼                  ▼
+  PostgreSQL 16   /srv/lumina        LLM proxy          Jira / RTC      Podman, one container
+  (tables,        (files, indexes,   (Azure OpenAI or   (REST / OSLC)   per Python script,
+   both queues)    config, logs)      OpenAI style)                     no network (optional)
 ```
 
-## Components
+The database can live in the central folder too (`/srv/lumina/postgres`).
 
-| Component | Responsibility |
-|-----------|----------------|
-| **Web frontend** | User flows (intake, popup, progress, report viewer, search) and LUMINA Admin screens. |
-| **LUMINA API** | Single source of business logic. REST for the UI, Server-Sent Events for live progress. Enforces permissions. |
-| **MCP server** | Thin layer over the API's service functions. Exposes tools for assistants. Same auth model. |
-| **Tracker adapters** | Jira and RTC clients behind one interface: fetch ticket, list/download attachments, post comment. See [06](06-ticket-sources.md). |
-| **Job queue** | Holds analysis runs and graph-index jobs. Gives retries, priorities and a concurrency limit. |
-| **Analysis workers** | Run the Deep Agent for one run in an isolated workspace. Stream progress events. Write results. See [09](09-analysis-engine.md). |
-| **Graph indexer** | Processes Graphify uploads into queryable index tables. See [08](08-graphify.md). |
-| **Report renderer** | Turns the agent's structured result into self-contained HTML (+ PDF). See [10](10-reports-and-sharing.md). |
-| **PostgreSQL** | Projects, configs, tickets, analyses, runs, reports metadata, comments, audit, graph index. |
-| **Object storage** | Attachments, extracted files, graph zips, skills bundles, report files. |
+## Parts
 
-## Run lifecycle
+| Part | Code | What it does |
+|------|------|--------------|
+| **Web app** | `frontend/` | React, TypeScript, Vite. Built into the Python package, served by LUMINA. LUMINA Admin is part of it |
+| **REST API** | `backend/lumina/api/` | Thin routes over the services. The live trace is server-sent events. List of routes: [12](12-api.md) |
+| **MCP server** | `backend/lumina/mcp/` | The official Python SDK in the same process, over the same services. See [11](11-mcp-server.md) |
+| **Services** | `backend/lumina/services/` | The rules: projects, tickets, uploads, investigations, deleting |
+| **Jobs** | `backend/lumina/jobs.py` | A table in PostgreSQL and a few threads. Jobs survive a restart and run at most three times |
+| **Trackers** | `backend/lumina/trackers/` | Jira, RTC and a demo one behind one interface. See [06](06-ticket-sources.md) |
+| **Agent** | `backend/lumina/harness/` | The queue of turns, prompt, tools, trace, sizes, compaction, sandbox. See [09](09-analysis-engine.md) |
+| **Reports** | `backend/lumina/reports/`, `fta/` | Template, checks, HTML, fault tree. See [10](10-reports-and-sharing.md) and [16](16-analysis-types.md) |
+| **Code graphs** | `backend/lumina/graphs/` | Reads `graph.json` as a stream, checks it, builds one SQLite index per version. See [08](08-graphify.md) |
+| **Agent setup** | `backend/lumina/agentsetup/` | Versions of `AGENTS.md`, skills, sub-agents and scripts, global and per project. See [07](07-lumina-admin.md) |
 
-1. **Intake**: API fetches the ticket through the adapter and caches a ticket snapshot.
-2. **Start**: API runs the duplicate check. After the user decides, it creates an `Analysis` (or reuses one) and a `Run` with status `queued`.
-3. **Prepare** (worker): downloads selected attachments and local uploads into the run workspace, extracts archives, builds a log index (files, time ranges, error groups).
-4. **Investigate** (worker): builds the Deep Agent from the project's agent config **version** and graph **version** pinned on the run, then runs it. Progress events go to the UI via the API.
-5. **Validate**: structured result is checked (schema, citations exist, quality rubric).
-6. **Render**: HTML report written to object storage. Run becomes `completed`.
-7. **Share**: share link available. Optionally post a summary to the ticket.
+## What is stored where
 
-Run statuses: `queued → preparing → running → validating → rendering → completed`
-(or `failed`, `cancelled`, `needs_input`).
+| Where | What |
+|-------|------|
+| **PostgreSQL** | Everything with a row: projects, models, tickets, investigations, turns, trace, reports, costs, settings, audit log, and both queues ([05](05-data-model.md)) |
+| `config/` | `lumina.env`, and `secret.key`, which encrypts the LLM key and tracker secrets in the database |
+| `data/files/` | Attachments and uploads, each once by SHA-256, with the list of what is inside |
+| `data/investigations/<id>/` | The agent's workspace: `inputs/`, `notes/`, `history/`, `out/`, the log index, and its conversation in `.lumina/checkpoints.sqlite` |
+| `data/graphs/<project>/<version>/` | `graph.json.gz`, `index.sqlite`, `graph.md` |
+| `backups/`, `logs/` | A dump before each change of the schema; LUMINA's own log |
 
-## Technology (proposal)
+Code is never in the central folder, and data never in a release folder. See
+[Releases and the central folder](14-roadmap.md#releases-and-the-central-folder).
 
-> **Superseded (18 Dec 2026)** by the build stack in the
-> [implementation plan](14-roadmap.md#build-stack): no SSO (typed name, admin
-> password), no Redis (a Postgres job table), no MinIO (files on disk), Podman
-> instead of Kubernetes. The table below is kept for the history of the decision.
+## An investigation from start to report
 
-| Concern | Proposal | Alternatives |
-|---------|----------|--------------|
-| Backend | Python 3.12, **FastAPI** | Django |
-| Agent | **deepagents 0.7.x** (pinned), LangGraph | — |
-| Workers / queue | **Celery or arq + Redis** | LangGraph Agent Server, Temporal |
-| Database | **PostgreSQL 16** (+ `pg_trgm`, full-text, later `pgvector`) | — |
-| Object storage | S3-compatible (**MinIO** on-prem / S3) | Shared filesystem |
-| Frontend | **React + TypeScript** (Vite or Next.js) | Angular / Vue |
-| MCP | Official **MCP Python SDK**, Streamable HTTP transport | — |
-| Auth | **OIDC SSO** (Azure AD / Okta / Keycloak) | LDAP |
-| PDF | Headless Chromium (Playwright) printing the HTML | WeasyPrint |
-| Deployment | Docker images on **Kubernetes** (or Docker Compose for pilot) | VMs |
-| Observability | OpenTelemetry, Prometheus/Grafana, LangSmith (optional) | — |
+1. **Intake.** The ticket is fetched and saved. Attachments are downloaded by jobs, which also look inside
+   archives. LUMINA suggests which files are logs. The page says if the ticket was investigated before.
+2. **Start.** A row in `investigations`, status `preparing`. It keeps the code graph that is live now.
+3. **Prepare** (job): the picked files are unpacked or linked into `inputs/`, the ticket text becomes
+   `inputs/ticket.md`, and the first turn is queued: status `queued`.
+4. **Turn** (agent thread): the log index is built, then the agent works: status `running`. Every message,
+   model call and tool call is a row in `events`, which the page and MCP read. The agent's setup is taken
+   fresh at each turn, so a new version applies from the next turn.
+5. **Question.** When the agent asks something, the turn waits without holding a thread: status `waiting`.
+6. **Report.** `submit_report` checks the draft: every cited line and tool result exists, labels, no scores.
+   Then it is saved as v1, with a copy of the evidence, and rendered to one HTML file: status `completed`.
+7. **Go on.** A chat message or a review of the report is the next turn, and may make v2.
 
-Hosting, SSO provider and LLM provider must come from you (Q D-1, D-2, M-1).
+`failed` and `cancelled` are the other two ends; both can be continued. A restart in the middle continues
+from the last saved step.
 
-## Key design decisions (proposal)
+## Stack
+
+| Concern | Choice |
+|---------|--------|
+| Backend | Python 3.12, FastAPI, SQLAlchemy 2, Alembic |
+| Agent | `deepagents` 0.7.53 (pinned), LangGraph, LangChain |
+| Database | PostgreSQL 16. SQLite files for log indexes, graph indexes and the agent's conversation |
+| Frontend | React 19, TypeScript, Vite |
+| MCP | Official Python SDK 2.4, Streamable HTTP |
+| Sandbox | Podman, one container per script (off until the LUMINA Admin turns it on) |
+| Deployment | A zip with code and all packages, `install.sh`, systemd ([17](17-setup-guide.md), [INSTALL.md](../deploy/release/INSTALL.md)) |
+
+## Decisions behind it
 
 | # | Decision | Reason |
 |---|----------|--------|
-| AD-1 | API is the only place with business logic. UI and MCP are clients. | Same behaviour and permissions everywhere. |
-| AD-2 | Runs **pin** config version and graph version. | Reports stay reproducible and explainable after admins change things. |
-| AD-3 | Agent runs in workers, never in the API process. | Long runs, isolation, scaling. |
-| AD-4 | Agent only touches its run workspace (read-only logs) and LUMINA tools. No shell, no internet. | Safety: logs and tickets are untrusted input. |
-| AD-5 | Graph index in PostgreSQL, not loaded from JSON per run. | Fast lookups, shared across runs, no per-run load cost. |
-| AD-6 | Report = structured JSON result + HTML rendered from a template. | Consistent reports, JSON reusable for search/MCP, HTML safe to share. |
+| AD-1 | The services are the only place with rules. REST and MCP call them. | The same behaviour everywhere |
+| AD-2 | An investigation keeps its graph version; each turn records its agent setup version. | Reports can be explained later |
+| AD-3 | Agent turns run in threads of the same process, with a queue in PostgreSQL. | One thing to run for one developer. 6 at once is enough (NF-2) |
+| AD-4 | The agent has no shell and no internet, and can't change its inputs. | Logs and tickets are untrusted text |
+| AD-5 | One index file per graph version, not a copy of the graph per investigation. | Fast look-ups, no load time |
+| AD-6 | A report is checked data plus HTML made from it. | The same shape every time, safe to share, readable by MCP |
+
+## Limits of this design
+
+- **One server, one process.** Running two at once isn't supported; a second *release* is refused at start.
+- **The agent's threads share the process with the web app.** A very big log being indexed makes the pages
+  slower.
+- **No login.** Whoever reaches the address can read everything ([13](13-security-and-operations.md)).

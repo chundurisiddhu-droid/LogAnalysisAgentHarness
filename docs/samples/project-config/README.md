@@ -11,5 +11,6 @@ project-config/
         └── SKILL.md                  loaded only when the agent needs it
 ```
 
-Tools enabled for this sample project (set in Admin, not files):
-`log_*` (core), `graph_*` (Graphify), `ticket_history`.
+Upload both in LUMINA Admin, *Agent setup*, or on the project's own page `/manage/<KEY>`, then publish.
+Tools are not chosen per project: the agent always has LUMINA's own (`log_*`, and `graph_*` when the project has
+a code graph), and Python scripts that the LUMINA Admin approved.
