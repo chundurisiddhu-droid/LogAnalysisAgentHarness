@@ -193,6 +193,13 @@ export function buildFeed(events: TraceEvent[]): Feed {
       case "compaction":
         block(e).rows.push({ kind: "compaction", data: d as Compaction, id: e.id });
         break;
+      case "model_call_failed": {
+        const who = d.agent && d.agent !== "main" ? ` (${d.agent})` : "";
+        const code = d.status ? `, HTTP ${d.status}` : "";
+        const after = `${(Number(d.ms ?? 0) / 1000).toFixed(1)} s`;
+        block(e).rows.push({ kind: "status", text: `Model call failed after ${after}${code}${who}: ${d.error}`, id: e.id });
+        break;
+      }
       case "model_call": {
         const b = block(e);
         b.modelCalls += 1;

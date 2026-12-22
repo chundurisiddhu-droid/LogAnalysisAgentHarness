@@ -15,7 +15,7 @@ LAYOUT = {
     "data/reports": "Report versions as HTML (phase 4)",
     "data/admin": "Agent files, skills and scripts from LUMINA Admin (phase 6)",
     "backups": "Database backups, one before every schema change",
-    "logs": "Log files",
+    "logs": "LUMINA's own log: lumina.log, then lumina.log.1 (older), lumina.log.2, ...",
 }
 
 CONFIG_TEMPLATE = """\
@@ -36,6 +36,9 @@ LUMINA_MIGRATE_ON_START=true
 # The address people open LUMINA at, for links in MCP answers (for example
 # https://lumina.example.com). Empty: taken from each request.
 LUMINA_PUBLIC_URL=
+
+# How much LUMINA writes to logs/lumina.log: DEBUG, INFO, WARNING or ERROR.
+LUMINA_LOG_LEVEL=INFO
 """
 
 README = """\

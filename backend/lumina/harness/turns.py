@@ -15,6 +15,7 @@ from typing import Any
 from sqlalchemy import exists, func, select, text
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
+from lumina import logs
 from lumina.config import Settings
 from lumina.errors import Conflict, Invalid, NotFound
 from lumina.harness import trace
@@ -308,9 +309,22 @@ def run_one(sessions: sessionmaker[Session], settings: Settings, worker: str = "
 
     with sessions() as db:
         turn_id = claim(db, worker or worker_name())
-    if turn_id is None:
+        turn = db.get(Turn, turn_id) if turn_id is not None else None
+    if turn_id is None or turn is None:
         return False
-    runner.run_turn(sessions, settings, turn_id)
+    with logs.bind(investigation=turn.investigation_id, turn=turn.number, turn_id=turn_id):
+        log.info(
+            "Turn %s starts (%s, model %s, attempt %s)",
+            turn.number,
+            turn.kind,
+            turn.model_name,
+            turn.attempts,
+        )
+        try:
+            runner.run_turn(sessions, settings, turn_id)
+        except Exception:
+            log.exception("Turn %s stopped before the agent could run", turn.number)
+            raise
     return True
 
 

@@ -6,6 +6,7 @@ LangChain's agent middleware). Sub-agents get the same middleware, with their ow
 ``agent_name``, so their calls show in the trace under their name.
 """
 
+import logging
 import time
 import uuid
 from collections.abc import Callable
@@ -24,6 +25,8 @@ from lumina.harness import llm, output, trace
 from lumina.harness.config import HarnessConfig
 from lumina.harness.tools import ToolContext
 from lumina.models import Turn
+
+log = logging.getLogger("lumina.harness")
 
 NOTE_TOOLS = {"write_file", "edit_file"}
 REPORT_DRAFT_TOOLS = {"report_fill_section", "report_clear_section"}
@@ -118,6 +121,33 @@ def record_call(
     )
 
 
+def record_failed_call(
+    st: "TurnState", agent_name: str, exc: Exception, ms: int, model_name: str | None = None
+) -> None:
+    """Trace and log a model call that got no answer (its retries included in the time)."""
+    model = model_name or st.model_name
+    data: dict[str, Any] = {
+        "agent": agent_name,
+        "model": model,
+        "ms": ms,
+        "error": f"{type(exc).__name__}: {exc}"[:2000],
+        "status": getattr(exc, "status_code", None),
+        "proxy_request": getattr(exc, "request_id", None),
+    }
+    status = f", HTTP {data['status']}" if data["status"] else ""
+    proxy = f", proxy request {data['proxy_request']}" if data["proxy_request"] else ""
+    log.warning(
+        "Model call failed after %s ms (model %s, agent %s%s%s): %s",
+        ms,
+        model,
+        agent_name,
+        status,
+        proxy,
+        data["error"],
+    )
+    st.event("model_call_failed", data)
+
+
 def record_refused(st: "TurnState", call: dict[str, Any], text: str, agent_name: str) -> int:
     """Number and trace a tool call that LUMINA answered without running it."""
     call_id, name, args = call.get("id") or "", call.get("name") or "?", call.get("args") or {}
@@ -160,7 +190,12 @@ class LuminaTrace(AgentMiddleware):
         st.check_cancel()
         llm.take_cost()  # forget anything left from an earlier call in this thread
         started = time.monotonic()
-        response = handler(request)
+        try:
+            response = handler(request)
+        except Exception as exc:
+            ms = int((time.monotonic() - started) * 1000)
+            record_failed_call(st, self.agent_name, exc, ms, self.model_name)
+            raise
         ms = int((time.monotonic() - started) * 1000)
         result = getattr(response, "result", None) or []
         if not result and hasattr(response, "model_response"):  # ExtendedModelResponse
@@ -197,6 +232,7 @@ class LuminaTrace(AgentMiddleware):
         except TurnCancelled:
             raise
         except Exception as exc:  # a tool failed: the agent sees the error and can go on
+            log.exception("Tool %s crashed (call #%s, agent %s)", name, number, self.agent_name)
             result = ToolMessage(
                 content=f"Error: {type(exc).__name__}: {exc}", tool_call_id=call_id, name=name
             )

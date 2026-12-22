@@ -10,7 +10,7 @@ import logging
 import os
 import socket
 import threading
-import traceback
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -19,6 +19,7 @@ from typing import Any
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from lumina import logs
 from lumina.config import Settings
 from lumina.models import Job, JobStatus
 
@@ -113,20 +114,23 @@ def run_one(sessions: sessionmaker[Session], settings: Settings, worker: str = "
     if fn is None:
         _finish(sessions, job_id, f"No handler for job kind {kind!r}")
         return True
-    try:
-        fn(ctx, payload)
-    except Exception as exc:
-        message = str(exc) or type(exc).__name__
-        log.warning("Job %s (%s) failed: %s\n%s", job_id, kind, message, traceback.format_exc())
-        if on_failure is not None:
-            try:
-                on_failure(ctx, payload, message)
-            except Exception:
-                log.exception("Failure hook of job %s failed", job_id)
-        _finish(sessions, job_id, message)
+    with logs.bind(investigation=payload.get("investigation_id"), job=job_id):
+        started = time.monotonic()
+        try:
+            fn(ctx, payload)
+        except Exception as exc:
+            message = str(exc) or type(exc).__name__
+            log.warning("Job %s (%s) failed: %s", job_id, kind, message, exc_info=True)
+            if on_failure is not None:
+                try:
+                    on_failure(ctx, payload, message)
+                except Exception:
+                    log.exception("Failure hook of job %s failed", job_id)
+            _finish(sessions, job_id, message)
+            return True
+        _finish(sessions, job_id)
+        log.info("Job %s (%s) done in %.1f s", job_id, kind, time.monotonic() - started)
         return True
-    _finish(sessions, job_id)
-    return True
 
 
 def run_all(sessions: sessionmaker[Session], settings: Settings, limit: int = 1000) -> int:

@@ -12,7 +12,9 @@ then ``$LUMINA_HOME/config/lumina.env``, then the defaults below.
 import os
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -66,6 +68,18 @@ class Settings(BaseSettings):
     # The address people open LUMINA at (https://lumina.example.com), for links in MCP
     # answers. Empty: taken from the request (behind a proxy: X-Forwarded-Host/-Proto).
     public_url: str = ""
+
+    # LUMINA's own log, logs/lumina.log (lumina/logs.py). DEBUG adds the web app's files and
+    # health checks. When the file reaches log_file_mb it becomes lumina.log.1, and so on;
+    # log_files_kept older ones stay (by default at most about 400 MB together).
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    log_file_mb: int = Field(default=20, ge=1)
+    log_files_kept: int = Field(default=20, ge=1)
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _upper(cls, value: object) -> object:
+        return value.strip().upper() if isinstance(value, str) else value
 
     @property
     def config_dir(self) -> Path:

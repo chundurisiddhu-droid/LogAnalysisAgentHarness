@@ -16,7 +16,7 @@ never moves data.
   config/secret.key      encrypts tracker passwords and tokens (made on first use)
   data/                  graphs, ticket downloads, workspaces, reports, admin files
   backups/               a database backup before every schema change
-  logs/
+  logs/lumina.log        LUMINA's own log; older ones are lumina.log.1, .2, ...
   postgres/              PostgreSQL's data folder (optional, see step 2)
 ```
 
@@ -138,6 +138,21 @@ sudo -u postgres dropdb lumina && sudo -u postgres createdb --owner lumina lumin
 gunzip -c /srv/lumina/backups/lumina-db-<time>-before-0.2.0.sql.gz | sudo -u lumina psql -q lumina
 sudo systemctl start lumina
 ```
+
+## When something goes wrong
+
+LUMINA writes what it does, and every crash with its traceback, to
+`/srv/lumina/logs/lumina.log` (from 0.8.1; `journalctl -u lumina` has the same lines).
+Search it for the investigation's id (it is in the page's address) or for the request id
+in an error message:
+
+```bash
+grep -A60 '<id>' /srv/lumina/logs/lumina.log
+```
+
+The file rotates by itself. Its level and size are settings in `config/lumina.env`; see
+docs/13-security-and-operations.md in the repository. LUMINA must be able to write to
+`/srv/lumina/logs/`.
 
 ## Backups
 

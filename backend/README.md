@@ -23,6 +23,7 @@ Code only: every piece of data goes to the central folder (`LUMINA_HOME`) or the
 | `lumina/identity.py` | Typed name (`X-Lumina-User`, URL-encoded) and admin tokens |
 | `lumina/models.py` | Tables. Migrations in `lumina/migrations/` (Alembic) |
 | `lumina/config.py`, `lumina/home.py` | Settings; the central folder (`LUMINA_HOME`) and its `config/lumina.env` |
+| `lumina/logs.py` | LUMINA's own log (`logs/lumina.log` and stderr): the line format, `bind()` for the ids on each line, one line per request, `X-Request-Id` |
 | `lumina/migrate.py` | Schema status, guard against newer schemas, `pg_dump` backup, locked upgrade |
 | `lumina/releases.py` | Release history, heartbeats, one release at a time |
 | `lumina/cli.py` | `lumina init-home`, `status`, `migrate`, `backup`, `set-admin-password`, `serve` |

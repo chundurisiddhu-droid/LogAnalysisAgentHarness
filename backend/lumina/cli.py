@@ -16,7 +16,7 @@ from pathlib import Path
 
 from sqlalchemy import inspect, select
 
-from lumina import __version__, admin_auth, db, migrate, releases
+from lumina import __version__, admin_auth, db, logs, migrate, releases
 from lumina.config import config_file, load_settings
 from lumina.home import ensure_layout, write_config_template
 from lumina.models import ReleaseHeartbeat
@@ -47,6 +47,7 @@ def _status(args: argparse.Namespace) -> int:
     print(f"Central folder: {settings.home.resolve()}")
     cfg = config_file(settings.home)
     print(f"Config file:    {cfg} ({'found' if cfg.is_file() else 'missing'})")
+    print(f"Log file:       {logs.file_path(settings)}")
     try:
         state = migrate.status(settings.database_url)
     except Exception as exc:  # report, don't crash: this is a diagnostic command
@@ -134,7 +135,16 @@ def _serve(args: argparse.Namespace) -> int:
     if args.home:  # the app reads its settings itself when uvicorn imports it
         os.environ["LUMINA_HOME"] = str(Path(args.home).resolve())
 
-    uvicorn.run("lumina.main:app", host=args.host, port=args.port, proxy_headers=True)
+    # LUMINA's log setup instead of uvicorn's; logs.RequestLog writes the request lines.
+    logs.setup(load_settings())
+    uvicorn.run(
+        "lumina.main:app",
+        host=args.host,
+        port=args.port,
+        proxy_headers=True,
+        log_config=None,
+        access_log=False,
+    )
     return 0
 
 

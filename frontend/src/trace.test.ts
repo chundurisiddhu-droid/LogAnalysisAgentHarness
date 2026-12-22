@@ -132,3 +132,21 @@ describe("phase 6: sub-agents, skills and compaction", () => {
     );
   });
 });
+
+describe("a model call that failed", () => {
+  it("shows in the activity, with the time, the HTTP status and the sub-agent", () => {
+    const feed = buildFeed([
+      ev("turn_started", { number: 1, model: "m", kind: "start" }, 11),
+      ev("model_call_failed", { agent: "main", model: "m", ms: 1630, status: null, error: "OpenAIConnectionError: Connection error." }, 11),
+      ev("model_call_failed", { agent: "reviewer", model: "m", ms: 200, status: 429, error: "RateLimitError: slow down" }, 11),
+      ev("turn_finished", { number: 1, status: "failed", error: "OpenAIConnectionError: Connection error." }, 11),
+    ]);
+    const block = feed.items[0];
+    if (block.type !== "activity") throw new Error("expected activity");
+    expect(block.rows.map((r) => r.kind === "status" && r.text)).toEqual([
+      "Model call failed after 1.6 s: OpenAIConnectionError: Connection error.",
+      "Model call failed after 0.2 s, HTTP 429 (reviewer): RateLimitError: slow down",
+    ]);
+    expect(block.modelCalls).toBe(0);
+  });
+});

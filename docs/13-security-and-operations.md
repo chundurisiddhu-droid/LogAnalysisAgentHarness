@@ -37,12 +37,45 @@
 - Reports escape all content (no HTML/script injection through logs).
 - Skills are reviewed Markdown/text. Tools are code from the catalogue only.
 
+## Finding out what went wrong
+
+**As built (release 0.8.1).** Two places, used together:
+
+| Place | Holds |
+|-------|-------|
+| **The investigation page** (trace, table `events`) | Every step of the agent: messages, model calls, **failed model calls** (time, HTTP status, the proxy's request id), tool calls and results, questions, the turn's error. The full result of tool call *n* is in Files, `history/tool-results/<n>.txt` |
+| **LUMINA's own log**, `$LUMINA_HOME/logs/lumina.log` (the same lines go to systemd's journal) | Starts and stops, one line per request, job and turn, and the **traceback** of everything that crashed: a turn, a tool, a job, a request, an MCP tool |
+
+Every line has the time with its UTC offset, the level, the part of LUMINA, and the ids of
+what it was doing. A traceback is indented under its line:
+
+```
+2026-12-22 08:12:56.157+05:30 ERROR   lumina.harness [investigation=0595df1f-… turn=1 turn_id=2] Turn 1 failed
+    Traceback (most recent call last):
+    …
+```
+
+- **An investigation failed:** its id is in the page's address. `grep -A60 <id>
+  /srv/lumina/logs/lumina.log` shows its jobs, turns, crashes and requests. `turn` is the
+  number on the page, `turn_id` the row in the table `turns`.
+- **A page showed "Something went wrong in LUMINA":** the message has the request id;
+  search the log for it. Every answer also has it in the `X-Request-Id` header.
+- **Size:** at 20 MB the file becomes `lumina.log.1`, and 20 older files stay, about
+  400 MB in all. Change it in `config/lumina.env`: `LUMINA_LOG_FILE_MB`,
+  `LUMINA_LOG_FILES_KEPT`, and `LUMINA_LOG_LEVEL` (`DEBUG`, `INFO`, `WARNING`, `ERROR`).
+- **The same crash again** within a minute (the database is down, for example) is counted,
+  not written: "(41 more like this since the last one shown)".
+- **What is never logged:** passwords, keys, prompts, the text of a request, and what
+  someone searched for. Error texts can still quote a ticket or a log line, so treat the
+  file like the rest of the central folder.
+- If the file can't be written, LUMINA says so and logs to the journal only.
+
 ## Operations
 
 | Area | Plan |
 |------|------|
 | Monitoring | API latency/errors, queue length, run durations, success rate, LLM cost per project |
-| Tracing | OpenTelemetry across API → worker → LLM. LangSmith only if approved for log data. |
+| Tracing | The trace and LUMINA's own log (above). OpenTelemetry later, if LUMINA grows to several servers or the company has a collector; only inside the company (M-4). |
 | Scaling | Worker pool autoscaling on queue length. Concurrency limits per project and per user. |
 | Reliability | Runs checkpointed (LangGraph checkpointer). A crashed worker leads to resume or a clean retry. |
 | Backups | DB daily + point-in-time recovery. Object storage versioning. |

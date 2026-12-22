@@ -607,7 +607,7 @@ UI turn, LUMINA returns "waiting for an answer in the LUMINA UI" with the link.
 ## Trace (internal only)
 
 Every step is stored as an event in Postgres and streamed to the UI: user
-message, model call (with usage and cost), tool call, tool result (preview plus
+message, model call (with usage and cost), failed model call, tool call, tool result (preview plus
 the full result as a file), sub-agent start and end, question and answer, notes
 change, script run, report version, error.
 

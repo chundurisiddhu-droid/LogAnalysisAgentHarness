@@ -53,7 +53,9 @@ Tests: `pytest` in `backend/` (uses `LUMINA_TEST_DATABASE_URL`, default
 `postgresql+psycopg://lumina:lumina@localhost:5432/lumina_test`), and `npm test` in `frontend/`.
 
 Settings live in `$LUMINA_HOME/config/lumina.env` (environment variables win):
-`LUMINA_DATABASE_URL`, `LUMINA_ADMIN_PASSWORD` (first start only), `LUMINA_MIGRATE_ON_START`.
+`LUMINA_DATABASE_URL`, `LUMINA_ADMIN_PASSWORD` (first start only), `LUMINA_MIGRATE_ON_START`,
+`LUMINA_LOG_LEVEL`. LUMINA's own log is `$LUMINA_HOME/logs/lumina.log`; how to use it is in
+[13](docs/13-security-and-operations.md#finding-out-what-went-wrong).
 `lumina status` shows the release, the central folder and the database schema.
 To reset a lost admin password on the server: `lumina set-admin-password`.
 
