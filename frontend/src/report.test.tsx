@@ -33,22 +33,16 @@ describe("A link to a report", () => {
     return screen.getByRole("link", { name: "Open report v2" });
   };
 
-  it("opens the report in a window of its own", () => {
-    const win = { opener: window } as unknown as Window;
-    const open = vi.spyOn(window, "open").mockReturnValue(win);
-    // fireEvent returns false when the click's default (the link itself) was prevented.
-    expect(fireEvent.click(link())).toBe(false);
-    expect(open).toHaveBeenCalledWith("/investigations/i1/report/2", "_blank", expect.stringMatching(/^popup,/));
-    expect(win.opener).toBeNull();
-  });
-
-  it("is still a link: for ctrl-click, and when the browser blocks the window", () => {
+  it("opens the report in a new tab, never in a window of its own", () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     const a = link();
+    expect(a.getAttribute("href")).toBe("/investigations/i1/report/2");
     expect(a.getAttribute("target")).toBe("_blank");
-    expect(fireEvent.click(a, { ctrlKey: true })).toBe(true);
-    expect(open).not.toHaveBeenCalled();
+    expect(a.getAttribute("rel")).toBe("noopener");
+    expect(a.getAttribute("title")).toBe("Opens in a new tab");
+    // fireEvent returns false when something prevented the click's default: here the browser opens the tab.
     expect(fireEvent.click(a)).toBe(true);
+    expect(open).not.toHaveBeenCalled();
   });
 });
 
@@ -102,7 +96,7 @@ const investigation = (...versions: number[]) =>
     files_deleted_at: null,
   }) as unknown as Investigation;
 
-describe("The report window", () => {
+describe("The report page", () => {
   const show = () =>
     render(
       <MemoryRouter initialEntries={["/investigations/i1/report/1"]}>

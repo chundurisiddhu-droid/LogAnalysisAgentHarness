@@ -1,6 +1,6 @@
 # 10 – Reports & sharing
 
-**As built, release 0.12.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
+**As built, release 0.12.1.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
 layout; your own HTML template can replace it ([19](19-report-template.md)).
 
 The agent fills a fixed set of sections with checked data; LUMINA makes the HTML from it. An investigation
@@ -90,7 +90,7 @@ team's format.
 
 ## Sharing
 
-- *Open report* opens a new window that shows only the report. Next to it, behind the button *Review*: the review, the
+- *Open report* opens a new browser tab that shows only the report. Next to it, behind the button *Review*: the review, the
   other versions, *Copy link* and *Download HTML*.
 - The link is the report's page: `/investigations/<id>/report/<n>`. Without `/<n>` it shows the newest version.
 - Whoever can reach LUMINA can open it; there is no login (F-33). It doesn't expire, and works until someone deletes

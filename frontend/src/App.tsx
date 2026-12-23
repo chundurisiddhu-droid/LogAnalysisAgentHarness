@@ -40,7 +40,7 @@ export function App() {
           <Route path="investigations/:id" element={<InvestigationPage />} />
           <Route path="active" element={<InvestigationsPage active />} />
         </Route>
-        {/* A report fills its window: no header, no menu. */}
+        {/* A report fills its tab: no header, no menu. */}
         <Route path="investigations/:id/report" element={<ReportPage />} />
         <Route path="investigations/:id/report/:version" element={<ReportPage />} />
         <Route path="graphs/:key" element={<GraphPage />} />
