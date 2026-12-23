@@ -81,7 +81,7 @@ decision model for tool results (0.9.0), clearer tool outputs (0.9.1), the MCP t
 past investigations (0.9.2), deleting investigations (0.10.0), LUMINA's own log
 (0.10.1), the team's report template (0.11.0), fixes for lists and names that were cut off or
 squeezed in the web app (0.11.1, 0.11.3), a fix for downloading attachments from RTC (0.11.4) and
-FTA as an agent of its own that needs no logs (0.12.0).
+FTA as an agent of its own that needs no logs (0.12.0). In LUMINA Admin the logo now stays in Admin (0.12.2).
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of

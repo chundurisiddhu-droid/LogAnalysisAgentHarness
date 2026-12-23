@@ -24,7 +24,11 @@ function Frame({
     <div className="adm">
       <header className="adm-top">
         <div className="adm-top-in">
-          <Link to={`/projects/${projectKey}`} className="adm-brand">
+          {/* The LUMINA Admin comes here from LUMINA Admin, so the logo leads back there. */}
+          <Link
+            to={access?.role === "lumina_admin" ? "/admin" : `/projects/${projectKey}`}
+            className="adm-brand"
+          >
             <Logo size={30} />
             LUMINA <span>Agent setup</span>
           </Link>
