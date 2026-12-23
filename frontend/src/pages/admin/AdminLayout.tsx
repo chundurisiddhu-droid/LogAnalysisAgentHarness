@@ -29,7 +29,7 @@ function AdminSignIn() {
   return (
     <div className="adm-login">
       <header>
-        <Link to="/" className="adm-brand">
+        <Link to="/admin" className="adm-brand">
           <Logo size={30} />
           LUMINA
         </Link>

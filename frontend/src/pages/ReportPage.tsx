@@ -19,8 +19,8 @@ import { ReportFrame } from "../components/ReportFrame";
 import { fmtWhen } from "../format";
 import { useAsync } from "../useAsync";
 
-/** One report version in a window of its own: only the report, in the look it was made in
- * (Siddhu, 22 Dec), and a small button that opens the review, the other versions and the
+/** One report version in a browser tab of its own: only the report, in the look it was made in
+ * (Siddhu, 22 and 23 Dec), and a small button that opens the review, the other versions and the
  * downloads next to it. */
 export function ReportPage() {
   const { id = "", version: v } = useParams();
