@@ -1,8 +1,9 @@
 # 19 – Your own report template
 
-**As built, release 0.12.0.** Reports can look like your team's own RCA or FTA report. The LUMINA Admin uploads one
+**As built, release 0.12.1.** Reports can look like your team's own RCA or FTA report. The LUMINA Admin uploads one
 HTML file in *Report template*; new reports then use it. Siddhu asked for this on 18 Dec 2026 (AT-6) and said on
-22 Dec what matters most: *Open report* opens a new window, and it looks like the team's report.
+22 Dec what matters most: *Open report* shows a page that looks like the team's report. It opens in a new browser tab
+(23 Dec; before 0.12.1 it was a window of its own).
 
 - **What a report says** is the same with every template: the checked sections of [10](10-reports-and-sharing.md).
 - **How it looks** is the template. Without one, reports have LUMINA's own layout.
@@ -123,4 +124,4 @@ A template per project (there is one per agent, for all projects), making old re
 a template in the browser.
 
 Proposed here, not confirmed by Siddhu yet: plain RCA reports can use the same template, without its fault-tree parts;
-scripts are allowed in a template; a report opens in a window of its own and not in a tab.
+scripts are allowed in a template.

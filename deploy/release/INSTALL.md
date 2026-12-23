@@ -173,7 +173,7 @@ ln -sfn /opt/lumina/releases/lumina-$OLD /opt/lumina/current
 systemctl start lumina
 ```
 
-**From 0.12.0 back to an older one:** first set the default agent of every project to RCA or RCA + FTA (LUMINA Admin,
+**From 0.12 back to 0.11 or older:** first set the default agent of every project to RCA or RCA + FTA (LUMINA Admin,
 *Projects*). Older releases don't know the agent FTA. The database stays the same between 0.11 and 0.12.
 
 If the old release refuses to start because the newer one changed the database, restore the backup
