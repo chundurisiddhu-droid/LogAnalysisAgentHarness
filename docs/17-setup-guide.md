@@ -4,7 +4,7 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.12.0** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.12.3** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
@@ -143,7 +143,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.12.0                                   # the version in the zip's name
+V=0.12.3                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -551,7 +551,7 @@ mcp start_investigation "{\"project\":\"TRY\",\"ticket\":\"TRY-1\",\"model\":\"M
 
 - **It costs money, and nothing stops it by itself.** LUMINA has no limit on cost or time
   (Siddhu's decision). Watch the *Cost* panel. A good run searches, takes notes and submits a
-  report. If it repeats the same call, press **Cancel**.
+  report. If it repeats the same call, press **Cancel turn**.
 - *Fails on the second or later call:* a gateway that handles one tool call but not the
   answers to it. The trace has the failed call with the proxy's request id.
 - *`context_length_exceeded`:* the limits are too high for the model.

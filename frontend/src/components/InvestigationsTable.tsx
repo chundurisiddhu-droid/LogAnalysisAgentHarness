@@ -98,7 +98,7 @@ export function InvestigationsTable({
                 ) : (
                   fmtBytes(i.input_bytes)
                 )}
-                {onDeleted && <DeleteInvestigation inv={i} onDeleted={onDeleted} inList />}
+                {onDeleted && <DeleteInvestigation inv={i} onDeleted={onDeleted} />}
               </td>
             </tr>
           ))}
