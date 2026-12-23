@@ -530,7 +530,7 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .lchip.open { background: #fff; color: var(--muted); border: 1px dashed #b5b5b5; }
 .lchip-p { font-weight: 500; opacity: .85; text-decoration: none; }
 
-/* report window: only the report, and a small button that opens the review next to it */
+/* report page, in a tab of its own: only the report, and a small button that opens the review next to it */
 .rw { height: 100vh; display: flex; overflow: hidden; background: #fff; }
 .rw-main { position: relative; flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .rw-main iframe { flex: 1 1 auto; width: 100%; min-height: 0; border: 0; }
