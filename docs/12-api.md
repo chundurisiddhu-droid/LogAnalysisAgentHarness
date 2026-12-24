@@ -1,12 +1,13 @@
 # 12 – REST API
 
-**As built, release 0.11.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.13.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
 - **Base path** `/api/v1`, JSON.
 - **Who you are:** the header `X-Lumina-User` with the typed name, URL-encoded (`Ana%20M`). There is no login;
-  the name is only recorded. Routes that change something refuse to work without it.
+  the name is only recorded. Routes that change something refuse to work without it. Every route except `/health`
+  and `/admin/status` goes through one check of who is calling (`identity.caller`), ready for company sign-in (F-37).
 - **Admin routes** also need `Authorization: Bearer <token>` from `POST /admin/sign-in`; it lasts 12 hours.
   Graph Managers and Project Admins sign in at their project's own route and get a token for that project.
 - **Errors:** a 4xx status and `{"detail": "a sentence for the person"}`. Every answer has `X-Request-Id`, which
@@ -41,7 +42,7 @@ same as a page, but loads its viewer from the internet, so it stays empty on a c
 | POST | `/investigations` | Start one: `{project_key, ticket_id, description, additional_request, agent, model_id, comment_ids, files}`. `agent` is `rca`, `rca_fta` or `fta`; `files` may be empty only for `fta` |
 | GET | `/investigations` | List: `project`, `ticket`, `active`, `limit` |
 | GET | `/investigations/search` | `q`, `project`, `agent`, `status`, `label`, `started_by`, `days`, `limit`, `offset` |
-| GET | `/investigations/{id}` | One, with its turns, reports and open question |
+| GET | `/investigations/{id}` | One, with its turns, reports and open question. `mine`, here and in the lists: the caller started it |
 | POST | `/investigations/{id}/messages` | Continue: `{text, model_id}` |
 | POST | `/investigations/{id}/retry`, `/cancel` | Run a failed turn again; stop (who started it, or the LUMINA Admin) |
 | POST | `/investigations/{id}/questions/{qid}/answer` | Answer the agent's question |

@@ -11,6 +11,7 @@ password, test runs.
 Phase 8: MCP keys. Decision model (22 Dec 2026): checks of tool results, a mode per project.
 Freeing the disk (22 Dec 2026): investigations whose log files were deleted.
 Report templates (22 Dec 2026): uploaded HTML templates, and which one a report used.
+People (24 Dec 2026): for company sign-in later, and who is behind a recorded name.
 """
 
 import uuid
@@ -108,6 +109,35 @@ class AdminSession(Base):
     created_at: Mapped[datetime] = _now_col()
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Person(Base):
+    """Someone who signed in with their company account (SSO). There is no company sign-in yet,
+    so the table is empty: people type a name, which nobody checks.
+
+    A person is ``issuer`` and ``subject`` together; name and e-mail can change and are only
+    shown. People are blocked, never deleted: what they did keeps pointing to them.
+    """
+
+    __tablename__ = "people"
+    __table_args__ = (UniqueConstraint("issuer", "subject", name="uq_people_issuer_subject"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    issuer: Mapped[str] = mapped_column(String(500), nullable=False)
+    subject: Mapped[str] = mapped_column(String(255), nullable=False)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    email: Mapped[str] = mapped_column(String(320), nullable=False, default="", server_default="")
+    created_at: Mapped[datetime] = _now_col()
+    last_sign_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    blocked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    blocked_by: Mapped[str] = mapped_column(
+        String(80), nullable=False, default="", server_default=""
+    )
+
+
+def _person_col() -> Mapped[uuid.UUID | None]:
+    """The person behind a name in the same row. Empty for a typed name."""
+    return mapped_column(ForeignKey("people.id"), nullable=True)
 
 
 class McpKey(Base):
@@ -212,6 +242,7 @@ class AuditEvent(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     at: Mapped[datetime] = _now_col()
     actor: Mapped[str] = mapped_column(String(80), nullable=False)
+    actor_id: Mapped[uuid.UUID | None] = _person_col()
     actor_role: Mapped[str] = mapped_column(String(32), nullable=False)
     action: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     entity: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -475,6 +506,7 @@ class Investigation(Base):
     status_detail: Mapped[str] = mapped_column(Text, nullable=False, default="")
     input_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     started_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    started_by_id: Mapped[uuid.UUID | None] = _person_col()
     # Running totals over every model call of every turn (M-1), and the tool-call counter.
     cost: Mapped[Any] = mapped_column(Numeric(14, 6), nullable=False, default=0, server_default="0")
     cost_missing: Mapped[bool] = mapped_column(
@@ -620,6 +652,7 @@ class Turn(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, default=TurnStatus.queued)
     channel: Mapped[str] = mapped_column(String(8), nullable=False, default="ui")  # ui | mcp
     requested_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    requested_by_id: Mapped[uuid.UUID | None] = _person_col()
     message: Mapped[str] = mapped_column(Text, nullable=False, default="")
     model_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("llm_models.id", ondelete="SET NULL"), nullable=True
@@ -686,6 +719,7 @@ class Question(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, default=QuestionStatus.open)
     answer: Mapped[Any] = mapped_column(JsonType, nullable=True)
     answered_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    answered_by_id: Mapped[uuid.UUID | None] = _person_col()
     created_at: Mapped[datetime] = _now_col()
     answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -844,6 +878,7 @@ class ReportView(Base):
         ForeignKey("reports.id", ondelete="CASCADE"), nullable=False
     )
     viewer: Mapped[str] = mapped_column(String(80), nullable=False)
+    viewer_id: Mapped[uuid.UUID | None] = _person_col()
     kind: Mapped[str] = mapped_column(String(16), nullable=False)  # view | download
     created_at: Mapped[datetime] = _now_col()
 

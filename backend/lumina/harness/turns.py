@@ -31,6 +31,8 @@ from lumina.models import (
     TurnKind,
     TurnStatus,
 )
+from lumina.services import people
+from lumina.services.people import Caller
 
 log = logging.getLogger("lumina.turns")
 
@@ -83,7 +85,7 @@ def enqueue(
     db: Session,
     inv: Investigation,
     kind: str,
-    requested_by: str,
+    by: Caller,
     message: str = "",
     channel: str = "ui",
     model_id: uuid.UUID | None = None,
@@ -100,7 +102,8 @@ def enqueue(
         number=number,
         kind=kind,
         channel=channel,
-        requested_by=requested_by,
+        requested_by=by.name,
+        requested_by_id=by.person_id,
         message=message,
         model_id=model.id,
         model_name=model.name,
@@ -113,14 +116,14 @@ def enqueue(
             inv.id,
             turn.id,
             "message",
-            {"role": "user", "author": requested_by, "text": message, "turn": number},
+            {"role": "user", "author": by.name, "text": message, "turn": number},
         )
     trace.add(
         db,
         inv.id,
         turn.id,
         "turn_queued",
-        {"number": number, "kind": kind, "by": requested_by, "model": model.name},
+        {"number": number, "kind": kind, "by": by.name, "model": model.name},
     )
     sync_status(db, inv)
     return turn
@@ -163,7 +166,7 @@ def open_question(db: Session, inv: Investigation) -> Question | None:
 def post_message(
     db: Session,
     inv: Investigation,
-    by: str,
+    by: Caller,
     message: str,
     model_id: uuid.UUID | None = None,
     channel: str = "ui",
@@ -186,7 +189,7 @@ def post_message(
     return turn
 
 
-def retry(db: Session, inv: Investigation, by: str, model_id: uuid.UUID | None = None) -> Turn:
+def retry(db: Session, inv: Investigation, by: Caller, model_id: uuid.UUID | None = None) -> Turn:
     _check_open(db, inv)
     if inv.status not in (InvestigationStatus.failed, InvestigationStatus.cancelled):
         raise Conflict("Only a failed or cancelled investigation can be tried again.")
@@ -201,7 +204,7 @@ def answer(
     db: Session,
     inv: Investigation,
     question_id: uuid.UUID,
-    by: str,
+    by: Caller,
     answers: list[dict[str, Any]],
     skipped: bool,
 ) -> Question:
@@ -227,8 +230,8 @@ def answer(
         if not any(c["choices"] or c["text"] for c in clean):
             raise Invalid("Answer at least one question, or skip.")
     q.status = QuestionStatus.skipped if skipped else QuestionStatus.answered
-    q.answer = {"answers": clean, "skipped": skipped, "by": by}
-    q.answered_by = by
+    q.answer = {"answers": clean, "skipped": skipped, "by": by.name}
+    q.answered_by, q.answered_by_id = by.name, by.person_id
     q.answered_at = datetime.now(UTC)
     turn.status = TurnStatus.queued
     turn.resume = {"question_id": str(q.id), "answer": q.answer}
@@ -237,7 +240,7 @@ def answer(
         inv.id,
         turn.id,
         "answer",
-        {"id": str(q.id), "by": by, "skipped": skipped, "answers": clean},
+        {"id": str(q.id), "by": by.name, "skipped": skipped, "answers": clean},
     )
     sync_status(db, inv)
     db.commit()
@@ -246,9 +249,9 @@ def answer(
     return q
 
 
-def cancel(db: Session, inv: Investigation, by: str, is_admin: bool) -> int:
+def cancel(db: Session, inv: Investigation, by: Caller, is_admin: bool) -> int:
     """Stop the running turn and drop the queued ones (A-10: the starter or an admin)."""
-    if not is_admin and by.strip().casefold() != inv.started_by.strip().casefold():
+    if not is_admin and not people.started(inv, by):
         raise Conflict(
             f"Only {inv.started_by}, who started this investigation, or an admin can cancel it."
         )
@@ -260,10 +263,10 @@ def cancel(db: Session, inv: Investigation, by: str, is_admin: bool) -> int:
     now = datetime.now(UTC)
     for turn in active:
         if turn.status == TurnStatus.running:
-            turn.cancel_requested_by = by  # the worker stops at its next step
+            turn.cancel_requested_by = by.name  # the worker stops at its next step
         else:
             turn.status = TurnStatus.cancelled
-            turn.error = f"Cancelled by {by}."
+            turn.error = f"Cancelled by {by.name}."
             turn.finished_at = now
             turn.resume = None
             trace.add(
@@ -279,9 +282,9 @@ def cancel(db: Session, inv: Investigation, by: str, is_admin: bool) -> int:
         )
     ):
         q.status = QuestionStatus.skipped
-        q.answered_by = by
+        q.answered_by, q.answered_by_id = by.name, by.person_id
         q.answered_at = now
-    trace.add(db, inv.id, None, "cancel_requested", {"by": by})
+    trace.add(db, inv.id, None, "cancel_requested", {"by": by.name})
     sync_status(db, inv)
     db.commit()
     trace.notify()

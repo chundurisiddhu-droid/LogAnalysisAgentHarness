@@ -29,7 +29,8 @@ the code differ, the code is right: fix the doc. Words used everywhere are expla
 - **No confidence scores or percentages** for findings: only Confirmed, Hypothesis, Ruled out (and No data
   and Open in fault trees). A missing log line never rules something out.
 - **The agent gets no shell and no internet.** Python only in the sandbox container.
-- **No cost, time or sub-agent limits**, no login, nothing deleted automatically: Siddhu's decisions.
+- **No cost, time or sub-agent limits**, no login, nothing deleted automatically: Siddhu's decisions. Company
+  sign-in (SSO) is being built, switched off: read `docs/18-adding-a-feature.md`, "Who is calling".
 - **Migrations only add.** Reports and investigations of every earlier release must still open.
 - All data under `LUMINA_HOME`, none in the release folder. No new service, no Redis.
 - Business rules live in `backend/lumina/services/`; routes and MCP tools only call them.

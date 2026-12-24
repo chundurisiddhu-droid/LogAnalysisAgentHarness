@@ -15,7 +15,7 @@ from lumina.errors import LuminaError
 from lumina.files.rules import FileRules
 from lumina.harness import config as hconfig
 from lumina.harness import decision, llm
-from lumina.identity import Admin, AppSettings, Db, UserName
+from lumina.identity import Admin, AppSettings, Db, OpenDb, UserName
 from lumina.mcp import keys as mcp_keys
 from lumina.models import AdminRole, AuditEvent, Project, TrackerConnection
 from lumina.schemas import (
@@ -54,6 +54,8 @@ from lumina.schemas import (
 from lumina.services import decisions, llm_models, projects, trackers
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
+# Not behind identity.caller: the sign-in page asks this before anyone is signed in.
+open_router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 
 
 class _SignInThrottle:
@@ -91,8 +93,8 @@ sign_in_throttle = _SignInThrottle()
 # --- Sign-in --------------------------------------------------------------------------
 
 
-@router.get("/status", response_model=AdminStatus)
-def admin_status(db: Db) -> AdminStatus:
+@open_router.get("/status", response_model=AdminStatus)
+def admin_status(db: OpenDb) -> AdminStatus:
     return AdminStatus(password_set=admin_auth.password_is_set(db))
 
 

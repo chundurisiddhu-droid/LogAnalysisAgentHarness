@@ -9,7 +9,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from lumina.fta import service as fta
-from lumina.identity import AppSettings, Db, UserName
+from lumina.identity import AppSettings, Db, User
 from lumina.reports import service as reports
 from lumina.schemas import RetryIn, TurnOut
 from lumina.services import investigations
@@ -34,14 +34,14 @@ def fault_tree(investigation_id: uuid.UUID, db: Db, settings: AppSettings) -> Fa
 
 
 @router.post("/{investigation_id}/add-fta", response_model=TurnOut, status_code=201)
-def add_fta(investigation_id: uuid.UUID, body: RetryIn, user: UserName, db: Db) -> TurnOut:
+def add_fta(investigation_id: uuid.UUID, body: RetryIn, user: User, db: Db) -> TurnOut:
     """Make an RCA investigation RCA + FTA (one way) and start the turn that builds the tree."""
     inv = investigations.get_investigation(db, investigation_id)
     return TurnOut.model_validate(fta.add_fta(db, inv, user, body.model_id))
 
 
 @router.get("/{investigation_id}/reports/{version}/fault-tree.json")
-def fault_tree_json(investigation_id: uuid.UUID, version: int, user: UserName, db: Db) -> Response:
+def fault_tree_json(investigation_id: uuid.UUID, version: int, user: User, db: Db) -> Response:
     """Download the report's fault tree in the team's fault-tree format (1.0.0)."""
     inv = investigations.get_investigation(db, investigation_id)
     report = reports.get_report(db, inv, version)

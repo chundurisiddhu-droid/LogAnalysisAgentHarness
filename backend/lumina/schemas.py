@@ -299,6 +299,7 @@ class InvestigationBrief(BaseModel):
     agent: str
     model_name: str
     started_by: str
+    mine: bool = False  # the person who asks started it (services/people.py)
     created_at: datetime
     input_bytes: int
     file_count: int

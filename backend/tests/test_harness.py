@@ -21,6 +21,7 @@ from sqlalchemy import select, update
 from lumina.db import get_sessionmaker
 from lumina.harness import llm, runner, turns
 from lumina.models import AuditEvent, Investigation, Turn
+from lumina.services.people import Caller
 
 
 def test_a_turn_uses_tools_keeps_notes_and_records_the_trace(
@@ -224,7 +225,7 @@ def test_mcp_turns_never_offer_ask_user(client, project, run_jobs, settings, mod
     model.script = [AIMessage(content="First reply.")]
     run_turns(settings)
     row = db.get(Investigation, inv["id"])
-    turns.post_message(db, row, "Claude via MCP", "Any news?", channel="mcp")
+    turns.post_message(db, row, Caller("Claude via MCP"), "Any news?", channel="mcp")
     model.script = [AIMessage(content="Assumed the most likely reading.")]
     run_turns(settings)
     assert "ask_user" not in model.tool_names
@@ -301,7 +302,7 @@ def test_turns_cut_off_by_a_restart_continue(client, project, run_jobs, settings
 def test_one_turn_at_a_time_per_investigation(client, project, run_jobs, settings, model, db):
     inv = start(client, run_jobs)
     row = db.get(Investigation, inv["id"])
-    turns.post_message(db, row, "Test User", "second")
+    turns.post_message(db, row, Caller("Test User"), "second")
     with get_sessionmaker()() as s:
         first = turns.claim(s, "w1")
     with get_sessionmaker()() as s:

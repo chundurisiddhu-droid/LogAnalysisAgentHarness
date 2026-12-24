@@ -51,8 +51,9 @@ from lumina.models import (
     TurnStatus,
     Upload,
 )
-from lumina.services import stored_files
+from lumina.services import people, stored_files
 from lumina.services.investigations import size_text, workspace
+from lumina.services.people import Caller
 from lumina.services.uploads import part_path
 
 log = logging.getLogger("lumina.deletion")
@@ -339,11 +340,11 @@ def _refusal(db: Session, unit: list[Investigation], mode: str | None) -> str | 
     return None
 
 
-def check_may_delete(inv: Investigation, user: str, is_admin: bool) -> None:
+def check_may_delete(inv: Investigation, user: Caller, is_admin: bool) -> None:
     """Who may delete it: who started it, or the LUMINA Admin (the rule for Cancel, A-10)."""
     if is_admin:
         return
-    if user.strip().casefold() != inv.started_by.strip().casefold():
+    if not people.started(inv, user):
         raise Forbidden(
             f"Only {inv.started_by}, who started this investigation, or the LUMINA Admin can "
             "delete it."
@@ -418,9 +419,10 @@ def delete_one(
     reason = _refusal(db, unit, mode)
     if reason:
         raise Conflict(reason)
+    who = Caller(by, people.person_id_of(db))
     for i in unit:
         if i.status == InvestigationStatus.waiting:
-            turns.cancel(db, i, by, is_admin=True)  # nobody will answer its question
+            turns.cancel(db, i, who, is_admin=True)  # nobody will answer its question
 
     # From here nobody can add a turn: that needs the same row (turns._check_open).
     ids = {i.id for i in unit}

@@ -20,7 +20,7 @@ from sqlalchemy import func, select
 from lumina import db as dbmod
 from lumina.errors import Invalid, NotFound
 from lumina.harness import trace, turns
-from lumina.identity import AppSettings, Db, OptionalAdmin, UserName
+from lumina.identity import AppSettings, Db, OptionalAdmin, User
 from lumina.models import Investigation, ModelCall, Turn
 from lumina.schemas import (
     AnswerIn,
@@ -49,19 +49,19 @@ def _inv(db: Db, investigation_id: uuid.UUID) -> Investigation:
 
 
 @router.post("/{investigation_id}/messages", response_model=TurnOut, status_code=201)
-def post_message(investigation_id: uuid.UUID, body: MessageIn, user: UserName, db: Db) -> TurnOut:
+def post_message(investigation_id: uuid.UUID, body: MessageIn, user: User, db: Db) -> TurnOut:
     turn = turns.post_message(db, _inv(db, investigation_id), user, body.text, body.model_id)
     return TurnOut.model_validate(turn)
 
 
 @router.post("/{investigation_id}/retry", response_model=TurnOut, status_code=201)
-def retry(investigation_id: uuid.UUID, body: RetryIn, user: UserName, db: Db) -> TurnOut:
+def retry(investigation_id: uuid.UUID, body: RetryIn, user: User, db: Db) -> TurnOut:
     return TurnOut.model_validate(turns.retry(db, _inv(db, investigation_id), user, body.model_id))
 
 
 @router.post("/{investigation_id}/questions/{question_id}/answer")
 def answer(
-    investigation_id: uuid.UUID, question_id: uuid.UUID, body: AnswerIn, user: UserName, db: Db
+    investigation_id: uuid.UUID, question_id: uuid.UUID, body: AnswerIn, user: User, db: Db
 ) -> dict[str, str]:
     q = turns.answer(
         db,
@@ -75,9 +75,7 @@ def answer(
 
 
 @router.post("/{investigation_id}/cancel")
-def cancel(
-    investigation_id: uuid.UUID, user: UserName, admin: OptionalAdmin, db: Db
-) -> dict[str, int]:
+def cancel(investigation_id: uuid.UUID, user: User, admin: OptionalAdmin, db: Db) -> dict[str, int]:
     count = turns.cancel(db, _inv(db, investigation_id), user, is_admin=admin is not None)
     return {"turns": count}
 

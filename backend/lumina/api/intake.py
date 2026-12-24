@@ -12,7 +12,7 @@ from lumina.config import Settings
 from lumina.errors import Conflict
 from lumina.files.rules import Classifier, FileRules, attachment_hint
 from lumina.harness import turns
-from lumina.identity import AppSettings, Db, UserName
+from lumina.identity import AppSettings, Db, User, UserName
 from lumina.models import (
     AgentType,
     DownloadStatus,
@@ -52,7 +52,15 @@ from lumina.schemas import (
     UploadCreate,
     UploadOut,
 )
-from lumina.services import file_tree, investigations, projects, stored_files, tickets, uploads
+from lumina.services import (
+    file_tree,
+    investigations,
+    people,
+    projects,
+    stored_files,
+    tickets,
+    uploads,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["intake"])
 
@@ -112,6 +120,7 @@ def _brief(db: Db, inv: Investigation) -> InvestigationBrief:
         agent=inv.agent,
         model_name=inv.model_name,
         started_by=inv.started_by,
+        mine=people.started(inv, people.caller_of(db)),
         created_at=inv.created_at,
         input_bytes=inv.input_bytes,
         file_count=count or 0,
@@ -402,7 +411,7 @@ def _question_out(q: Question | None) -> QuestionOut | None:
     "/investigations", response_model=InvestigationOut, status_code=status.HTTP_201_CREATED
 )
 def start_investigation(
-    body: InvestigationCreate, user: UserName, db: Db, settings: AppSettings
+    body: InvestigationCreate, user: User, db: Db, settings: AppSettings
 ) -> InvestigationOut:
     project = projects.get_live_project_by_key(db, body.project_key)
     inv = investigations.create(
