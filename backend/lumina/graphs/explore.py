@@ -18,7 +18,7 @@ own guesses.
 import json
 import math
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 
 from lumina.graphs.index import LOG_RELATION, words
@@ -31,6 +31,7 @@ MAX_NODES = 100  # listed in one answer
 MAX_REACHED = 20_000  # counted; beyond it an answer says "more than"
 PER_PHRASE = 5  # places to start from, for one phrase
 PER_PARTIAL = 3  # the same when no hit has every word
+PER_CLICK = 12  # boxes that a click in a drawing adds at once
 MAX_STARTS = 12
 MOST_HITS = 300  # looked at for one phrase; beyond it an answer says "300+"
 OTHERS = 10  # further hits an answer names
@@ -441,10 +442,10 @@ def links_among(graph: GraphIndex, nodes: list[Node]) -> list[Link]:
 
 
 def around(
-    graph: GraphIndex, node: Node, follow: str, steps: int = 1, limit: int = MAX_NODES
+    graph: GraphIndex, node: Node, follow: str, steps: int = 1, skip: Collection[int] = ()
 ) -> Explored:
-    """The code around one node: a click on it in a drawing."""
-    return explore(graph, [node.ref], follow, steps=steps, limit=limit)
+    """The next code around one node that a drawing doesn't show yet: a click on it."""
+    return explore(graph, [node.ref], follow, steps=steps, limit=PER_CLICK, skip=skip)
 
 
 def explore(
@@ -454,6 +455,7 @@ def explore(
     to: list[str] | None = None,
     steps: int = 2,
     limit: int = MAX_NODES,
+    skip: Collection[int] = (),
 ) -> Explored:
     """Find code by words and follow it; with ``to``, the way from what ``find`` finds."""
     follow = follow or ("none" if to else "calls")
@@ -490,6 +492,8 @@ def explore(
                 reached += [(d, i, n) for i, (d, n) in enumerate(got)]
         for depth, _, n in sorted(reached):
             depths.setdefault(n, depth)
+    for n in skip:
+        depths.pop(n, None)
     shown = dict(list(depths.items())[:limit])
     found_nodes = describe(graph, shown)
     return Explored(

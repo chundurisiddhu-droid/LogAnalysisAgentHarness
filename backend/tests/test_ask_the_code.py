@@ -134,6 +134,19 @@ def test_steps_and_limit_say_what_is_left_out(senders):
     assert explore.explore(senders, ["start"], "calls", steps=1).left_out == 0
 
 
+def test_a_click_opens_a_function_a_few_callers_at_a_time(tmp_path):
+    many = [fn(f"c{i:03}", f"caller{i:03}") for i in range(130)]
+    graph = make_graph(tmp_path, [fn("x", "stop"), *many], [(m["id"], "calls", "x") for m in many])
+    node = explore.search(graph, "stop").picked[0]
+    skip, seen = {node.n}, []
+    while (got := explore.around(graph, node, "callers", skip=skip)).found:
+        assert len(got.found) <= explore.PER_CLICK
+        assert got.left_out == 130 - len(seen) - len(got.found)
+        seen += [f.node.id for f in got.found]
+        skip |= {f.node.n for f in got.found}
+    assert sorted(seen) == [m["id"] for m in many]
+
+
 def test_search_finds_other_forms_comments_and_references(senders):
     assert [n.id for n in explore.search(senders, "flushing").picked] == ["u.flush"]
     why = explore.search(senders, "watchdog bite")
@@ -449,6 +462,12 @@ def test_open_a_box_of_the_drawing(client, run_jobs, ready, script):
         json={"ref": pending, "follow": "calls", "shown": [ref]},
     ).json()
     assert [(x["from"], x["to"]) for x in r["links"]] == [(ref, pending)]
+    r = client.post(
+        f"/api/v1/code-questions/{q['id']}/around",
+        json={"ref": ref, "follow": "calls", "shown": [ref, pending]},
+    ).json()
+    assert len(r["code"]) == 2 and pending not in [c["ref"] for c in r["code"]]
+    assert len(r["links"]) == 3 and r["left_out"] == 0
     for body, status in (({"ref": "graph:nope"}, 404), ({"ref": ref, "follow": "x"}, 422)):
         r = client.post(f"/api/v1/code-questions/{q['id']}/around", json=body)
         assert r.status_code == status

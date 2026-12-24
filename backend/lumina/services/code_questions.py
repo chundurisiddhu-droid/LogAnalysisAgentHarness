@@ -460,8 +460,8 @@ def around(
     steps: int,
     shown: list[str],
 ) -> dict[str, Any]:
-    """The callers or the calls of one function of the answer, for the drawing, with the links
-    to what is there already. No model is asked."""
+    """The next callers or calls of one function of the answer that the drawing doesn't show
+    yet, with the links to what is there. No model is asked."""
     version = db.get(GraphVersion, q.graph_version_id) if q.graph_version_id else None
     if version is None or not graphs.index_path(settings, version).is_file():
         raise Conflict("The code graph of this answer was deleted. Ask again to use the live one.")
@@ -472,8 +472,8 @@ def around(
         node = graph.node(ref)
         if node is None:
             raise NotFound("That code is not in the graph.")
-        x = explore.around(graph, node, follow, steps)
-        there = [n for n in (graph.node(r) for r in shown[: 3 * explore.MAX_NODES]) if n]
+        there = [n for n in (graph.node(r) for r in shown) if n]
+        x = explore.around(graph, node, follow, steps, skip={n.n for n in there})
         every = {n.n: n for n in [f.node for f in x.found] + there}
         numbers = {n: i for i, n in enumerate(every)}
         refs = [n.ref for n in every.values()]
@@ -483,8 +483,7 @@ def around(
         return {
             "code": [codeask.code_entry(f, 0) for f in x.found],
             "links": [{**x, "from": refs[x["from"]], "to": refs[x["to"]]} for x in links],
-            "found": len(x.reached),
-            "more": x.more,
+            "left_out": x.left_out,
         }
     finally:
         graph.close()

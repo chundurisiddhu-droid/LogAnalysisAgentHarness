@@ -87,6 +87,9 @@ export function layout(code: CodeEntry[], links: DrawnLink[]) {
   const least = Math.min(...column.values());
   for (const c of code) (columns[column.get(c.ref)! - least] ??= []).push(c.ref);
   const cols = columns.filter(Boolean);
+  // Boxes without a link stand below the others, so that the links are seen first.
+  const linked = new Set(forward.flat());
+  for (const col of cols) col.sort((a, b) => Number(linked.has(b)) - Number(linked.has(a)));
   // Each column in the order of the boxes it hangs on in the column before.
   const row = new Map<string, number>();
   cols.forEach((col, i) => {

@@ -149,6 +149,7 @@ function Answer({ q, answer, onChange }: { q: CodeQuestion; answer: CodeAnswer; 
   const has = answer.code.length > 0;
   const [tab, setTab] = useState<Tab>("drawing");
   const [selected, setSelected] = useState<string | null>(null);
+  const [wide, setWide] = useState(false);
   const pick = (n: number) => {
     const c = byNumber.get(n);
     if (!c) return;
@@ -158,7 +159,7 @@ function Answer({ q, answer, onChange }: { q: CodeQuestion; answer: CodeAnswer; 
   const found = q.logs?.found_lines;
 
   return (
-    <div className={has ? "ans-grid" : "ans-grid one"}>
+    <div className={`ans-grid${has ? "" : " one"}${wide ? " wide" : ""}`}>
       <section className="ecard ans-text" aria-label="Answer">
         <div className="ans-out">
           <OutcomeChip outcome={answer.outcome} />
@@ -241,6 +242,9 @@ function Answer({ q, answer, onChange }: { q: CodeQuestion; answer: CodeAnswer; 
                 {n !== null && <span className="runp-n">{fmtCount(n)}</span>}
               </button>
             ))}
+            <button className="elk ans-wide" onClick={() => setWide(!wide)}>
+              {wide ? "Show the answer" : "Use the full width"}
+            </button>
           </div>
           {tab === "drawing" && <Drawing q={q} answer={answer} selected={selected} onSelect={setSelected} />}
           {tab === "code" && <CodeList answer={answer} logs={q.logs} selected={selected} onSelect={setSelected} />}
@@ -287,15 +291,12 @@ function Drawing({
     setBusy(true);
     setNote(null);
     try {
-      const r = await askApi.around(q.id, ref, follow, code.map((c) => c.ref).slice(0, 300));
-      const before = new Set(code.map((c) => c.ref));
-      const more = r.code.filter((c) => !before.has(c.ref));
-      setOpened((o) => ({ code: [...o.code, ...more], links: mergeLinks(o.links, r.links) }));
-      const left = r.found - r.code.length;
+      const r = await askApi.around(q.id, ref, follow, code.map((c) => c.ref));
+      setOpened((o) => ({ code: [...o.code, ...r.code], links: mergeLinks(o.links, r.links) }));
       setNote(
-        more.length === 0
+        r.code.length === 0
           ? `All of its ${follow} are in the drawing.`
-          : `Added ${more.length}.` + (left > 0 ? ` ${fmtCount(left)} more are left out.` : ""),
+          : `Added ${r.code.length}.` + (r.left_out > 0 ? ` ${fmtCount(r.left_out)} are left: click again.` : ""),
       );
     } catch (e) {
       setNote((e as Error).message);
@@ -305,13 +306,11 @@ function Drawing({
   }
 
   const shown = (ref: string, side: "from" | "to") =>
-    links.filter((l) => l[side] === ref && l.relation !== "method").length;
+    new Set(links.filter((l) => l[side] === ref && l.relation !== "method").map((l) => l.from + l.to)).size;
 
   return (
     <div className="ans-draw">
-      <div className="ans-canvas" tabIndex={0} aria-label="Drawing">
-        <CodeDrawing code={code} links={links} selected={selected} onSelect={(r) => (setNote(null), onSelect(r))} />
-      </div>
+      <CodeDrawing code={code} links={links} selected={selected} onSelect={(r) => (setNote(null), onSelect(r))} />
       <div className="ans-bar">
         {sel ? (
           <>

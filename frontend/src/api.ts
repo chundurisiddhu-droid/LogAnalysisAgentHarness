@@ -934,7 +934,7 @@ export const askApi = {
     request<{ lines: CodeLine[]; total: number }>("GET", `${linesUrl(id, texts)}&offset=${offset}&limit=${limit}`),
   linesFile: (id: string, texts: number[]) => `/api/v1${linesUrl(id, texts).replace("?", "/download?")}`,
   around: (id: string, ref: string, follow: "calls" | "callers", shown: string[]) =>
-    request<{ code: CodeEntry[]; links: CodeLink<string>[]; found: number; more: boolean }>(
+    request<{ code: CodeEntry[]; links: CodeLink<string>[]; left_out: number }>(
       "POST",
       `/code-questions/${id}/around`,
       { ref, follow, shown },

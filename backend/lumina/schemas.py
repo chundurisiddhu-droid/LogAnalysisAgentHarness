@@ -1299,12 +1299,11 @@ class AroundIn(BaseModel):
     ref: str = Field(min_length=1, max_length=2000)
     follow: Literal["calls", "callers", "affected"] = "calls"
     steps: int = Field(default=1, ge=1, le=6)
-    # What the drawing has already: links to it are returned too.
-    shown: list[str] = Field(default_factory=list, max_length=300)
+    # What the drawing has already: it isn't returned again, but the links to it are.
+    shown: list[str] = Field(default_factory=list, max_length=1000)
 
 
 class AroundOut(BaseModel):
     code: list[dict[str, Any]]
     links: list[dict[str, Any]]
-    found: int
-    more: bool
+    left_out: int
