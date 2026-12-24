@@ -2,7 +2,7 @@ import "./starting.css";
 
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api, type Investigation } from "../api";
+import { api, type Investigation, type StartStatus } from "../api";
 import { count } from "../format";
 import { useAdminToken } from "../identity";
 import { Flow, isDone, READY_MS, type View } from "./flow";
@@ -56,7 +56,8 @@ export function StartScreen({
   const [works, setWorks] = useState(isDone(inv)); // the agent does, the animation isn't there yet
   const [parts] = useState(() => partsOf(inv));
   const [papers] = useState(() => papersOf(inv));
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null); // of a button
+  const [lost, setLost] = useState<string | null>(null); // no answer from LUMINA
   const [busy, setBusy] = useState<"cancel" | "again" | null>(null);
   const [asked, setAsked] = useState(0);
   const screen = useRef<HTMLElement>(null);
@@ -74,21 +75,19 @@ export function StartScreen({
   useEffect(() => () => void notFresh(id), [id]);
 
   useEffect(() => {
-    return watchStart(
-      id,
-      (s) => {
-        flow.take(s);
-        setError(null);
-        setWorks(isDone(s));
-        if (s.status === status.current) return;
-        status.current = s.status;
-        setBusy(null);
-        now.current.reload();
-      },
-      (e, times) => {
-        if (times > 2) setError(`LUMINA can't be reached, trying again. (${e.message})`);
-      },
-    );
+    const told = (s: StartStatus) => {
+      flow.take(s);
+      setLost(null);
+      setWorks(isDone(s));
+      if (s.status === status.current) return;
+      status.current = s.status;
+      setBusy(null);
+      setError(null);
+      now.current.reload();
+    };
+    return watchStart(id, told, (e, times) => {
+      if (times > 2) setLost(`LUMINA can't be reached, trying again. (${e.message})`);
+    });
   }, [id, flow, asked]);
 
   useEffect(() => {
@@ -181,6 +180,7 @@ export function StartScreen({
   }
 
   const stopped = view.mood === "stopped";
+  const problem = error ?? lost;
   return (
     <section className={`start-screen ${view.mood}${leaving ? " leaving" : ""}`} aria-label="Start of the investigation" ref={screen}>
       <div className="start-box">
@@ -194,7 +194,9 @@ export function StartScreen({
         )}
         <div className="start-side">
           <div className="start-head">
-            <h2 role="status">{view.head}</h2>
+            <h2>
+              <span role="status">{view.head}</span>
+            </h2>
             <p className="start-line" title={view.line}>
               {view.line}
             </p>
@@ -218,8 +220,8 @@ export function StartScreen({
             ))}
           </ol>
           <div className="start-foot">
-            <p className={error ? "start-note bad" : "start-note"} role={error ? "alert" : undefined}>
-              {error ?? (stopped ? NOTHING_LOST : CARRIES_ON)}
+            <p className={problem ? "start-note bad" : "start-note"} role={problem ? "alert" : undefined}>
+              {problem ?? (stopped ? NOTHING_LOST : CARRIES_ON)}
             </p>
             {stopped ? (
               <div className="start-act">

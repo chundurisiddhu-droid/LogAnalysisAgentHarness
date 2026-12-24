@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.16.0. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.17.0. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -37,7 +37,7 @@ How LUMINA protects data and how to run it, as built in release 0.16.0. Setting 
 
 ## Company sign-in (SSO)
 
-**As built, release 0.16.0, switched off.** People sign in with the account they have at the company. It uses OpenID
+**As built, release 0.17.0, switched off.** People sign in with the account they have at the company. It uses OpenID
 Connect, which nearly every sign-in service speaks (Entra ID, Okta, Keycloak, Ping, AD FS and others). Switching it on needs
 no new release: [17](17-setup-guide.md#16-company-sign-in-optional).
 

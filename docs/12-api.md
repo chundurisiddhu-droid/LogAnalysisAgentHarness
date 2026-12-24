@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.16.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.17.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -58,7 +58,9 @@ For the web app. `callback` is the address that the company's sign-in service se
 | GET | `/investigations/search` | `q`, `project`, `agent`, `status`, `label`, `started_by`, `days`, `limit`, `offset` |
 | GET | `/investigations/{id}` | One, with its turns, reports and open question. `mine`, here and in the lists: the caller started it |
 | POST | `/investigations/{id}/messages` | Continue: `{text, model_id}` |
-| POST | `/investigations/{id}/retry`, `/cancel` | Run a failed turn again; stop (who started it, or the LUMINA Admin) |
+| GET | `/investigations/{id}/start` | How far the start is: step (`space`, `ticket`, `logs`, `index`, `graph`, `agent`, `done`), bytes done and in total, the file, the place in the queue. Small, for asking once a second. An investigation has the same in `start`; null before 0.17.0 and for test runs |
+| POST | `/investigations/{id}/retry` | Run a failed or cancelled turn again. Answers `null` instead of a turn when the files weren't ready: they are prepared again first |
+| POST | `/investigations/{id}/cancel` | Stop, from the first second on (who started it, or the LUMINA Admin) |
 | POST | `/investigations/{id}/questions/{qid}/answer` | Answer the agent's question |
 | GET | `/investigations/{id}/events?after=` | The trace since a number |
 | GET | `/investigations/{id}/stream?after=` | The same, live (**server-sent events**) |

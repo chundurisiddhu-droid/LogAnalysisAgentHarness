@@ -156,7 +156,8 @@ tracing internal** (M-4), and let users and admins see the **full trace** (AD-6)
 - A turn ends in one of two ways: a chat reply only (a question was answered),
   or a chat reply **plus a new report version** (the findings changed, R-7).
 - No duration or cost limit (A-8, F-19). Only the session's starter or a
-  project admin can cancel a running turn (A-10).
+  project admin can cancel a running turn (A-10). Since 0.17.0 this also works while the files are
+  unpacked and indexed: it takes about a second.
 
 ## Building the agent for a turn
 

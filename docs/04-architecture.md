@@ -82,6 +82,9 @@ Code is never in the central folder, and data never in a release folder. See
 2. **Start.** A row in `investigations`, status `preparing`. It keeps the code graph that is live now.
 3. **Prepare** (job): the picked files are unpacked or linked into `inputs/`, the ticket text becomes
    `inputs/ticket.md`, and the first turn is queued: status `queued`.
+   Steps 2 to 4, until the agent's first call, are the *start*. Each of its steps is written to
+   `investigations.start_progress` as it begins, and about once a second while it runs (`services/starting.py`). The
+   start screen reads it, and the same writes tell the worker that someone pressed *Cancel*.
 4. **Turn** (agent thread): the log index is built, then the agent works: status `running`. Every message,
    model call and tool call is a row in `events`, which the page and MCP read. The agent's setup is taken
    fresh at each turn, so a new version applies from the next turn.

@@ -242,6 +242,17 @@ describe("the start screen", () => {
     expect(within(await start()).getByRole("status").textContent).toBe("Creating the investigation space");
   });
 
+  it("keeps the reason on the screen when Cancel is refused", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(api, "cancel").mockRejectedValue(new ApiError(409, "Nothing is running."));
+    open("/investigations/i1");
+    const box = within(await start());
+    fireEvent.click(box.getByRole("button", { name: "Cancel" }));
+    await later(3000);
+    expect(box.getByRole("alert").textContent).toBe("Nothing is running.");
+    expect((box.getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("can't be cancelled by anyone else, and shows a failed investigation on request", async () => {
     over = { mine: false };
     open("/investigations/i1");
