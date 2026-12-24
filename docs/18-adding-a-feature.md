@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.18.0**. Where this page and the code differ, the code is right: fix the
+It describes release **0.18.1**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -103,7 +103,7 @@ Ask each question of the change. Most features touch four to eight of these.
 | **Does it call another system?** | [Outside systems](#calling-another-system): company CA, web proxy, time limit, a made-up one for tests, a useful message when it fails |
 | **Is there something to configure?** | [Setting](#a-new-setting), or LUMINA Admin? |
 | **Is there a new package?** | [New package](#a-new-python-or-npm-package): the server has no internet |
-| **Can it be slow or big?** | Try a 5 GB log, 40 projects, 6 investigations at once. Long work goes in a job, not in a request |
+| **Can it be slow or big?** | Try a 5 GB log, 40 projects, 6 investigations at once. Long work goes in a job, not in a request. Text is sent compressed (`main.py`), and an answer of megabytes is still slow over VPN: look at its size with 2,000 tool calls |
 | **What if it fails?** | What does the person read, and what does the log say? |
 | **Does an install or upgrade change?** | [INSTALL.md](../deploy/release/INSTALL.md), [17](17-setup-guide.md), and the notes of the release |
 
@@ -184,7 +184,8 @@ When it is on, people have roles by name instead of passwords. So that a new fea
   roles first and then at a password's token, so don't read the token yourself. A project's role comes from `{key}` or `{scope}` in
   the path: a new route for a Project Admin needs one of these names. Say no with `not_allowed()`, which doesn't ask people for a
   password that opens nothing. In the web app it is `useIsAdmin()`, never "is there a token?".
-- **Something that stays open for long** has to ask again whether the person may still see it, as the live steps do
+- **Something that stays open for long** holds one of the six connections that a browser keeps to LUMINA for all its tabs. Close
+  it while `document.hidden`, as `useTrace.ts` does, or a few open tabs stop everything. It also has to ask again whether the person may still see it, as the live steps do
   (`still_allowed` in `api/investigations.py`).
 - **Pass the `Caller`** (`User` in a route), not just the name, when a table keeps the person too. For a new "who did it"
   that somebody must be able to rely on, add a link to `people` beside the name. The audit log finds the person itself.

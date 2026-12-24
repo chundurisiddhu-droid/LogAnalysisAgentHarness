@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.18.0. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.18.1. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -194,6 +194,11 @@ what it was doing. A traceback is indented under its line:
   number on the page, `turn_id` the row in the table `turns`.
 - **A page showed "Something went wrong in LUMINA":** the message has the request id;
   search the log for it. Every answer also has it in the `X-Request-Id` header.
+- **A page opens slowly:** the line of a request says how long LUMINA worked on it (`in 45 ms`), without the way to
+  the browser. If that is short, the time goes into the connection. In the browser, F12, *Network* shows it: a long
+  *Waiting* or *Queueing* before a short answer, or a long *Content download*. Since 0.18.1 LUMINA sends text
+  compressed: `curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' <address>/openapi.json` shows `content-encoding: gzip`.
+  If it does on the server and not through a proxy, the proxy unpacks it.
 - **Size:** at 20 MB the file becomes `lumina.log.1`, and 20 older files stay, about
   400 MB in all. Change it in `config/lumina.env`: `LUMINA_LOG_FILE_MB`,
   `LUMINA_LOG_FILES_KEPT`, and `LUMINA_LOG_LEVEL` (`DEBUG`, `INFO`, `WARNING`, `ERROR`).

@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.18.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.18.1.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -66,7 +66,7 @@ For the web app. `callback` is the address that the company's sign-in service se
 | POST | `/investigations/{id}/cancel` | Stop, from the first second on (who started it, or the LUMINA Admin) |
 | POST | `/investigations/{id}/questions/{qid}/answer` | Answer the agent's question |
 | GET | `/investigations/{id}/events?after=` | The trace since a number |
-| GET | `/investigations/{id}/stream?after=` | The same, live (**server-sent events**) |
+| GET | `/investigations/{id}/stream?after=` | The same, live (**server-sent events**). Holds a connection: the web app closes it in a tab in the background |
 | GET | `/investigations/{id}/usage`, `/notes`, `/workspace?path=`, `/workspace/file?path=` | Cost, notes, files |
 | POST | `/investigations/{id}/add-fta` | RCA becomes RCA + FTA. Refused for FTA, which has a tree already |
 | GET | `/investigations/{id}/fault-tree` | The current fault tree |

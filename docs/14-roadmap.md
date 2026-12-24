@@ -87,7 +87,8 @@ investigation page. 0.13.0 is the first of three steps to company sign-in, which
 switched off. Since 0.14.0 LUMINA has an opening animation, and since 0.15.0 a guide for
 using it over MCP and its release number in the web app. 0.16.0 is the second step to company sign-in: it
 can be switched on. 0.17.0 is the third: people have roles by name then, instead of shared passwords. Since 0.18.0 a
-start screen shows what LUMINA does until the agent works.
+start screen shows what LUMINA does until the agent works, and since 0.18.1 investigations and reports open faster over
+a slow connection.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -574,3 +575,17 @@ server. Tests: `backend/tests/test_start.py`, `frontend/src/starting.test.tsx`.
 - Proposed here, not confirmed by Siddhu yet: that everyone sees the start screen and not only who started it, the small card
   below the page, the 8 seconds, and *Show the investigation*.
 - Not tried: a real model, more than 240 MB of logs, a slow office computer or a remote desktop.
+
+### Opening investigations and reports faster (between phases 8 and 9)
+
+**As built (24 Dec 2026, release 0.18.1).** Siddhu reported that an investigation needs 5 to 8 seconds to open: the first
+message shows at once, everything else later. All the steps come in one answer (`GET /investigations/{id}/events`), which
+was sent uncompressed: 0.9 MB for 300 tool calls, 5.9 MB for 2,000. LUMINA itself needs 0.04 to 0.2 seconds for it.
+
+- **Text is sent compressed** (gzip, `main.py`): answers of the API, reports and the web app's own files. Not the live steps,
+  which must come at once, and not files that someone saves.
+- **A tab in the background holds no live connection** (`frontend/src/useTrace.ts`). A browser keeps six connections to
+  LUMINA for all its tabs, and every open investigation held one, finished or not. With six of them open, nothing more
+  loaded. A tab now catches up when someone looks at it.
+- Tests: `backend/tests/test_compression.py`, `frontend/src/useTrace.test.tsx`.
+- Not measured yet: Siddhu's server, and how much of the time there is the connection.

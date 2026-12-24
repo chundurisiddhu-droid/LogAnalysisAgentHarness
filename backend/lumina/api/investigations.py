@@ -274,7 +274,8 @@ def workspace_file(
             raise NotFound(investigations.files_deleted_text(inv))
         raise NotFound("No such file.")
     if download:
-        return FileResponse(target, filename=target.name)
+        # Sent as it is, not compressed on the way (main.py): it can be gigabytes.
+        return FileResponse(target, filename=target.name, media_type="application/octet-stream")
     size = target.stat().st_size
     with target.open("rb") as fh:
         raw = fh.read(MAX_VIEW)

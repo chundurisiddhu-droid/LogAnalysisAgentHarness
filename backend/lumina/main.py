@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 from starlette.routing import Route
 
 from lumina import __version__, admin_auth, db, jobs, logs, migrate, releases
@@ -34,6 +35,8 @@ from lumina.mcp import server as mcp_server
 from lumina.services import deletion
 
 log = logging.getLogger("lumina")
+
+DOWNLOAD = "application/octet-stream"  # a file to save, sent as it is
 
 
 class _Running:
@@ -163,6 +166,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             headers={logs.REQUEST_HEADER: request_id},
         )
 
+    # The steps of an investigation and the web app's own files are megabytes of text. Compressed
+    # they are a fraction of that, which decides how fast a page opens over a slow connection.
+    # Left alone: the live steps, and files to save, which can be gigabytes.
+    app.add_middleware(
+        GZipMiddleware,
+        minimum_size=1000,
+        compresslevel=5,
+        exclude_content_types=(*DEFAULT_EXCLUDED_CONTENT_TYPES, DOWNLOAD),
+    )
     app.add_middleware(logs.RequestLog)
 
     app.router.routes.append(
