@@ -333,7 +333,8 @@ class ProjectStats(BaseModel):
     confirmed: int
     hypothesis: int
     no_report: int
-    cost: float
+    cost: float  # of the investigations and of the questions about the code
+    questions: int
     last_at: datetime | None
 
 
@@ -1216,3 +1217,94 @@ class DeletePlanIn(BaseModel):
 class DeleteIn(BaseModel):
     ids: list[uuid.UUID] = Field(min_length=1, max_length=50)
     mode: DeleteMode
+
+
+# --- Ask the code ----------------------------------------------------------------------
+
+
+class CodeQuestionIn(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+    # Also filter the log files of this investigation by the code of the answer.
+    investigation_id: uuid.UUID | None = None
+
+
+class LogSearchIn(BaseModel):
+    investigation_id: uuid.UUID
+
+
+class CodeQuestionProject(BaseModel):
+    key: str
+    name: str
+
+
+class CodeQuestionOut(BaseModel):
+    id: uuid.UUID
+    project: CodeQuestionProject
+    question: str
+    status: str
+    progress: str
+    error: str
+    asked_by: str
+    asked_via: str
+    mine: bool
+    graph: str
+    model: str
+    answer: dict[str, Any] | None
+    logs: dict[str, Any] | None
+    investigation_id: uuid.UUID | None
+    investigation_title: str | None
+    investigation_ticket: str | None
+    files_deleted: bool
+    model_calls: int
+    input_tokens: int
+    output_tokens: int
+    cost: float
+    cost_missing: bool
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class CodeQuestionItem(BaseModel):
+    id: uuid.UUID
+    question: str
+    status: str
+    outcome: str | None
+    first: str | None  # the first sentence of the answer
+    asked_by: str
+    asked_via: str
+    graph_label: str
+    created_at: datetime
+
+
+class CodeQuestionList(BaseModel):
+    items: list[CodeQuestionItem]
+    total: int
+
+
+class CodeLine(Orm):
+    path: str
+    line_no: int
+    when: str
+    level: str | None
+    text: str
+    texts: list[int]
+
+
+class CodeLines(BaseModel):
+    lines: list[CodeLine]
+    total: int
+
+
+class AroundIn(BaseModel):
+    ref: str = Field(min_length=1, max_length=2000)
+    follow: Literal["calls", "callers", "affected"] = "calls"
+    steps: int = Field(default=1, ge=1, le=6)
+    # What the drawing has already: links to it are returned too.
+    shown: list[str] = Field(default_factory=list, max_length=300)
+
+
+class AroundOut(BaseModel):
+    code: list[dict[str, Any]]
+    links: list[dict[str, Any]]
+    found: int
+    more: bool

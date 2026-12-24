@@ -12,6 +12,7 @@ Phase 8: MCP keys. Decision model (22 Dec 2026): checks of tool results, a mode 
 Freeing the disk (22 Dec 2026): investigations whose log files were deleted.
 Report templates (22 Dec 2026): uploaded HTML templates, and which one a report used.
 People (24 Dec 2026): for company sign-in later, and who is behind a recorded name.
+Ask the code (24 Dec 2026): questions about a project's code graph, and their answers.
 """
 
 import uuid
@@ -1038,3 +1039,71 @@ class ScriptApproval(Base):
     decided_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+
+# -- ask the code --------------------------------------------------------------------------
+class AskStatus(StrEnum):
+    queued = "queued"
+    running = "running"
+    done = "done"
+    failed = "failed"
+
+
+class CodeQuestion(Base):
+    """A question in plain English about a project's code graph, and its answer
+    (harness/codeask.py). Everyone can open it, like an investigation.
+
+    ``logs`` says which log lines the code of the answer can have printed: counts only. The
+    lines themselves are in the investigation's own folder (harness/codelines.py), so they go
+    with it.
+    """
+
+    __tablename__ = "code_questions"
+    __table_args__ = (
+        Index("ix_code_questions_project", "project_id", "created_at"),
+        Index("ix_code_questions_investigation", "investigation_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    # The investigation whose log files are filtered.
+    investigation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("investigations.id", ondelete="SET NULL"), nullable=True
+    )
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    asked_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    asked_by_id: Mapped[uuid.UUID | None] = _person_col()
+    asked_via: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="ui", server_default="ui"
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default=AskStatus.queued)
+    progress: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    error: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    graph_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("graph_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    graph_label: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    model_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("llm_models.id", ondelete="SET NULL"), nullable=True
+    )
+    model_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    answer: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
+    logs: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
+    model_calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    input_tokens: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
+    )
+    output_tokens: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
+    )
+    cost: Mapped[Any] = mapped_column(Numeric(14, 6), nullable=False, default=0, server_default="0")
+    cost_missing: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    created_at: Mapped[datetime] = _now_col()
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    project: Mapped[Project] = relationship(lazy="joined")
+    investigation: Mapped[Investigation | None] = relationship(lazy="joined")

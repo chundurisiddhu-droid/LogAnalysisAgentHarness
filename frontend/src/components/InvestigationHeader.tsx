@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { AGENT_LABELS, api, type DeleteMode, type Investigation } from "../api";
 import { fmtBytes, fmtWhen } from "../format";
 import { useShell } from "./AppShell";
@@ -141,6 +142,12 @@ export function InvestigationHeader({
               {a.label}
             </button>
           ))}
+          <Link
+            className="mn-i"
+            to={`/projects/${inv.project_key}/ask${inv.file_count && !inv.files_deleted_at ? `?investigation=${inv.id}` : ""}`}
+          >
+            Ask the code
+          </Link>
           <button type="button" className="mn-i" disabled={del.why !== null} onClick={del.ask}>
             Delete
             {del.why && <small>{del.why}</small>}

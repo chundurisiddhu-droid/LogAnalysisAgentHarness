@@ -34,7 +34,7 @@ from lumina.files.rules import Classifier, FileRules, attachment_hint
 from lumina.fta import service as fta_service
 from lumina.graphs import service as graphs
 from lumina.harness import trace, turns
-from lumina.mcp import details, keys
+from lumina.mcp import code_answer, details, keys
 from lumina.models import (
     AgentType,
     DownloadStatus,
@@ -51,7 +51,15 @@ from lumina.models import (
     Upload,
 )
 from lumina.reports import service as reports
-from lumina.services import investigations, people, projects, stored_files, tickets, uploads
+from lumina.services import (
+    code_questions,
+    investigations,
+    people,
+    projects,
+    stored_files,
+    tickets,
+    uploads,
+)
 from lumina.services.file_tree import build_tree
 from lumina.services.people import Caller
 
@@ -84,6 +92,9 @@ through review_report; each makes a new report version.
 
 For what LUMINA already found, on a ticket or in an earlier investigation, use \
 get_investigation: it starts nothing. search_investigations finds investigations by words.
+
+For a question about the code itself (which code handles something, what calls what, what a \
+change affects), use ask_code: it takes seconds and starts no investigation.
 
 Findings are labelled Confirmed, Hypothesis or Ruled out (fault-tree events also No data). \
 LUMINA never gives confidence scores; don't add any. An FTA report has no proven root \
@@ -1160,6 +1171,47 @@ def build(settings: Settings) -> MCPServer:
             base = _base_url(settings, ctx)
             return {"total": total, "investigations": [_brief(base, r) for r in rows]}
 
+    @mcp.tool()
+    async def ask_code(
+        ctx: Context,
+        project: Annotated[str, Field(description="Project key, e.g. SUZ")],
+        question: Annotated[
+            str, Field(description="One question in plain English, e.g. Which code handles login?")
+        ],
+        investigation_id: Annotated[
+            str | None,
+            Field(description="Also filter this investigation's log files by the code found"),
+        ] = None,
+        wait_seconds: Annotated[
+            int, Field(ge=0, le=MAX_WAIT, description="Wait this long for the answer")
+        ] = MAX_WAIT,
+    ) -> dict[str, Any]:
+        """Ask a question about a project's code. LUMINA's model looks it up in the project's
+        code graph and answers in a few sentences, with the functions, their files and lines,
+        who calls whom and what they log. It knows the structure of the code, not its source
+        text. With an investigation it also brings the log lines this code can have printed.
+        If the status is still queued or running, call get_code_answer."""
+        inv_id = _uuid(investigation_id, "an investigation") if investigation_id else None
+
+        def start() -> uuid.UUID:
+            with _session(ctx) as (db, who):
+                proj = _project(db, project)
+                return code_questions.ask(db, settings, proj, who, question, inv_id, via=CHANNEL).id
+
+        question_id = await anyio.to_thread.run_sync(start)
+        return await _until(wait_seconds, _answer_of(settings, ctx, question_id))
+
+    @mcp.tool(annotations={"readOnlyHint": True})
+    async def get_code_answer(
+        ctx: Context,
+        question_id: Annotated[str, Field(description="The id that ask_code returned")],
+        wait_seconds: Annotated[int, Field(ge=0, le=MAX_WAIT)] = 0,
+    ) -> dict[str, Any]:
+        """Read the answer to a question about the code, and the log lines found with it."""
+        return await _until(
+            wait_seconds, _answer_of(settings, ctx, _uuid(question_id, "a question"))
+        )
+
     @mcp.prompt()
     def investigate(project: str, ticket: str) -> str:
         """Investigate a ticket with LUMINA and bring back the report."""
@@ -1172,6 +1224,19 @@ def build(settings: Settings) -> MCPServer:
         )
 
     return mcp
+
+
+def _answer_of(
+    settings: Settings, ctx: Context, question_id: uuid.UUID
+) -> Callable[[bool], dict[str, Any] | None]:
+    def attempt(final: bool) -> dict[str, Any] | None:
+        with _session(ctx) as (db, _who):
+            q = code_questions.get(db, question_id)
+            if code_answer.waiting(q) and not final:
+                return None
+            return code_answer.of(settings, _base_url(settings, ctx), q)
+
+    return attempt
 
 
 def _details_next(inv: Investigation, shown: dict[str, Any], page: int) -> str:

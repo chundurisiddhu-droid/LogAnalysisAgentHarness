@@ -51,7 +51,7 @@ from lumina.models import (
     TurnStatus,
     Upload,
 )
-from lumina.services import people, stored_files
+from lumina.services import code_questions, people, stored_files
 from lumina.services.investigations import size_text, workspace
 from lumina.services.people import Caller
 from lumina.services.uploads import part_path
@@ -469,6 +469,7 @@ def delete_one(
         for path in paths:
             trash.take(path)
         if mode == ALL:
+            code_questions.forget_logs(db, ids)
             snapshots = [i.test_config_version_id for i in unit if i.test_config_version_id]
             db.execute(delete(Investigation).where(Investigation.id.in_(ids)))
             db.execute(

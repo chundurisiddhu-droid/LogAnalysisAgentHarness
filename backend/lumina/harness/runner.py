@@ -126,7 +126,7 @@ def _index_logs(st: TurnState, inputs: Path, index_path: Path) -> None:
             st.event("status", {"text": text})
 
     started = time.monotonic()
-    logindex.build(inputs, index_path, progress)
+    logindex.ensure(inputs, index_path, progress)
     files = logindex.LogIndex(index_path)
     try:
         info = files.files()
@@ -360,7 +360,13 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         )
         tools = (
             (make_log_tools(tools_ctx) if logs else [])
-            + (make_graph_tools(graph, tools_ctx.fit, graph_label) if graph else [])
+            + (
+                make_graph_tools(
+                    graph, tools_ctx.fit, graph_label, (lambda: tools_ctx.index) if logs else None
+                )
+                if graph
+                else []
+            )
             + python_tools
             + fta_main
         )

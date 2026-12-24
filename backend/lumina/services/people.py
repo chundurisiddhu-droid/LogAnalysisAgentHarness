@@ -47,14 +47,19 @@ def person_id_of(db: Session) -> uuid.UUID | None:
     return who.person_id if who else None
 
 
-def started(inv: Investigation, who: Caller | None) -> bool:
-    """Did this caller start it? People are compared as people. Names are compared only when
-    neither side is known, because anyone can type a name."""
+def same(recorded: Caller, who: Caller | None) -> bool:
+    """Is this caller the one on record? People are compared as people. Names are compared
+    only when neither side is known, because anyone can type a name."""
     if who is None:
         return False
-    if inv.started_by_id is not None or who.person_id is not None:
-        return inv.started_by_id == who.person_id
-    return who.name.strip().casefold() == inv.started_by.strip().casefold()
+    if recorded.person_id is not None or who.person_id is not None:
+        return recorded.person_id == who.person_id
+    return who.name.strip().casefold() == recorded.name.strip().casefold()
+
+
+def started(inv: Investigation, who: Caller | None) -> bool:
+    """Did this caller start it?"""
+    return same(starter(inv), who)
 
 
 def starter(inv: Investigation) -> Caller:

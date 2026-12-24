@@ -15,7 +15,10 @@ from typing import Annotated
 
 from langchain_core.tools import BaseTool, InjectedToolCallId, tool
 
-from lumina.graphs.query import Edge, GraphIndex, Node, neighbours_bfs
+from lumina.graphs import explore
+from lumina.graphs.query import Edge, GraphIndex, Node, Statement, neighbours_bfs
+from lumina.harness import codelines
+from lumina.harness.logindex import LogIndex
 from lumina.harness.output import Entry
 
 Fit = Callable[..., str]
@@ -28,10 +31,10 @@ def _full(node: Node) -> str:
 
 def _short(node: Node) -> str:
     """The node without its package and folders: its id says them."""
-    return f"{node.ref} · {node.kind} {_name(node)} · {_place(node.where)}"
+    return f"{node.ref} · {node.kind} {short_name(node)} · {_place(node.where)}"
 
 
-def _name(node: Node) -> str:
+def short_name(node: Node) -> str:
     """``UplinkScheduler.onWake()`` of ``com.acme.uplink.UplinkScheduler.onWake()``."""
     if node.kind == "file" or "(" in node.title.removesuffix("()"):  # arguments may have dots
         return node.title
@@ -75,7 +78,130 @@ def _missing(ref: str) -> str:
     )
 
 
-def make_graph_tools(graph: GraphIndex, fit: Fit, version_label: str) -> list[BaseTool]:
+# -- graph_explore ---------------------------------------------------------------------------
+PRINTS_SHOWN = 8  # log statements of one function in a look-up
+FOLLOWED = {
+    "calls": "what they call",
+    "callers": "what calls them",
+    "both": "what they call and what calls them",
+    "affected": "what a change of them can affect",
+}
+NO_WAY = (
+    "The graph can miss calls made through callbacks, interfaces, reflection or messages "
+    "between processes, so this doesn't show that there is no connection."
+)
+
+
+def plural(n: int, word: str) -> str:
+    return f"{n:,} {word}" + ("" if n == 1 else "s")
+
+
+def searched_text(s: explore.Searched) -> str:
+    if not s.hits:
+        return f'"{s.phrase}": nothing'
+    many = f"{s.hits}+" if s.hits >= explore.MOST_HITS else str(s.hits)
+    return f'"{s.phrase}": {many}' + ("" if s.complete else " with only some of the words")
+
+
+def counted_text(c: codelines.Counted) -> str:
+    if c.count is None:
+        return "too little fixed text to look for"
+    spans = "; ".join(a if a == b else f"{a} to {b}" for a, b in c.spans)
+    return plural(c.count, "line") + (f", {spans}" if spans else "")
+
+
+def explored_lines(
+    x: explore.Explored,
+    number: Callable[[Node], str],
+    name: Callable[[Node], Entry],
+    counted: dict[int, codelines.Counted] | None = None,
+) -> list[Entry]:
+    """A look-up as the agent, or the model of a question, reads it. ``number`` is how the
+    other lines point at a node, ``counted`` what each log statement has in the logs."""
+    out: list[Entry] = []
+    out.append(_plain("Searched: " + "; ".join(searched_text(s) for s in x.searched)))
+    for s in x.searched:
+        if s.others:
+            names = ", ".join(short_name(n) for n in s.others)
+            out.append(_plain(f'  "{s.phrase}" also fits, not followed: {names}'))
+    if not x.found:
+        return out
+    out.append(_plain(""))
+    links: dict[int, list[explore.Link]] = {}
+    for link in x.links:
+        links.setdefault(link.src.n, []).append(link)
+    for f in x.found:
+        entry = name(f.node)
+        away = f" · {plural(f.depth, 'step')} away" if f.depth else ""
+        entry.text += away
+        entry.full += away if entry.full else ""
+        out.append(entry)
+        if f.signature:
+            out.append(_plain(f"   signature: {f.signature[:300]}"))
+        for line, text in f.comments[:5]:
+            out.append(_plain(f"   comment{f' L{line}' if line else ''}: {text[:300]}"))
+        for p in f.prints[:PRINTS_SHOWN]:
+            out.append(_plain(f"   prints L{p.line or '?'} · {p.level or '?'} · {p.text[:240]}"))
+            if counted is not None and p.s in counted:
+                out.append(_plain(f"     in the logs: {counted_text(counted[p.s])}"))
+        if len(f.prints) > PRINTS_SHOWN:
+            out.append(_plain(f"   and {len(f.prints) - PRINTS_SHOWN} more log statements"))
+        mine = links.get(f.node.n, [])
+        for link in mine:
+            at = f" (line {link.line})" if link.line else ""
+            flag = " [INFERRED]" if link.inferred else ""
+            out.append(_plain(f"   ─{link.rel}→ {number(link.dst)}{at}{flag}"))
+        here = sum(1 for link in mine if link.rel != explore.OWNS)
+        there = sum(1 for link in x.links if link.dst.n == f.node.n and link.rel != explore.OWNS)
+        rest = [
+            plural(n, f"more {what}")
+            for n, what in ((f.calls - here, "call"), (f.callers - there, "caller"))
+            if n > 0
+        ]
+        if rest:
+            out.append(_plain(f"   not listed here: {', '.join(rest)}"))
+    out.append(_plain(""))
+    for w in x.ways:
+        if not w.steps:
+            out.append(
+                _plain(
+                    f"No way from {number(w.start)} to {number(w.end)}, or back, within "
+                    f"{explore.MAX_PATH} steps. {NO_WAY}"
+                )
+            )
+            continue
+        turned = " (only this way round)" if w.turned else ""
+        out.append(_plain("Way" + turned + ": " + " → ".join(number(n) for n in w.steps)))
+    if x.left_out:
+        total = f"more than {len(x.reached):,}" if x.more else f"{len(x.reached):,}"
+        out.append(
+            _plain(
+                f"{len(x.found)} of {total} within {plural(x.steps, 'step')}, the nearest first. "
+                "For the others, start from one of these, or use a higher limit."
+            )
+        )
+    return out
+
+
+def statements(x: explore.Explored) -> list[Statement]:
+    return [p for f in x.found for p in f.prints]
+
+
+def in_logs(logs: LogIndex, x: explore.Explored) -> dict[int, codelines.Counted]:
+    """How many lines of the log files each log statement of the look-up can have printed."""
+    those = statements(x)
+    counts = codelines.count(logs, [(p.text, p.pieces) for p in those])
+    return {p.s: c for p, c in zip(those, counts, strict=True)}
+
+
+def make_graph_tools(
+    graph: GraphIndex,
+    fit: Fit,
+    version_label: str,
+    logs: Callable[[], LogIndex] | None = None,
+) -> list[BaseTool]:
+    """``logs``: the investigation's log index, when it has log files."""
+
     @tool(parse_docstring=True)
     def graph_locate(
         text: str, limit: int = 10, tool_call_id: Annotated[str, InjectedToolCallId] = ""
@@ -237,7 +363,7 @@ def make_graph_tools(graph: GraphIndex, fit: Fit, version_label: str) -> list[Ba
                 lines.append(_edge(edge, node))
                 continue
             # The first node of a second step is in the list above, with its id.
-            short = f"    step 2: {_name(edge.src)} ─{edge.rel}→ "
+            short = f"    step 2: {short_name(edge.src)} ─{edge.rel}→ "
             lines.append(
                 Entry(
                     f"{short}{_short(edge.dst)}{edge.flag}",
@@ -354,7 +480,66 @@ def make_graph_tools(graph: GraphIndex, fit: Fit, version_label: str) -> list[Ba
             title=f"Community {community}: {name}, {size:,} nodes. Most connected:",
         )
 
+    @tool(parse_docstring=True)
+    def graph_explore(
+        find: list[str],
+        follow: str = "",
+        to: list[str] | None = None,
+        steps: int = 2,
+        limit: int = 40,
+        count_logs: bool = True,
+        looking_for: str | None = None,
+        tool_call_id: Annotated[str, InjectedToolCallId] = "",
+    ) -> str:
+        """Answer "what happens in the code when…", "how does A reach B" or "what does a change
+        of X affect" in one call: find code by words and follow it from there.
+
+        It searches names, the fixed text of log statements and WHY/NOTE comments, takes the
+        best hits, and follows them. Each function comes with its log statements and how many
+        lines of the log files they can have printed. Calls through an interface go on to the
+        methods that implement it, marked [INFERRED].
+
+        Args:
+            find: One to six phrases of words the code would use, e.g. ["wake received",
+                "on wake", "power state"], or references (graph:<node id>).
+            follow: "calls" (what the hits call; the default), "callers", "both", "affected"
+                (what a change can reach: callers, sub-classes, users) or "none".
+            to: Phrases or references of a second place: also find the way from the hits there.
+            steps: How far to follow, 1 to 6 (default 2).
+            limit: At most this many functions, nearest first (default 40, at most 100).
+            count_logs: False leaves the log files out, when you only need the code.
+            looking_for: One sentence: what you hope to find or settle with this call.
+        """
+        if follow and follow not in explore.FOLLOW:
+            return f"Error: follow is one of {', '.join(explore.FOLLOW)}."
+        if not any(p.strip() for p in find):
+            return "Error: give at least one phrase or reference in find."
+        x = explore.explore(graph, find, follow, to, steps, limit)
+        if not x.found:
+            tried = "; ".join(searched_text(s) for s in x.searched)
+            return (
+                f"Nothing in the graph fits ({tried}). Try other words the code may use, or "
+                "graph_tree for the folders. That doesn't show anything about what ran."
+            )
+        counted = in_logs(logs(), x) if logs is not None and count_logs else None
+        numbers = {f.node.n: str(i) for i, f in enumerate(x.found, 1)}
+
+        def number(node: Node) -> str:
+            return numbers.get(node.n, node.ref)
+
+        def name(node: Node) -> Entry:
+            return _node(node, f"{number(node)}. ")
+
+        what = f", {FOLLOWED[x.follow]}" if x.follow in FOLLOWED else ""
+        return fit(
+            tool_call_id,
+            explored_lines(x, number, name, counted),
+            title=f"Graph {version_label}{what}:",
+            narrow="fewer steps, a lower limit, or one phrase",
+        )
+
     return [
+        graph_explore,
         graph_locate,
         graph_search,
         graph_node,
