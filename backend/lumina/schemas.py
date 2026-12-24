@@ -1069,6 +1069,82 @@ class McpKeyCreated(McpKeyOut):
     key: str  # shown once, never again
 
 
+# --- Company sign-in (SSO) ------------------------------------------------------------------
+
+
+class SignInState(BaseModel):
+    """What the web app asks before anything else: is company sign-in on, and who am I?"""
+
+    company: bool  # on: everyone signs in with their company account
+    name: str | None = None
+    email: str = ""
+    ends_at: datetime | None = None
+    address: str = ""  # where the sign-in starts and ends; people may use another name for LUMINA
+
+
+class SignedOut(BaseModel):
+    company_url: str  # ends the company's own sign-in too; "" if the service has no such page
+
+
+class SignInTest(BaseModel):
+    ok: bool
+    message: str = ""
+    at: datetime
+    by: str
+    current: bool  # made with the values as they are now
+    name: str = ""
+    name_from: str = ""
+    email: str = ""
+    fields: list[str] = []
+
+
+SignInMode = Literal["off", "test", "on"]
+
+
+class SignInSettingsOut(BaseModel):
+    mode: SignInMode
+    address: str
+    issuer: str
+    client_id: str
+    credential_kind: str
+    credential_expires_on: str
+    name_field: str
+    scopes: str
+    hours: int
+    ca_bundle: str
+    # Worked out by LUMINA
+    callback_path: str
+    signed_out_path: str
+    expires_in_days: int | None
+    expires_soon: bool
+    test: SignInTest | None
+    missing: dict[str, list[str]]  # what is left to do before each position
+    signed_in: int
+
+
+class SignInSettingsIn(BaseModel):
+    """Fields that are left out keep their value."""
+
+    address: str | None = Field(default=None, max_length=300)
+    issuer: str | None = Field(default=None, max_length=600)
+    client_id: str | None = Field(default=None, max_length=300)
+    # A client secret, or a private key with its certificate (PEM). Never returned.
+    credential: str | None = Field(default=None, max_length=40_000)
+    credential_expires_on: str | None = Field(default=None, max_length=10)
+    name_field: str | None = Field(default=None, max_length=100)
+    scopes: str | None = Field(default=None, max_length=300)
+    hours: int | None = None
+    ca_bundle: str | None = Field(default=None, max_length=500)
+
+
+class SignInModeIn(BaseModel):
+    mode: SignInMode
+
+
+class SignInTry(BaseModel):
+    url: str
+
+
 # --- Deleting investigations, and the Storage page ------------------------------------------
 
 DeleteMode = Literal["files", "all"]

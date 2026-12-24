@@ -15,7 +15,7 @@ from lumina.errors import LuminaError
 from lumina.files.rules import FileRules
 from lumina.harness import config as hconfig
 from lumina.harness import decision, llm
-from lumina.identity import Admin, AppSettings, Db, OpenDb, UserName
+from lumina.identity import Admin, AppSettings, Db, OpenDb, PasswordCaller
 from lumina.mcp import keys as mcp_keys
 from lumina.models import AdminRole, AuditEvent, Project, TrackerConnection
 from lumina.schemas import (
@@ -51,10 +51,10 @@ from lumina.schemas import (
     TrackerConnectionOut,
     TrackerTestOut,
 )
-from lumina.services import decisions, llm_models, projects, trackers
+from lumina.services import decisions, llm_models, people, projects, trackers
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
-# Not behind identity.caller: the sign-in page asks this before anyone is signed in.
+# Not behind identity.caller: the LUMINA Admin password must work without a company sign-in.
 open_router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 
 
@@ -98,8 +98,12 @@ def admin_status(db: OpenDb) -> AdminStatus:
     return AdminStatus(password_set=admin_auth.password_is_set(db))
 
 
-@router.post("/sign-in", response_model=AdminSessionOut)
-def sign_in(body: AdminSignIn, user: UserName, db: Db, settings: AppSettings) -> AdminSessionOut:
+@open_router.post("/sign-in", response_model=AdminSessionOut)
+def password_sign_in(
+    body: AdminSignIn, who: PasswordCaller, db: OpenDb, settings: AppSettings
+) -> AdminSessionOut:
+    people.set_caller(db, who)
+    user = who.name
     wait = sign_in_throttle.retry_after()
     if wait:
         raise HTTPException(

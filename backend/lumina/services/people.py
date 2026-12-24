@@ -1,8 +1,7 @@
 """People: who is calling, and whether an investigation is theirs.
 
-LUMINA has no login yet: a caller is a typed name. Company sign-in (SSO, docs/15 F-37) will
-give a caller a row in ``people`` as well. Everything that asks "is this the same person?"
-asks here, so that the answer changes in one place.
+Without company sign-in (SSO, docs/15 F-37) a caller is a typed name. With it, a caller has a
+row in ``people`` as well. Everything that asks "is this the same person?" asks here.
 """
 
 import uuid
@@ -26,8 +25,8 @@ class Caller:
 
 
 def sign_in_required(db: Session) -> bool:
-    """Is company sign-in switched on? Nothing in this release can switch it on; the setting is
-    read already, so that every route is known to be closed before the sign-in itself comes."""
+    """Is company sign-in switched on? Only then is every route closed to typed names; "test"
+    changes nothing for people (services/sign_in.py)."""
     setting = db.get(AppSetting, SIGN_IN_KEY)
     return setting is not None and setting.value.get("mode") == "on"
 

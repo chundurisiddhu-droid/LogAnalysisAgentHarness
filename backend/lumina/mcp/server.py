@@ -695,13 +695,20 @@ def build(settings: Settings) -> MCPServer:
             db.commit()
             base = _base_url(settings, ctx)
             url = f"{base}/api/v1/uploads/{up.id}"
+            # With company sign-in on, curl has no sign-in: the address itself is the proof.
+            key = ""
+            if people.sign_in_required(db):
+                key = f"key={uploads.link_key(settings, up.id)}"
+            put = f"{url}?offset=0" + (f"&{key}" if key else "")
+            done = f"{url}/complete" + (f"?{key}" if key else "")
+            look = url + (f"?{key}" if key else "")
             return {
                 "upload_id": str(up.id),
                 "commands": [
-                    f"curl -sf -X PUT --data-binary @<path to {filename}> '{url}?offset=0'",
-                    f"curl -sf -X POST '{url}/complete'",
+                    f"curl -sf -X PUT --data-binary @<path to {filename}> '{put}'",
+                    f"curl -sf -X POST '{done}'",
                 ],
-                "note": "If the PUT is cut off, GET the upload URL to see `received` and "
+                "note": f"If the PUT is cut off, GET '{look}' to see `received` and "
                 "PUT the rest from that offset.",
             }
 

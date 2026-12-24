@@ -1,4 +1,5 @@
-// The typed name (no login, F-21) lives in localStorage so this browser remembers it.
+// The typed name (no login, F-21) lives in localStorage so this browser remembers it. When company
+// sign-in is on (F-37), the name comes from the company account instead: see companySignIn.ts.
 // The LUMINA Admin token lives in sessionStorage, so it ends when the tab closes.
 // A Graph Manager's token is kept the same way, one per project.
 
@@ -16,8 +17,30 @@ export function cleanName(raw: string): string {
   return raw.split(/\s+/).filter(Boolean).join(" ");
 }
 
+/** The company sign-in of this browser, when it is on. ``name`` is null for someone who isn't signed in. */
+export interface Company {
+  name: string | null;
+  email: string;
+  /** Where LUMINA is, for the company's sign-in page: people may have opened it under another name. */
+  address: string;
+  /** LUMINA's pages were open when the sign-in ended (or was switched on): they stay, below a dialog. */
+  ended: boolean;
+}
+
+let company: Company | null | undefined;
+
+/** undefined: not asked yet. null: people type a name. */
+export function getCompany(): Company | null | undefined {
+  return company;
+}
+
+export function setCompany(now: Company | null | undefined) {
+  company = now;
+  emit();
+}
+
 export function getUserName(): string | null {
-  return localStorage.getItem(NAME_KEY);
+  return company ? company.name : localStorage.getItem(NAME_KEY);
 }
 
 export function setUserName(name: string | null) {
@@ -59,6 +82,10 @@ function subscribe(listener: () => void) {
 
 export function useUserName(): string | null {
   return useSyncExternalStore(subscribe, getUserName);
+}
+
+export function useCompany(): Company | null | undefined {
+  return useSyncExternalStore(subscribe, getCompany);
 }
 
 export function useAdminToken(): string | null {

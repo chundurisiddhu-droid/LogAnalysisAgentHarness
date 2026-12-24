@@ -17,7 +17,7 @@ next.
 | Find out why something failed | `docs/13-security-and-operations.md`, "Finding out what went wrong" |
 | Know why something is the way it is | `docs/15-open-questions.md` (Siddhu's answers), `docs/14-roadmap.md` (what was built) |
 
-The docs describe release 0.15.0. 06, 08 and 09 began as designs and say where the build differs. When a doc and
+The docs describe release 0.16.0. 06, 08 and 09 began as designs and say where the build differs. When a doc and
 the code differ, the code is right: fix the doc. Words used everywhere are explained in `docs/04-architecture.md`.
 
 ## Rules
@@ -29,8 +29,9 @@ the code differ, the code is right: fix the doc. Words used everywhere are expla
 - **No confidence scores or percentages** for findings: only Confirmed, Hypothesis, Ruled out (and No data
   and Open in fault trees). A missing log line never rules something out.
 - **The agent gets no shell and no internet.** Python only in the sandbox container.
-- **No cost, time or sub-agent limits**, no login, nothing deleted automatically: Siddhu's decisions. Company
-  sign-in (SSO) is being built, switched off: read `docs/18-adding-a-feature.md`, "Who is calling".
+- **No cost, time or sub-agent limits**, nothing deleted automatically: Siddhu's decisions.
+- **Company sign-in (SSO) is built and switched off**; people type a name. A feature must work both ways: read
+  `docs/18-adding-a-feature.md`, "Who is calling".
 - **Migrations only add.** Reports and investigations of every earlier release must still open.
 - All data under `LUMINA_HOME`, none in the release folder. No new service, no Redis.
 - Business rules live in `backend/lumina/services/`; routes and MCP tools only call them.

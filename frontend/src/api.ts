@@ -1,9 +1,12 @@
 // Small client for the LUMINA REST API (/api/v1).
-// Every request carries the typed name (there is no login); admin requests also carry the
-// LUMINA Admin token, and a project's graph page the LUMINA Admin's or its Graph Manager's.
+// Every request carries the typed name, or the cookie of the company sign-in when that is on; admin
+// requests also carry the LUMINA Admin token, and a project's graph page the LUMINA Admin's or its
+// Graph Manager's.
 
+import { signedInAgain, signInMissing } from "./companySignIn";
 import {
   getAdminToken,
+  getCompany,
   getGraphToken,
   getUserName,
   setAdminToken,
@@ -720,30 +723,59 @@ export function graphSignIn(projectKey: string): SignIn & { admin: boolean } {
 }
 
 function signIn(auth: Auth): SignIn | null {
-  if (auth === true) return { token: getAdminToken(), forget: () => setAdminToken(null) };
-  if (auth) return graphSignIn(auth.graph);
+  if (auth && auth !== true) return graphSignIn(auth.graph);
+  const company = getCompany();
+  // With the password alone (the company sign-in is down), it has to open every route.
+  if (auth || (company && !company.name)) {
+    return { token: getAdminToken(), forget: () => setAdminToken(null) };
+  }
   return null;
 }
 
-async function request<T>(method: string, path: string, body?: unknown, auth: Auth = false): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json" };
+/** Every request goes through here: it says who is calling, and turns an error into a sentence.
+ * When the company sign-in has ended, it waits until the person has signed in again and is then
+ * sent (again), so nothing that was typed or uploaded is lost. */
+async function send(
+  method: string,
+  path: string,
+  o: { body?: BodyInit; type?: string; accept?: string; auth?: Auth; failed?: string } = {},
+): Promise<Response> {
+  await signedInAgain();
+  const headers: Record<string, string> = { "X-Lumina-Web": "1" };
+  if (o.accept) headers.Accept = o.accept;
+  if (o.type) headers["Content-Type"] = o.type;
   const name = getUserName();
   if (name) headers["X-Lumina-User"] = encodeURIComponent(name);
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  const who = signIn(auth);
+  const who = signIn(o.auth ?? false);
   if (who?.token) headers.Authorization = `Bearer ${who.token}`;
-  const res = await fetch(`/api/v1${path}`, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  if (res.status === 204) return undefined as T;
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    if (who?.token && res.status === 401) who.forget();
-    throw new ApiError(res.status, detailText(data.detail));
+  const res = await fetch(`/api/v1${path}`, { method, headers, body: o.body });
+  if (res.ok) return res;
+  if (res.status === 401) {
+    if (res.headers.get("X-Lumina-Sign-In") && (await signInMissing())) return send(method, path, o);
+    if (who?.token) who.forget();
   }
-  return data as T;
+  const data = await res.json().catch(() => ({}));
+  throw new ApiError(res.status, o.failed ?? detailText(data.detail));
+}
+
+// While someone has to sign in again, a page that asks every few seconds waits only once.
+const waiting = new Map<string, Promise<unknown>>();
+
+async function request<T>(method: string, path: string, body?: unknown, auth: Auth = false): Promise<T> {
+  async function ask(): Promise<T> {
+    const res = await send(method, path, {
+      auth,
+      accept: "application/json",
+      ...(body === undefined ? {} : { type: "application/json", body: JSON.stringify(body) }),
+    });
+    if (res.status === 204) return undefined as T;
+    return (await res.json().catch(() => ({}))) as T;
+  }
+  if (method !== "GET" || !getCompany()?.ended) return ask();
+  const key = `${JSON.stringify(auth)} ${path}`;
+  const same = waiting.get(key) ?? ask().finally(() => waiting.delete(key));
+  waiting.set(key, same);
+  return same as Promise<T>;
 }
 
 /** Send raw bytes (an upload chunk). Network errors throw a TypeError, like fetch. */
@@ -752,21 +784,13 @@ async function putBytes<T>(path: string, data: Blob, auth: Auth = false): Promis
 }
 
 async function sendBytes<T>(method: string, path: string, data: Blob, auth: Auth = false): Promise<T> {
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-    "Content-Type": "application/octet-stream",
-  };
-  const name = getUserName();
-  if (name) headers["X-Lumina-User"] = encodeURIComponent(name);
-  const who = signIn(auth);
-  if (who?.token) headers.Authorization = `Bearer ${who.token}`;
-  const res = await fetch(`/api/v1${path}`, { method, headers, body: data });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    if (who?.token && res.status === 401) who.forget();
-    throw new ApiError(res.status, detailText(body.detail));
-  }
-  return body as T;
+  const res = await send(method, path, {
+    auth,
+    accept: "application/json",
+    type: "application/octet-stream",
+    body: data,
+  });
+  return (await res.json().catch(() => ({}))) as T;
 }
 
 export const api = {
@@ -832,21 +856,11 @@ export const api = {
     request<ReportView[]>("GET", `/investigations/${id}/reports/${version}/views`),
   review: (id: string, version: number, changes: ReviewChange[], comment: string) =>
     request<Turn>("POST", `/investigations/${id}/reports/${version}/review`, { changes, comment }),
-  /** The report's HTML (records a view, or a download, under the typed name). */
-  reportHtml: async (id: string, version: number, download = false): Promise<string> => {
-    const headers: Record<string, string> = {};
-    const name = getUserName();
-    if (name) headers["X-Lumina-User"] = encodeURIComponent(name);
-    const res = await fetch(
-      `/api/v1/investigations/${id}/reports/${version}/html${download ? "?download=true" : ""}`,
-      { headers },
-    );
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      throw new ApiError(res.status, detailText(data.detail));
-    }
-    return res.text();
-  },
+  /** The report's HTML (records a view, or a download, under the reader's name). */
+  reportHtml: async (id: string, version: number, download = false): Promise<string> =>
+    (
+      await send("GET", `/investigations/${id}/reports/${version}/html${download ? "?download=true" : ""}`)
+    ).text(),
 
   events: (id: string, after = 0) =>
     request<{ events: TraceEvent[]; last_id: number }>(
@@ -875,17 +889,8 @@ export const api = {
   addFta: (id: string, modelId: string | null) =>
     request<Turn>("POST", `/investigations/${id}/add-fta`, { model_id: modelId }),
   /** The report's fault tree in the team's format, as a file download (recorded). */
-  faultTreeJson: async (id: string, version: number): Promise<Blob> => {
-    const headers: Record<string, string> = {};
-    const name = getUserName();
-    if (name) headers["X-Lumina-User"] = encodeURIComponent(name);
-    const res = await fetch(`/api/v1/investigations/${id}/reports/${version}/fault-tree.json`, { headers });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      throw new ApiError(res.status, detailText(data.detail));
-    }
-    return res.blob();
-  },
+  faultTreeJson: async (id: string, version: number): Promise<Blob> =>
+    (await send("GET", `/investigations/${id}/reports/${version}/fault-tree.json`)).blob(),
   workspace: (id: string, path: string) =>
     request<WorkspaceEntry[]>(
       "GET",
@@ -1042,20 +1047,8 @@ export const graphApi = {
     putBytes<GraphVersion>(`${g(key)}/${id}/content?offset=${offset}`, data, { graph: key }),
   complete: (key: string, id: string) =>
     request<GraphVersion>("POST", `${g(key)}/${id}/complete`, undefined, { graph: key }),
-  graphMd: async (key: string, id: string): Promise<string> => {
-    const who = graphSignIn(key);
-    const headers: Record<string, string> = {};
-    const name = getUserName();
-    if (name) headers["X-Lumina-User"] = encodeURIComponent(name);
-    if (who.token) headers.Authorization = `Bearer ${who.token}`;
-    const res = await fetch(`/api/v1${g(key)}/${id}/graph.md`, { headers });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      if (who.token && res.status === 401) who.forget();
-      throw new ApiError(res.status, detailText(data.detail));
-    }
-    return res.text();
-  },
+  graphMd: async (key: string, id: string): Promise<string> =>
+    (await send("GET", `${g(key)}/${id}/graph.md`, { auth: { graph: key } })).text(),
   setNotes: (key: string, id: string, notes: string) =>
     request<GraphVersion>("PUT", `${g(key)}/${id}/notes`, { notes }, { graph: key }),
   makeLive: (key: string, id: string, confirmWarnings: boolean, overrideReason = "") =>
@@ -1289,15 +1282,10 @@ export const setupApi = {
     ),
   /** The files as a zip, downloaded by the browser. */
   download: async (scope: SetupScope, which: string) => {
-    const s = scope === "global" ? { token: getAdminToken() } : graphSignIn(scope);
-    const headers: Record<string, string> = {};
-    const name = getUserName();
-    if (name) headers["X-Lumina-User"] = encodeURIComponent(name);
-    if (s.token) headers.Authorization = `Bearer ${s.token}`;
-    const res = await fetch(`/api/v1${sp(scope)}/download?which=${encodeURIComponent(which)}`, {
-      headers,
+    const res = await send("GET", `${sp(scope)}/download?which=${encodeURIComponent(which)}`, {
+      auth: who(scope),
+      failed: "The download failed.",
     });
-    if (!res.ok) throw new ApiError(res.status, "The download failed.");
     const url = URL.createObjectURL(await res.blob());
     const a = document.createElement("a");
     a.href = url;
@@ -1612,13 +1600,60 @@ export const reportLayoutsApi = {
     if (number !== null) q.set("number", String(number));
     return request<ReportLayoutPreview>("GET", `/admin/report-layouts/preview?${q}`, undefined, true);
   },
-  file: async (number: number): Promise<Blob> => {
-    const res = await fetch(`/api/v1/admin/report-layouts/${number}/file`, {
-      headers: { Authorization: `Bearer ${getAdminToken()}` },
-    });
-    if (!res.ok) throw new ApiError(res.status, "The download failed.");
-    return res.blob();
-  },
+  file: async (number: number): Promise<Blob> =>
+    (
+      await send("GET", `/admin/report-layouts/${number}/file`, { auth: true, failed: "The download failed." })
+    ).blob(),
   remove: (number: number) =>
     request<ReportLayouts>("DELETE", `/admin/report-layouts/${number}`, undefined, true),
+};
+
+export type SignInMode = "off" | "test" | "on";
+
+export interface SignInTest {
+  ok: boolean;
+  message: string;
+  at: string;
+  by: string;
+  /** Made with the values as they are now. */
+  current: boolean;
+  name: string;
+  name_from: string;
+  email: string;
+  fields: string[];
+}
+
+export interface SignInValues {
+  address: string;
+  issuer: string;
+  client_id: string;
+  credential_expires_on: string;
+  name_field: string;
+  scopes: string;
+  hours: number;
+  ca_bundle: string;
+}
+
+export interface SignInSettings extends SignInValues {
+  mode: SignInMode;
+  credential_kind: "" | "secret" | "certificate";
+  callback_path: string;
+  signed_out_path: string;
+  expires_in_days: number | null;
+  expires_soon: boolean;
+  test: SignInTest | null;
+  /** What is left to do before each position. */
+  missing: Record<SignInMode, string[]>;
+  signed_in: number;
+}
+
+/** LUMINA Admin's Company sign-in page. */
+export const signInApi = {
+  get: () => request<SignInSettings>("GET", "/admin/company-sign-in", undefined, true),
+  save: (values: Partial<SignInValues> & { credential?: string }) =>
+    request<SignInSettings>("PUT", "/admin/company-sign-in", values, true),
+  setMode: (mode: SignInMode) =>
+    request<SignInSettings>("POST", "/admin/company-sign-in/mode", { mode }, true),
+  /** The company's sign-in page; the browser comes back to LUMINA Admin from there. */
+  tryIt: () => request<{ url: string }>("POST", "/admin/company-sign-in/try", undefined, true),
 };

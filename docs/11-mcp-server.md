@@ -18,7 +18,8 @@ served by the LUMINA process itself.
   characters (to tell keys apart), who made it, and when it was last used. Making and
   revoking a key is in the audit log. The client sends it as
   `Authorization: Bearer lmn_…`. No OAuth and no SSO (M-3): requests without a valid
-  key get `401`, and `/.well-known/…` answers `404`.
+  key get `401`, and `/.well-known/…` answers `404`. Keys work the same when
+  [company sign-in](13-security-and-operations.md#company-sign-in-sso) is on.
 - **Acts as the person:** everything an assistant does is recorded under the key's
   name, like the name typed in the web app (started by, messages, report views). An
   investigation started over MCP says so on its page (*via MCP*), and so does every
@@ -77,7 +78,7 @@ Behind a reverse proxy, pass `/mcp` through without buffering, keep the
 | `fetch_ticket` | project, ticket (key or link), refresh | summary, description, status, comments, attachments (with LUMINA's suggestion), earlier investigations of the ticket |
 | `list_files` | project, ticket, attachments (ids or names; default the suggested ones), uploads, filter, wait_seconds | downloads what is missing, then every file inside the attachments and uploads, archives opened, each with a `pick`, size, suggested, why |
 | `upload_text` | project, filename, text (up to 2 MB) | upload id |
-| `create_upload` | project, filename, size | upload id and the two `curl` commands that send the file (any size, resumable) |
+| `create_upload` | project, filename, size | upload id and the two `curl` commands that send the file (any size, resumable). With company sign-in on, they carry a key that works for 24 hours and only for this upload |
 | `start_investigation` | project, ticket, description, attachments, uploads, files (picks; default the suggested files), comments (`none`, `all` or ids), request, agent (`rca` / `rca_fta` / `fta`; only `fta` can start without files: `attachments=[]`), model, mode (`ask` / `new`), wait_seconds | `started` with the id and link, or `already_investigated` with the earlier ones, or `files_not_ready` |
 | `get_status` | investigation id, after, wait_seconds (up to 60) | status, turns (with who and via), the agent's messages, plan, reports, compactions and errors since `after`, the last reply when done, the next call to make |
 | `get_report` | investigation id, version (0 = latest), full | root cause and label, summary, next steps, what is missing (`gaps`), the items a review can relabel, the fault tree's size and JSON link, the report link; `full` adds the whole content |

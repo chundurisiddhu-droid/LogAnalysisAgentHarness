@@ -4,7 +4,7 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.15.0** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.16.0** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
@@ -28,6 +28,7 @@ the agent.
   the one that runs. **All data** is in the central folder `/srv/lumina`.
 - LUMINA has **no login**: people type their name. Whoever can open the page can read every
   investigation. It belongs on the internal network only. Only LUMINA Admin has a password.
+  Company sign-in (SSO) can be switched on later ([16](#16-company-sign-in-optional)).
 - LUMINA speaks plain HTTP. nginx in front of it does HTTPS.
 
 | What | Where it is set | Not in |
@@ -143,7 +144,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.15.0                                   # the version in the zip's name
+V=0.16.0                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -242,7 +243,7 @@ sudo -u lumina LUMINA_HOME=/srv/lumina /opt/lumina/current/venv/bin/lumina statu
 ```
 
 `status` shows the release, the config file as *found*, and the database as *empty, needs
-0012*. If the file belongs to root, `chown lumina:lumina` it; LUMINA can't read it otherwise.
+0013*. If the file belongs to root, `chown lumina:lumina` it; LUMINA can't read it otherwise.
 
 ### All settings
 
@@ -770,6 +771,46 @@ which shows that `secret.key` fits. *`Peer authentication failed`:* the local ru
 | It survives a reboot | health address |
 | No secret is left in `/root/lumina-setup`, `lumina.env` has no admin password | `ls`, `grep -c ADMIN_PASSWORD` |
 
+## 16. Company sign-in (optional)
+
+People then sign in with their company account instead of typing a name. **Only when Siddhu or the person asks for it**;
+LUMINA works without. It needs HTTPS (step 7), and what it does is in
+[13](13-security-and-operations.md#company-sign-in-sso). **[not tried]** with a company's own service.
+
+1. **Ask the IT team** to register LUMINA in the company's sign-in service, as a web application with a server:
+
+   | They need | Value |
+   |-----------|-------|
+   | Kind | OpenID Connect, authorization code flow with PKCE, confidential client |
+   | Redirect address | `https://lumina.example.com/api/v1/auth/callback` |
+   | Address after signing out | `https://lumina.example.com/signed-out` |
+   | Scopes | `openid profile email` |
+   | Who may use it | everyone who may read all investigations: whoever they let in can |
+
+   They give back the **issuer** (an address), the **client ID**, and a **client secret** with its end date. If their rules
+   forbid secrets, make a key and a certificate on the server and give them only the certificate.
+2. **The server must reach the issuer.** This shows its settings:
+   `curl -sS <issuer>/.well-known/openid-configuration | head -c 300`. If only a CA of the company makes it work
+   (`--cacert`), its path goes into *Company CA bundle* under *More
+   settings* in step 3. A web proxy: see step 6.
+3. **LUMINA Admin, *Company sign-in*:** open LUMINA at its real address, enter the values, save. The page shows the redirect
+   address again, to compare with what IT registered. Enter the secret there and nowhere else.
+4. **Set *Test*, then *Try the sign-in*.** A person has to sign in with their own account. The page then shows the name that
+   LUMINA was told. Is it a login name instead of a full name? Choose another field under *More settings*; the page lists
+   the fields that came. Nothing has changed for anyone else yet.
+5. **Tell people, then set *On*.** Whoever is working is asked to sign in and keeps what they typed.
+
+**Check:** a private browser window goes to the company's sign-in page and comes back with the person's full name on top.
+`curl -sS https://lumina.example.com/api/v1/projects` answers *Sign in with your company account first*. An assistant with an MCP
+key still works.
+
+- *The service says the redirect address is wrong:* it must be the same letter by letter, with `https` and without a slash
+  at the end.
+- *The try fails:* the page says why. *"calls itself …":* enter that as the issuer.
+- *Nobody can get in:* `sudo -u lumina LUMINA_HOME=/srv/lumina /opt/lumina/current/venv/bin/lumina sign-in off`, at once and
+  without a restart.
+- **Write down** in the handover note who to ask at IT, and when the secret or certificate **expires**.
+
 ## Looking after it
 
 | When | What |
@@ -778,7 +819,7 @@ which shows that `secret.key` fits. *`Peer authentication failed`:* the local ru
 | Weekly | `grep -c ' ERROR ' /srv/lumina/logs/lumina.log`, and read the new ones |
 | When the disk fills | *Storage* in LUMINA Admin deletes old investigations and unused downloads ([13](13-security-and-operations.md#freeing-the-disk)). Don't delete files under `data/` by hand |
 | New release | [INSTALL.md](../deploy/release/INSTALL.md), *Upgrade*. Tell people first: running investigations continue after the restart, but wait for it |
-| A certificate, key or token changes | nginx files; LUMINA Admin for the LLM key and tracker secrets. No restart for those |
+| A certificate, key or token changes | nginx files; LUMINA Admin for the LLM key, tracker secrets and the secret of company sign-in. No restart for those |
 
 ## What has never been tried
 
@@ -790,6 +831,7 @@ which shows that `secret.key` fits. *`Peer authentication failed`:* the local ru
 | Attachments from a real RTC (S2). Reading its tickets has worked | Made-up servers in the tests | a 400 for each attachment, big attachments |
 | A real code graph (S3) | Graphify output for made-up code | size, time, warnings of the checks |
 | Podman without root on RHEL (SV-2, SV-7) | Docker | step 12 |
+| Company sign-in with the company's own service | Keycloak 26.6 on the same machine, with a secret and with a certificate | which field has the full name, the company CA, whether IT allows a client secret |
 | Claude Code on the company network | The official MCP Python client, and connecting Claude Code to a LUMINA on the same computer | the company CA and the web proxy in the assistant's own settings; the MCP guide, *When it doesn't work* |
 | 30 to 40 people at once, 5 GB of logs | Small logs | Reading logs into the index runs at about 1.5 MB/s, so **5 GB takes about an hour**, and *Cancel* isn't heard until it ends |
 

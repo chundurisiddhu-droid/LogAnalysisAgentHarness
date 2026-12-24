@@ -1,9 +1,10 @@
 """Who is calling.
 
-There is no login (F-21): the browser asks for a name once and sends it, URL-encoded,
-in the ``X-Lumina-User`` header. Company sign-in comes later (F-37). :func:`caller` is the
-one place that decides who is calling; ``main.py`` puts it in front of every API route
-except the few that must answer before anyone has signed in.
+Normally there is no login (F-21): the browser asks for a name once and sends it, URL-encoded,
+in the ``X-Lumina-User`` header. When the LUMINA Admin has switched company sign-in on (F-37),
+that header counts for nothing: a cookie says who signed in, and the name comes from their
+company account. :func:`caller` is the one place that decides who is calling; ``main.py`` puts
+it in front of every API route except the few that must answer before anyone has signed in.
 
 LUMINA Admin pages also need a password (F-33), which gives a bearer token for
 ``/api/v1/admin/*``. A project's Graph Manager has a password of its own (set by the LUMINA
@@ -25,10 +26,17 @@ from lumina.config import Settings
 from lumina.db import get_db, get_sessionmaker
 from lumina.models import AdminRole, AdminSession
 from lumina.security import token_hash
-from lumina.services import people
+from lumina.services import people, sign_in, uploads
 from lumina.services.people import Caller
 
 USER_HEADER = "X-Lumina-User"
+# The web app sends this with every request. A page of another site can make a browser send
+# LUMINA's cookie, but not this header, so it can't change anything in someone's name.
+WEB_HEADER = "X-Lumina-Web"
+# On a 401: company sign-in is needed (and not a password for LUMINA Admin or a project).
+SIGN_IN_HEADER = "X-Lumina-Sign-In"
+# Who is recorded when the LUMINA Admin gets in with the password alone.
+PASSWORD_ONLY = "password only"
 MAX_NAME_LENGTH = 80
 
 
@@ -42,21 +50,67 @@ def clean_name(raw: str | None) -> str | None:
 
 
 def caller(
+    request: Request,
     x_lumina_user: Annotated[str | None, Header(alias=USER_HEADER)] = None,
+    authorization: Annotated[str | None, Header()] = None,
 ) -> Caller | None:
     """Who is calling, or None for a request without a name, which may read but not change
-    anything. With company sign-in on, the typed name counts for nothing.
+    anything. With company sign-in on, everyone must have signed in, and the typed name counts
+    for nothing.
 
     It uses a database session of its own and gives it back at once: the live steps of an
     investigation stay open for half an hour and must not hold one that long.
     """
     with get_sessionmaker()() as db:
         if people.sign_in_required(db):
-            raise HTTPException(
-                status.HTTP_401_UNAUTHORIZED, "Sign in with your company account first."
-            )
+            return _signed_in_caller(request, db, authorization)
     name = clean_name(x_lumina_user)
     return Caller(name) if name else None
+
+
+def _signed_in_caller(request: Request, db: Session, authorization: str | None) -> Caller | None:
+    here = sign_in.current(db, request.cookies.get(sign_in.COOKIE))
+    if here is not None:
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            require_web(request)
+        return Caller(here.person.name, here.person_id)
+    # The curl commands that an MCP assistant gets for one upload carry their own proof.
+    upload = request.path_params.get("upload_id")
+    if upload and uploads.link_fits(
+        request.app.state.settings, upload, request.query_params.get("key")
+    ):
+        return None
+    # The LUMINA Admin password still opens LUMINA when the company sign-in is down.
+    admin = signed_in(db, authorization)
+    if admin is not None and admin.role == AdminRole.lumina_admin:
+        return Caller(admin.actor)
+    raise HTTPException(
+        status.HTTP_401_UNAUTHORIZED,
+        "Sign in with your company account first.",
+        headers={SIGN_IN_HEADER: "required"},
+    )
+
+
+def require_web(request: Request) -> None:
+    if WEB_HEADER not in request.headers:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, f"A change needs the header {WEB_HEADER} with a sign-in."
+        )
+
+
+def password_caller(
+    request: Request,
+    x_lumina_user: Annotated[str | None, Header(alias=USER_HEADER)] = None,
+) -> Caller:
+    """Who enters the LUMINA Admin password. That must work without a company sign-in, so that
+    the LUMINA Admin can repair or switch off one that doesn't work."""
+    try:
+        who = caller(request, x_lumina_user)
+    except HTTPException as exc:
+        if exc.status_code != status.HTTP_401_UNAUTHORIZED:
+            raise
+        return Caller(PASSWORD_ONLY)
+    return require_caller(who)
 
 
 OptionalCaller = Annotated[Caller | None, Depends(caller)]
@@ -152,6 +206,7 @@ def app_settings(request: Request) -> Settings:
 
 User = Annotated[Caller, Depends(require_caller)]
 UserName = Annotated[str, Depends(require_user)]  # where only the name is recorded
+PasswordCaller = Annotated[Caller, Depends(password_caller)]
 AppSettings = Annotated[Settings, Depends(app_settings)]
 Admin = Annotated[AdminContext, Depends(require_admin)]
 OptionalAdmin = Annotated[AdminContext | None, Depends(optional_admin)]

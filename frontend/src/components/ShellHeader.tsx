@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { setUserName, useUserName } from "../identity";
+import { signOut } from "../companySignIn";
+import { setUserName, useCompany, useUserName } from "../identity";
 import { Menu } from "./Menu";
 import { Release } from "./Release";
 
@@ -21,6 +22,9 @@ export function ShellHeader({
   children: ReactNode;
 }) {
   const name = useUserName() ?? "";
+  // The name of a company account can't be changed here, only typed ones.
+  const company = Boolean(useCompany());
+  const leave = company ? () => void signOut() : () => setUserName(null);
   return (
     <header className={slim ? "ph slim" : "ph"}>
       <button
@@ -42,8 +46,8 @@ export function ShellHeader({
           <div className="mn-n">
             Signed in as <strong>{name}</strong>
           </div>
-          <button type="button" className="mn-i" onClick={() => setUserName(null)}>
-            Change name
+          <button type="button" className="mn-i" onClick={leave}>
+            {company ? "Sign out" : "Change name"}
           </button>
           <Link className="mn-i" to="/guide/mcp">
             MCP guide
@@ -60,8 +64,8 @@ export function ShellHeader({
         <div className="ph-r">
           <span>
             Signed in as <strong style={{ color: "#1a1a1a" }}>{name}</strong> ·{" "}
-            <button className="linkish" onClick={() => setUserName(null)}>
-              change
+            <button className="linkish" onClick={leave}>
+              {company ? "sign out" : "change"}
             </button>
           </span>
           <Link to="/guide/mcp">MCP guide</Link>

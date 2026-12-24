@@ -1,6 +1,10 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { useEffect } from "react";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { askCompany, companyExpected, SIGNED_IN, SIGNED_OUT } from "./companySignIn";
 import { AppShell } from "./components/AppShell";
-import { useUserName } from "./identity";
+import { SignInAgain } from "./components/SignInAgain";
+import { useCompany, useUserName } from "./identity";
+import { SignedInPage, SignedOutPage, SignInPage } from "./pages/CompanySignIn";
 import { Opening } from "./opening/Opening";
 import { Dashboard } from "./pages/Dashboard";
 import { GraphPage } from "./pages/GraphPage";
@@ -24,14 +28,37 @@ import { AdminDecision } from "./pages/admin/AdminDecision";
 import { AdminReportTemplate } from "./pages/admin/AdminReportTemplate";
 import { AdminSandbox } from "./pages/admin/AdminSandbox";
 import { AdminScripts } from "./pages/admin/AdminScripts";
+import { AdminSignIn } from "./pages/admin/AdminSignIn";
 import { AdminStorage } from "./pages/admin/AdminStorage";
 
 export function App() {
+  return (
+    <BrowserRouter>
+      <Entrance />
+    </BrowserRouter>
+  );
+}
+
+/** Who may come in. Normally there is no login: until this browser knows a name, every page asks for
+ * it first. When company sign-in is on, the name comes from there. */
+function Entrance() {
+  const company = useCompany();
   const name = useUserName();
+  const { pathname } = useLocation();
+  useEffect(() => {
+    if (company === undefined) void askCompany();
+  }, [company]);
+
+  // Someone who typed a name before doesn't wait for the answer: it is nearly always the same.
+  if (company === undefined && (!name || companyExpected())) return null;
+  if (pathname === SIGNED_OUT) return <SignedOutPage />;
+  if (company && pathname === SIGNED_IN) return <SignedInPage />;
+  // LUMINA Admin asks for its password itself, also when the company sign-in is down.
+  if (company && !name && !company.ended && !/^\/admin(\/|$)/.test(pathname)) return <SignInPage />;
   return (
     <>
-      {/* No login: until this browser knows a name, every page asks for it first. */}
-      {name ? <Pages /> : <Welcome />}
+      {name || company ? <Pages /> : <Welcome />}
+      <SignInAgain />
       <Opening />
     </>
   );
@@ -39,38 +66,37 @@ export function App() {
 
 function Pages() {
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route element={<AppShell />}>
-          <Route index element={<Dashboard />} />
-          <Route path="projects/:key" element={<ProjectPage />} />
-          <Route path="new" element={<NewInvestigation />} />
-          <Route path="investigations" element={<InvestigationsPage active={false} />} />
-          <Route path="investigations/:id" element={<InvestigationPage />} />
-          <Route path="active" element={<InvestigationsPage active />} />
-          <Route path="guide/mcp" element={<McpGuide />} />
-        </Route>
-        {/* A report fills its tab: no header, no menu. */}
-        <Route path="investigations/:id/report" element={<ReportPage />} />
-        <Route path="investigations/:id/report/:version" element={<ReportPage />} />
-        <Route path="graphs/:key" element={<GraphPage />} />
-        <Route path="manage/:key" element={<ManagePage />} />
-        <Route path="admin" element={<AdminLayout />}>
-          <Route index element={<AdminProjects />} />
-          <Route path="projects/:id" element={<AdminProjectSetup />} />
-          <Route path="models" element={<AdminModels />} />
-          <Route path="agent-setup" element={<AdminAgentSetup />} />
-          <Route path="scripts" element={<AdminScripts />} />
-          <Route path="decision-model" element={<AdminDecision />} />
-          <Route path="sandbox" element={<AdminSandbox />} />
-          <Route path="report-template" element={<AdminReportTemplate />} />
-          <Route path="mcp-keys" element={<AdminMcpKeys />} />
-          <Route path="storage" element={<AdminStorage />} />
-          <Route path="audit" element={<AdminAudit />} />
-          <Route path="password" element={<AdminPassword />} />
-        </Route>
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </BrowserRouter>
+    <Routes>
+      <Route element={<AppShell />}>
+        <Route index element={<Dashboard />} />
+        <Route path="projects/:key" element={<ProjectPage />} />
+        <Route path="new" element={<NewInvestigation />} />
+        <Route path="investigations" element={<InvestigationsPage active={false} />} />
+        <Route path="investigations/:id" element={<InvestigationPage />} />
+        <Route path="active" element={<InvestigationsPage active />} />
+        <Route path="guide/mcp" element={<McpGuide />} />
+      </Route>
+      {/* A report fills its tab: no header, no menu. */}
+      <Route path="investigations/:id/report" element={<ReportPage />} />
+      <Route path="investigations/:id/report/:version" element={<ReportPage />} />
+      <Route path="graphs/:key" element={<GraphPage />} />
+      <Route path="manage/:key" element={<ManagePage />} />
+      <Route path="admin" element={<AdminLayout />}>
+        <Route index element={<AdminProjects />} />
+        <Route path="projects/:id" element={<AdminProjectSetup />} />
+        <Route path="models" element={<AdminModels />} />
+        <Route path="agent-setup" element={<AdminAgentSetup />} />
+        <Route path="scripts" element={<AdminScripts />} />
+        <Route path="decision-model" element={<AdminDecision />} />
+        <Route path="sandbox" element={<AdminSandbox />} />
+        <Route path="report-template" element={<AdminReportTemplate />} />
+        <Route path="mcp-keys" element={<AdminMcpKeys />} />
+        <Route path="storage" element={<AdminStorage />} />
+        <Route path="audit" element={<AdminAudit />} />
+        <Route path="sign-in" element={<AdminSignIn />} />
+        <Route path="password" element={<AdminPassword />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 }

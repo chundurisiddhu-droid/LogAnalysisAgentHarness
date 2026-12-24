@@ -1,13 +1,14 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
-import { adminApi, type AdminSession } from "../../api";
+import { adminApi, signInApi, type AdminSession } from "../../api";
 import { Logo } from "../../components/Logo";
 import { Release } from "../../components/Release";
+import { count } from "../../format";
 import { setAdminToken, useAdminToken } from "../../identity";
 import { useAsync } from "../../useAsync";
 
 /** Password page for LUMINA Admin (F-33). */
-function AdminSignIn() {
+function PasswordPage() {
   const status = useAsync(adminApi.status);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -79,6 +80,21 @@ function AdminSignIn() {
   );
 }
 
+/** On every page of LUMINA Admin, because nobody can sign in after that day. */
+function SignInExpires() {
+  const settings = useAsync(signInApi.get).data;
+  if (!settings || settings.mode !== "on" || !settings.expires_soon) return null;
+  const days = settings.expires_in_days ?? 0;
+  const what = settings.credential_kind === "certificate" ? "certificate" : "client secret";
+  return (
+    <div className="banner-old" role="alert">
+      The {what} of the company sign-in{" "}
+      {days < 0 ? "has expired, so nobody can sign in" : `expires ${days === 0 ? "today" : `in ${count(days, "day")}`}. After that nobody can sign in`}
+      . Enter a new one under <Link to="/admin/sign-in">Company sign-in</Link>.
+    </div>
+  );
+}
+
 export function AdminLayout() {
   const token = useAdminToken();
   const [session, setSession] = useState<AdminSession | null>(null);
@@ -92,7 +108,7 @@ export function AdminLayout() {
     adminApi.session().then(setSession, () => setAdminToken(null));
   }, [token]);
 
-  if (!token) return <AdminSignIn />;
+  if (!token) return <PasswordPage />;
   if (!session) return null;
 
   async function signOut() {
@@ -151,6 +167,9 @@ export function AdminLayout() {
           <NavLink className="side" to="/admin/audit">
             Audit log
           </NavLink>
+          <NavLink className="side" to="/admin/sign-in">
+            Company sign-in
+          </NavLink>
           <NavLink className="side" to="/admin/password">
             Admin password
           </NavLink>
@@ -158,6 +177,7 @@ export function AdminLayout() {
         </nav>
         <main className="adm-main">
           <div className="adm-page">
+            <SignInExpires />
             <Outlet />
           </div>
         </main>

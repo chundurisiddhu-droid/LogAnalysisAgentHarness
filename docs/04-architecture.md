@@ -121,4 +121,5 @@ from the last saved step.
 - **One server, one process.** Running two at once isn't supported; a second *release* is refused at start.
 - **The agent's threads share the process with the web app.** A very big log being indexed makes the pages
   slower.
-- **No login.** Whoever reaches the address can read everything ([13](13-security-and-operations.md)).
+- **No login unless [company sign-in](13-security-and-operations.md#company-sign-in-sso) is on.** It is off at first, and
+  whoever reaches the address can read everything.

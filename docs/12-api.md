@@ -1,13 +1,16 @@
 # 12 – REST API
 
-**As built, release 0.13.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.16.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
 - **Base path** `/api/v1`, JSON.
 - **Who you are:** the header `X-Lumina-User` with the typed name, URL-encoded (`Ana%20M`). There is no login;
-  the name is only recorded. Routes that change something refuse to work without it. Every route except `/health`
-  and `/admin/status` goes through one check of who is calling (`identity.caller`), ready for company sign-in (F-37).
+  the name is only recorded. Routes that change something refuse to work without it.
+- **With [company sign-in](13-security-and-operations.md#company-sign-in-sso) on**, that header counts for nothing. The
+  browser's cookie says who it is, and every change also needs the header `X-Lumina-Web` (any value), which another site
+  can't send. Without a sign-in every route answers 401 with the header `X-Lumina-Sign-In: required`, except `/health`,
+  `/admin/status`, `/admin/sign-in` and `/auth/…`. A script can use a LUMINA Admin's token; it opens the other routes too.
 - **Admin routes** also need `Authorization: Bearer <token>` from `POST /admin/sign-in`; it lasts 12 hours.
   Graph Managers and Project Admins sign in at their project's own route and get a token for that project.
 - **Errors:** a 4xx status and `{"detail": "a sentence for the person"}`. Every answer has `X-Request-Id`, which
@@ -22,6 +25,17 @@ same as a page, but loads its viewer from the internet, so it stays empty on a c
 | GET | `/me`, `/projects`, `/projects/{key}`, `/models`, `/limits` | The name sent, projects, models to pick from, file limits |
 | GET | `/stats` | Numbers for the dashboard |
 
+## Company sign-in
+
+For the web app. `callback` is the address that the company's sign-in service sends the browser back to.
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/auth/session` | Is company sign-in on, and who is signed in in this browser, until when |
+| GET | `/auth/sign-in?to=` | To the company's sign-in page, then back to the page `to` |
+| GET | `/auth/callback` | Checks the answer, sets the cookie, goes on to that page |
+| POST | `/auth/sign-out` | Ends this browser's sign-in. `company_url` ends the company's own one too, for whoever wants that |
+
 ## Tickets and uploads
 
 | Method | Path | Purpose |
@@ -32,7 +46,7 @@ same as a page, but loads its viewer from the internet, so it stays empty on a c
 | GET | `/attachments/{id}/tree` | The files inside an attachment, archives opened |
 | POST | `/uploads` | Start an upload: `{project_key, filename, size}` |
 | PUT | `/uploads/{id}?offset=` | Send a piece, from this position. `GET` says how far it is |
-| POST | `/uploads/{id}/complete` | All sent |
+| POST | `/uploads/{id}/complete` | All sent. With company sign-in on, `PUT`, `GET` and `complete` also take the `key` from the commands of the MCP tool `create_upload` |
 | GET, DELETE | `/uploads/{id}/tree`, `/uploads/{id}` | The files inside; take it back |
 
 ## Investigations
@@ -132,4 +146,6 @@ For the project's Graph Manager, its Project Admin or the LUMINA Admin.
 | GET | `/admin/report-layouts/preview?agent=&number=&small=` | A made-up report in a template |
 | GET, DELETE | `/admin/report-layouts/{n}/file`, `/admin/report-layouts/{n}` | Download; delete one that isn't live |
 | GET, POST | `/admin/mcp-keys`, `/admin/mcp-keys/{id}/revoke` | MCP keys; a new key is shown once |
+| GET, PUT | `/admin/company-sign-in` | Settings of company sign-in; the secret or certificate is write-only (`credential`). A field left out stays |
+| POST | `/admin/company-sign-in/mode`, `/try` | `{mode}`: `off`, `test` or `on` (`on` only after a try that worked); the address to try it at |
 | GET | `/admin/audit` | Audit log |
