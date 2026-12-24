@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.12.1**. Where this page and the code differ, the code is right: fix the
+It describes release **0.14.0**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -119,6 +119,7 @@ backend/lumina/
 frontend/src/
   api.ts          every call and type         trace.ts   events to what the page shows
   pages/, components/, styles.css
+  opening/        the animation on the first visit, over any page; when.ts says when it plays
 backend/tests/    against a real PostgreSQL; agent_helpers.py has the scripted model
 ```
 

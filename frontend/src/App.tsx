@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { useUserName } from "./identity";
+import { Opening } from "./opening/Opening";
 import { Dashboard } from "./pages/Dashboard";
 import { GraphPage } from "./pages/GraphPage";
 import { InvestigationPage } from "./pages/InvestigationPage";
@@ -26,9 +27,16 @@ import { AdminStorage } from "./pages/admin/AdminStorage";
 
 export function App() {
   const name = useUserName();
-  // No login: until this browser knows a name, every page asks for it first.
-  if (!name) return <Welcome />;
+  return (
+    <>
+      {/* No login: until this browser knows a name, every page asks for it first. */}
+      {name ? <Pages /> : <Welcome />}
+      <Opening />
+    </>
+  );
+}
 
+function Pages() {
   return (
     <BrowserRouter>
       <Routes>

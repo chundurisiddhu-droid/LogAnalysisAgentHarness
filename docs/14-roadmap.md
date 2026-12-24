@@ -81,7 +81,8 @@ decision model for tool results (0.9.0), clearer tool outputs (0.9.1), the MCP t
 past investigations (0.9.2), deleting investigations (0.10.0), LUMINA's own log
 (0.10.1), the team's report template (0.11.0), fixes for lists and names that were cut off or
 squeezed in the web app (0.11.1, 0.11.3), a fix for downloading attachments from RTC (0.11.4) and
-FTA as an agent of its own that needs no logs (0.12.0). Since 0.12.1 a report opens in a browser tab.
+FTA as an agent of its own that needs no logs (0.12.0). Since 0.12.1 a report opens in a browser tab, and since 0.14.0
+LUMINA has an opening animation.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -409,3 +410,28 @@ agent, FTA, that doesn't need log files; RCA and RCA + FTA still do (22 Dec). It
 - Not built: adding log files to an FTA that has run.
 - Tested with the scripted and the demo model. How good the trees of a real model are, from a real ticket and a real code
   graph, needs the LLM proxy (F-26).
+
+### The opening animation (between phases 8 and 9)
+
+**As built (24 Dec 2026, release 0.14.0).** Siddhu asked for an animation when LUMINA opens, saw three samples, and chose the
+first and the third joined into one (24 Dec): a magnifier finds the red line in a wall of log lines, the line becomes the
+first point of the code graph, the magnifier follows the signal from the error to the root cause, and the wall becomes the
+logo while the points write the name. Then the logo goes to its place on the page. It takes 5.3 seconds.
+
+| Someone opens | What plays |
+|---------------|------------|
+| the start page for the first time in this browser | the full opening, once (also people who had a name before 0.14.0) |
+| the start page for the first time on a later day | a small one, 1.4 seconds: only the logo on the page moves |
+| the start page again on the same day, or any other address | nothing. A shared link doesn't use up the first time |
+| anything, on a computer set to show less motion | nothing |
+
+- A click or any key ends it, and the key still does its work: a letter lands in the name box.
+- Code: `frontend/src/opening/` (`when.ts` the rules, `full.ts` what moves when, `codeGraph.ts` the graph and the letters,
+  `LogoDrawing.tsx` the logo as shapes). It draws itself, with no video, no package and nothing from the internet. If anything in it fails,
+  LUMINA opens without it. Test: `frontend/src/opening.test.tsx`. Nothing changes on the server.
+- It lies over whatever page comes first and finds the logo there (`.welcome-brand`, `.ps-brand`), so a sign-in page
+  only needs one of these classes around its logo.
+- The day is remembered in the browser (`localStorage`, `lumina.opening`). To see the full opening again, delete that entry.
+- The red line in the logo said "ERRON". It says "ERROR" now, in every size of the picture.
+- Proposed here, not confirmed by Siddhu yet: when it plays, and the small one.
+- Not tried: a slow office computer or a remote desktop. If it isn't smooth there, it takes longer rather than skipping.

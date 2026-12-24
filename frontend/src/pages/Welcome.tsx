@@ -16,7 +16,7 @@ export function Welcome() {
   return (
     <div className="welcome">
       <section className="welcome-l">
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <div className="welcome-brand" style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <Logo size={64} />
           <span>
             <b style={{ display: "block", fontSize: 24, letterSpacing: ".02em", lineHeight: 1 }}>

@@ -1,0 +1,38 @@
+/* The opening (see Opening.tsx). It lies over everything, and is gone when it has ended. */
+
+.op { position: fixed; inset: 0; z-index: 100; overflow: hidden; user-select: none; cursor: default; font-family: "IBM Plex Sans", system-ui, sans-serif; }
+.op.op-small { pointer-events: none; }
+.op [hidden], .op[hidden] { display: none; }
+.op-sheet, .op-sheet > *, .op-small > * { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.op-ground { position: absolute; inset: 0; background: #fafafa; }
+
+/* While it draws the logo, the page's own one is hidden, and is there again in the same place. */
+.opening-on .ps-brand > *, .opening-on .welcome-brand > * { visibility: hidden; }
+
+.op-svg { display: block; overflow: visible; }
+.op-svg text { font: 500 17px "IBM Plex Mono", monospace; letter-spacing: -.01em; }
+.op-ring, .op-wire { stroke-dasharray: 1 1.2; }
+.op-bar, .op-star, .op-flash, .op-node { transform-box: fill-box; transform-origin: 50% 50%; }
+.op-bar { transform-origin: 50% 100%; }
+.op-flash { opacity: 0; }
+
+/* The name and the line below it are drawn large and scaled (WORD in frame.ts, 24 px). */
+.op-word { font-weight: 700; font-size: 220px; line-height: 1; letter-spacing: .02em; color: var(--ink); white-space: nowrap; }
+.op-word i { display: inline-block; font-style: normal; }
+.op-tag { font: 400 24px var(--mono); color: var(--muted); white-space: nowrap; }
+
+.op-wall { width: 100%; height: 100%; overflow: hidden; background: linear-gradient(25deg, #04122c, #07264f 55%, #0b3f80); }
+.op-lines { position: absolute; left: 0; top: 0; padding-left: 28px; white-space: pre; font: 400 20px/34px var(--mono); color: #7fa6d3; }
+.op-lines span { color: #5b83b4; }
+.op-band { position: absolute; left: 0; width: 100%; height: 34px; background: #ff5a6b; transform-origin: 262px 50%; }
+.op-found { position: absolute; left: 28px; white-space: pre; font: 500 20px/34px var(--mono); color: #fff; }
+.op-net { width: 100%; height: 100%; }
+
+.op-sheet > .op-lens { width: 300px; height: 300px; margin: -150px 0 0 -150px; transform-origin: 150px 150px; }
+.op-handle { position: absolute; left: 236px; top: 210px; width: 150px; height: 52px; border-radius: 26px; background: #cdf1f8; transform: rotate(46deg); transform-origin: 26px 26px; }
+.op-glass { position: absolute; inset: 0; border: 35px solid #eef8fb; border-radius: 50%; overflow: hidden; background: #06264f; }
+.op-glass .op-lines { transform-origin: 0 0; color: #d6e8fb; }
+.op-glass .op-lines span { color: #9cc3ea; }
+.op-glass .op-hit, .op-glass .op-hit span { color: #ff7a89; font-weight: 600; }
+.op-zoom { position: absolute; left: 0; top: 0; width: 230px; height: 230px; }
+.op-cover { position: absolute; inset: 0; background: linear-gradient(135deg, #0a56a6, #052250); }
