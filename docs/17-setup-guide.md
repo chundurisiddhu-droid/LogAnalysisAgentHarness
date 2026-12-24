@@ -4,7 +4,7 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.18.1** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.20.1** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
@@ -35,7 +35,7 @@ the agent.
 |------|-----------------|--------|
 | Database address, first admin password, ports of call, limits, log | `/srv/lumina/config/lumina.env` ([all settings](#all-settings)) | LUMINA Admin |
 | **LLM proxy address and key**, models | LUMINA Admin, *Models and limits*. Stored encrypted in the database | the env file |
-| Jira and RTC addresses and secrets | LUMINA Admin, *Projects*, the project's tracker. Stored encrypted | the env file |
+| Jira and RTC addresses and secrets | LUMINA Admin, *Jira and RTC*. Stored encrypted | the env file |
 | MCP keys, sandbox, agent setup, decision model | LUMINA Admin | the env file |
 
 So there is **no `OPENAI_API_KEY` or similar** to fill in. LUMINA ignores such variables.
@@ -144,7 +144,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.18.1                                   # the version in the zip's name
+V=0.20.1                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -424,9 +424,9 @@ server, and it proves the database, files, workers, nginx and MCP:
 ```bash
 MODEL=$(api -d '{"name":"Demo","deployment":"demo","provider":"demo","context_window":400000}' \
   $B/admin/models | jq -r .id)
-PROJECT=$(api -d "{\"key\":\"TRY\",\"name\":\"Setup check\",\"tracker_type\":\"jira\",\"default_model_id\":\"$MODEL\"}" \
-  $B/admin/projects | jq -r .id)
-api -X PUT -d '{"mode":"demo"}' $B/admin/projects/$PROJECT/tracker | jq .mode
+DEMO=$(api -d '{"name":"Demo tickets","tracker_type":"jira","mode":"demo"}' $B/admin/trackers | jq -r .id)
+api -d "{\"key\":\"TRY\",\"name\":\"Setup check\",\"tracker_id\":\"$DEMO\",\"default_model_id\":\"$MODEL\"}" \
+  $B/admin/projects | jq .tracker.mode      # "demo"
 
 api -d '{"user_name":"LUMINA setup","note":"setup check"}' $B/admin/mcp-keys > mcp-key.json
 printf 'Authorization: Bearer %s\n' "$(jq -r .key mcp-key.json)" > mcp-headers
@@ -562,19 +562,25 @@ mcp start_investigation "{\"project\":\"TRY\",\"ticket\":\"TRY-1\",\"model\":\"M
 Then make it the default: `api -X PATCH -d "{\"default_model_id\":\"$REAL\"}" $B/admin/projects/<id>`
 for each project.
 
-## 10. Projects and their trackers
+## 10. Jira, RTC and the projects
 
-For each project (key: capitals and digits, 2 to 16; it can't be changed later):
+**First the connections.** Each Jira or RTC server is entered once, with its login. The projects then only choose one. Two
+logins on the same server are two connections.
 
 ```bash
-P=$(api -d "{\"key\":\"ABC\",\"name\":\"Project name\",\"tracker_type\":\"jira\",\"default_agent\":\"rca\",\"default_model_id\":\"$REAL\"}" \
-  $B/admin/projects | jq -r .id)
+T=$(jq -n --rawfile s tracker-secret '{name:"Company Jira", tracker_type:"jira",
+    base_url:"https://jira.example.com", auth_type:"bearer", username:"", secret:($s|rtrimstr("\n")),
+    ca_bundle:"/etc/pki/tls/certs/ca-bundle.crt"}' |
+  api -d @- $B/admin/trackers | jq -r .id)
+api -X POST $B/admin/trackers/$T/test
+```
 
-jq -n --rawfile s tracker-secret '{mode:"live", base_url:"https://jira.example.com",
-    auth_type:"bearer", username:"", secret:($s|rtrimstr("\n")), ticket_prefixes:["ABC"],
-    verify_tls:true, ca_bundle:"/etc/pki/tls/certs/ca-bundle.crt", timeout_seconds:60, extra:{}}' |
-  api -X PUT -d @- $B/admin/projects/$P/tracker
-api -X POST $B/admin/projects/$P/tracker/test
+**Then each project** (key: capitals and digits, 2 to 16; it can't be changed later). `ticket_prefixes` are the ticket keys that
+are its own, for Jira; leave it out to allow any:
+
+```bash
+api -d "{\"key\":\"ABC\",\"name\":\"Project name\",\"tracker_id\":\"$T\",\"ticket_prefixes\":[\"ABC\"],\"default_agent\":\"rca\",\"default_model_id\":\"$REAL\"}" \
+  $B/admin/projects | jq '{id, key, tracker}'
 ```
 
 | Tracker | `base_url` | `auth_type` | `username` | secret |
@@ -596,7 +602,8 @@ investigation*, and compare it with the tracker: text, comments, attachments and
   restricted tickets (F-14).
 - *RTC shows empty fields:* its property names differ. Open
   `<base_url>/oslc/workitems/<id>.json` with the account, and put the names into
-  `extra: {"properties": {"description": "dcterms:description", …}}`. The list of names is
+  `extra: {"properties": {"description": "dcterms:description", …}}` of the connection
+  (`PATCH $B/admin/trackers/$T`). The list of names is
   `DEFAULT_PROPERTIES` in `backend/lumina/trackers/rtc.py`.
 - *RTC answers 400 for every attachment:* the message shows what RTC itself says. *"You have followed
   a direct link to content hosted in a Jazz server"* means RTC saw no `Referer` header it accepts.
@@ -746,7 +753,7 @@ which shows that `secret.key` fits. *`Peer authentication failed`:* the local ru
 1. **Restart test.** With the person's agreement, reboot. LUMINA, PostgreSQL and nginx must come
    back by themselves: `curl -sS https://lumina.example.com/api/v1/health`.
 2. **Remove the setup check:** in LUMINA Admin, delete its investigations under *Storage*,
-   the project `TRY`, and the demo model, or keep the demo model switched off. Revoke the key:
+   the project `TRY`, the connection *Demo tickets* and the demo model, or keep the demo model switched off. Revoke the key:
    `api -X POST $B/admin/mcp-keys/$MCP_KEY_ID/revoke`.
 3. **Pass on the admin password** the way the person asked, then have them change it in LUMINA
    Admin, *Admin password*. That also ends your own sign-in.

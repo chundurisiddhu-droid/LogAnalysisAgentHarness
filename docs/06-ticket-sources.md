@@ -5,12 +5,13 @@
 >
 > - **Adapters:** `backend/lumina/trackers/` has `jira.py` (Cloud REST v3 with
 >   e-mail + API token, or v2 with a bearer token), `rtc.py` (OSLC 2.0 JSON;
->   form login, basic or bearer; OSLC property names can be changed per
->   project in the connection's `extra.properties`) and `demo.py` (made-up
+>   form login, basic or bearer; OSLC property names can be changed in
+>   the connection's `extra.properties`) and `demo.py` (made-up
 >   tickets with generated logs). Posting a comment is v2, so the interface has
 >   only `fetch`, `download` and `test`. Ticket IDs and links are both accepted.
-> - **Credentials (T-5):** one service account per project (or the same one for
->   all), set by the LUMINA Admin under Projects, Tracker and files. The secret
+> - **Credentials (T-5, F-39):** one service account per connection. The LUMINA Admin
+>   enters it once, on the page *Jira and RTC*, and each project chooses a connection
+>   (since 0.20.0; before, each project had its own login). The secret
 >   is encrypted with `config/secret.key` in the central folder and never shown
 >   again. Back up that key together with the database.
 > - **Comments:** none are ticked by default; the engineer ticks all, none or

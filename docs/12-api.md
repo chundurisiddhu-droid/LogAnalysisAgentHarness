@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.18.1.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.20.1.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -83,6 +83,20 @@ For the web app. `callback` is the address that the company's sign-in service se
 
 People share the page `/investigations/<id>/report/<v>`.
 
+## Ask the code
+
+What it does: [08](08-graphify.md#ask-the-code).
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| POST | `/projects/{key}/questions` | Ask: `{question, investigation_id}`. The investigation is optional; its log files are filtered |
+| GET | `/projects/{key}/questions` | Earlier questions: `q`, `limit`, `offset` |
+| GET | `/code-questions/{id}` | One, with `status` (`queued`, `running`, `done`, `failed`), the `answer`, and `logs`: how many lines fit each log text. Ask again until both are done |
+| DELETE | `/code-questions/{id}` | For who asked, or the LUMINA Admin |
+| POST | `/code-questions/{id}/logs` | `{investigation_id}`: filter the log files of this investigation instead |
+| GET | `/code-questions/{id}/log-lines?texts=0,3` | The lines, in the order of their time; `limit`, `offset`. `texts` are places in the list of log texts, all without it. `…/log-lines/download` gives them as a file |
+| POST | `/code-questions/{id}/around` | `{ref, follow, steps, shown}`: the next 12 `callers`, `calls` or `affected` places of one function that aren't in `shown`, without a model |
+
 ## Deleting investigations
 
 Rules: [13, Freeing the disk](13-security-and-operations.md#freeing-the-disk). `mode` is `files` (the log
@@ -132,10 +146,11 @@ For the project's Graph Manager, its Project Admin or the LUMINA Admin.
 | GET | `/admin/status` | Is a password set |
 | POST | `/admin/sign-in`, `/sign-out`, `/password` | `{password}` gives a token; change the password |
 | GET | `/admin/session` | Whose token, until when |
-| GET, POST | `/admin/projects` | List; create `{key, name, description, tracker_type, default_agent, default_model_id}` |
-| GET, PATCH, DELETE | `/admin/projects/{id}` | One project; `DELETE ?keep_reports=true\|false` |
+| GET, POST | `/admin/projects` | List; create `{key, name, description, tracker_id, ticket_prefixes, default_agent, default_model_id}`. Without a connection yet: `tracker_type` (`jira`, `rtc`) in place of `tracker_id` |
+| GET, PATCH, DELETE | `/admin/projects/{id}` | One project; `PATCH {tracker_id}` or `{clear_tracker: true}` changes its connection; `DELETE ?keep_reports=true\|false` |
+| GET, POST | `/admin/trackers` | Jira and RTC connections with the projects that use them; create `{name, tracker_type, mode, base_url, auth_type, username, secret, ...}`. The secret is write-only |
+| PATCH, DELETE | `/admin/trackers/{id}` | Change what is sent (`clear_secret` removes the secret); delete one that no project uses. `POST …/test` signs in once |
 | POST | `/admin/projects/{id}/lock`, `/unlock` | Stop and allow new work |
-| GET, PUT | `/admin/projects/{id}/tracker` | Connection; the secret is write-only. `POST …/tracker/test` tries it |
 | GET, PUT, DELETE | `/admin/projects/{id}/file-rules` | Which files are ticked; `DELETE` goes back to the defaults |
 | PUT | `/admin/projects/{id}/graph-password`, `/admin-password` | Passwords of the Graph Manager and Project Admin |
 | GET, POST, PATCH | `/admin/models`, `/admin/models/{id}` | Models and their limits |

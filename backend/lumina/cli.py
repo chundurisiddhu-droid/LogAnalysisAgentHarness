@@ -82,7 +82,7 @@ def _migrate(args: argparse.Namespace) -> int:
         releases.guard(settings)  # never change the schema under a running older release
         saved = migrate.bring_up_to_date(
             settings.database_url,
-            settings.backups_dir,
+            settings.home,
             allow_newer=settings.allow_newer_schema,
             make_backup=not args.no_backup,
         )
@@ -109,7 +109,7 @@ def _set_admin_password(args: argparse.Namespace) -> int:
     try:
         releases.guard(settings)
         migrate.bring_up_to_date(
-            settings.database_url, settings.backups_dir, allow_newer=settings.allow_newer_schema
+            settings.database_url, settings.home, allow_newer=settings.allow_newer_schema
         )
     except (migrate.NewerSchemaError, releases.OtherReleaseRunning) as exc:
         print(exc, file=sys.stderr)

@@ -122,14 +122,20 @@ def parse_ref(text: str, prefixes: list[str], numeric: bool = False) -> str:
 
 def http_client(config: ConnectionConfig, transport: httpx.BaseTransport | None) -> httpx.Client:
     verify: bool | str = config.ca_bundle or config.verify_tls
-    return httpx.Client(
-        base_url=config.base_url.rstrip("/"),
-        timeout=httpx.Timeout(config.timeout_seconds, connect=min(config.timeout_seconds, 20)),
-        verify=verify,
-        follow_redirects=True,
-        transport=transport,
-        headers={"User-Agent": "LUMINA"},
-    )
+    try:
+        return httpx.Client(
+            base_url=config.base_url.rstrip("/"),
+            timeout=httpx.Timeout(config.timeout_seconds, connect=min(config.timeout_seconds, 20)),
+            verify=verify,
+            follow_redirects=True,
+            transport=transport,
+            headers={"User-Agent": "LUMINA"},
+        )
+    except OSError as exc:  # also ssl.SSLError
+        raise TrackerError(
+            f"The company CA bundle {config.ca_bundle} can't be used ({exc.strerror or exc}). "
+            "Check the path on the server."
+        ) from exc
 
 
 def parse_time(value: Any) -> datetime | None:

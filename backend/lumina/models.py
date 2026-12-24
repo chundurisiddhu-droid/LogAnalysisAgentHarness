@@ -12,6 +12,7 @@ Phase 8: MCP keys. Decision model (22 Dec 2026): checks of tool results, a mode 
 Freeing the disk (22 Dec 2026): investigations whose log files were deleted.
 Report templates (22 Dec 2026): uploaded HTML templates, and which one a report used.
 People (24 Dec 2026): for company sign-in later, and who is behind a recorded name.
+Ask the code (24 Dec 2026): questions about a project's code graph, and their answers.
 """
 
 import uuid
@@ -283,6 +284,13 @@ class Project(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
 
+    # The Jira or RTC connection its tickets come from. None = not connected yet. While there is
+    # one, ``tracker_type`` is the connection's.
+    tracker_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("trackers.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    # Ticket key prefixes this project accepts, e.g. ["SUZ"] (Jira). Empty or None = any.
+    ticket_prefixes: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
     # Which files in archives are ticked for the agent (F-16). None = LUMINA's defaults.
     file_rules: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
     # The Graph Manager's password for this project's graph page (F-4, F-33). None = off.
@@ -296,6 +304,7 @@ class Project(Base):
     decision_basis: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
     default_model: Mapped[LlmModel | None] = relationship(lazy="joined")
+    tracker: Mapped["Tracker | None"] = relationship(lazy="joined")
 
 
 class AuditEvent(Base):
@@ -387,11 +396,42 @@ class JobStatus(StrEnum):
     failed = "failed"
 
 
-class TrackerConnection(Base):
-    """How LUMINA reaches a project's tracker (T-1, F-13). One per project.
+class Tracker(Base):
+    """A Jira or RTC connection: the server and its service account, kept once for all projects
+    (F-39). Projects point to one.
 
     The service account's secret (API token, password) is encrypted with the key in
     ``$LUMINA_HOME/config/secret.key`` and never returned by the API.
+    """
+
+    __tablename__ = "trackers"
+    __table_args__ = (Index("uq_trackers_name", func.lower(text("name")), unique=True),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    tracker_type: Mapped[str] = mapped_column(String(16), nullable=False)  # never changes
+    mode: Mapped[str] = mapped_column(String(16), nullable=False, default=TrackerMode.live)
+    base_url: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    auth_type: Mapped[str] = mapped_column(String(16), nullable=False, default="basic")
+    username: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    secret_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    api_version: Mapped[str] = mapped_column(String(16), nullable=False, default="")
+    verify_tls: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    ca_bundle: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=60)
+    extra: Mapped[Any] = mapped_column(JsonType, nullable=False, default=dict)
+    updated_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    created_at: Mapped[datetime] = _now_col()
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class TrackerConnection(Base):
+    """Until 0.19 each project had its own tracker settings and login, here. Migration 0017
+    copied them to :class:`Tracker`. LUMINA doesn't read this table any more: it stays so that
+    0.19 can still run after a rollback. When a connection's login changes, the old copies of it
+    go (``services/trackers.py``).
     """
 
     __tablename__ = "tracker_connections"
@@ -405,7 +445,6 @@ class TrackerConnection(Base):
     username: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     secret_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     api_version: Mapped[str] = mapped_column(String(16), nullable=False, default="")
-    # Ticket key prefixes this project accepts, e.g. ["SUZ"]. Empty = the project key.
     ticket_prefixes: Mapped[Any] = mapped_column(JsonType, nullable=False, default=list)
     verify_tls: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     ca_bundle: Mapped[str] = mapped_column(Text, nullable=False, default="")
@@ -1087,3 +1126,71 @@ class ScriptApproval(Base):
     decided_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+
+# -- ask the code --------------------------------------------------------------------------
+class AskStatus(StrEnum):
+    queued = "queued"
+    running = "running"
+    done = "done"
+    failed = "failed"
+
+
+class CodeQuestion(Base):
+    """A question in plain English about a project's code graph, and its answer
+    (harness/codeask.py). Everyone can open it, like an investigation.
+
+    ``logs`` says which log lines the code of the answer can have printed: counts only. The
+    lines themselves are in the investigation's own folder (harness/codelines.py), so they go
+    with it.
+    """
+
+    __tablename__ = "code_questions"
+    __table_args__ = (
+        Index("ix_code_questions_project", "project_id", "created_at"),
+        Index("ix_code_questions_investigation", "investigation_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    # The investigation whose log files are filtered.
+    investigation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("investigations.id", ondelete="SET NULL"), nullable=True
+    )
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    asked_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    asked_by_id: Mapped[uuid.UUID | None] = _person_col()
+    asked_via: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="ui", server_default="ui"
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default=AskStatus.queued)
+    progress: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    error: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    graph_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("graph_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    graph_label: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    model_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("llm_models.id", ondelete="SET NULL"), nullable=True
+    )
+    model_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    answer: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
+    logs: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
+    model_calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    input_tokens: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
+    )
+    output_tokens: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
+    )
+    cost: Mapped[Any] = mapped_column(Numeric(14, 6), nullable=False, default=0, server_default="0")
+    cost_missing: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    created_at: Mapped[datetime] = _now_col()
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    project: Mapped[Project] = relationship(lazy="joined")
+    investigation: Mapped[Investigation | None] = relationship(lazy="joined")

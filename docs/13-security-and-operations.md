@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.18.1. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.20.1. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -31,7 +31,8 @@ How LUMINA protects data and how to run it, as built in release 0.18.1. Setting 
 | Passwords of the admins, MCP keys, sign-ins | In the database, hashed | nobody |
 | TLS key | nginx, `/etc/pki/tls/private` | root |
 
-- To replace the LLM key or a tracker secret, enter the new one in LUMINA Admin. No restart.
+- To replace the LLM key or a tracker secret, enter the new one in LUMINA Admin (*Models and limits*, *Jira and RTC*). A
+  Jira or RTC login is there once and counts for all projects that use it. No restart.
 - **Keep `config/secret.key` with every database backup, and protect both.** A backup with the key can be read; a
   backup without it needs all secrets entered again.
 - Secrets never go into the log, the audit log or an answer of the API. The names and values of *extra headers* of
@@ -111,7 +112,7 @@ Admin and a Delete button for users).
 | Data | Stored | Kept until |
 |------|--------|------------|
 | Attachments and uploads | `data/files`, each different file once (by SHA-256) | the last investigation that uses it is deleted |
-| Extracted files, log index, agent state | `data/investigations/<id>` | someone deletes the investigation's log files, or the investigation |
+| Extracted files, log index, agent state, log lines found for questions about the code | `data/investigations/<id>` | someone deletes the investigation's log files, or the investigation |
 | Reports, conversation, steps, notes | database and `data/investigations/<id>` | someone deletes the investigation |
 | Code graphs | `data/graphs` and the database | the LUMINA Admin deletes the version |
 | Audit log | database | always |
@@ -152,6 +153,8 @@ Admin and a Delete button for users).
 - **If LUMINA stops half way:** files are moved to `data/trash` together with the change
   in the database, then removed. If the change fails they are moved back; what is left
   in the trash is removed at the next start.
+- **Questions about the code** (*Ask the code*): the person who asked, or the LUMINA Admin, deletes one on its page. The log
+  lines found for it are in the investigation's folder, so they go with that investigation's log files; the answer stays.
 - **Deleted projects:** "delete the reports too" hides a project's investigations but
   doesn't remove their data yet. Choose the project on the Storage page to do that.
 
@@ -196,7 +199,7 @@ what it was doing. A traceback is indented under its line:
   search the log for it. Every answer also has it in the `X-Request-Id` header.
 - **A page opens slowly:** the line of a request says how long LUMINA worked on it (`in 45 ms`), without the way to
   the browser. If that is short, the time goes into the connection. In the browser, F12, *Network* shows it: a long
-  *Waiting* or *Queueing* before a short answer, or a long *Content download*. Since 0.18.1 LUMINA sends text
+  *Waiting* or *Queueing* before a short answer, or a long *Content download*. Since 0.20.1 LUMINA sends text
   compressed: `curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' <address>/openapi.json` shows `content-encoding: gzip`.
   If it does on the server and not through a proxy, the proxy unpacks it.
 - **Size:** at 20 MB the file becomes `lumina.log.1`, and 20 older files stay, about

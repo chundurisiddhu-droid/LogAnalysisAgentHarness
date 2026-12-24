@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from agent_helpers import run_turns
+from agent_helpers import connect, run_turns
 from conftest import USER
 from sqlalchemy import func, select
 
@@ -31,6 +31,8 @@ TOOLS = {
     "review_report",
     "cancel_investigation",
     "add_fta",
+    "ask_code",
+    "get_code_answer",
     "search_investigations",
     "get_investigation",
 }
@@ -131,7 +133,7 @@ def test_tools_and_prompt(client, admin_headers):
     key = make_key(client, admin_headers)["key"]
     tools = rpc(client, key, "tools/list").json()["result"]["tools"]
     assert {t["name"] for t in tools} == TOOLS
-    assert not any("admin" in t["name"] or "ask" in t["name"] for t in tools)  # M-2
+    assert not any("admin" in t["name"] or t["name"] == "ask_user" for t in tools)  # M-2
     start = next(t for t in tools if t["name"] == "start_investigation")
     assert set(start["inputSchema"]["required"]) == {"project"}
     prompts = rpc(client, key, "prompts/list").json()["result"]["prompts"]
@@ -165,12 +167,7 @@ def demo(client, admin_headers):
         },
         headers=admin_headers,
     ).json()
-    r = client.put(
-        f"/api/v1/admin/projects/{project['id']}/tracker",
-        json={"mode": "demo"},
-        headers=admin_headers,
-    )
-    assert r.status_code == 200, r.text
+    connect(client, admin_headers, project)
     return make_key(client, admin_headers)["key"]
 
 

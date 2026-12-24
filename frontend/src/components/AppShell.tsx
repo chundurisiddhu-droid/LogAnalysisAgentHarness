@@ -45,8 +45,9 @@ export function AppShell() {
   const all = investigations.data ?? [];
   const active = all.filter((i) => ACTIVE.has(i.status));
   const recent = all.slice(0, 12);
-  const current = list.find((p) => location.pathname === `/projects/${p.key}`);
-  const subtitle = TITLES[location.pathname] ?? current?.name ?? "";
+  const [, inProjects, projectKey, asking] = location.pathname.split("/");
+  const current = inProjects === "projects" ? list.find((p) => p.key === projectKey) : undefined;
+  const subtitle = TITLES[location.pathname] ?? (current ? current.name + (asking ? " · Ask the code" : "") : "");
   const reload = investigations.reload;
 
   // Keep the sidebar's counts fresh while people start and finish investigations.

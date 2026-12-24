@@ -15,6 +15,7 @@ from lumina import __version__, admin_auth, db, jobs, logs, migrate, releases
 from lumina.api import (
     admin,
     agentsetup,
+    code_questions,
     fta,
     graphs,
     intake,
@@ -32,6 +33,7 @@ from lumina.harness import turns
 from lumina.home import ensure_layout
 from lumina.identity import caller
 from lumina.mcp import server as mcp_server
+from lumina.services import code_questions as code_question_service
 from lumina.services import deletion
 
 log = logging.getLogger("lumina")
@@ -64,7 +66,7 @@ def _start_up(settings: Settings) -> _Running:
     # 2. Bring the schema up to date (backup first), or refuse if a newer release changed it.
     if settings.migrate_on_start:
         saved = migrate.bring_up_to_date(
-            settings.database_url, settings.backups_dir, allow_newer=settings.allow_newer_schema
+            settings.database_url, settings.home, allow_newer=settings.allow_newer_schema
         )
         if saved:
             log.info("Database schema updated. Backup from before the change: %s", saved)
@@ -95,6 +97,7 @@ def _start_up(settings: Settings) -> _Running:
     # 4. Background jobs: queue again what was running when LUMINA last stopped.
     with sessions() as session:
         requeued = jobs.recover(session, live_workers={jobs.worker_name()})
+        code_question_service.recover(session)
     if requeued:
         log.warning("%s background jobs were interrupted and are queued again.", requeued)
     workers = jobs.Workers(sessions, settings, settings.job_workers)
@@ -196,6 +199,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         agentsetup,
         storage,
         report_layouts,
+        code_questions,
         admin,
         sign_in,
         people,

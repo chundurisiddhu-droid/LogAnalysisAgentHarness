@@ -101,7 +101,21 @@ class ProjectOut(Orm):
     graph: GraphBrief | None = None  # the live code graph
 
 
+class TrackerRef(Orm):
+    id: uuid.UUID
+    name: str
+    mode: str
+
+
+def _prefixes(value: Any) -> Any:
+    if isinstance(value, list):
+        return [str(v).strip().upper() for v in value if str(v).strip()]
+    return value
+
+
 class ProjectAdminOut(ProjectOut):
+    tracker: TrackerRef | None = None  # the Jira or RTC connection its tickets come from
+    ticket_prefixes: list[str] = []
     graph_password_set: bool = False
     admin_password_set: bool = False  # the Project Admin's password (phase 6)
     deleted_at: datetime | None
@@ -110,12 +124,17 @@ class ProjectAdminOut(ProjectOut):
     created_at: datetime
     updated_at: datetime
 
+    _no_prefixes = field_validator("ticket_prefixes", mode="before")(lambda v: v or [])
+
 
 class ProjectCreate(BaseModel):
     key: str = Field(pattern=PROJECT_KEY_PATTERN)
     name: str = Field(min_length=1, max_length=80)
     description: str = Field(default="", max_length=4_000)
-    tracker_type: TrackerType
+    # A connection, or only its type while there is none yet.
+    tracker_id: uuid.UUID | None = None
+    tracker_type: TrackerType | None = None
+    ticket_prefixes: list[str] = Field(default_factory=list, max_length=50)
     default_agent: AgentType = AgentType.rca
     default_model_id: uuid.UUID | None = None
 
@@ -125,18 +144,24 @@ class ProjectCreate(BaseModel):
         return value.strip().upper() if isinstance(value, str) else value
 
     _strip_name = field_validator("name", mode="before")(_strip)
+    _clean_prefixes = field_validator("ticket_prefixes", mode="before")(_prefixes)
 
 
 class ProjectUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     description: str | None = Field(default=None, max_length=4_000)
-    tracker_type: TrackerType | None = None
+    tracker_id: uuid.UUID | None = None
+    # Set to true to disconnect the project (tracker_id null means "no change").
+    clear_tracker: bool = False
+    tracker_type: TrackerType | None = None  # only while it has no connection
+    ticket_prefixes: list[str] | None = Field(default=None, max_length=50)
     default_agent: AgentType | None = None
     default_model_id: uuid.UUID | None = None
     # Set to true to remove the default model (default_model_id null means "no change").
     clear_default_model: bool = False
 
     _strip_name = field_validator("name", mode="before")(_strip)
+    _clean_prefixes = field_validator("ticket_prefixes", mode="before")(_prefixes)
 
 
 class ProjectLock(BaseModel):
@@ -185,53 +210,68 @@ class AuditPage(BaseModel):
     next_before_id: int | None
 
 
-# --- Tracker connection and file rules (LUMINA Admin) ----------------------------------
+# --- Jira and RTC connections, and file rules (LUMINA Admin) ------------------------------
 
 
-class TrackerConnectionIn(BaseModel):
+class TrackerFields(BaseModel):
+    """What a connection holds besides its name and type."""
+
     mode: Literal["live", "demo"] = "live"
     base_url: str = Field(default="", max_length=500)
-    auth_type: str = Field(default="basic", max_length=16)
+    auth_type: str = Field(default="", max_length=16)  # empty: the usual one of its type
     username: str = Field(default="", max_length=200)
-    # Write-only. Leave out to keep the stored secret; clear_secret removes it.
-    secret: str | None = Field(default=None, max_length=4_000)
-    clear_secret: bool = False
     api_version: str = Field(default="", max_length=16)
-    ticket_prefixes: list[str] = Field(default_factory=list, max_length=50)
     verify_tls: bool = True
     ca_bundle: str = Field(default="", max_length=1_000)
     timeout_seconds: int = Field(default=60, ge=5, le=600)
     extra: dict[str, Any] = Field(default_factory=dict)
 
-    _strip_url = field_validator("base_url", "username", "api_version", "ca_bundle", mode="before")(
-        _strip
-    )
-
-    @field_validator("ticket_prefixes", mode="before")
-    @classmethod
-    def _prefixes(cls, value: Any) -> Any:
-        if isinstance(value, list):
-            return [str(v).strip().upper() for v in value if str(v).strip()]
-        return value
+    _strip_text = field_validator(
+        "base_url", "username", "api_version", "ca_bundle", mode="before"
+    )(_strip)
 
 
-class TrackerConnectionOut(BaseModel):
-    configured: bool
+class TrackerCreate(TrackerFields):
+    name: str = Field(min_length=1, max_length=80)
     tracker_type: TrackerType
-    auth_types: list[str]
-    mode: str = "live"
-    base_url: str = ""
-    auth_type: str = "basic"
-    username: str = ""
-    has_secret: bool = False
-    api_version: str = ""
-    ticket_prefixes: list[str] = []
-    verify_tls: bool = True
-    ca_bundle: str = ""
-    timeout_seconds: int = 60
-    extra: dict[str, Any] = {}
-    updated_by: str = ""
-    updated_at: datetime | None = None
+    secret: str | None = Field(default=None, max_length=4_000)  # write-only
+
+    _strip_name = field_validator("name", mode="before")(_strip)
+
+
+class TrackerUpdate(TrackerFields):
+    """Fields that are left out stay as they are."""
+
+    name: str = Field(default="", min_length=1, max_length=80)
+    secret: str | None = Field(default=None, max_length=4_000)
+    clear_secret: bool = False
+
+    _strip_name = field_validator("name", mode="before")(_strip)
+
+
+class ProjectRef(Orm):
+    id: uuid.UUID
+    key: str
+    name: str
+
+
+class TrackerOut(Orm):
+    id: uuid.UUID
+    name: str
+    tracker_type: TrackerType
+    mode: str
+    base_url: str
+    auth_type: str
+    username: str
+    has_secret: bool
+    api_version: str
+    verify_tls: bool
+    ca_bundle: str
+    timeout_seconds: int
+    extra: dict[str, Any]
+    updated_by: str
+    updated_at: datetime
+    projects: list[ProjectRef] = []  # the projects that use it
 
 
 class TrackerTestOut(BaseModel):
@@ -334,7 +374,8 @@ class ProjectStats(BaseModel):
     confirmed: int
     hypothesis: int
     no_report: int
-    cost: float
+    cost: float  # of the investigations and of the questions about the code
+    questions: int
     last_at: datetime | None
 
 
@@ -1212,6 +1253,7 @@ class TypedNameOut(BaseModel):
 
     name: str
     investigations: int
+    questions: int
     mcp_keys: int
     last_at: datetime | None
 
@@ -1320,3 +1362,93 @@ class DeletePlanIn(BaseModel):
 class DeleteIn(BaseModel):
     ids: list[uuid.UUID] = Field(min_length=1, max_length=50)
     mode: DeleteMode
+
+
+# --- Ask the code ----------------------------------------------------------------------
+
+
+class CodeQuestionIn(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+    # Also filter the log files of this investigation by the code of the answer.
+    investigation_id: uuid.UUID | None = None
+
+
+class LogSearchIn(BaseModel):
+    investigation_id: uuid.UUID
+
+
+class CodeQuestionProject(BaseModel):
+    key: str
+    name: str
+
+
+class CodeQuestionOut(BaseModel):
+    id: uuid.UUID
+    project: CodeQuestionProject
+    question: str
+    status: str
+    progress: str
+    error: str
+    asked_by: str
+    asked_via: str
+    mine: bool
+    graph: str
+    model: str
+    answer: dict[str, Any] | None
+    logs: dict[str, Any] | None
+    investigation_id: uuid.UUID | None
+    investigation_title: str | None
+    investigation_ticket: str | None
+    files_deleted: bool
+    model_calls: int
+    input_tokens: int
+    output_tokens: int
+    cost: float
+    cost_missing: bool
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class CodeQuestionItem(BaseModel):
+    id: uuid.UUID
+    question: str
+    status: str
+    outcome: str | None
+    first: str | None  # the first sentence of the answer
+    asked_by: str
+    asked_via: str
+    graph_label: str
+    created_at: datetime
+
+
+class CodeQuestionList(BaseModel):
+    items: list[CodeQuestionItem]
+    total: int
+
+
+class CodeLine(Orm):
+    path: str
+    line_no: int
+    when: str
+    level: str | None
+    text: str
+    texts: list[int]
+
+
+class CodeLines(BaseModel):
+    lines: list[CodeLine]
+    total: int
+
+
+class AroundIn(BaseModel):
+    ref: str = Field(min_length=1, max_length=2000)
+    follow: Literal["calls", "callers", "affected"] = "calls"
+    steps: int = Field(default=1, ge=1, le=6)
+    # What the drawing has already: it isn't returned again, but the links to it are.
+    shown: list[str] = Field(default_factory=list, max_length=1000)
+
+
+class AroundOut(BaseModel):
+    code: list[dict[str, Any]]
+    links: list[dict[str, Any]]
+    left_out: int

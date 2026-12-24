@@ -87,8 +87,9 @@ investigation page. 0.13.0 is the first of three steps to company sign-in, which
 switched off. Since 0.14.0 LUMINA has an opening animation, and since 0.15.0 a guide for
 using it over MCP and its release number in the web app. 0.16.0 is the second step to company sign-in: it
 can be switched on. 0.17.0 is the third: people have roles by name then, instead of shared passwords. Since 0.18.0 a
-start screen shows what LUMINA does until the agent works, and since 0.18.1 investigations and reports open faster over
-a slow connection.
+start screen shows what LUMINA does until the agent works, and since 0.19.0 people can ask questions in plain English
+about a project's code. Since 0.20.0 each Jira or RTC login is entered once, and projects choose from them, and since
+0.20.1 investigations and reports open faster over a slow connection.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -146,7 +147,7 @@ the Project Admin follows the same pattern in phase 6 unless F-33 says otherwise
 | Step | Scope |
 |------|-------|
 | 2.1 | **Tracker adapters** behind one interface (`fetch`, `download`, `test`): **Jira** (Cloud REST API v3 with e-mail + API token, or Data Center v2 with a bearer token), **RTC / EWM** (OSLC JSON; form login, basic or bearer; property names configurable because EWM setups differ) and a **demo tracker** (made-up tickets with generated logs and archives, so the whole flow can be tried before real details arrive). Ticket IDs and links are both accepted |
-| 2.2 | **Tracker connection per project** in Admin (Projects, Tracker and files): live or demo, address, login type, user, secret, API version, ticket prefixes, TLS (company CA bundle), timeout, and a **Test connection** button. The secret is write-only: encrypted with a key in the central folder (`config/secret.key`), never sent back, never in the audit log |
+| 2.2 | **Tracker connection per project** in Admin (since 0.20.0 [kept once for all projects](#jira-and-rtc-connections-kept-once-between-phases-8-and-9)): live or demo, address, login type, user, secret, API version, ticket prefixes, TLS (company CA bundle), timeout, and a **Test connection** button. The secret is write-only: encrypted with a key in the central folder (`config/secret.key`), never sent back, never in the audit log |
 | 2.3 | **Fetch details** pop-up, step 1: summary, description, status, comments (none ticked by default; tick all, none or some), attachments with a tag that says why they are suggested. "Investigated before" banner with the last result and anything still running. Ticket details are cached for 5 minutes; Refresh fetches again |
 | 2.4 | **Download and unpack** in the background (job table in PostgreSQL, 3 worker threads, interrupted jobs resume after a restart). Files are stored once by SHA-256 in `data/files/`, so the same attachment in two tickets or a re-upload costs nothing. Archives: zip, tar, tar.gz/bz2/xz, gz, 7z, nested up to 5 levels; RAR is reported as not supported yet. Safe unpacking: no paths outside the folder, no links, size and file-count limits |
 | 2.5 | **File rules per project** (step 2 of the pop-up ticks files for you): include and exclude patterns (name, folder or path), extra log-line patterns, and "looks like a log" from the first lines (logcat, syslog, kernel, DLT, CAN and more). Exclude wins. Images, video and PDFs are shown but locked ("later"). The defaults are a first guess until F-16 is answered; the Admin can change or reset them |
@@ -505,13 +506,15 @@ logo while the points write the name. Then the logo goes to its place on the pag
 | the start page again on the same day, or any other address | nothing. A shared link doesn't use up the first time |
 | anything, on a computer set to show less motion | nothing |
 
-- A click or any key ends it, and the key still does its work: a letter lands in the name box.
+- A click or any key ends it, and the key still does its work: a letter lands in the name box. Since 0.19.1 not a key that
+  was pressed before and is still held down (Enter in the address bar), and not Alt, Ctrl, Shift or the Windows key alone.
 - Code: `frontend/src/opening/` (`when.ts` the rules, `full.ts` what moves when, `codeGraph.ts` the graph and the letters,
   `LogoDrawing.tsx` the logo as shapes). It draws itself, with no video, no package and nothing from the internet. If anything in it fails,
   LUMINA opens without it. Test: `frontend/src/opening.test.tsx`. Nothing changes on the server.
 - It lies over whatever page comes first and finds the logo there (`.welcome-brand`, `.ps-brand`), so a sign-in page
   only needs one of these classes around its logo.
-- The day is remembered in the browser (`localStorage`, `lumina.opening`). To see the full opening again, delete that entry.
+- The day is remembered in the browser (`localStorage`, `lumina.opening`), since 0.19.1 when it is on the screen: before, a
+  page that the browser loaded ahead and nobody saw used it up. To see the full opening again, delete that entry.
 - The red line in the logo said "ERRON". It says "ERROR" now, in every size of the picture.
 - Proposed here, not confirmed by Siddhu yet: when it plays, and the small one.
 - Not tried: a slow office computer or a remote desktop. If it isn't smooth there, it takes longer rather than skipping.
@@ -576,9 +579,48 @@ server. Tests: `backend/tests/test_start.py`, `frontend/src/starting.test.tsx`.
   below the page, the 8 seconds, and *Show the investigation*.
 - Not tried: a real model, more than 240 MB of logs, a slow office computer or a remote desktop.
 
+### Ask the code (between phases 8 and 9)
+
+**As built (24 Dec 2026, release 0.19.0, migration `0016`).** Siddhu saw Graphify's `graphify query` and asked for the same in
+LUMINA, saw the input and output first, and added: filter the log files by the log texts of the code that was found. How it works:
+[08](08-graphify.md#ask-the-code).
+
+- **Page** *Ask the code* per project, from the project's page and from the "…" menu of an investigation (then with that
+  investigation's log files). **MCP:** `ask_code`, `get_code_answer`. **Agent:** `graph_explore`, for the main agent and the
+  sub-agent that checks branches.
+- **Tried:** the whole way in a browser with a made-up graph of 424,000 nodes and 1.6 million links, 900,000 made-up log
+  lines, and a stand-in for the LLM proxy that answers from a script. A look-up takes 0.15 to 1.1 seconds, filtering 500,000 lines 3 to 10.
+- **Not tried:** a real model, a real code graph, real logs. How good the answers are depends on the model, so the first questions
+  on a real graph are the test.
+- Proposed here, not confirmed by Siddhu yet: questions and answers are kept, and everyone can open them; each question
+  stands alone, there is no conversation; the project's live graph and default model answer; logs come only from an
+  investigation, not from a file picked for the question; every line that fits is kept until that investigation's log files are
+  deleted; only who asked or the LUMINA Admin deletes a question; the cost of questions counts in the project's cost on the
+  dashboard; at most 20 look-ups per question, as a guard against a model that never stops.
+
+### Jira and RTC connections, kept once (between phases 8 and 9)
+
+**As built (24 Dec 2026, release 0.20.0, migration `0017`).** Siddhu: LUMINA asks for ID, password and key in every project;
+keep them in one place, and let the admin choose from them when adding a project. How it works: [07](07-lumina-admin.md#jira-and-rtc).
+
+- **Page** *Jira and RTC* in LUMINA Admin: name, address, login, secret, a test, and which projects use it. A **project** chooses
+  one when it is created, and on its page *Tickets and files*, where its ticket keys (Jira) stay its own.
+- **The update carries the logins over.** Projects with the same settings and the same password get one connection together;
+  passwords are compared decrypted, because each is stored as another text. One that can't be read is carried over as it is.
+- **Going back to 0.19 works:** the old table `tracker_connections` stays, with what each project had. When a login changes or is
+  removed, its old copies go, so that a removed password is gone and an old one can't lock the service account.
+- **The API changed:** `/admin/trackers` is new, `/admin/projects/{id}/tracker` is gone ([12](12-api.md#lumina-admin)).
+- Where it is: `services/trackers.py`, table `trackers`, `projects.tracker_id` and `ticket_prefixes`,
+  `frontend/src/pages/admin/AdminTrackers.tsx`, `components/TrackerSelect.tsx`. Tests: `backend/tests/test_tracker_connections.py`,
+  `test_releases.py` (the update), `frontend/src/trackers.test.tsx`.
+- **Tried:** an update from 0.19.1 with seven projects, against a made-up RTC with the Jazz login.
+- **Not tried:** a real Jira or RTC, and the update on Siddhu's server.
+- Proposed here, not confirmed by Siddhu yet: only the LUMINA Admin adds connections and chooses them, not a Project Admin; the names
+  that the update gives; a connection that is in use can't be deleted; saving a connection tests it at once.
+
 ### Opening investigations and reports faster (between phases 8 and 9)
 
-**As built (24 Dec 2026, release 0.18.1).** Siddhu reported that an investigation needs 5 to 8 seconds to open: the first
+**As built (24 Dec 2026, release 0.20.1).** Siddhu reported that an investigation needs 5 to 8 seconds to open: the first
 message shows at once, everything else later. All the steps come in one answer (`GET /investigations/{id}/events`), which
 was sent uncompressed: 0.9 MB for 300 tool calls, 5.9 MB for 2,000. LUMINA itself needs 0.04 to 0.2 seconds for it.
 

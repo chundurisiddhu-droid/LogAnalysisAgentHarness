@@ -88,17 +88,22 @@ def person_id_of(db: Session) -> uuid.UUID | None:
 # --- Is this theirs? ------------------------------------------------------------------------------
 
 
-def started(inv: Investigation, who: Caller | None) -> bool:
-    """Did this caller start it? People are compared as people. A typed name counts only when
-    nobody is known: for a caller who typed theirs, or for a person whom the LUMINA Admin has
+def same(recorded: Caller, who: Caller | None) -> bool:
+    """Is this caller the one on record? People are compared as people. A typed name counts only
+    when nobody is known: for a caller who typed theirs, or for a person whom the LUMINA Admin has
     said it belongs to."""
     if who is None:
         return False
-    if inv.started_by_id is not None:
-        return inv.started_by_id == who.person_id
+    if recorded.person_id is not None:
+        return recorded.person_id == who.person_id
     if who.person_id is not None:
-        return name_key(inv.started_by) in who.names
-    return name_key(inv.started_by) == name_key(who.name)
+        return name_key(recorded.name) in who.names
+    return name_key(recorded.name) == name_key(who.name)
+
+
+def started(inv: Investigation, who: Caller | None) -> bool:
+    """Did this caller start it?"""
+    return same(starter(inv), who)
 
 
 def starter(inv: Investigation) -> Caller:

@@ -1,4 +1,4 @@
-"""Phase 2 end to end: tracker settings, fetch, download, files, uploads, investigations."""
+"""Phase 2 end to end: file rules, fetch, download, files, uploads, investigations."""
 
 import io
 import json
@@ -6,12 +6,13 @@ import zipfile
 
 import httpx
 import pytest
+from agent_helpers import connect
 from conftest import USER
 from sqlalchemy import select
 
 from lumina import jobs
 from lumina.db import get_sessionmaker
-from lumina.models import Job, JobStatus, TicketAttachment, TrackerConnection
+from lumina.models import Job, JobStatus, TicketAttachment
 from lumina.services import investigations
 from lumina.trackers import registry
 
@@ -41,12 +42,7 @@ def project(client, admin_headers):
 
 @pytest.fixture
 def demo_project(client, admin_headers, project):
-    r = client.put(
-        f"/api/v1/admin/projects/{project['id']}/tracker",
-        json={"mode": "demo"},
-        headers=admin_headers,
-    )
-    assert r.status_code == 200, r.text
+    connect(client, admin_headers, project)
     return project
 
 
@@ -89,59 +85,7 @@ def _ticked_picks(client, ticket):
     return picks
 
 
-# --- Admin: tracker connection and file rules -------------------------------------------------
-
-
-def test_tracker_settings_keep_the_secret_write_only(client, admin_headers, project, settings, db):
-    url = f"/api/v1/admin/projects/{project['id']}/tracker"
-    empty = client.get(url, headers=admin_headers).json()
-    assert empty["configured"] is False and empty["auth_types"] == ["basic", "bearer"]
-
-    body = {
-        "base_url": "https://jira.example.com/",
-        "auth_type": "basic",
-        "username": "bot@example.com",
-        "secret": "api-token-123",
-        "ticket_prefixes": ["suz", " "],
-    }
-    saved = client.put(url, json=body, headers=admin_headers).json()
-    assert saved["has_secret"] is True and "secret" not in saved
-    assert saved["ticket_prefixes"] == ["SUZ"]
-    row = db.get(TrackerConnection, project["id"])
-    assert row is not None and "api-token-123" not in (row.secret_encrypted or "")
-    assert (settings.home / "config" / "secret.key").is_file()
-
-    # Saving again without a secret keeps it; clear_secret removes it.
-    again = client.put(url, json={**body, "secret": None}, headers=admin_headers).json()
-    assert again["has_secret"] is True
-    cleared = client.put(url, json={**body, "clear_secret": True}, headers=admin_headers).json()
-    assert cleared["has_secret"] is False
-
-    audit = client.get("/api/v1/admin/audit?action=tracker", headers=admin_headers).json()
-    assert "api-token-123" not in json.dumps(audit)
-    assert audit["events"][-1]["after"]["secret_changed"] is True
-
-    bad = client.put(url, json={**body, "auth_type": "form"}, headers=admin_headers)
-    assert bad.status_code == 422
-
-
-def test_tracker_test_reports_success_and_failure(client, admin_headers, project):
-    url = f"/api/v1/admin/projects/{project['id']}/tracker"
-    client.put(url, json={"mode": "demo"}, headers=admin_headers)
-    ok = client.post(f"{url}/test", headers=admin_headers).json()
-    assert ok["ok"] is True and "Demo tracker" in ok["message"]
-
-    client.put(
-        url,
-        json={"base_url": "https://jira.example.com", "username": "u", "secret": "bad"},
-        headers=admin_headers,
-    )
-    registry.transport = httpx.MockTransport(lambda r: httpx.Response(401))
-    try:
-        failed = client.post(f"{url}/test", headers=admin_headers).json()
-    finally:
-        registry.transport = None
-    assert failed["ok"] is False and "refused the service account" in failed["message"]
+# --- Admin: file rules --------------------------------------------------------------------------
 
 
 def test_file_rules_can_be_changed_and_reset(client, admin_headers, project):
@@ -164,9 +108,9 @@ def test_file_rules_can_be_changed_and_reset(client, admin_headers, project):
 # --- Fetching tickets ----------------------------------------------------------------------
 
 
-def test_fetch_needs_a_tracker_connection(client, project):
+def test_fetch_needs_a_connection(client, project):
     r = _fetch(client)
-    assert r.status_code == 409 and "no tracker connection" in r.json()["detail"]
+    assert r.status_code == 409 and "no Jira connection yet" in r.json()["detail"]
 
 
 def test_fetch_a_demo_ticket(client, demo_project):
@@ -193,15 +137,8 @@ def test_fetch_needs_a_name(client, demo_project):
 
 
 def test_live_jira_fetch_and_download_through_the_api(client, admin_headers, project, run_jobs):
-    client.put(
-        f"/api/v1/admin/projects/{project['id']}/tracker",
-        json={
-            "base_url": "https://jira.example.com",
-            "username": "bot@example.com",
-            "secret": "token",
-        },
-        headers=admin_headers,
-    )
+    live = {"base_url": "https://jira.example.com", "username": "bot@example.com"}
+    connect(client, admin_headers, project, secret="token", **live)
     zipped = io.BytesIO()
     with zipfile.ZipFile(zipped, "w") as zf:
         zf.writestr("logs/main.log", LOG)
@@ -240,11 +177,8 @@ def test_live_jira_fetch_and_download_through_the_api(client, admin_headers, pro
 
 
 def test_download_failure_is_shown(client, admin_headers, project, run_jobs):
-    client.put(
-        f"/api/v1/admin/projects/{project['id']}/tracker",
-        json={"base_url": "https://jira.example.com", "username": "u", "secret": "t"},
-        headers=admin_headers,
-    )
+    live = {"base_url": "https://jira.example.com", "username": "u", "secret": "t"}
+    connect(client, admin_headers, project, **live)
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/issue/SUZ-8"):

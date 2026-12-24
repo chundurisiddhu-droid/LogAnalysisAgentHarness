@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.18.1**. Where this page and the code differ, the code is right: fix the
+It describes release **0.20.1**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -103,7 +103,7 @@ Ask each question of the change. Most features touch four to eight of these.
 | **Does it call another system?** | [Outside systems](#calling-another-system): company CA, web proxy, time limit, a made-up one for tests, a useful message when it fails |
 | **Is there something to configure?** | [Setting](#a-new-setting), or LUMINA Admin? |
 | **Is there a new package?** | [New package](#a-new-python-or-npm-package): the server has no internet |
-| **Can it be slow or big?** | Try a 5 GB log, 40 projects, 6 investigations at once. Long work goes in a job, not in a request. Text is sent compressed (`main.py`), and an answer of megabytes is still slow over VPN: look at its size with 2,000 tool calls |
+| **Can it be slow or big?** | Try a 5 GB log, 40 projects, 6 investigations at once. Long work goes in a job, not in a request. Text is sent compressed (`main.py`), a file to save is not (type `application/octet-stream`), and an answer of megabytes is still slow over VPN: look at its size with 2,000 tool calls |
 | **What if it fails?** | What does the person read, and what does the log say? |
 | **Does an install or upgrade change?** | [INSTALL.md](../deploy/release/INSTALL.md), [17](17-setup-guide.md), and the notes of the release |
 
@@ -118,6 +118,8 @@ backend/lumina/
   harness/        the agent: runner, prompt, tools, middleware (trace, sizes), compaction, sandbox
   reports/        sections, checks, own layout, uploaded templates      fta/     fault tree
   graphs/         code graph: checks, index, queries
+                  "Ask the code": graphs/explore.py finds and follows, harness/codeask.py asks the model,
+                  harness/codelines.py filters the logs, services/code_questions.py keeps it all
   trackers/       Jira, RTC, demo             files/   archives, file rules
   agentsetup/     AGENTS.md, skills, sub-agents, scripts    builtin/   LUMINA's own ones
   mcp/            the MCP server: thin, over the same services
@@ -141,7 +143,7 @@ What happens to an investigation: route `POST /investigations`, service `create`
 
 1. Change `models.py`. New columns are nullable or have a `server_default`.
 2. `cd backend && alembic revision --autogenerate -m "..."`, then edit it: the next number
-   (`0016`), a name like the others, a text on top that says what it is for and whether the
+   (`0018`), a name like the others, a text on top that says what it is for and whether the
    release before can still run on it. Index each foreign key that a delete follows.
 3. `alembic check` must find nothing more.
 4. Try it on a database from the release before, with data in it, not only on an empty one.

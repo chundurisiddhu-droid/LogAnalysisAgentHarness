@@ -4,6 +4,7 @@ import { adminApi, type AuditEvent } from "../../api";
 const ENTITIES = [
   { value: "", label: "Everything" },
   { value: "project", label: "Projects" },
+  { value: "tracker", label: "Jira and RTC connections" },
   { value: "model", label: "Models" },
   { value: "investigation", label: "Deleted investigations" },
   { value: "person", label: "People and their roles" },

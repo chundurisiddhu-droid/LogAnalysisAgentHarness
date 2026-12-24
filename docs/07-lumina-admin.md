@@ -1,13 +1,14 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.18.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.20.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages
 
 | Page | What for |
 |------|----------|
-| **Projects** | Create, change, lock, delete. Each project has its tracker connection with a test, its file rules, who manages it (two passwords, or people by name when company sign-in is on), and links to its code graph and agent setup |
+| **Projects** | Create, change, lock, delete. Each project has the Jira or RTC connection it uses, its file rules, who manages it (two passwords, or people by name when company sign-in is on), and links to its code graph and agent setup |
+| **Jira and RTC** | The servers that tickets come from, each with its login, kept once for all projects. [Below](#jira-and-rtc) |
 | **Models and limits** | The LLM proxy and its key, the models with their context window and limits, sizes of tool results, calls before compaction |
 | **Decision model** | A small model that reads big tool results before the agent: off, watch or on per project, its numbers and its wrong answers ([09](09-analysis-engine.md#decision-model)) |
 | **Agent setup** | The global bundle, which every project gets |
@@ -44,9 +45,26 @@ set here counts from the day it is *On*.
 
 | Action | What happens |
 |--------|--------------|
-| Create | Key, name, tracker type, default agent and model. The key can't be changed afterwards |
+| Create | Key, name, the Jira or RTC connection its tickets come from, default agent and model. The key can't be changed afterwards |
 | Lock | No new work; reports stay readable (F-10) |
 | Delete | The project disappears from the lists. LUMINA asks whether its reports stay readable. Files go on the *Storage* page. The key can be used again |
+
+## Jira and RTC
+
+A **connection** is one Jira or RTC server with one service account: address, login, password or token, company CA. It is
+entered once. A project only chooses one, so a new password is typed in one place and counts for all its projects.
+
+- **Add a connection**, give it a name that says which server it is, *Save and test*. The test signs in once and says what
+  the server answered. The secret is stored encrypted and never shown again; leave the field empty to keep it.
+- **Two logins on the same server** (for example because an account may not see every project) are two connections.
+- **A project** chooses its connection when it is created, under *Edit*, or on its page *Tickets and files*. There a Jira
+  project can also say which ticket keys are its own. *Connect later* is possible: people can then only use their own files.
+- **Demo** is a connection without a server: made-up tickets with generated logs.
+- **Delete** works only when no project uses the connection. Whether it is Jira or RTC can't be changed afterwards.
+
+Until 0.19 every project had a login of its own. The update makes connections of them: projects with the same address, login
+and password share one, so nobody has to type anything again. They are named after the server, such as *RTC rtc.example.com*,
+and can be renamed.
 
 ## Agent setup
 
@@ -79,7 +97,7 @@ See the [sample](samples/project-config/).
 |--------|:-:|:-:|:-:|:-:|
 | Read investigations and reports, start and continue them, review | ✔ | ✔ | ✔ | ✔ |
 | Cancel or delete an investigation | ✔ | — | — | who started it |
-| Projects, tracker, file rules, models, LLM proxy, sandbox, report template, MCP keys, *Storage*, company sign-in, people, audit log | ✔ | — | — | — |
+| Projects, Jira and RTC connections, file rules, models, LLM proxy, sandbox, report template, MCP keys, *Storage*, company sign-in, people, audit log | ✔ | — | — | — |
 | Global agent setup, approve scripts | ✔ | — | — | — |
 | A project's agent setup, test runs | ✔ | own project | — | — |
 | Upload a code graph, make it live, roll back | ✔ | own project | own project | — |

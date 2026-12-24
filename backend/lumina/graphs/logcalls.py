@@ -142,6 +142,18 @@ def tokens(text: str) -> set[str]:
     return set(WORD.findall(text.lower()))
 
 
+def whole_words(text: str) -> set[str]:
+    """The words of a statement's fixed text that stand whole in every line it prints: one at
+    the very edge of a string can run into a variable (``"retry" + n`` prints ``retry5``)."""
+    out: set[str] = set()
+    for m in _STRING.finditer(_args(text)):
+        for part in PLACEHOLDER.split(_unescape(m[1]).lower()):
+            for w in WORD.finditer(part):
+                if w.start() > 0 and w.end() < len(part):
+                    out.add(w[0])
+    return out
+
+
 def match(pieces: list[str], line: str) -> tuple[int, int]:
     """How many literal characters of the statement occur in the line, in order.
 

@@ -1,13 +1,13 @@
 # 05 – Data model
 
-**As built, release 0.18.0** (migration `0015`). The tables are in
+**As built, release 0.20.0** (migration `0017`). The tables are in
 `backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
 table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
 
 ## Relationships
 
 ```
-Project 1─1 TrackerConnection
+Project *─0..1 Tracker                       (a Jira or RTC connection, shared by projects)
 Project 1─* Ticket 1─* TicketAttachment ─┐
 Project 1─* Upload ──────────────────────┴─▶ StoredFile   (each different file once, by SHA-256)
 Project 1─* GraphVersion                     (one is live)
@@ -18,6 +18,7 @@ Investigation 1─* InvestigationFile ─▶ StoredFile
 Investigation 1─* Turn 1─* Event, ModelCall, Question, OutputCheck
 Investigation 1─* Report 1─* ReportView      (v1, v2, …)
 Investigation 0..1─* Investigation           (test runs, test_of_id)
+Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 ```
 
 ## Tables
@@ -26,8 +27,9 @@ Investigation 0..1─* Investigation           (test runs, test_of_id)
 
 | Table | What it holds |
 |-------|---------------|
-| `projects` | Key, name, tracker type, default agent and model, status (`active`, `locked`, `deleted`), whether a deleted project's reports were kept, file rules, hashed passwords of its Graph Manager and Project Admin, the decision model's mode |
-| `tracker_connections` | Address, login type, user, **encrypted** secret, ticket prefixes, CA file; mode `live` or `demo` |
+| `projects` | Key, name, tracker type, its Jira or RTC connection (`tracker_id`) and ticket prefixes, default agent and model, status (`active`, `locked`, `deleted`), whether a deleted project's reports were kept, file rules, hashed passwords of its Graph Manager and Project Admin, the decision model's mode |
+| `trackers` | Jira and RTC connections, kept once for all projects: name, address, login type, user, **encrypted** secret, CA file; mode `live` or `demo` |
+| `tracker_connections` | The same per project, as 0.19 kept it. Not read any more, only there for going back to 0.19. When a login changes, its old copies are removed |
 | `llm_models` | Name, deployment, provider (`proxy`, `demo`), context window, soft and hard limit, enabled |
 | `agent_configs`, `agent_config_versions` | The draft and the published versions of a bundle: `AGENTS.md`, skills, sub-agents, docs, scripts. One global, one per project |
 | `script_approvals` | The LUMINA Admin's yes or no to one exact script (by SHA-256) |
@@ -57,6 +59,7 @@ Investigation 0..1─* Investigation           (test runs, test_of_id)
 | `reports` | One version of a report: the checked sections, a copy of the cited evidence, label, root cause, template version, which HTML template drew it. Never changed afterwards |
 | `report_layouts` | HTML templates for reports, uploaded by the LUMINA Admin ([19](19-report-template.md)). Which one is live is in `app_settings` |
 | `report_views` | Who opened or downloaded which version |
+| `code_questions` | *Ask the code* ([08](08-graphify.md#ask-the-code)): the question, who asked, the graph version and model, the answer (sentences, code, links), cost and tokens, and how many log lines of an investigation fit it. The lines themselves are in that investigation's folder |
 | `jobs` | Background work and its state |
 
 **Releases**
@@ -68,9 +71,10 @@ Investigation 0..1─* Investigation           (test runs, test_of_id)
 
 ## Names and people
 
-Who did something is kept as the name they typed. Five tables also have a link to `people` beside that name, empty as
+Who did something is kept as the name they typed. Six tables also have a link to `people` beside that name, empty as
 long as nobody signs in: `investigations.started_by_id`, `turns.requested_by_id`, `questions.answered_by_id`,
-`report_views.viewer_id` and `audit_events.actor_id`. An old row keeps only its typed name, because nobody checked it. A LUMINA Admin
+`report_views.viewer_id`,
+`code_questions.asked_by_id` and `audit_events.actor_id`. An old row keeps only its typed name, because nobody checked it. A LUMINA Admin
 can say whose it is (`typed_names`); that changes who may cancel and delete, not the row.
 The other names (who uploaded, who deleted the files) are only shown; for deletes, the audit log has the person.
 

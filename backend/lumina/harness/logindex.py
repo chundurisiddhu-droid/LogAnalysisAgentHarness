@@ -610,6 +610,32 @@ def build(inputs: Path, index_path: Path, progress: ProgressFn | None = None) ->
     os.replace(tmp, index_path)
 
 
+_building: dict[str, threading.Lock] = {}
+_guard = threading.Lock()
+
+
+def ensure(
+    inputs: Path,
+    index_path: Path,
+    progress: ProgressFn | None = None,
+    waiting: Callable[[], None] = lambda: None,
+) -> bool:
+    """Build the index if there is none or the inputs changed. True when it was built now.
+    A turn and a question about the code can need the same one at the same time: the second one
+    waits, and ``waiting``, which may raise like ``progress``, is called while it does."""
+    with _guard:
+        lock = _building.setdefault(str(index_path), threading.Lock())
+    while not lock.acquire(timeout=0.5):
+        waiting()
+    try:
+        if is_current(inputs, index_path):
+            return False
+        build(inputs, index_path, progress)
+        return True
+    finally:
+        lock.release()
+
+
 def _sort(conn: sqlite3.Connection, tell: Callable[[], None]) -> None:
     """SQLite's own indexes. For big logs this takes minutes, and ``tell`` may still stop it."""
     stopped: list[Exception] = []
@@ -1085,6 +1111,21 @@ class LogIndex:
             (ids[0], first, last),
         ).fetchall()
         return self._rows_to_lines(rows)
+
+    def picked(
+        self, pick: Callable[[str], list[int]], stop: Callable[[], None] = lambda: None
+    ) -> Iterator[tuple[Line, list[int]]]:
+        """One pass over every line: those ``pick`` returns something for, with it. ``stop``
+        is called now and then, and may raise."""
+        paths = {f.id: f.path for f in self.files()}
+        rows = self.conn.execute(
+            "SELECT file_id, line_no, ts, ts_kind, uptime, level, text FROM lines ORDER BY id"
+        )
+        for n, r in enumerate(rows):
+            if n % 200_000 == 0:
+                stop()
+            if got := pick(r[6]):
+                yield Line(paths[r[0]], r[1], r[2], r[3], r[4], r[5], r[6]), got
 
     def leveled(
         self,
