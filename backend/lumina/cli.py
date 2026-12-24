@@ -5,6 +5,7 @@ lumina status               release, central folder, database schema, running re
 lumina migrate              back up the database, then bring its schema up to date
 lumina backup               back up the database now
 lumina set-admin-password   set or reset the LUMINA Admin password
+lumina sign-in off          switch company sign-in off, when nobody can get in
 lumina serve                run LUMINA (API and web app)
 """
 
@@ -20,6 +21,7 @@ from lumina import __version__, admin_auth, db, logs, migrate, releases
 from lumina.config import config_file, load_settings
 from lumina.home import ensure_layout, write_config_template
 from lumina.models import ReleaseHeartbeat
+from lumina.services import sign_in
 
 
 def _settings(args: argparse.Namespace):
@@ -68,6 +70,9 @@ def _status(args: argparse.Namespace) -> int:
             )
         running = ", ".join(f"{h.version} on {h.host} (process {h.pid})" for h in alive)
         print(f"Running now:    {running or 'nothing'}")
+    if inspect(db.get_engine()).has_table("app_settings"):
+        with db.get_sessionmaker()() as session:
+            print(f"Sign-in:        company sign-in is {sign_in.get_config(session).mode}")
     return 0
 
 
@@ -127,6 +132,20 @@ def _set_admin_password(args: argparse.Namespace) -> int:
     return 0
 
 
+def _sign_in(args: argparse.Namespace) -> int:
+    _settings(args)
+    with db.get_sessionmaker()() as session:
+        before = sign_in.get_config(session).mode
+        sign_in.set_mode(session, args.position, actor="server console", role="lumina_admin")
+        session.commit()
+    if before == "off":
+        print("Company sign-in was off already.")
+        return 0
+    print("Company sign-in is off, at once and without a restart. Its settings are kept.")
+    print("LUMINA is open to everyone on the network again: people type their name.")
+    return 0
+
+
 def _serve(args: argparse.Namespace) -> int:
     import os
 
@@ -169,6 +188,8 @@ def main(argv: list[str] | None = None) -> int:
     add("backup", _backup, "Back up the database into the central folder now")
     p = add("set-admin-password", _set_admin_password, "Set or reset the LUMINA Admin password")
     p.add_argument("--password-stdin", action="store_true", help="Read the password from stdin")
+    p = add("sign-in", _sign_in, "Switch company sign-in (SSO) off")
+    p.add_argument("position", choices=["off"], help="The other positions are in LUMINA Admin")
     p = add("serve", _serve, "Run LUMINA (API and web app)")
     p.add_argument("--host", default="0.0.0.0")
     p.add_argument("--port", type=int, default=8000)

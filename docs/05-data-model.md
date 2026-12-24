@@ -1,6 +1,6 @@
 # 05 – Data model
 
-**As built, release 0.13.0** (migration `0012`). The tables are in
+**As built, release 0.16.0** (migration `0013`). The tables are in
 `backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
 table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
 
@@ -32,10 +32,11 @@ Investigation 0..1─* Investigation           (test runs, test_of_id)
 | `agent_configs`, `agent_config_versions` | The draft and the published versions of a bundle: `AGENTS.md`, skills, sub-agents, docs, scripts. One global, one per project |
 | `script_approvals` | The LUMINA Admin's yes or no to one exact script (by SHA-256) |
 | `graph_versions` | One uploaded code graph: status, date and version of the code, checks, counts, comparison with the live one, who made it live. The row stays when the files are deleted |
-| `app_settings` | Settings for the whole instance as key and value: admin password (hashed), LLM proxy (key encrypted), limits, sandbox, decision model |
+| `app_settings` | Settings for the whole instance as key and value: admin password (hashed), LLM proxy (key encrypted), limits, sandbox, decision model, company sign-in (secret encrypted) and its last try |
 | `admin_sessions`, `mcp_keys` | Sign-ins and MCP keys, only as SHA-256 |
 | `audit_events` | Who changed what, with before and after |
-| `people` | Someone who signed in with their company account: `issuer` and `subject` together, name, e-mail, blocked or not. **Empty** until company sign-in exists ([15](15-open-questions.md), F-37) |
+| `people` | Someone who signed in with their company account: `issuer` and `subject` together, name, e-mail, blocked or not. **Empty** until [company sign-in](13-security-and-operations.md#company-sign-in-sso) is switched on |
+| `sign_ins` | One browser of a person that signed in with a company account: only the SHA-256 of its cookie, when it began, when it ends or was ended |
 
 **Work**
 

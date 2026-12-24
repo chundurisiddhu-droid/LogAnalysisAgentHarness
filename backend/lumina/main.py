@@ -21,6 +21,7 @@ from lumina.api import (
     public,
     report_layouts,
     reports,
+    sign_in,
     storage,
 )
 from lumina.config import Settings, get_settings
@@ -170,6 +171,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # below, and tests/test_identity.py fails for a route that answers without it.
     app.include_router(public.open_router)
     app.include_router(admin.open_router)
+    app.include_router(sign_in.open_router)
     api = APIRouter(dependencies=[Depends(caller)])
     for module in (
         public,
@@ -182,6 +184,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         storage,
         report_layouts,
         admin,
+        sign_in,
     ):
         api.include_router(module.router)
     app.include_router(api)

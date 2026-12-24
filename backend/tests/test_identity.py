@@ -1,11 +1,12 @@
 """Who is calling: one check in front of every route, and one rule for "is this mine?".
 
-Company sign-in (F-37) isn't built yet. These tests switch it on in the database, and stand
-in for signed-in people by replacing ``identity.caller``.
+Signing in with a company account has tests of its own (test_sign_in.py). These switch it on
+in the database, and stand in for signed-in people by replacing ``identity.caller``.
 """
 
 import re
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from agent_helpers import LOG, call, run_turns, start
@@ -16,6 +17,8 @@ from test_reports import fill_and_submit, sections
 
 from lumina import identity
 from lumina.models import (
+    AdminRole,
+    AdminSession,
     AppSetting,
     AuditEvent,
     Investigation,
@@ -24,11 +27,20 @@ from lumina.models import (
     ReportView,
     Turn,
 )
+from lumina.security import new_token, token_hash
 from lumina.services import people
 from lumina.services.people import Caller
 
 # These answer whoever asks, also with company sign-in on. Think twice before adding one.
-OPEN = {("GET", "/api/v1/health"), ("GET", "/api/v1/admin/status")}
+OPEN = {
+    ("GET", "/api/v1/health"),
+    ("GET", "/api/v1/admin/status"),
+    ("POST", "/api/v1/admin/sign-in"),  # the password must work when the company sign-in doesn't
+    ("GET", "/api/v1/auth/session"),
+    ("GET", "/api/v1/auth/sign-in"),
+    ("GET", "/api/v1/auth/callback"),
+    ("POST", "/api/v1/auth/sign-out"),
+}
 
 
 def every_route(client) -> list[tuple[str, str]]:
@@ -73,15 +85,27 @@ def act_as(client):
 # --- The check in front of every route -----------------------------------------------------------
 
 
-def test_with_sign_in_on_every_route_is_closed(client, admin_headers, db):
-    """Neither a typed name nor an admin token opens anything. A new route that forgets the
-    check is found here."""
+def test_with_sign_in_on_every_route_is_closed(client, project, db):
+    """Neither a typed name nor a project's password opens anything. A new route that forgets
+    the check is found here."""
+    token = new_token()
+    until = datetime.now(UTC) + timedelta(hours=1)
+    db.add(
+        AdminSession(
+            token_hash=token_hash(token),
+            role=AdminRole.project_admin,
+            project_id=uuid.UUID(project["id"]),
+            actor_name="Test User",
+            expires_at=until,
+        )
+    )
+    headers = {**USER, "Authorization": f"Bearer {token}"}
     routes = every_route(client)
     assert len(routes) > 100 and set(routes) >= OPEN
     switch_on(db)
     answered = set()
     for method, path in routes:
-        r = client.request(method, fill(path), headers=admin_headers)
+        r = client.request(method, fill(path), headers=headers, follow_redirects=False)
         if r.status_code != 401 or "company account" not in r.json()["detail"]:
             answered.add((method, path))
     assert answered == OPEN

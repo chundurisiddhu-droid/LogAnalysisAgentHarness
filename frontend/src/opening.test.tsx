@@ -88,7 +88,7 @@ describe("opening LUMINA", () => {
 
   it("lies over the name page, and typing ends it", async () => {
     render(<App />);
-    expect(overlay()).toBeTruthy();
+    await waitFor(() => expect(overlay()).toBeTruthy()); // once it is known that no company sign-in is needed
     expect(overlay()!.getAttribute("aria-hidden")).toBe("true");
     await waitFor(() => expect(document.documentElement.className).toBe("opening-on"));
     expect(localStorage.getItem(KEY)).toBe(today()); // a reload now doesn't show it again

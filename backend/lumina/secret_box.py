@@ -1,4 +1,5 @@
-"""Encrypts the tracker secrets stored in the database.
+"""Encrypts the secrets stored in the database: of trackers, the LLM proxy and the company
+sign-in. Also what LUMINA hands out and must recognise again (:func:`seal`).
 
 The key lives in the central folder (``config/secret.key``), not in the database, so a
 database dump alone doesn't reveal the service accounts' tokens and passwords. Back the
@@ -50,3 +51,20 @@ def decrypt(home: Path, token: str) -> str:
         raise SecretUnreadable(
             f"The stored tracker secret doesn't match {path}. Enter the secret again."
         ) from exc
+
+
+def seal(home: Path, text: str) -> str:
+    """Text that leaves LUMINA (in a cookie or a link) and comes back: nobody else can read it,
+    change it or make one."""
+    return encrypt(home, text)
+
+
+def unseal(home: Path, token: str, max_age: int) -> str | None:
+    """What was sealed at most ``max_age`` seconds ago, or None if it isn't ours or too old."""
+    path = key_path(home)
+    if not path.is_file():
+        return None
+    try:
+        return Fernet(path.read_bytes().strip()).decrypt(token.encode(), ttl=max_age).decode()
+    except (InvalidToken, ValueError):
+        return None

@@ -84,7 +84,8 @@ squeezed in the web app (0.11.1, 0.11.3), a fix for downloading attachments from
 FTA as an agent of its own that needs no logs (0.12.0). Since 0.12.1 a report opens in a browser tab, since
 0.12.2 the logo in LUMINA Admin stays in Admin, and since 0.12.3 the conversation has more room on the
 investigation page. 0.13.0 is the first of three steps to company sign-in, which stays
-switched off. Since 0.14.0 LUMINA has an opening animation.
+switched off. Since 0.14.0 LUMINA has an opening animation. 0.16.0 is the second step to company sign-in: it can be
+switched on.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -438,8 +439,8 @@ against OpenID Connect, which nearly every company sign-in service speaks, in th
 | Step | What | State |
 |------|------|-------|
 | 1 | One check of who is calling in front of every API route, a table of people, one rule for "who started it" | **Built**, release 0.13.0 |
-| 2 | Signing in and out with OpenID Connect, a *Sign-in* page in LUMINA Admin (Off, Test, On), a command that switches it off | next |
-| 3 | A *People* page: roles by person instead of passwords per project, blocking someone, linking an old typed name to a person, MCP keys that belong to people | after that |
+| 2 | Signing in and out with OpenID Connect, the page *Company sign-in* in LUMINA Admin (Off, Test, On), a command that switches it off | **Built**, release 0.16.0 |
+| 3 | A *People* page: roles by person instead of passwords per project, blocking someone, linking an old typed name to a person, MCP keys that belong to people | next |
 
 **As built, step 1 (24 Dec 2026, release 0.13.0).** Nothing changes for people: they type a name as before.
 
@@ -453,6 +454,23 @@ against OpenID Connect, which nearly every company sign-in service speaks, in th
 - Proposed here, not confirmed by Siddhu yet: everyone the company sign-in accepts may enter; admins are picked by name in
   LUMINA Admin; the LUMINA Admin password stays for emergencies; a sign-in lasts 12 hours.
 - Not planned unless needed: SAML, roles from company groups, OAuth for MCP.
+
+**As built, step 2 (24 Dec 2026, release 0.16.0).** Still nothing changes for people until the LUMINA Admin sets it to *On*. How it
+works, what it protects and what to do when nobody can get in: [13](13-security-and-operations.md#company-sign-in-sso).
+Switching it on: [17](17-setup-guide.md#16-company-sign-in-optional).
+
+- Siddhu, 24 Dec: with SSO the name comes from the company account, not from what someone typed. So nobody types or changes a
+  name while it is on, and a name in `X-Lumina-User` is ignored.
+- Code: `oidc.py` (the protocol: settings of the service, code for ID token, its checks), `services/sign_in.py` (settings,
+  positions, sessions), `api/sign_in.py`, `identity.py` (who is calling), `lumina sign-in off` in `cli.py`. In the web app
+  `companySignIn.ts`, `pages/CompanySignIn.tsx`, `components/SignInAgain.tsx`, `pages/admin/AdminSignIn.tsx`. Migration
+  `0013` adds the table `sign_ins`. No new package: PyJWT and cryptography were there.
+- Tests: `test_sign_in.py` with a made-up sign-in service (`oidc_service.py`), also one that sends wrong tokens, and
+  `companySignIn.test.tsx`. Tried in a browser against a real Keycloak 26.6 with a client secret and with a certificate.
+- **Not tried:** a company's real service (Entra ID, Okta, AD FS), its CA, and a web proxy in between.
+- Proposed here, not confirmed by Siddhu yet: signing out ends only LUMINA's own sign-in and offers a link for the company's;
+  a certificate can be used instead of a secret; people already working are asked to sign in when it goes on; investigations
+  from before keep the typed name, so only the LUMINA Admin can cancel or delete them until step 3.
 
 ### The opening animation (between phases 8 and 9)
 

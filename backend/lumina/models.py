@@ -112,8 +112,8 @@ class AdminSession(Base):
 
 
 class Person(Base):
-    """Someone who signed in with their company account (SSO). There is no company sign-in yet,
-    so the table is empty: people type a name, which nobody checks.
+    """Someone who signed in with their company account (SSO). While company sign-in is off,
+    people type a name, which nobody checks, and nobody is added here.
 
     A person is ``issuer`` and ``subject`` together; name and e-mail can change and are only
     shown. People are blocked, never deleted: what they did keeps pointing to them.
@@ -133,6 +133,25 @@ class Person(Base):
     blocked_by: Mapped[str] = mapped_column(
         String(80), nullable=False, default="", server_default=""
     )
+
+
+class SignIn(Base):
+    """Someone signed in with their company account in one browser. Only the SHA-256 of the
+    cookie is stored, and nothing that the sign-in service sent. (An admin password's sign-in is
+    an AdminSession.)"""
+
+    __tablename__ = "sign_ins"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    person_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("people.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    created_at: Mapped[datetime] = _now_col()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    person: Mapped[Person] = relationship()
 
 
 def _person_col() -> Mapped[uuid.UUID | None]:

@@ -9,13 +9,14 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from lumina import jobs
+from lumina import jobs, secret_box
 from lumina.config import Settings
 from lumina.errors import Conflict, Invalid, NotFound
 from lumina.models import Project, Upload
 from lumina.services import stored_files
 
 CHUNK_SIZE = 8 * 1024 * 1024  # what the browser sends per request
+LINK_SECONDS = 24 * 3600  # how long the address of one upload works without a sign-in
 
 
 def part_path(settings: Settings, upload_id: uuid.UUID) -> Path:
@@ -35,6 +36,18 @@ def get_upload(db: Session, upload_id: Any) -> Upload:
     if upload is None or upload.status == "removed":
         raise NotFound("Upload not found.")
     return upload
+
+
+def link_key(settings: Settings, upload_id: uuid.UUID) -> str:
+    """Proof for one upload, for a program that sends the file with a plain address (the curl
+    commands of the MCP server). It fits only that upload, for a day."""
+    return secret_box.seal(settings.home, f"upload {upload_id}")
+
+
+def link_fits(settings: Settings, upload_id: str, key: str | None) -> bool:
+    return bool(key) and secret_box.unseal(settings.home, key, LINK_SECONDS) == (
+        f"upload {upload_id.lower()}"
+    )
 
 
 def create(

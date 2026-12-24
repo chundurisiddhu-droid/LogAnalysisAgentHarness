@@ -1,14 +1,15 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.11.0. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.16.0. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
 
-- **There is no login** (F-21, F-33). People type their name once; it is recorded, not checked. **Whoever can
-  reach the address can read every ticket, log and report in LUMINA.** Keep it on the internal network, and
-  don't publish the address outside. Company sign-in is planned (F-37); since release 0.13.0 every route is ready for
-  it, but there is nothing to switch on yet.
+- **There is no login unless it is switched on** (F-21, F-33, F-37). People type their name once; it is recorded, not
+  checked. **Whoever can reach the address can read every ticket, log and report in LUMINA.** Keep it on the internal
+  network, and don't publish the address outside.
+- **With [company sign-in](#company-sign-in-sso) on**, only people who signed in with their company account get in, and
+  their name comes from there. Everyone the company's sign-in service lets in can still read everything.
 - **Passwords exist for three roles:** the LUMINA Admin (everything), and per project a Project Admin (agent
   setup, code graph) and a Graph Manager (code graph). They are stored hashed (scrypt). A sign-in lasts 12
   hours, and 10 wrong tries block for 15 minutes. What each may do: [07](07-lumina-admin.md#permissions).
@@ -24,6 +25,7 @@ How LUMINA protects data and how to run it, as built in release 0.11.0. Setting 
 |--------|-------------|-------------------|
 | LLM proxy key, tracker tokens and passwords | In the database, encrypted with `config/secret.key` | nobody: LUMINA Admin only shows that there is one |
 | Database password | `config/lumina.env`, readable only by the user `lumina` | root |
+| Client secret or certificate of company sign-in | In the database, encrypted with `config/secret.key` | nobody |
 | Passwords of the admins, MCP keys, sign-ins | In the database, hashed | nobody |
 | TLS key | nginx, `/etc/pki/tls/private` | root |
 
@@ -32,6 +34,65 @@ How LUMINA protects data and how to run it, as built in release 0.11.0. Setting 
   backup without it needs all secrets entered again.
 - Secrets never go into the log, the audit log or an answer of the API. The names and values of *extra headers* of
   the LLM proxy do, so no key belongs there.
+
+## Company sign-in (SSO)
+
+**As built, release 0.16.0, switched off.** People sign in with the account they have at the company. It uses OpenID
+Connect, which nearly every sign-in service speaks (Entra ID, Okta, Keycloak, Ping, AD FS and others). Switching it on needs
+no new release: [17](17-setup-guide.md#16-company-sign-in-optional).
+
+| Position | What it means |
+|----------|---------------|
+| **Off** | People type a name, as before |
+| **Test** | They still do. The LUMINA Admin can try the company sign-in and sees what LUMINA is told |
+| **On** | Everyone signs in with their company account. A typed name counts for nothing |
+
+**What people see when it is on.** LUMINA sends them to the company's sign-in page and back to the page they wanted; often
+the company knows them already and they see nothing of it. Their full name comes from the company account and nobody can
+change it in LUMINA. A sign-in lasts 12 hours (a setting). When it ends on an open page, LUMINA asks to sign in again in a new
+tab and keeps the page with what was typed. *Sign out* ends it in this browser; the page after it has a link that also ends
+the company's own sign-in.
+
+**How it is protected**
+
+- Authorization code flow with PKCE (S256), `state` and `nonce`. LUMINA proves itself with a client secret or a certificate.
+- The ID token is checked: signature with the service's own keys, issuer, audience, dates and nonce. A person is the pair of
+  issuer and `sub`, never the name or the e-mail address, which can change or be the same for two people.
+- The browser gets a random value in a cookie that scripts can't read, sent only over HTTPS and only to LUMINA. The database
+  keeps its SHA-256. **No token of the sign-in service is stored**, neither here nor in the browser.
+- Changes need a header that a page of another site can't send. After signing in, LUMINA opens only its own pages.
+- The certificate of the sign-in service is always checked; there is no switch for that. Enter the company's CA file if needed.
+- *On* is only possible after a try that worked with exactly the values that are stored. While it is on, address, issuer
+  and client ID can't be changed.
+
+**What stays the same.** The passwords of the LUMINA Admin, Project Admins and Graph Managers, and the MCP keys. The LUMINA
+Admin password works without a company sign-in, so that someone can get in when the service is down; the audit log then
+says *password only*. Protect it.
+
+**What changes for older investigations.** They keep the typed name. Because nobody can prove who typed it, only the LUMINA
+Admin can cancel or delete those.
+
+**When nobody can get in**
+
+| What | Do |
+|------|----|
+| The company's sign-in service is down | Wait: whoever is signed in works on. The LUMINA Admin can use the password at `/admin` |
+| The secret or certificate expired | Enter the new one in LUMINA Admin, *Company sign-in*. It warns 30 days before |
+| Something else, or the password is lost too | On the server: `sudo -u lumina LUMINA_HOME=/srv/lumina /opt/lumina/current/venv/bin/lumina sign-in off`. It works at once, without a restart, and keeps the settings. LUMINA is then open to the network again |
+
+The page only says that it didn't work; the reason is in LUMINA's log (`grep services.sign_in logs/lumina.log`).
+
+**Limits to know**
+
+- LUMINA asks the company only when someone signs in. Someone who leaves the company can go on until their sign-in ends, 12
+  hours at most, and live steps that are already open run for up to 30 minutes more. Set *On* to *Test* and back to end all
+  sign-ins at once.
+- If IT registers LUMINA anew, some services (Entra ID) give everyone a new `sub`: people then count as new and can't delete
+  what they started before.
+- An older release doesn't know company sign-in and lets nobody in while it is on. Run `lumina sign-in off` before a
+  [roll back](../deploy/release/INSTALL.md#roll-back).
+- Tried with Keycloak 26.6, with a secret and with a certificate, but never with a company's real service.
+- Coming next (step 3): roles by person instead of shared passwords, blocking one person, linking a typed name to a person.
 
 ## Data handling
 
@@ -66,8 +127,8 @@ Admin and a Delete button for users).
   investigations by last activity, project (also deleted ones), text and size, and a
   delete for all that are ticked.
 - **Who:** the person who started it, or the LUMINA Admin (the rule for Cancel). In a
-  locked project only the LUMINA Admin. Names are typed, not checked (F-21), so this
-  stops mistakes, not someone who types another name.
+  locked project only the LUMINA Admin. While names are typed and not checked (F-21), this
+  stops mistakes, not someone who types another name. With company sign-in it does.
 - **When:** not while it is working; cancel it first. One that waits for an answer is
   cancelled by the delete. Test runs made from an investigation go with it.
 - **No undo.** The dialog says how much each choice frees before anything happens. A
@@ -139,7 +200,7 @@ what it was doing. A traceback is indented under its line:
 | Area | How |
 |------|-----|
 | **Is it up?** | `GET /api/v1/health`; `lumina status` on the server; `systemctl status lumina` |
-| **What to watch** | Free space on the disk of `/srv/lumina`, new lines with ` ERROR ` in `logs/lumina.log`, last night's backup, the end date of the TLS certificate. LUMINA sends no alerts itself |
+| **What to watch** | Free space on the disk of `/srv/lumina`, new lines with ` ERROR ` in `logs/lumina.log`, last night's backup, the end date of the TLS certificate and of the secret or certificate for company sign-in. LUMINA sends no alerts itself |
 | **Backups** | `lumina backup` dumps the database; the nightly job and the restore are in [17, step 14](17-setup-guide.md#14-backups-and-proof-that-they-work). LUMINA makes a dump by itself only before a schema change |
 | **Upgrade, roll back** | [INSTALL.md](../deploy/release/INSTALL.md). One release at a time; the database is backed up first |
 | **Restart** | `systemctl restart lumina`. Running investigations and downloads continue afterwards |

@@ -1,6 +1,6 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.11.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.16.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages
@@ -17,6 +17,7 @@
 | **MCP keys** | One key per person, shown once, can be revoked |
 | **Storage** | Free disk space, deleting old investigations, unused downloads ([13](13-security-and-operations.md#freeing-the-disk)) |
 | **Audit log** | Who changed what, before and after |
+| **Company sign-in** | Single sign-on (SSO) with the company's own accounts: off, test or on, the values from the IT team, and a try ([13](13-security-and-operations.md#company-sign-in-sso)). Off at first |
 | **Admin password** | Change it. This ends every admin sign-in |
 
 Two pages are for one project's own people, each with a password that the LUMINA Admin sets:
@@ -61,14 +62,15 @@ See the [sample](samples/project-config/).
 |--------|:-:|:-:|:-:|:-:|
 | Read investigations and reports, start and continue them, review | ✔ | ✔ | ✔ | ✔ |
 | Cancel or delete an investigation | ✔ | — | — | who started it |
-| Projects, tracker, file rules, models, LLM proxy, sandbox, report template, MCP keys, *Storage*, audit log | ✔ | — | — | — |
+| Projects, tracker, file rules, models, LLM proxy, sandbox, report template, MCP keys, *Storage*, company sign-in, audit log | ✔ | — | — | — |
 | Global agent setup, approve scripts | ✔ | — | — | — |
 | A project's agent setup, test runs | ✔ | own project | — | — |
 | Upload a code graph, make it live, roll back | ✔ | own project | own project | — |
 | Delete a graph, make one live that failed its checks | ✔ | — | — | — |
 
-There is no login. "Everyone" is whoever reaches the address, and "who started it" is a typed name
-([13](13-security-and-operations.md#who-can-do-what)).
+While company sign-in is off, "everyone" is whoever reaches the address, and "who started it" is a typed name. When it is
+on, "everyone" is whoever the company's sign-in service lets in, and "who started it" is that person
+([13](13-security-and-operations.md#who-can-do-what)). The three passwords stay as they are in both cases.
 
 ## Not built
 
