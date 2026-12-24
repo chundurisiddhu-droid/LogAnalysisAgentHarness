@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Query
 from sqlalchemy import func, select
 
-from lumina.identity import Admin, AppSettings, Db, OptionalAdmin, UserName
+from lumina.identity import Admin, AppSettings, Db, OptionalAdmin, User
 from lumina.models import Investigation, StoredFile
 from lumina.schemas import (
     DeleteIn,
@@ -48,7 +48,7 @@ def delete_plan(investigation_id: uuid.UUID, db: Db, settings: AppSettings) -> D
 def delete_investigation(
     investigation_id: uuid.UUID,
     mode: DeleteMode,
-    user: UserName,
+    user: User,
     admin: OptionalAdmin,
     db: Db,
     settings: AppSettings,
@@ -57,7 +57,7 @@ def delete_investigation(
     LUMINA Admin."""
     inv = investigations.get_investigation(db, investigation_id)
     deletion.check_may_delete(inv, user, is_admin=admin is not None)
-    by, role = (admin.actor, admin.role) if admin is not None else (user, "user")
+    by, role = (admin.actor, admin.role) if admin is not None else (user.name, "user")
     return _result(deletion.delete_one(db, settings, inv.id, mode, by=by, role=role))
 
 

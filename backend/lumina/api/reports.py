@@ -13,7 +13,7 @@ from fastapi.responses import Response
 from lumina.api.intake import report_brief
 from lumina.errors import NotFound
 from lumina.graphs import service as graphs
-from lumina.identity import AppSettings, Db, UserName
+from lumina.identity import AppSettings, Db, User
 from lumina.models import GraphStatus, GraphVersion, Report
 from lumina.reports import layout
 from lumina.reports import service as reports
@@ -81,7 +81,7 @@ def _graph_replaced(db: Db, report: Report) -> str:
 def report_html(
     investigation_id: uuid.UUID,
     version: int,
-    user: UserName,
+    user: User,
     db: Db,
     settings: AppSettings,
     download: bool = False,
@@ -113,7 +113,7 @@ def review(
     investigation_id: uuid.UUID,
     version: int,
     body: ReviewIn,
-    user: UserName,
+    user: User,
     db: Db,
     settings: AppSettings,
 ) -> TurnOut:

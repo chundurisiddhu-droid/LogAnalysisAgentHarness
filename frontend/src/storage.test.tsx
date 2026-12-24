@@ -35,6 +35,7 @@ const brief = (over: Partial<InvestigationBrief> = {}): InvestigationBrief => ({
   agent: "rca",
   model_name: "Demo",
   started_by: "Asha Rao",
+  mine: true,
   created_at: "2026-09-01T10:00:00Z",
   input_bytes: 50 * MB,
   file_count: 3,
@@ -62,11 +63,11 @@ const plan = (over: Partial<DeletePlan> = {}): DeletePlan => ({
 
 describe("Delete on an investigation", () => {
   it("is for who started it and the LUMINA Admin, once it no longer works", () => {
-    expect(whyNotDelete(brief(), "asha  rao", false)).toBeNull();
-    expect(whyNotDelete(brief(), "Ravi K", false)).toMatch(/Only Asha Rao/);
-    expect(whyNotDelete(brief(), "Ravi K", true)).toBeNull();
-    expect(whyNotDelete(brief({ status: "running" }), "Asha Rao", false)).toMatch(/Cancel it first/);
-    expect(whyNotDelete(brief({ status: "waiting" }), "Asha Rao", false)).toBeNull();
+    expect(whyNotDelete(brief(), false)).toBeNull();
+    expect(whyNotDelete(brief({ mine: false }), false)).toMatch(/Only Asha Rao/);
+    expect(whyNotDelete(brief({ mine: false }), true)).toBeNull();
+    expect(whyNotDelete(brief({ status: "running" }), false)).toMatch(/Cancel it first/);
+    expect(whyNotDelete(brief({ status: "waiting" }), false)).toBeNull();
   });
 
   it("asks what to delete, and deletes only the log files unless told otherwise", async () => {
@@ -113,7 +114,7 @@ describe("Delete on an investigation", () => {
         <InvestigationsTable
           items={[
             brief(),
-            brief({ id: "i2", ticket_key: "BRK-13", started_by: "Ravi K" }),
+            brief({ id: "i2", ticket_key: "BRK-13", started_by: "Ravi K", mine: false }),
             brief({ id: "i3", ticket_key: "BRK-14", files_deleted_at: "2026-12-01T10:00:00Z" }),
           ]}
           empty=""

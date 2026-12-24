@@ -83,7 +83,8 @@ past investigations (0.9.2), deleting investigations (0.10.0), LUMINA's own log
 squeezed in the web app (0.11.1, 0.11.3), a fix for downloading attachments from RTC (0.11.4) and
 FTA as an agent of its own that needs no logs (0.12.0). Since 0.12.1 a report opens in a browser tab, since
 0.12.2 the logo in LUMINA Admin stays in Admin, and since 0.12.3 the conversation has more room on the
-investigation page.
+investigation page. 0.13.0 is the first of three steps to company sign-in, which stays
+switched off.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -428,3 +429,27 @@ same problem: in a window of 1536 x 743 its top and bottom took 364 of the 743 p
   No change in the backend. Tests: `frontend/src/investigation.test.tsx`; the layout was looked at in six window sizes.
 - Proposed here, not confirmed by Siddhu yet: *Delete* and the start details in the menu, *Cancel* is now called
   *Cancel turn*, and lines in the conversation are at most 960 px wide when the side panel is hidden.
+
+### Company sign-in (SSO), switched off (between phases 8 and 9)
+
+Siddhu asked for SSO on 24 Dec: not used now, but later, and without company details in this repository. It is built
+against OpenID Connect, which nearly every company sign-in service speaks, in three pull requests.
+
+| Step | What | State |
+|------|------|-------|
+| 1 | One check of who is calling in front of every API route, a table of people, one rule for "who started it" | **Built**, release 0.13.0 |
+| 2 | Signing in and out with OpenID Connect, a *Sign-in* page in LUMINA Admin (Off, Test, On), a command that switches it off | next |
+| 3 | A *People* page: roles by person instead of passwords per project, blocking someone, linking an old typed name to a person, MCP keys that belong to people | after that |
+
+**As built, step 1 (24 Dec 2026, release 0.13.0).** Nothing changes for people: they type a name as before.
+
+- Code: `identity.caller` (who is calling), `services/people.py` (`Caller`, `started`), the routers in `main.py`.
+  Migration `0012` adds the table `people` and five nullable columns. Tests: `backend/tests/test_identity.py`.
+- 28 of the 121 API routes asked nobody for a name: reading investigations, reports, live steps and files. They still work without
+  one, but now go through the check, which closes them once sign-in is on. Only `/health` and `/admin/status` stay open.
+- Cancel and Delete compare people when one of the two is known, and typed names only when neither is. The web app no
+  longer compares names itself; the API tells it (`mine`).
+- `/mcp` keeps its own check, the MCP keys. They get their person in step 3.
+- Proposed here, not confirmed by Siddhu yet: everyone the company sign-in accepts may enter; admins are picked by name in
+  LUMINA Admin; the LUMINA Admin password stays for emergencies; a sign-in lasts 12 hours.
+- Not planned unless needed: SAML, roles from company groups, OAuth for MCP.

@@ -21,7 +21,7 @@ const investigation = (over: Partial<Investigation> = {}) =>
   ({
     id: "i1", project_key: "BRK", project_name: "Brakes", ticket_key: "BRK-12", ticket_url: "https://jira.example/BRK-12",
     title: "Pedal feels soft", description: "It does", additional_request: "", comment_ids: [], status: "completed",
-    status_detail: "", agent: "rca", model_id: "m1", model_name: "Demo", started_by: "Asha Rao",
+    status_detail: "", agent: "rca", model_id: "m1", model_name: "Demo", started_by: "Asha Rao", mine: true,
     created_at: "2026-09-01T10:00:00Z", updated_at: "2026-09-01T10:00:00Z", input_bytes: 2048, file_count: 3,
     cost: 1.5, cost_missing: false, input_tokens: 45_000, output_tokens: 2_500, report_version: 2,
     root_cause_label: "confirmed", root_cause: "Air in the line", files: [], turns: [], question: null, reports: [],
@@ -81,7 +81,7 @@ describe("The investigation page's header", () => {
     expect(screen.queryByText("Started")).toBeNull();
     expect(screen.getByRole("dialog", { name: "Delete BRK-12: Pedal feels soft?" })).toBeTruthy();
     cleanup();
-    await open({ started_by: "Ravi K" });
+    await open({ started_by: "Ravi K", mine: false });
     fireEvent.click(button("More actions"));
     expect((button(/^Delete/) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/Only Ravi K, who started it/)).toBeTruthy();

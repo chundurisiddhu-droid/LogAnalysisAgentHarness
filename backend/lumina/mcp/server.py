@@ -51,8 +51,9 @@ from lumina.models import (
     Upload,
 )
 from lumina.reports import service as reports
-from lumina.services import investigations, projects, stored_files, tickets, uploads
+from lumina.services import investigations, people, projects, stored_files, tickets, uploads
 from lumina.services.file_tree import build_tree
+from lumina.services.people import Caller
 
 log = logging.getLogger(__name__)
 
@@ -94,15 +95,17 @@ Always give the person the link to the report."""
 
 
 @contextmanager
-def _session(ctx: Context) -> Iterator[tuple[Session, str]]:
+def _session(ctx: Context) -> Iterator[tuple[Session, Caller]]:
     """A database session and the key's person; LUMINA's own errors become tool errors."""
     sessions = dbmod.get_sessionmaker()
     with sessions() as db:
         key = keys.verify(db, (ctx.headers or {}).get("authorization"))
         if key is None:
             raise ToolError("Your MCP key is missing or was revoked. Ask the LUMINA Admin.")
+        who = Caller(key.user_name)
+        people.set_caller(db, who)
         try:
-            yield db, key.user_name
+            yield db, who
         except LuminaError as exc:
             db.rollback()
             raise ToolError(exc.message) from None
@@ -544,7 +547,7 @@ def build(settings: Settings) -> MCPServer:
                 select(LlmModel.name).where(LlmModel.enabled.is_(True)).order_by(LlmModel.name)
             ).all()
             return {
-                "you": user,
+                "you": user.name,
                 "projects": [
                     {
                         "key": p.key,
@@ -579,7 +582,7 @@ def build(settings: Settings) -> MCPServer:
         whether to start a new investigation or continue one before starting."""
         with _session(ctx) as (db, user):
             proj = _project(db, project)
-            t = tickets.fetch(db, settings, proj, ticket, user, refresh)
+            t = tickets.fetch(db, settings, proj, ticket, user.name, refresh)
             db.commit()
             base = _base_url(settings, ctx)
             rules = FileRules.from_json(proj.file_rules)
@@ -661,7 +664,7 @@ def build(settings: Settings) -> MCPServer:
             raise ToolError("That is more than 2 MB: use create_upload and curl.")
         with _session(ctx) as (db, user):
             proj = _project(db, project)
-            up = uploads.create(db, settings, proj, filename, len(data), user)
+            up = uploads.create(db, settings, proj, filename, len(data), user.name)
             db.flush()
             path = uploads.part_path(settings, up.id)
             with open(path, "r+b") as f:
@@ -688,7 +691,7 @@ def build(settings: Settings) -> MCPServer:
         the returned curl commands, then use the upload id in start_investigation."""
         with _session(ctx) as (db, user):
             proj = _project(db, project)
-            up = uploads.create(db, settings, proj, filename, size, user)
+            up = uploads.create(db, settings, proj, filename, size, user.name)
             db.commit()
             base = _base_url(settings, ctx)
             url = f"{base}/api/v1/uploads/{up.id}"

@@ -1,12 +1,17 @@
 """Who is calling.
 
 There is no login (F-21): the browser asks for a name once and sends it, URL-encoded,
-in the ``X-Lumina-User`` header. LUMINA Admin pages also need a password (F-33),
-which gives a bearer token for ``/api/v1/admin/*``. A project's Graph Manager has a
-password of its own (set by the LUMINA Admin) that opens only that project's graphs, and
-its Project Admin one that opens its agent setup and graphs (phase 6).
+in the ``X-Lumina-User`` header. Company sign-in comes later (F-37). :func:`caller` is the
+one place that decides who is calling; ``main.py`` puts it in front of every API route
+except the few that must answer before anyone has signed in.
+
+LUMINA Admin pages also need a password (F-33), which gives a bearer token for
+``/api/v1/admin/*``. A project's Graph Manager has a password of its own (set by the LUMINA
+Admin) that opens only that project's graphs, and its Project Admin one that opens its agent
+setup and graphs (phase 6).
 """
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated
@@ -17,9 +22,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from lumina.config import Settings
-from lumina.db import get_db
+from lumina.db import get_db, get_sessionmaker
 from lumina.models import AdminRole, AdminSession
 from lumina.security import token_hash
+from lumina.services import people
+from lumina.services.people import Caller
 
 USER_HEADER = "X-Lumina-User"
 MAX_NAME_LENGTH = 80
@@ -34,19 +41,46 @@ def clean_name(raw: str | None) -> str | None:
     return name
 
 
-def optional_user(
+def caller(
     x_lumina_user: Annotated[str | None, Header(alias=USER_HEADER)] = None,
-) -> str | None:
-    return clean_name(x_lumina_user)
+) -> Caller | None:
+    """Who is calling, or None for a request without a name, which may read but not change
+    anything. With company sign-in on, the typed name counts for nothing.
+
+    It uses a database session of its own and gives it back at once: the live steps of an
+    investigation stay open for half an hour and must not hold one that long.
+    """
+    with get_sessionmaker()() as db:
+        if people.sign_in_required(db):
+            raise HTTPException(
+                status.HTTP_401_UNAUTHORIZED, "Sign in with your company account first."
+            )
+    name = clean_name(x_lumina_user)
+    return Caller(name) if name else None
 
 
-def require_user(name: Annotated[str | None, Depends(optional_user)]) -> str:
-    if name is None:
+OptionalCaller = Annotated[Caller | None, Depends(caller)]
+
+
+def require_caller(who: OptionalCaller) -> Caller:
+    if who is None:
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED,
             "Tell LUMINA your name first (header X-Lumina-User, 1 to 80 characters).",
         )
-    return name
+    return who
+
+
+def require_user(who: Annotated[Caller, Depends(require_caller)]) -> str:
+    return who.name
+
+
+def request_db(who: OptionalCaller) -> Iterator[Session]:
+    """The request's database session. It knows who is calling, for the audit log and for
+    "is this one mine?"."""
+    with get_sessionmaker()() as db:
+        people.set_caller(db, who)
+        yield db
 
 
 @dataclass(frozen=True)
@@ -78,7 +112,7 @@ def signed_in(db: Session, authorization: str | None) -> AdminContext | None:
 
 
 def require_admin(
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(request_db)],
     authorization: Annotated[str | None, Header()] = None,
 ) -> AdminContext:
     """The LUMINA Admin. A Graph Manager's sign-in doesn't open LUMINA Admin."""
@@ -95,7 +129,7 @@ def require_admin(
 
 
 def optional_admin(
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(request_db)],
     authorization: Annotated[str | None, Header()] = None,
 ) -> AdminContext | None:
     """The admin's sign-in when the request carries a valid one, else None."""
@@ -104,7 +138,7 @@ def optional_admin(
 
 
 def optional_sign_in(
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(request_db)],
     authorization: Annotated[str | None, Header()] = None,
 ) -> AdminContext | None:
     """A LUMINA Admin's or a Graph Manager's sign-in, else None (graph pages check which)."""
@@ -116,10 +150,12 @@ def app_settings(request: Request) -> Settings:
     return request.app.state.settings
 
 
-UserName = Annotated[str, Depends(require_user)]
+User = Annotated[Caller, Depends(require_caller)]
+UserName = Annotated[str, Depends(require_user)]  # where only the name is recorded
 AppSettings = Annotated[Settings, Depends(app_settings)]
-OptionalUserName = Annotated[str | None, Depends(optional_user)]
 Admin = Annotated[AdminContext, Depends(require_admin)]
 OptionalAdmin = Annotated[AdminContext | None, Depends(optional_admin)]
 OptionalSignIn = Annotated[AdminContext | None, Depends(optional_sign_in)]
-Db = Annotated[Session, Depends(get_db)]
+Db = Annotated[Session, Depends(request_db)]
+# For the routes that are open to everyone (``open_router``): they ask nobody who they are.
+OpenDb = Annotated[Session, Depends(get_db)]

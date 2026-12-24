@@ -7,7 +7,8 @@ How LUMINA protects data and how to run it, as built in release 0.11.0. Setting 
 
 - **There is no login** (F-21, F-33). People type their name once; it is recorded, not checked. **Whoever can
   reach the address can read every ticket, log and report in LUMINA.** Keep it on the internal network, and
-  don't publish the address outside.
+  don't publish the address outside. Company sign-in is planned (F-37); since release 0.13.0 every route is ready for
+  it, but there is nothing to switch on yet.
 - **Passwords exist for three roles:** the LUMINA Admin (everything), and per project a Project Admin (agent
   setup, code graph) and a Graph Manager (code graph). They are stored hashed (scrypt). A sign-in lasts 12
   hours, and 10 wrong tries block for 15 minutes. What each may do: [07](07-lumina-admin.md#permissions).

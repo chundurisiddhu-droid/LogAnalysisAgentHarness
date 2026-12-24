@@ -140,6 +140,8 @@ export interface InvestigationBrief {
   agent: AgentType;
   model_name: string;
   started_by: string;
+  /** You started it. LUMINA decides: names alone don't tell, once people sign in. */
+  mine: boolean;
   created_at: string;
   input_bytes: number;
   file_count: number;
