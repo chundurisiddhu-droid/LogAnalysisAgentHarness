@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { setUserName, useUserName } from "../identity";
 import { Menu } from "./Menu";
+import { Release } from "./Release";
 
 const DOCS = "https://github.com/chundurisiddhu-droid/LogAnalysisAgentHarness/tree/main/docs";
 
@@ -44,12 +45,16 @@ export function ShellHeader({
           <button type="button" className="mn-i" onClick={() => setUserName(null)}>
             Change name
           </button>
+          <Link className="mn-i" to="/guide/mcp">
+            MCP guide
+          </Link>
           <a className="mn-i" href={DOCS}>
             Documentation
           </a>
           <Link className="mn-i" to="/admin">
             LUMINA Admin
           </Link>
+          <Release />
         </Menu>
       ) : (
         <div className="ph-r">
@@ -59,6 +64,7 @@ export function ShellHeader({
               change
             </button>
           </span>
+          <Link to="/guide/mcp">MCP guide</Link>
           <a href={DOCS}>Documentation</a>
           <Link to="/admin">LUMINA Admin</Link>
         </div>

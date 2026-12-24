@@ -4,7 +4,7 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.14.0** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.15.0** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
@@ -143,7 +143,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.14.0                                   # the version in the zip's name
+V=0.15.0                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -653,7 +653,8 @@ Then in LUMINA Admin, *Python sandbox*: engine **Podman**, image `localhost/lumi
 
 - **People** open the address and type their name. Nothing to set up.
 - **AI assistants:** in LUMINA Admin, *MCP keys*, one key per person. The page shows the command
-  for Claude Code. Each key is shown once; give it to its person, not to a group.
+  for Claude Code. Each key is shown once; give it to its person, not to a group. Send them the guide
+  too: `https://<server>/guide/mcp`, *MCP guide* in the header of the web app.
 - **The team's report look** (optional): LUMINA Admin, *Report template*. A person gives you the prepared
   HTML file; upload it, look at the preview, make it live ([19](19-report-template.md)). Without it,
   reports have LUMINA's own layout.
@@ -789,7 +790,7 @@ which shows that `secret.key` fits. *`Peer authentication failed`:* the local ru
 | Attachments from a real RTC (S2). Reading its tickets has worked | Made-up servers in the tests | a 400 for each attachment, big attachments |
 | A real code graph (S3) | Graphify output for made-up code | size, time, warnings of the checks |
 | Podman without root on RHEL (SV-2, SV-7) | Docker | step 12 |
-| Claude Code on the company network | The official MCP Python client | the company CA in the assistant's own settings |
+| Claude Code on the company network | The official MCP Python client, and connecting Claude Code to a LUMINA on the same computer | the company CA and the web proxy in the assistant's own settings; the MCP guide, *When it doesn't work* |
 | 30 to 40 people at once, 5 GB of logs | Small logs | Reading logs into the index runs at about 1.5 MB/s, so **5 GB takes about an hour**, and *Cancel* isn't heard until it ends |
 
 ## If you are stuck

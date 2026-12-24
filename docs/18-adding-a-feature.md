@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.14.0**. Where this page and the code differ, the code is right: fix the
+It describes release **0.15.0**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -124,6 +124,7 @@ backend/lumina/
 frontend/src/
   api.ts          every call and type         trace.ts   events to what the page shows
   pages/, components/, styles.css
+  mcpTools.ts, mcpClients.ts   the MCP guide's tools and connection steps (pages/McpGuide.tsx)
   opening/        the animation on the first visit, over any page; when.ts says when it plays
 backend/tests/    against a real PostgreSQL; agent_helpers.py has the scripted model
 ```
@@ -165,7 +166,8 @@ What happens to an investigation: route `POST /investigations`, service `create`
    [12](12-api.md).
 3. MCP, if an assistant needs it: a tool in `mcp/server.py` that calls the same service, acts as the
    key's person, waits without holding a thread, answers in pages when it can be long, and says what
-   to call next. Then the tool table in [11](11-mcp-server.md).
+   to call next. Then the tool table in [11](11-mcp-server.md) and, in words for people,
+   `frontend/src/mcpTools.ts` for the guide in the web app (a test fails when a tool is missing there).
 
 ### Who is calling
 
