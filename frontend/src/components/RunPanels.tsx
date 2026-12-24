@@ -35,6 +35,7 @@ export function RunPanels({
   setOpenFile,
   fta = false,
   treeVersion = 0,
+  hidden = false,
 }: {
   id: string;
   feed: Feed;
@@ -47,10 +48,12 @@ export function RunPanels({
   /** RCA + FTA: show the fault tree tab. */
   fta?: boolean;
   treeVersion?: number;
+  /** Hidden by the button in the header; what is open in it stays. */
+  hidden?: boolean;
 }) {
   const tabs = TABS.filter(([key]) => fta || key !== "tree");
   return (
-    <section className="ecard runp" aria-label="Plan, notes, files and cost">
+    <section className="ecard runp" id="side-panel" aria-label="Plan, notes, files and cost" hidden={hidden}>
       <div className="runp-tabs" role="tablist">
         {tabs.map(([key, label]) => (
           <button

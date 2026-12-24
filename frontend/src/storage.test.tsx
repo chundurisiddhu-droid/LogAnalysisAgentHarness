@@ -76,7 +76,7 @@ describe("Delete on an investigation", () => {
       .mockResolvedValue({ investigations: 1, test_runs: 0, freed_bytes: 48 * MB, skipped: [] });
     const onDeleted = vi.fn();
     render(<DeleteInvestigation inv={brief()} onDeleted={onDeleted} />);
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Delete BRK-12/ }));
     expect(await screen.findByText(/frees 48 MB/)).toBeTruthy();
     expect(screen.getByText(/2 reports go too, and links to them stop working/)).toBeTruthy();
     expect(remove).not.toHaveBeenCalled();
@@ -96,7 +96,7 @@ describe("Delete on an investigation", () => {
         onDeleted={onDeleted}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Delete BRK-12/ }));
     const files = (await screen.findByRole("radio", { name: /keep the report/ })) as HTMLInputElement;
     expect(files.disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Delete everything" }));

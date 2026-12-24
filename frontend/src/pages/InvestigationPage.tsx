@@ -1,16 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { AGENT_LABELS, CAUSE_LABELS, api, type Investigation, type TraceEvent } from "../api";
+import { CAUSE_LABELS, api, type Investigation, type TraceEvent } from "../api";
 import { useShell } from "../components/AppShell";
-import { DeleteInvestigation } from "../components/DeleteInvestigation";
-import { GraphLine } from "../components/GraphLine";
-import { StatusChip } from "../components/InvestigationsTable";
+import { InvestigationHeader } from "../components/InvestigationHeader";
 import { LabelChip } from "../components/LabelChip";
 import { Md } from "../components/Md";
 import { QuestionForm } from "../components/QuestionForm";
 import { ReportLink } from "../components/ReportLink";
 import { money, RunPanels, type PanelTab } from "../components/RunPanels";
-import { fmtBytes, fmtDate, fmtWhen } from "../format";
+import { ShellHeader } from "../components/ShellHeader";
+import { count, fmtBytes, fmtDate, fmtWhen } from "../format";
 import { getUserName } from "../identity";
 import {
   argSummary,
@@ -22,6 +21,7 @@ import {
   type FeedItem,
 } from "../trace";
 import { useAsync } from "../useAsync";
+import { useStoredFlag } from "../useStoredFlag";
 import { useTrace } from "../useTrace";
 
 const ACTIVE = new Set(["queued", "running", "waiting"]);
@@ -42,13 +42,14 @@ export function InvestigationPage() {
   const { id = "" } = useParams();
   const inv = useAsync(() => api.investigation(id), [id]);
   const models = useAsync(api.models);
-  const { reloadInvestigations } = useShell();
+  const { reloadInvestigations, sidebar, toggleSidebar } = useShell();
   const navigate = useNavigate();
   const [notesVersion, setNotesVersion] = useState(0);
   const [usageVersion, setUsageVersion] = useState(0);
   const [treeVersion, setTreeVersion] = useState(0);
   const [tab, setTab] = useState<PanelTab>("plan");
   const [openFile, setOpenFile] = useState<string | null>(null);
+  const [panel, setPanel] = useStoredFlag("lumina.sidePanel", true);
 
   const onEvent = (e: TraceEvent) => {
     if (RELOAD_ON.has(e.kind)) {
@@ -72,9 +73,16 @@ export function InvestigationPage() {
 
   if (!inv.data) {
     return (
-      <main className="page">
-        {inv.error ? <div className="notice">{inv.error}</div> : <p className="muted">Loading…</p>}
-      </main>
+      <>
+        <ShellHeader sidebar={sidebar} toggleSidebar={toggleSidebar} slim>
+          <div className="ph-h">
+            <h1 className="ph-t">Investigation</h1>
+          </div>
+        </ShellHeader>
+        <main className="page">
+          {inv.error ? <div className="notice">{inv.error}</div> : <p className="muted">Loading…</p>}
+        </main>
+      </>
     );
   }
   const i = inv.data;
@@ -84,151 +92,104 @@ export function InvestigationPage() {
     input_tokens: i.input_tokens,
     output_tokens: i.output_tokens,
   };
-  const showFile = (path: string) => {
-    setOpenFile(path);
-    setTab("files");
+  /** Opens a tab of the side panel, also when the panel is hidden. */
+  const showTab = (next: PanelTab, file: string | null = null) => {
+    setOpenFile(file);
+    setTab(next);
+    setPanel(true);
   };
+  const showFile = (path: string) => showTab("files", path);
 
-  return (
-    <main className="page inv-page">
-      <div className="page-head">
-        <div style={{ minWidth: 0 }}>
-          <div className="mono" style={{ fontSize: 13, color: "var(--red)", fontWeight: 500 }}>
-            {i.ticket_key ?? (i.file_count ? "Local files" : "No ticket")} · {i.project_name}
-            {i.ticket_url?.startsWith("http") && (
-              <>
-                {" "}
-                · <a href={i.ticket_url}>ticket</a>
-              </>
-            )}
-          </div>
-          <h1 className="inv-title" title={i.title}>{i.title}</h1>
-          <p>
-            Started by <strong style={{ color: "var(--ink)" }}>{i.started_by}</strong>
-            {i.started_via === "mcp" && " via MCP"} · {fmtWhen(i.created_at)}{" "}
-            · <span className="tag-ag">{AGENT_LABELS[i.agent]}</span> · {i.model_name} ·{" "}
-            {i.file_count ? `${i.file_count} files, ${fmtBytes(i.input_bytes)}` : "no log files"} · <GraphLine graph={i.graph} />
-          </p>
-        </div>
-        <div className="inv-actions">
-          <span className="inv-cost" title="Cost and tokens so far, updated after every model call">
-            <strong className="mono">{money(totals.cost)}</strong>
-            {totals.cost_missing && " *"}
-            <span className="muted mono">
-              {" "}
-              · {(totals.input_tokens / 1000).toFixed(1)}k in · {(totals.output_tokens / 1000).toFixed(1)}k out
-            </span>
-          </span>
-          <StatusChip status={i.status} />
-          <RunButtons inv={i} reload={inv.reload} />
-          {i.report_version && (
-            <ReportLink className="ebtn dark" id={i.id} version={i.report_version}>
-              Open report v{i.report_version}
-            </ReportLink>
-          )}
-          <DeleteInvestigation
-            inv={i}
-            onDeleted={(mode) => {
-              reloadInvestigations();
-              if (mode === "all") navigate("/investigations");
-              else inv.reload();
-            }}
-          />
-        </div>
-      </div>
-      {i.files_deleted_at && (
-        <div className="banner-old" role="note">
-          The log files of this investigation were deleted on {fmtDate(i.files_deleted_at)} by {i.files_deleted_by}.
-          {i.report_version ? " The report, the conversation" : " The conversation"} and the notes are still here.
-        </div>
-      )}
-      {i.test_run && (
-        <div className="banner-old banner-test" role="note">
-          Test run on a copy of{" "}
-          {i.test_of_id ? (
-            <Link to={`/investigations/${i.test_of_id}`}>{i.test_of_title ?? "an investigation"}</Link>
-          ) : (
-            "an investigation"
-          )}
-          , with the agent setup {(i.test_setup ?? "draft").replace(/ \(test run\)$/, "")}. It
-          isn't in the lists, the dashboard or the stats.
-        </div>
-      )}
-      <div className="run-grid">
-        <Conversation
-          inv={i}
-          items={feed.items}
-          traceError={trace.error}
-          models={models.data ?? []}
-          reload={inv.reload}
-          showFile={showFile}
-        />
-        <RunPanels
-          id={id}
-          feed={feed}
-          tab={tab}
-          setTab={setTab}
-          notesVersion={notesVersion}
-          usageVersion={usageVersion}
-          openFile={openFile}
-          setOpenFile={setOpenFile}
-          fta={i.agent !== "rca"}
-          treeVersion={treeVersion}
-        />
-      </div>
-    </main>
-  );
-}
-
-function RunButtons({ inv, reload }: { inv: Investigation; reload: () => void }) {
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const run = async (fn: () => Promise<unknown>) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await fn();
-      reload();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
     <>
-      {error && (
-        <span className="error" role="alert">
-          {error}
-        </span>
-      )}
-      {ACTIVE.has(inv.status) && (
-        <button className="ebtn" disabled={busy} onClick={() => run(() => api.cancel(inv.id))}>
-          Cancel
-        </button>
-      )}
-      {(inv.status === "failed" || inv.status === "cancelled") && !inv.files_deleted_at && (
-        <button className="ebtn" disabled={busy} onClick={() => run(() => api.retry(inv.id, null))}>
-          Try again
-        </button>
-      )}
-      {inv.agent === "rca" && !inv.test_run && !inv.files_deleted_at && !ACTIVE.has(inv.status) && inv.status !== "preparing" && (
-        <button
-          className="ebtn"
-          disabled={busy}
-          title="Adds a fault tree: the next turn builds it from what the agent found, and the next report is RCA + FTA. This can't be undone."
-          onClick={() => {
-            if (window.confirm("Add a fault tree (FTA) to this investigation? It becomes RCA + FTA for good.")) {
-              run(() => api.addFta(inv.id, null));
+      <InvestigationHeader
+        inv={i}
+        reload={inv.reload}
+        panel={panel}
+        togglePanel={() => setPanel(!panel)}
+        onDeleted={(mode) => {
+          reloadInvestigations();
+          if (mode === "all") navigate("/investigations");
+          else inv.reload();
+        }}
+      />
+      <main className="inv-page">
+        {i.files_deleted_at && (
+          <div className="banner-old" role="note">
+            The log files of this investigation were deleted on {fmtDate(i.files_deleted_at)} by {i.files_deleted_by}.
+            {i.report_version ? " The report, the conversation" : " The conversation"} and the notes are still here.
+          </div>
+        )}
+        {i.test_run && (
+          <div className="banner-old banner-test" role="note">
+            Test run on a copy of{" "}
+            {i.test_of_id ? (
+              <Link to={`/investigations/${i.test_of_id}`}>{i.test_of_title ?? "an investigation"}</Link>
+            ) : (
+              "an investigation"
+            )}
+            , with the agent setup {(i.test_setup ?? "draft").replace(/ \(test run\)$/, "")}. It
+            isn't in the lists, the dashboard or the stats.
+          </div>
+        )}
+        <div className={panel ? "run-grid" : "run-grid solo"}>
+          <Conversation
+            inv={i}
+            items={feed.items}
+            traceError={trace.error}
+            models={models.data ?? []}
+            reload={inv.reload}
+            showFile={showFile}
+            footer={
+              <div className="dock-m">
+                {i.file_count > 0 && !i.files_deleted_at ? (
+                  <button type="button" title="Show the files in the side panel" onClick={() => showTab("files")}>
+                    <u>{count(i.file_count, "file")}</u>
+                  </button>
+                ) : (
+                  <span>{i.files_deleted_at ? "log files deleted" : "no log files"}</span>
+                )}
+                <button
+                  type="button"
+                  title="Cost and tokens so far, updated after every model call. Click for the cost of each turn, model and agent."
+                  onClick={() => showTab("cost")}
+                >
+                  <span>
+                    Cost{" "}
+                    <strong>
+                      {money(totals.cost)}
+                      {totals.cost_missing && " *"}
+                    </strong>
+                  </span>
+                  <span>
+                    {(totals.input_tokens / 1000).toFixed(1)}k in · {(totals.output_tokens / 1000).toFixed(1)}k out
+                  </span>
+                  <u>Details</u>
+                </button>
+                <span className="dock-who">as {getUserName()}</span>
+              </div>
             }
-          }}
-        >
-          Add FTA
-        </button>
-      )}
+          />
+          <RunPanels
+            hidden={!panel}
+            id={id}
+            feed={feed}
+            tab={tab}
+            setTab={setTab}
+            notesVersion={notesVersion}
+            usageVersion={usageVersion}
+            openFile={openFile}
+            setOpenFile={setOpenFile}
+            fta={i.agent !== "rca"}
+            treeVersion={treeVersion}
+          />
+        </div>
+      </main>
     </>
   );
 }
+
+const boxSize = (el: HTMLElement) => `${el.clientWidth}x${el.clientHeight}`;
 
 function Conversation({
   inv,
@@ -237,6 +198,7 @@ function Conversation({
   models,
   reload,
   showFile,
+  footer,
 }: {
   inv: Investigation;
   items: FeedItem[];
@@ -244,13 +206,27 @@ function Conversation({
   models: { id: string; name: string }[];
   reload: () => void;
   showFile: (path: string) => void;
+  /** The line under the message box: files, cost and tokens. */
+  footer: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const size = useRef("");
   useEffect(() => {
     const el = box.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [items, inv.status, inv.question]);
+  // Stay at the last message when the box changes size: a panel is hidden, the message box grows.
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(() => {
+      size.current = boxSize(el);
+      if (stick.current) el.scrollTop = el.scrollHeight;
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
 
   const lastActivity = [...items].reverse().find((x) => x.type === "activity") as ActivityBlock | undefined;
   const mcpTurns = new Set(inv.turns.filter((t) => t.channel === "mcp").map((t) => t.number));
@@ -261,6 +237,8 @@ function Conversation({
         ref={box}
         onScroll={(e) => {
           const el = e.currentTarget;
+          // The browser also moves it when the box changes size: that is nobody scrolling up.
+          if (size.current && size.current !== boxSize(el)) return;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
         }}
         aria-live="polite"
@@ -279,20 +257,24 @@ function Conversation({
         ))}
         <Working inv={inv} />
       </div>
-      {inv.files_deleted_at ? (
-        <div className="composer composer-off">
-          <span className="muted">This investigation can't be continued: its log files are deleted.</span>
-          {!inv.test_run && (
-            <Link className="ebtn sm" to={`/new?project=${inv.project_key}`}>
-              New investigation
-            </Link>
-          )}
-        </div>
-      ) : inv.question ? (
+      {inv.question && !inv.files_deleted_at && (
         <QuestionForm investigationId={inv.id} card={inv.question} onDone={reload} />
-      ) : (
-        <Composer inv={inv} models={models} reload={reload} />
       )}
+      <div className="dock">
+        {inv.files_deleted_at ? (
+          <div className="composer-off">
+            <span className="muted">This investigation can't be continued: its log files are deleted.</span>
+            {!inv.test_run && (
+              <Link className="ebtn sm" to={`/new?project=${inv.project_key}`}>
+                New investigation
+              </Link>
+            )}
+          </div>
+        ) : (
+          !inv.question && <Composer inv={inv} models={models} reload={reload} />
+        )}
+        {footer}
+      </div>
     </section>
   );
 }
@@ -577,6 +559,14 @@ function Composer({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => setModel(inv.model_id ?? ""), [inv.model_id]);
+  // One row, and more as the message grows; from the max-height in styles.css on it scrolls.
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "";
+    if (text) el.style.height = `${el.scrollHeight}px`;
+  }, [text]);
   const blocked = inv.status === "preparing";
 
   async function send(e: FormEvent) {
@@ -596,33 +586,44 @@ function Composer({
   }
   return (
     <form className="composer" onSubmit={send}>
-      <textarea
-        aria-label="Message to LUMINA"
-        rows={2}
-        value={text}
-        disabled={blocked}
-        placeholder={
-          ACTIVE.has(inv.status)
-            ? "Write to LUMINA. It reads your message after the current turn…"
-            : "Ask a follow-up, add what you know, or correct a finding…"
-        }
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) send(e as unknown as FormEvent);
-        }}
-      />
-      <div className="composer-f">
-        {error && <span className="error">{error}</span>}
-        <span className="muted composer-who">as {getUserName()}</span>
-        <select aria-label="Model for the next turn" value={model} onChange={(e) => setModel(e.target.value)}>
+      {error && (
+        <div className="error" role="alert">
+          {error}
+        </div>
+      )}
+      <div className="composer-box">
+        <textarea
+          ref={box}
+          aria-label="Message to LUMINA"
+          rows={1}
+          value={text}
+          disabled={blocked}
+          placeholder={
+            ACTIVE.has(inv.status)
+              ? "Write to LUMINA. It reads your message after the current turn…"
+              : "Ask a follow-up, add what you know, or correct a finding…"
+          }
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) send(e as unknown as FormEvent);
+          }}
+        />
+        <select
+          aria-label="Model for the next turn"
+          title="Model for the next turn"
+          value={model}
+          onChange={(e) => setModel(e.target.value)}
+        >
           {models.map((m) => (
             <option key={m.id} value={m.id}>
               {m.name}
             </option>
           ))}
         </select>
-        <button className="btn-red" disabled={busy || blocked || !text.trim()}>
-          Send
+        <button className="btn-red" aria-label="Send" title="Send (Ctrl+Enter)" disabled={busy || blocked || !text.trim()}>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M22 2 11 13M22 2l-7 20-4-9-9-4z" />
+          </svg>
         </button>
       </div>
     </form>
