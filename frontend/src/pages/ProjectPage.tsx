@@ -41,6 +41,9 @@ export function ProjectPage() {
           <Link className="ebtn" to={`/graphs/${p.key}`} title="For the project's Graph Manager">
             Code graph
           </Link>
+          <Link className="ebtn" to={`/projects/${p.key}/ask`} title="Ask a question about the code, in plain English">
+            Ask the code
+          </Link>
           {p.status !== "locked" && (
             <Link className="btn-red" to={`/new?project=${p.key}`}>
               + New investigation

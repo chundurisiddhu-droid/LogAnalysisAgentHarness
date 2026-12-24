@@ -386,7 +386,10 @@ export interface ProjectStats {
   confirmed: number;
   hypothesis: number;
   no_report: number;
+  /** Of the investigations and of the questions about the code. */
   cost: number;
+  /** Questions asked about the code. */
+  questions: number;
   last_at: string | null;
 }
 
@@ -830,6 +833,151 @@ async function sendBytes<T>(method: string, path: string, data: Blob, auth: Auth
   });
   return (await res.json().catch(() => ({}))) as T;
 }
+
+// --- Ask the code: questions about a project's code graph ------------------------------------
+
+export type AskStatus = "queued" | "running" | "done" | "failed";
+export type AskOutcome = "answered" | "no_link" | "unclear" | "nothing_found" | "not_in_graph";
+
+export interface CodePrint {
+  line: number | null;
+  level: string;
+  /** The log call as the code has it. */
+  text: string;
+  /** Its fixed text, in order. */
+  pieces: string[];
+}
+
+/** One class, function or file of an answer. */
+export interface CodeEntry {
+  /** Its number in the answer; 0 when it came from a click in the drawing. */
+  n: number;
+  ref: string;
+  name: string;
+  full_name: string;
+  kind: string;
+  file: string;
+  line: number | null;
+  lang: string;
+  /** The answer's sentences name it. */
+  cited: boolean;
+  signature: string;
+  comments: { line: number | null; text: string }[];
+  prints: CodePrint[];
+  /** How many the code graph has, shown here or not. */
+  calls: number;
+  callers: number;
+}
+
+export interface CodeLink<T = number> {
+  from: T;
+  to: T;
+  relation: string;
+  line: number | null;
+  /** Guessed by Graphify, or added by LUMINA from an interface to the code behind it. */
+  inferred: boolean;
+}
+
+export interface CodeAnswer {
+  outcome: AskOutcome;
+  answer: string[];
+  code: CodeEntry[];
+  links: CodeLink[];
+  no_link: { from: number; to: number }[];
+  choices: { question: string; n: number }[];
+  notes: string[];
+  searched: { words: string; hits: number; all_words: boolean }[];
+  found: number;
+  more: boolean;
+}
+
+/** What the log files of an investigation have of an answer's log statements. */
+export interface CodeLogs {
+  status: AskStatus | "none";
+  error: string;
+  files?: { path: string; lines: number }[];
+  not_searched?: string[];
+  searched_lines?: number;
+  found_lines?: number;
+  /** One per log statement of the answer, in the order of its code. */
+  texts?: { count: number | null; spans: [string, string][] }[];
+}
+
+export interface CodeQuestion {
+  id: string;
+  project: { key: string; name: string };
+  question: string;
+  status: AskStatus;
+  progress: string;
+  error: string;
+  asked_by: string;
+  asked_via: "ui" | "mcp";
+  mine: boolean;
+  graph: string;
+  model: string;
+  answer: CodeAnswer | null;
+  logs: CodeLogs | null;
+  investigation_id: string | null;
+  investigation_title: string | null;
+  investigation_ticket: string | null;
+  files_deleted: boolean;
+  model_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost: number;
+  cost_missing: boolean;
+  created_at: string;
+  finished_at: string | null;
+}
+
+export interface CodeQuestionItem {
+  id: string;
+  question: string;
+  status: AskStatus;
+  outcome: AskOutcome | null;
+  first: string | null;
+  asked_by: string;
+  asked_via: "ui" | "mcp";
+  graph_label: string;
+  created_at: string;
+}
+
+export interface CodeLine {
+  path: string;
+  line_no: number;
+  when: string;
+  level: string | null;
+  text: string;
+  texts: number[];
+}
+
+const linesUrl = (id: string, texts: number[]) => `/code-questions/${id}/log-lines?texts=${texts.join(",")}`;
+
+export const askApi = {
+  ask: (project: string, question: string, investigation: string | null) =>
+    request<CodeQuestion>("POST", `/projects/${encodeURIComponent(project)}/questions`, {
+      question,
+      investigation_id: investigation,
+    }),
+  list: (project: string, q: string, limit: number) =>
+    request<{ items: CodeQuestionItem[]; total: number }>(
+      "GET",
+      `/projects/${encodeURIComponent(project)}/questions?${new URLSearchParams({ q, limit: String(limit) })}`,
+    ),
+  get: (id: string) => request<CodeQuestion>("GET", `/code-questions/${id}`),
+  remove: (id: string) => request<void>("DELETE", `/code-questions/${id}`),
+  searchLogs: (id: string, investigation: string) =>
+    request<CodeQuestion>("POST", `/code-questions/${id}/logs`, { investigation_id: investigation }),
+  lines: (id: string, texts: number[], offset: number, limit: number) =>
+    request<{ lines: CodeLine[]; total: number }>("GET", `${linesUrl(id, texts)}&offset=${offset}&limit=${limit}`),
+  linesFile: (id: string, texts: number[]) => `/api/v1${linesUrl(id, texts).replace("?", "/download?")}`,
+  around: (id: string, ref: string, follow: "calls" | "callers", shown: string[]) =>
+    request<{ code: CodeEntry[]; links: CodeLink<string>[]; left_out: number }>(
+      "POST",
+      `/code-questions/${id}/around`,
+      { ref, follow, shown },
+    ),
+};
 
 export const api = {
   health: () => request<{ status: string; database: string; version: string }>("GET", "/health"),
@@ -1746,6 +1894,8 @@ export interface Person {
 export interface TypedName {
   name: string;
   investigations: number;
+  /** Asked about the code. */
+  questions: number;
   mcp_keys: number;
   last_at: string | null;
 }

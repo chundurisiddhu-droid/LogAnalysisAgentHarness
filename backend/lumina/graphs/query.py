@@ -170,6 +170,10 @@ class GraphIndex:
         with self.lock:
             return self.db.execute(sql, args).fetchone()
 
+    def rows(self, sql: str, args: tuple[Any, ...] | list[Any] = ()) -> list[tuple[Any, ...]]:
+        """Read-only SQL for the other modules of this package (:mod:`lumina.graphs.explore`)."""
+        return self._all(sql, args)
+
     # -- basics --------------------------------------------------------------------------
     def meta(self) -> dict[str, Any]:
         if self._meta is None:
@@ -183,6 +187,16 @@ class GraphIndex:
     @staticmethod
     def _node(row: tuple[Any, ...]) -> Node:
         return Node(*row)
+
+    def nodes_by_n(self, ns: list[int]) -> dict[int, Node]:
+        out: dict[int, Node] = {}
+        for i in range(0, len(ns), 500):
+            chunk = ns[i : i + 500]
+            for row in self._all(
+                f"SELECT {NODE_COLS} FROM nodes WHERE n IN ({','.join('?' * len(chunk))})", chunk
+            ):
+                out[row[0]] = self._node(row)
+        return out
 
     def node_by_n(self, n: int) -> Node | None:
         row = self._one(f"SELECT {NODE_COLS} FROM nodes WHERE n = ?", (n,))

@@ -12,7 +12,7 @@ from sqlalchemy import select, update
 from test_mcp import call, rpc
 
 from lumina.api import investigations as investigations_api
-from lumina.models import AppSetting, AuditEvent, Investigation, Person, Project
+from lumina.models import AppSetting, AuditEvent, CodeQuestion, Investigation, Person, Project
 
 PEOPLE = "/api/v1/admin/people"
 KEYS = "/api/v1/admin/mcp-keys"
@@ -281,6 +281,24 @@ def test_an_old_typed_name_gets_a_person(client, run_jobs, project, admin, signe
     assert admin.delete(ravis, params={"name": typed}).status_code == 404
     assert admin.delete(names, params={"name": typed}).json()["typed_names"] == []
     assert asha.get(page).json()["mine"] is False
+
+
+def test_questions_about_the_code_belong_to_a_person_too(project, admin, signed_in, db):
+    row = CodeQuestion(
+        project_id=uuid.UUID(project["id"]), question="Why?", asked_by="asha r", model_name="A"
+    )
+    db.add(row)
+    db.commit()
+    page = f"/api/v1/code-questions/{row.id}"
+    asha, ravi = signed_in(ASHA), signed_in(RAVI)
+    old = admin.get(PEOPLE).json()["typed_names"]
+    assert [(n["name"], n["investigations"], n["questions"]) for n in old] == [("asha r", 0, 1)]
+    assert asha.get(page).json()["mine"] is False and asha.delete(page).status_code == 403
+    names = f"{PEOPLE}/{someone(admin, 'Asha Rao')['id']}/typed-names"
+    assert admin.post(names, json={"name": "Asha R"}).status_code in (200, 201)
+    assert asha.get(page).json()["mine"] is True
+    assert ravi.delete(page).status_code == 403
+    assert asha.delete(page).status_code == 204
 
 
 def test_typing_someones_name_makes_nothing_theirs(client, run_jobs, project, admin, signed_in):

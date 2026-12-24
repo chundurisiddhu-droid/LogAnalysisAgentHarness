@@ -218,6 +218,9 @@ GRAPH_TOOLS = """
 This investigation uses the project's code graph {label} (Graphify: code and log
 statements, no docs). Read /graph/graph.md first: it maps the folders, main components and
 logging calls. Graph tools:
+- graph_explore: start here for "what happens in the code when", "how does A reach B" and
+  "what does a change of X affect". Give it several phrases the code could use; it finds the
+  code and follows it 1 to 6 steps, with each function's log statements{counts}.
 - graph_locate: paste a log line, a stack frame, file:line or a name; it finds the log
   statements whose fixed text the line contains, and the function that prints each.
 - graph_search (names), graph_node (one node, its log statements and edges),
@@ -359,7 +362,8 @@ def system_prompt(
     parts = [base.replace("{template}", template.for_agent(agent).guide())]
     parts.append(ASK_RULES if ui else NO_USER_RULES)
     if graph:
-        parts.append(GRAPH_TOOLS.replace("{label}", graph))
+        counts = " and how many\n  lines of the logs they can have printed" if logs else ""
+        parts.append(GRAPH_TOOLS.replace("{label}", graph).replace("{counts}", counts))
         parts.append(GRAPH_RULES if logs else GRAPH_RULES_NO_LOGS)
     else:
         parts.append(NO_GRAPH if logs else NO_GRAPH_NO_LOGS)

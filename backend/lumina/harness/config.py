@@ -80,6 +80,7 @@ CHECKABLE_TOOLS = (
     "log_slice",
     "error_groups",
     "grep",
+    "graph_explore",
     "graph_search",
     "graph_neighbors",
     "graph_tree",

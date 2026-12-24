@@ -92,6 +92,8 @@ Behind a reverse proxy, pass `/mcp` through without buffering, keep the
 | `cancel_investigation` | investigation id | turns cancelled (only the person who started it) |
 | `add_fta` | investigation id | the new turn; RCA becomes RCA + FTA (one way) |
 | `search_investigations` | text, project, status, label, started_by, days, limit | matching investigations with links |
+| `ask_code` | project, question, investigation id (optional: filter its log files), wait_seconds (up to 60) | the answer in sentences with numbered code (name, file and line, log texts), the links between them, and the log lines that fit; or a question id to ask again with. See [08](08-graphify.md#ask-the-code) |
+| `get_code_answer` | question id, wait_seconds | the same, for a question that wasn't answered yet |
 | `get_investigation` | investigation (id, LUMINA link, ticket key or ticket link), project, include (parts), version (0 = latest), page | the details of an investigation LUMINA already did, see [Past investigations](#past-investigations) |
 
 Prompt `investigate(project, ticket)`: the whole flow for one ticket.

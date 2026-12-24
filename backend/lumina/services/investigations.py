@@ -36,6 +36,7 @@ from lumina.files.rules import Classifier, FileRules
 from lumina.harness import trace, turns
 from lumina.models import (
     AgentType,
+    CodeQuestion,
     DownloadStatus,
     GraphStatus,
     GraphVersion,
@@ -470,7 +471,22 @@ def stats(db: Session) -> list[dict[str, Any]]:
         "cost",
         "last_at",
     )
-    return [dict(zip(keys, r, strict=True)) | {"cost": float(r[10])} for r in rows]
+    asked = {
+        key: (count, float(cost))
+        for key, count, cost in db.execute(
+            select(Project.key, func.count(CodeQuestion.id), func.sum(CodeQuestion.cost))
+            .join(CodeQuestion, CodeQuestion.project_id == Project.id)
+            .where(Project.deleted_at.is_(None))
+            .group_by(Project.key)
+        )
+    }
+    out = []
+    for r in rows:
+        questions, cost = asked.get(r[0], (0, 0.0))
+        out.append(
+            dict(zip(keys, r, strict=True)) | {"cost": float(r[10]) + cost, "questions": questions}
+        )
+    return out
 
 
 def previous_for_ticket(db: Session, project: Project, ticket_key: str) -> list[Investigation]:
