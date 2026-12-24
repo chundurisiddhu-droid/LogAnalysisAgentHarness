@@ -1,27 +1,44 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.16.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.17.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages
 
 | Page | What for |
 |------|----------|
-| **Projects** | Create, change, lock, delete. Each project has its tracker connection with a test, its file rules, the passwords of its Graph Manager and Project Admin, and links to its code graph and agent setup |
+| **Projects** | Create, change, lock, delete. Each project has its tracker connection with a test, its file rules, who manages it (two passwords, or people by name when company sign-in is on), and links to its code graph and agent setup |
 | **Models and limits** | The LLM proxy and its key, the models with their context window and limits, sizes of tool results, calls before compaction |
 | **Decision model** | A small model that reads big tool results before the agent: off, watch or on per project, its numbers and its wrong answers ([09](09-analysis-engine.md#decision-model)) |
 | **Agent setup** | The global bundle, which every project gets |
 | **Script approvals** | Yes or no to one exact Python file |
 | **Python sandbox** | Engine, image, limits, and a test. Off at first |
 | **Report template** | The HTML file that decides how new reports look: upload, preview, make live, go back ([19](19-report-template.md)) |
+| **People** | Everyone who signed in with a company account: their roles, blocking, and whose an earlier typed name is. [Below](#people) |
 | **MCP keys** | One key per person, shown once, can be revoked. Links the MCP guide for the people who get one |
 | **Storage** | Free disk space, deleting old investigations, unused downloads ([13](13-security-and-operations.md#freeing-the-disk)) |
 | **Audit log** | Who changed what, before and after |
 | **Company sign-in** | Single sign-on (SSO) with the company's own accounts: off, test or on, the values from the IT team, and a try ([13](13-security-and-operations.md#company-sign-in-sso)). Off at first |
 | **Admin password** | Change it. This ends every admin sign-in |
 
-Two pages are for one project's own people, each with a password that the LUMINA Admin sets:
-`/graphs/<KEY>` (code graphs) and `/manage/<KEY>` (agent setup).
+Two pages are for one project's own people: `/graphs/<KEY>` (code graphs) and `/manage/<KEY>` (agent setup). Each has a
+password that the LUMINA Admin sets. With company sign-in on, people have a role instead.
+
+## People
+
+Only for [company sign-in](13-security-and-operations.md#company-sign-in-sso). While it is off, the page is there to prepare: what is
+set here counts from the day it is *On*.
+
+- **Who is listed:** whoever signed in once, or tried the sign-in on the page *Company sign-in*. LUMINA doesn't ask the
+  company for a list, so nobody can be given a role before that. Nobody is deleted.
+- **Roles:** LUMINA Admin, and in each project Project Admin or Graph Manager. A change counts at the next click of that
+  person. The last LUMINA Admin can't lose the role while it is on. The page of a project has the same for that project.
+- **Block:** the person is signed out at once and can't sign in again, and their MCP keys stop. Every sign-in with the
+  LUMINA Admin password ends too, except your own, because it doesn't say whose it is. If the person knows that
+  password, change it. You can't block yourself.
+- **Names that were typed** before the company sign-in, with their investigations and MCP keys. Say whose a name is, and
+  that person can cancel and delete what was started under it, and goes on with the key. Investigations keep showing the typed name. It can be
+  undone. LUMINA suggests nobody: anyone could have typed any name.
 
 ## Projects
 
@@ -62,7 +79,7 @@ See the [sample](samples/project-config/).
 |--------|:-:|:-:|:-:|:-:|
 | Read investigations and reports, start and continue them, review | ✔ | ✔ | ✔ | ✔ |
 | Cancel or delete an investigation | ✔ | — | — | who started it |
-| Projects, tracker, file rules, models, LLM proxy, sandbox, report template, MCP keys, *Storage*, company sign-in, audit log | ✔ | — | — | — |
+| Projects, tracker, file rules, models, LLM proxy, sandbox, report template, MCP keys, *Storage*, company sign-in, people, audit log | ✔ | — | — | — |
 | Global agent setup, approve scripts | ✔ | — | — | — |
 | A project's agent setup, test runs | ✔ | own project | — | — |
 | Upload a code graph, make it live, roll back | ✔ | own project | own project | — |
@@ -70,7 +87,7 @@ See the [sample](samples/project-config/).
 
 While company sign-in is off, "everyone" is whoever reaches the address, and "who started it" is a typed name. When it is
 on, "everyone" is whoever the company's sign-in service lets in, and "who started it" is that person
-([13](13-security-and-operations.md#who-can-do-what)). The three passwords stay as they are in both cases.
+([13](13-security-and-operations.md#who-can-do-what)). The three roles then belong to people. Until it is on, each has a password.
 
 ## Not built
 

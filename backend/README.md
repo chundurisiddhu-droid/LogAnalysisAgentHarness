@@ -21,7 +21,8 @@ Code only: every piece of data goes to the central folder (`LUMINA_HOME`) or the
 | `lumina/agentsetup/` | Agent setup (phase 6): `bundle.py` (bundle files, limits, headers, manifests and their checks), `service.py` (drafts, versions, publish, rollback, diff, script approvals, what a turn uses, test runs), `access.py` (Project Admin password and sign-in) |
 | `lumina/jobs.py` | Background jobs in a PostgreSQL table (`FOR UPDATE SKIP LOCKED`): download, unpack, prepare an investigation. Worker threads start with the app |
 | `lumina/secret_box.py` | Encrypts tracker secrets with `config/secret.key` |
-| `lumina/identity.py` | Who is calling: typed name (`X-Lumina-User`, URL-encoded) or company sign-in (cookie), and admin tokens |
+| `lumina/identity.py` | Who is calling: typed name (`X-Lumina-User`, URL-encoded) or company sign-in (cookie), and what they may do: roles by name, admin tokens |
+| `lumina/services/people.py`, `lumina/services/people_admin.py`, `lumina/api/people.py` | People, what they may do and whether an investigation is theirs; the page People: roles, blocking, old typed names |
 | `lumina/oidc.py`, `lumina/services/sign_in.py`, `lumina/api/sign_in.py` | Company sign-in (SSO, off at first): OpenID Connect, its settings and sessions, its routes |
 | `lumina/models.py` | Tables. Migrations in `lumina/migrations/` (Alembic) |
 | `lumina/config.py`, `lumina/home.py` | Settings; the central folder (`LUMINA_HOME`) and its `config/lumina.env` |

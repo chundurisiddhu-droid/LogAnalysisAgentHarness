@@ -12,7 +12,15 @@ from lumina import jobs
 from lumina.agentsetup import access
 from lumina.api.admin import sign_in_throttle
 from lumina.graphs import service as graphs
-from lumina.identity import Admin, AdminContext, AppSettings, Db, OptionalSignIn, UserName
+from lumina.identity import (
+    Admin,
+    AdminContext,
+    AppSettings,
+    Db,
+    OptionalSignIn,
+    UserName,
+    not_allowed,
+)
 from lumina.models import AdminRole, GraphVersion, Investigation, Project
 from lumina.schemas import (
     GraphAccessOut,
@@ -33,11 +41,10 @@ def _project(db: Db, key: str) -> Project:
     return projects.get_live_project_by_key(db, key)
 
 
-def _access(project: Project, ctx: AdminContext | None) -> AdminContext:
+def _access(db: Db, project: Project, ctx: AdminContext | None) -> AdminContext:
     if ctx is None:
-        raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED,
-            "Sign in with the project's Graph Manager password, or as LUMINA Admin.",
+        raise not_allowed(
+            db, "Sign in with the project's Graph Manager password, or as LUMINA Admin."
         )
     if ctx.role == AdminRole.lumina_admin:
         return ctx
@@ -60,6 +67,7 @@ def _access_out(project: Project, ctx: AdminContext, token: str | None = None) -
         actor=ctx.actor,
         project_key=project.key,
         expires_at=ctx.expires_at,
+        by_password=ctx.by_password,
         can_delete=admin,
         can_override=admin,
         token=token,
@@ -156,10 +164,12 @@ def graph_sign_in(
 def graph_sign_out(key: str, db: Db, ctx: OptionalSignIn) -> None:
     """End a Graph Manager or Project Admin sign-in. (The LUMINA Admin signs out in LUMINA
     Admin.)"""
-    if ctx is not None and ctx.role == AdminRole.graph_manager:
+    if ctx is None or not ctx.by_password:
+        return
+    if ctx.role == AdminRole.graph_manager:
         graphs.sign_out(db, ctx.session_id, actor=ctx.actor)
         db.commit()
-    elif ctx is not None and ctx.role == AdminRole.project_admin:
+    elif ctx.role == AdminRole.project_admin:
         access.sign_out(db, ctx.session_id, actor=ctx.actor)
         db.commit()
 
@@ -171,7 +181,7 @@ def start_upload(
     key: str, body: GraphCreate, db: Db, settings: AppSettings, ctx: OptionalSignIn
 ) -> GraphVersionOut:
     project = _project(db, key)
-    who = _access(project, ctx)
+    who = _access(db, project, ctx)
     version = graphs.create(
         db,
         settings,
@@ -192,7 +202,7 @@ def start_upload(
 @router.get("/projects/{key}/graphs/{version_id}", response_model=GraphVersionOut)
 def get_version(key: str, version_id: uuid.UUID, db: Db, ctx: OptionalSignIn) -> GraphVersionOut:
     project = _project(db, key)
-    _access(project, ctx)
+    _access(db, project, ctx)
     return _out(db, graphs.get(db, project, version_id))
 
 
@@ -209,7 +219,7 @@ async def put_chunk(
     """Send the next chunk (raw bytes) at ``offset``. After an error, GET the version to see
     where to continue."""
     project = _project(db, key)
-    _access(project, ctx)
+    _access(db, project, ctx)
     version = graphs.get(db, project, version_id)
     await graphs.write_chunk(settings, version, offset, request.stream())
     db.commit()
@@ -221,7 +231,7 @@ def complete_upload(
     key: str, version_id: uuid.UUID, db: Db, ctx: OptionalSignIn
 ) -> GraphVersionOut:
     project = _project(db, key)
-    _access(project, ctx)
+    _access(db, project, ctx)
     version = graphs.complete(db, graphs.get(db, project, version_id))
     db.commit()
     jobs.wake()
@@ -233,7 +243,7 @@ def get_map(
     key: str, version_id: uuid.UUID, db: Db, settings: AppSettings, ctx: OptionalSignIn
 ) -> str:
     project = _project(db, key)
-    _access(project, ctx)
+    _access(db, project, ctx)
     return graphs.graph_md(settings, graphs.get(db, project, version_id))
 
 
@@ -247,7 +257,7 @@ def put_notes(
     ctx: OptionalSignIn,
 ) -> GraphVersionOut:
     project = _project(db, key)
-    who = _access(project, ctx)
+    who = _access(db, project, ctx)
     version = graphs.set_notes(
         db,
         settings,
@@ -271,7 +281,7 @@ def make_live(
 ) -> GraphVersionOut:
     """Make a checked version live, or an older one live again (roll back)."""
     project = _project(db, key)
-    who = _access(project, ctx)
+    who = _access(db, project, ctx)
     version = graphs.make_live(
         db,
         settings,
@@ -290,7 +300,7 @@ def delete_version(
     key: str, version_id: uuid.UUID, db: Db, settings: AppSettings, ctx: OptionalSignIn
 ) -> GraphVersionOut:
     project = _project(db, key)
-    who = _access(project, ctx)
+    who = _access(db, project, ctx)
     version = graphs.get(db, project, version_id)
     graphs.delete(db, settings, version, actor=who.actor, role=who.role)
     db.commit()

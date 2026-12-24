@@ -1,5 +1,6 @@
 """A made-up company sign-in service (OpenID Connect), for the tests. It checks LUMINA's side
-as strictly as a real one, and can be told to answer wrongly."""
+as strictly as a real one, and can be told to answer wrongly. With fixtures for browsers that sign
+in with it (conftest.py makes them known to every test)."""
 
 import base64
 import hashlib
@@ -10,13 +11,19 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 import httpx
 import jwt
+import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi.testclient import TestClient
+
+from lumina import oidc
+from lumina.main import create_app
 
 ISSUER = "https://sign-in.example.com/company"
 CLIENT_ID = "lumina-web"
 SECRET = "s3cret/with+odd:characters"
 LUMINA = "https://lumina.test"
 ASHA = {"sub": "u-1", "name": "Asha Rao", "preferred_username": "arao", "email": "asha@example.com"}
+ADMIN = {"sub": "u-0", "name": "Meera Iyer", "email": "meera@example.com"}
 RAVI = {"sub": "u-2", "name": "Ravi K", "preferred_username": "rk", "email": "ravi@example.com"}
 
 
@@ -131,3 +138,69 @@ class SignInService:
     def _token(self, person: dict[str, Any], nonce: str) -> str:
         claims = self.id_token(person, nonce)
         return jwt.encode(claims, self.keys[self.kid], "RS256", headers={"kid": self.kid})
+
+
+# --- Browsers that sign in with it ----------------------------------------------------------------
+
+AUTH = "/api/v1/auth"
+SETTINGS = "/api/v1/admin/company-sign-in"
+WEB = {"X-Lumina-Web": "1"}
+VALUES = {"address": LUMINA, "issuer": ISSUER, "client_id": CLIENT_ID, "credential": SECRET}
+
+
+@pytest.fixture
+def company(monkeypatch) -> SignInService:
+    service = SignInService()
+    monkeypatch.setattr(oidc, "transport", service.transport)
+    oidc.forget()
+    return service
+
+
+@pytest.fixture
+def browser(settings):
+    """A new browser each time: no cookies, HTTPS, and it shows where it is sent."""
+    app = create_app(settings)
+    with TestClient(app):  # starts and stops LUMINA once
+
+        def make() -> TestClient:
+            return TestClient(app, base_url=LUMINA, follow_redirects=False)
+
+        yield make
+
+
+@pytest.fixture
+def admin(browser, admin_password) -> TestClient:
+    b = browser()
+    r = b.post(
+        "/api/v1/admin/sign-in", json={"password": admin_password}, headers={"X-Lumina-User": "Ana"}
+    )
+    b.headers.update({"Authorization": f"Bearer {r.json()['token']}", "X-Lumina-User": "Ana"})
+    return b
+
+
+def try_it(admin: TestClient, company: SignInService, person=ASHA) -> dict:
+    url = admin.post(f"{SETTINGS}/try", headers={"Origin": LUMINA}).json()["url"]
+    back = admin.get(company.sign_in(url, person))
+    assert back.headers["location"] == "/admin/sign-in"
+    return admin.get(SETTINGS).json()["test"]
+
+
+def switch_on(admin: TestClient, company: SignInService, **values) -> None:
+    assert admin.put(SETTINGS, json={**VALUES, **values}).status_code == 200
+    assert admin.post(f"{SETTINGS}/mode", json={"mode": "test"}).status_code == 200
+    tested = try_it(admin, company, ADMIN)
+    assert tested["ok"]
+    make_admin(admin, tested["person_id"])
+    assert admin.post(f"{SETTINGS}/mode", json={"mode": "on"}).status_code == 200
+
+
+def make_admin(admin: TestClient, person_id: str) -> None:
+    r = admin.put(f"/api/v1/admin/people/{person_id}/role", json={"role": "lumina_admin"})
+    assert r.status_code == 200, r.text
+
+
+def go_in(b: TestClient, company: SignInService, person=ASHA, to="/"):
+    """Sign in and return LUMINA's answer to the browser that comes back."""
+    away = b.get(f"{AUTH}/sign-in", params={"to": to})
+    assert away.status_code == 302 and away.headers["cache-control"] == "no-store"
+    return b.get(company.sign_in(away.headers["location"], person))

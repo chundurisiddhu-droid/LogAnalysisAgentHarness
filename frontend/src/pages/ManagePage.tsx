@@ -7,7 +7,8 @@ import { Link, useParams } from "react-router-dom";
 import { graphSignIn, setupApi, type SetupAccess, type SetupPage } from "../api";
 import { AgentSetup } from "../components/AgentSetup";
 import { Logo } from "../components/Logo";
-import { useAdminToken, useGraphToken, useUserName } from "../identity";
+import { NoRole } from "../components/NoRole";
+import { useAdminToken, useCompany, useGraphToken, useUserName } from "../identity";
 
 function Frame({
   projectKey,
@@ -40,7 +41,9 @@ function Frame({
                 {access.actor})
               </span>
             )}
-            {access?.role === "project_admin" && onSignOut && <button onClick={onSignOut}>Sign out</button>}
+            {access?.by_password && access.role === "project_admin" && onSignOut && (
+              <button onClick={onSignOut}>Sign out</button>
+            )}
             {access && <Link to={`/graphs/${projectKey}`}>Code graph</Link>}
             {access?.role === "lumina_admin" && <Link to="/admin">LUMINA Admin</Link>}
             <Link to={`/projects/${projectKey}`}>Back to the project</Link>
@@ -132,6 +135,7 @@ function SignIn({ page, onDone }: { page: SetupPage; onDone: () => void }) {
 export function ManagePage() {
   const { key = "" } = useParams();
   const adminToken = useAdminToken();
+  const company = useCompany();
   const token = useGraphToken(key);
   const [page, setPage] = useState<SetupPage | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -164,6 +168,16 @@ export function ManagePage() {
         <main className="ms-main">{error ? <p className="error">{error}</p> : <p className="muted">Loading…</p>}</main>
       </Frame>
     );
+  if (!page.access && company?.name) {
+    return (
+      <NoRole
+        projectKey={key}
+        title={`Agent setup of ${page.project_name}`}
+        about="What the agent knows about this project: instructions, skills, sub-agents, scripts and docs."
+        roles="the project's Project Admin"
+      />
+    );
+  }
   if (!page.access) return <SignIn page={page} onDone={load} />;
   return (
     <Frame projectKey={key} access={page.access} onSignOut={signOut}>

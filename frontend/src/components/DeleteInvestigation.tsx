@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type DeleteMode, type DeletePlan, type InvestigationBrief } from "../api";
 import { count, fmtBytes } from "../format";
-import { useAdminToken } from "../identity";
+import { useIsAdmin } from "../identity";
 import { Dialog } from "./Dialog";
 
 const WORKING = new Set(["preparing", "queued", "running"]);
@@ -197,7 +197,7 @@ export function whyNotDelete(inv: InvestigationBrief, admin: boolean): string | 
 
 /** Deleting one investigation: why this person can't, what opens the dialog, and the dialog. */
 export function useDeleteInvestigation(inv: InvestigationBrief, onDeleted: (mode: DeleteMode) => void) {
-  const admin = useAdminToken() !== null;
+  const admin = useIsAdmin();
   const [open, setOpen] = useState(false);
   const dialog = open && (
     <DeleteDialog

@@ -86,7 +86,7 @@ FTA as an agent of its own that needs no logs (0.12.0). Since 0.12.1 a report op
 investigation page. 0.13.0 is the first of three steps to company sign-in, which stays
 switched off. Since 0.14.0 LUMINA has an opening animation, and since 0.15.0 a guide for
 using it over MCP and its release number in the web app. 0.16.0 is the second step to company sign-in: it
-can be switched on.
+can be switched on. 0.17.0 is the third: people have roles by name then, instead of shared passwords.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -441,7 +441,7 @@ against OpenID Connect, which nearly every company sign-in service speaks, in th
 |------|------|-------|
 | 1 | One check of who is calling in front of every API route, a table of people, one rule for "who started it" | **Built**, release 0.13.0 |
 | 2 | Signing in and out with OpenID Connect, the page *Company sign-in* in LUMINA Admin (Off, Test, On), a command that switches it off | **Built**, release 0.16.0 |
-| 3 | A *People* page: roles by person instead of passwords per project, blocking someone, linking an old typed name to a person, MCP keys that belong to people | next |
+| 3 | A *People* page: roles by person instead of passwords per project, blocking someone, linking an old typed name to a person, MCP keys that belong to people | **Built**, release 0.17.0 |
 
 **As built, step 1 (24 Dec 2026, release 0.13.0).** Nothing changes for people: they type a name as before.
 
@@ -472,6 +472,22 @@ Switching it on: [17](17-setup-guide.md#16-company-sign-in-optional).
 - Proposed here, not confirmed by Siddhu yet: signing out ends only LUMINA's own sign-in and offers a link for the company's;
   a certificate can be used instead of a secret; people already working are asked to sign in when it goes on; investigations
   from before keep the typed name, so only the LUMINA Admin can cancel or delete them until step 3.
+
+**As built, step 3 (24 Dec 2026, release 0.17.0).** With company sign-in off, only the new page *People* is there and nothing else
+changes. With it on: [07](07-lumina-admin.md#people) and [13](13-security-and-operations.md#company-sign-in-sso).
+
+- Code: `services/people.py` (what a caller may do), `services/people_admin.py` and `api/people.py` (the page), `identity.py`
+  (`require_admin`, `optional_sign_in`: role first, then password), `mcp/keys.py` (`Standing`: does a key work, and why not).
+  In the web app `pages/admin/AdminPeople.tsx`, `components/NoRole.tsx`, `components/PersonSelect.tsx`, `useIsAdmin` in `identity.ts`. Migration
+  `0014` adds the tables `person_roles` and `typed_names` and the column `mcp_keys.person_id`.
+- The live steps of an investigation ask every 15 seconds whether the person may still read them.
+- Tests: `test_people.py` and `people.test.tsx`. Tried in a browser against a real Keycloak 26.6, on a database that came
+  from 0.16.0: trying the sign-in, the first LUMINA Admin, *On*, a role in a project, an old name, a key, blocking someone
+  with an investigation open.
+- **Not tried:** a company's real service, and hundreds of people in the list.
+- Proposed here, not confirmed by Siddhu yet: project passwords open nothing while it is on; the LUMINA Admin password stays for
+  emergencies; *On* needs one LUMINA Admin by name; an MCP key stops after 90 days without a sign-in; old names are given to
+  people by hand; blocking someone also ends every other sign-in with the LUMINA Admin password.
 
 ### The opening animation (between phases 8 and 9)
 

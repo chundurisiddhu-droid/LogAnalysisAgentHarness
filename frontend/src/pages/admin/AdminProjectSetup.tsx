@@ -1,15 +1,20 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
+  ROLE_LABELS,
   TRACKER_LABELS,
   adminApi,
   graphApi,
+  peopleApi,
   setupApi,
   type AdminProject,
   type FileRules,
   type FileRulesState,
+  type ProjectRoleName,
   type TrackerConnection,
 } from "../../api";
+import { PersonSelect } from "../../components/PersonSelect";
+import { useCompany } from "../../identity";
 import { useAsync } from "../../useAsync";
 
 const AUTH_LABELS: Record<string, string> = {
@@ -313,6 +318,7 @@ function RulesCard({ projectId, rules, onSaved }: { projectId: string; rules: Fi
 
 /** The project's live code graph, a link to its graph page, and the Graph Manager password. */
 function GraphCard({ project, onSaved }: { project: AdminProject; onSaved: () => void }) {
+  const byName = Boolean(useCompany()); // the project's passwords open nothing then
   const [password, setPassword] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -340,52 +346,56 @@ function GraphCard({ project, onSaved }: { project: AdminProject; onSaved: () =>
           {project.graph ? <>Live: {project.graph.label}. </> : "No graph is live yet. "}
           <Link to={`/graphs/${project.key}`}>Open the code graph page</Link>
         </p>
-        <p className="muted">
-          {project.graph_password_set
-            ? "The Graph Manager signs in there with the password you set."
-            : "No Graph Manager password: only you can upload and manage graphs."}
-        </p>
-      </div>
-      <form
-        className="gcard-r"
-        onSubmit={(e) => {
-          e.preventDefault();
-          save(
-            password,
-            project.graph_password_set
-              ? "Changed. Earlier Graph Manager sign-ins have ended."
-              : "Set. Give it to the project's Graph Manager.",
-          );
-        }}
-      >
-        <label className="field">
-          Graph Manager password
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder={
-              project.graph_password_set
-                ? "Set. Type a new one to change it"
-                : "Not set (at least 10 characters)"
-            }
-            autoComplete="new-password"
-          />
-        </label>
-        <button type="submit" className="btn pri" disabled={busy || password.length < 10}>
-          {project.graph_password_set ? "Change" : "Set password"}
-        </button>
-        {project.graph_password_set && (
-          <button
-            type="button"
-            className="btn"
-            disabled={busy}
-            onClick={() => save(null, "Turned off. Only you can upload graphs for this project now.")}
-          >
-            Turn off
-          </button>
+        {!byName && (
+          <p className="muted">
+            {project.graph_password_set
+              ? "The Graph Manager signs in there with the password you set."
+              : "No Graph Manager password: only you can upload and manage graphs."}
+          </p>
         )}
-      </form>
+      </div>
+      {!byName && (
+        <form
+          className="gcard-r"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save(
+              password,
+              project.graph_password_set
+                ? "Changed. Earlier Graph Manager sign-ins have ended."
+                : "Set. Give it to the project's Graph Manager.",
+            );
+          }}
+        >
+          <label className="field">
+            Graph Manager password
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={
+                project.graph_password_set
+                  ? "Set. Type a new one to change it"
+                  : "Not set (at least 10 characters)"
+              }
+              autoComplete="new-password"
+            />
+          </label>
+          <button type="submit" className="btn pri" disabled={busy || password.length < 10}>
+            {project.graph_password_set ? "Change" : "Set password"}
+          </button>
+          {project.graph_password_set && (
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => save(null, "Turned off. Only you can upload graphs for this project now.")}
+            >
+              Turn off
+            </button>
+          )}
+        </form>
+      )}
       {msg && (
         <div className={`gcard-msg ${msg.ok ? "ok" : "error"}`} role="status">
           {msg.text}
@@ -397,6 +407,7 @@ function GraphCard({ project, onSaved }: { project: AdminProject; onSaved: () =>
 
 /** The project's agent setup: a link to its page, and the Project Admin password. */
 function AgentSetupCard({ project, onSaved }: { project: AdminProject; onSaved: () => void }) {
+  const byName = Boolean(useCompany()); // the project's passwords open nothing then
   const [password, setPassword] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -424,52 +435,56 @@ function AgentSetupCard({ project, onSaved }: { project: AdminProject; onSaved: 
           This project's instructions, skills, sub-agents, scripts and docs, on top of the global
           setup. <Link to={`/manage/${project.key}`}>Open the agent setup page</Link>
         </p>
-        <p className="muted">
-          {project.admin_password_set
-            ? "The Project Admin signs in there with the password you set; it opens the code graph page too."
-            : "No Project Admin password: only you can change this project's agent setup."}
-        </p>
-      </div>
-      <form
-        className="gcard-r"
-        onSubmit={(e) => {
-          e.preventDefault();
-          save(
-            password,
-            project.admin_password_set
-              ? "Changed. Earlier Project Admin sign-ins have ended."
-              : "Set. Give it to the project's Project Admin.",
-          );
-        }}
-      >
-        <label className="field">
-          Project Admin password
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder={
-              project.admin_password_set
-                ? "Set. Type a new one to change it"
-                : "Not set (at least 10 characters)"
-            }
-            autoComplete="new-password"
-          />
-        </label>
-        <button type="submit" className="btn pri" disabled={busy || password.length < 10}>
-          {project.admin_password_set ? "Change" : "Set password"}
-        </button>
-        {project.admin_password_set && (
-          <button
-            type="button"
-            className="btn"
-            disabled={busy}
-            onClick={() => save(null, "Turned off. Only you can change this project's agent setup now.")}
-          >
-            Turn off
-          </button>
+        {!byName && (
+          <p className="muted">
+            {project.admin_password_set
+              ? "The Project Admin signs in there with the password you set; it opens the code graph page too."
+              : "No Project Admin password: only you can change this project's agent setup."}
+          </p>
         )}
-      </form>
+      </div>
+      {!byName && (
+        <form
+          className="gcard-r"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save(
+              password,
+              project.admin_password_set
+                ? "Changed. Earlier Project Admin sign-ins have ended."
+                : "Set. Give it to the project's Project Admin.",
+            );
+          }}
+        >
+          <label className="field">
+            Project Admin password
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={
+                project.admin_password_set
+                  ? "Set. Type a new one to change it"
+                  : "Not set (at least 10 characters)"
+              }
+              autoComplete="new-password"
+            />
+          </label>
+          <button type="submit" className="btn pri" disabled={busy || password.length < 10}>
+            {project.admin_password_set ? "Change" : "Set password"}
+          </button>
+          {project.admin_password_set && (
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => save(null, "Turned off. Only you can change this project's agent setup now.")}
+            >
+              Turn off
+            </button>
+          )}
+        </form>
+      )}
       {msg && (
         <div className={`gcard-msg ${msg.ok ? "ok" : "error"}`} role="status">
           {msg.text}
@@ -479,9 +494,95 @@ function AgentSetupCard({ project, onSaved }: { project: AdminProject; onSaved: 
   );
 }
 
+/** With company sign-in on: who has a role in this project, instead of its two passwords. */
+function RolesCard({ project }: { project: AdminProject }) {
+  const people = useAsync(() => peopleApi.list({ limit: 1000 }));
+  const [personId, setPersonId] = useState("");
+  const [role, setRole] = useState<ProjectRoleName>("graph_manager");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const all = people.data?.people ?? [];
+  const here = all.flatMap((p) => p.roles.filter((r) => r.project_id === project.id).map((r) => ({ p, r })));
+
+  async function set(id: string, to: ProjectRoleName | null) {
+    setBusy(true);
+    setError(null);
+    try {
+      await peopleApi.setRole(id, project.id, to);
+      setPersonId("");
+      people.reload();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card roles" aria-labelledby="roles-h">
+      <div>
+        <h2 id="roles-h">Who looks after it</h2>
+        <p className="muted">
+          A Graph Manager looks after the code graph. A Project Admin does that too, and changes the agent
+          setup. A LUMINA Admin can do both in every project.
+        </p>
+        {people.data && here.length === 0 && <p>Nobody has a role in this project yet.</p>}
+        {here.map(({ p, r }) => (
+          <div className="ppl-line" key={p.id}>
+            <span className="ppl-what">
+              {p.name} {p.blocked_at && <span className="tag fail">Blocked</span>}
+              <span className="muted"> {ROLE_LABELS[r.role]}</span>
+            </span>
+            <button
+              className="lk"
+              disabled={busy}
+              aria-label={`Take the role of ${p.name} away`}
+              onClick={() => void set(p.id, null)}
+            >
+              Take away
+            </button>
+          </div>
+        ))}
+      </div>
+      <form
+        className="roles-add"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void set(personId, role);
+        }}
+      >
+        <label className="field">
+          Person
+          <PersonSelect
+            people={all.filter((p) => !here.some((h) => h.p.id === p.id))}
+            value={personId}
+            onChange={setPersonId}
+          />
+        </label>
+        <label className="field">
+          Role
+          <select value={role} onChange={(e) => setRole(e.target.value as ProjectRoleName)}>
+            <option value="graph_manager">{ROLE_LABELS.graph_manager}</option>
+            <option value="project_admin">{ROLE_LABELS.project_admin}</option>
+          </select>
+        </label>
+        <button type="submit" className="btn pri" disabled={busy || !personId}>
+          Give the role
+        </button>
+        <p className="muted">
+          People are listed after they signed in once. More on the page <Link to="/admin/people">People</Link>.
+        </p>
+      </form>
+      {(error || people.error) && <div className="error">{error || people.error}</div>}
+    </section>
+  );
+}
+
 /** A project's tracker connection and file rules (LUMINA Admin). */
 export function AdminProjectSetup() {
   const { id = "" } = useParams();
+  const byName = Boolean(useCompany());
   const project = useAsync(() => adminApi.project(id), [id]);
   const tracker = useAsync(() => adminApi.tracker(id), [id]);
   const rules = useAsync(() => adminApi.fileRules(id), [id]);
@@ -509,6 +610,7 @@ export function AdminProjectSetup() {
           <AgentSetupCard project={project.data} onSaved={project.reload} />
         </div>
       )}
+      {project.data && byName && <RolesCard project={project.data} />}
       <div className="setup-grid">
         {tracker.data && <TrackerCard projectId={id} conn={tracker.data} onSaved={tracker.reload} />}
         {(rulesState ?? rules.data) && (

@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Release } from "../components/Release";
 import { Snippet } from "../components/Snippet";
+import { useCompany } from "../identity";
 import { YOUR_KEY, claudeCodeCommand, mcpUrl, otherConfig, vsCodeConfig } from "../mcpClients";
 import { TOOL_GROUPS } from "../mcpTools";
 
@@ -123,6 +124,12 @@ const TROUBLE: [ReactNode, ReactNode][] = [
   ],
   [
     <>
+      <code>401</code>, and "This MCP key rests"
+    </>,
+    "You haven't signed in to LUMINA for 90 days. Open this page's address in the browser, sign in once, and the key works again.",
+  ],
+  [
+    <>
       <code>ECONNREFUSED</code>, a timeout, or "Unable to connect"
     </>,
     <>
@@ -167,6 +174,7 @@ const TROUBLE: [ReactNode, ReactNode][] = [
 /** /guide/mcp: how to use LUMINA from an AI assistant, for the people who do. docs/11 has the
  * technical side. */
 export function McpGuide() {
+  const company = useCompany();
   // A link to one section: the browser looked for it before the page was there.
   useEffect(() => {
     if (window.location.hash) document.getElementById(window.location.hash.slice(1))?.scrollIntoView?.();
@@ -201,6 +209,12 @@ export function McpGuide() {
             <li>The key is yours alone. Whatever your assistant does in LUMINA is recorded under your name.</li>
             <li>Treat it like a password. Don't send it to a group, and don't put it into a repository.</li>
             <li>Lost it, or someone else saw it? The LUMINA Admin revokes it and makes a new one.</li>
+            {company && (
+              <li>
+                Open LUMINA in the browser now and then: a key falls asleep when you haven't signed in there for 90
+                days. Sign in once and it works again.
+              </li>
+            )}
           </ul>
           <p className="muted">
             You are the LUMINA Admin? Make keys under <Link to="/admin/mcp-keys">MCP keys</Link>.

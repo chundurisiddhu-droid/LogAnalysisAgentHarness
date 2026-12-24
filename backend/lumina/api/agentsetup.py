@@ -20,7 +20,15 @@ from lumina.agentsetup import service as setup
 from lumina.api.admin import sign_in_throttle
 from lumina.api.intake import _brief
 from lumina.harness import agent_setup, sandbox
-from lumina.identity import Admin, AdminContext, AppSettings, Db, OptionalSignIn, UserName
+from lumina.identity import (
+    Admin,
+    AdminContext,
+    AppSettings,
+    Db,
+    OptionalSignIn,
+    UserName,
+    not_allowed,
+)
 from lumina.models import (
     AdminRole,
     AgentConfig,
@@ -81,19 +89,19 @@ def _allowed(ctx: AdminContext | None, project: Project | None) -> bool:
     )
 
 
-def _require(ctx: AdminContext | None, project: Project | None) -> AdminContext:
+def _require(db: Db, ctx: AdminContext | None, project: Project | None) -> AdminContext:
     if ctx is None:
-        raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED,
+        raise not_allowed(
+            db,
             "Sign in as LUMINA Admin"
             + (", or with the project's Project Admin password." if project else "."),
         )
     if not _allowed(ctx, project):
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
-            "The global agent setup needs the LUMINA Admin password."
+            "The global agent setup is for the LUMINA Admin."
             if project is None
-            else "This sign-in is for another project.",
+            else "This needs the Project Admin of this project.",
         )
     return ctx
 
@@ -104,6 +112,7 @@ def _access_out(ctx: AdminContext, project: Project | None, token: str | None = 
         actor=ctx.actor,
         project_key=project.key if project else None,
         expires_at=ctx.expires_at,
+        by_password=ctx.by_password,
         can_approve=ctx.role == AdminRole.lumina_admin,
         token=token,
     )
@@ -262,7 +271,7 @@ def _open(
     db: Db, scope: str, ctx: AdminContext | None
 ) -> tuple[AgentConfig, Project | None, AdminContext]:
     project = _target(db, scope)
-    who = _require(ctx, project)
+    who = _require(db, ctx, project)
     return setup.get_config(db, project), project, who
 
 
@@ -272,7 +281,7 @@ def get_page(scope: str, db: Db, ctx: OptionalSignIn) -> SetupPage:
     possible (a project's Project Admin password is set)."""
     project = _target(db, scope)
     if project is None and not _allowed(ctx, None):
-        _require(ctx, None)
+        _require(db, ctx, None)
     page = _page(db, project, ctx)
     db.commit()
     return page
@@ -471,7 +480,7 @@ def manage_sign_in(
 
 @router.post("/projects/{key}/manage/sign-out", status_code=status.HTTP_204_NO_CONTENT)
 def manage_sign_out(key: str, db: Db, ctx: OptionalSignIn) -> None:
-    if ctx is not None and ctx.role == AdminRole.project_admin:
+    if ctx is not None and ctx.by_password and ctx.role == AdminRole.project_admin:
         access.sign_out(db, ctx.session_id, actor=ctx.actor)
         db.commit()
 
