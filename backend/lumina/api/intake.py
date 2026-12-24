@@ -7,6 +7,7 @@ from fastapi import APIRouter, Query, Request, status
 from sqlalchemy import func, select
 
 from lumina import jobs
+from lumina.api.investigations import start_out
 from lumina.api.public import graph_brief
 from lumina.config import Settings
 from lumina.errors import Conflict
@@ -329,7 +330,7 @@ def upload_tree(upload_id: uuid.UUID, db: Db, settings: AppSettings) -> FileTree
 # --- Investigations -----------------------------------------------------------------------
 
 
-def _investigation_out(db: Db, inv: Investigation) -> InvestigationOut:
+def _investigation_out(db: Db, settings: AppSettings, inv: Investigation) -> InvestigationOut:
     brief = _brief(db, inv)
     ticket = db.get(Ticket, inv.ticket_id) if inv.ticket_id else None
     return InvestigationOut(
@@ -352,6 +353,7 @@ def _investigation_out(db: Db, inv: Investigation) -> InvestigationOut:
         graph=graph_brief(db.get(GraphVersion, inv.graph_version_id))
         if inv.graph_version_id
         else None,
+        start=start_out(db, settings, inv),
         **_test_fields(db, inv),
     )
 
@@ -429,7 +431,7 @@ def start_investigation(
     )
     db.commit()
     jobs.wake()
-    return _investigation_out(db, inv)
+    return _investigation_out(db, settings, inv)
 
 
 @router.get("/investigations/search", response_model=InvestigationList)
@@ -491,5 +493,7 @@ def list_investigations(
 
 
 @router.get("/investigations/{investigation_id}", response_model=InvestigationOut)
-def get_investigation(investigation_id: uuid.UUID, db: Db) -> InvestigationOut:
-    return _investigation_out(db, investigations.get_investigation(db, investigation_id))
+def get_investigation(
+    investigation_id: uuid.UUID, db: Db, settings: AppSettings
+) -> InvestigationOut:
+    return _investigation_out(db, settings, investigations.get_investigation(db, investigation_id))

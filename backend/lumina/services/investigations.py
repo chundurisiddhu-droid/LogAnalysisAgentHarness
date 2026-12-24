@@ -8,10 +8,14 @@ The workspace is ``data/investigations/<id>/`` in the central folder::
     inputs/ticket.md                    ticket, description, extra request, picked comments
     notes/, history/, .lumina/          the agent's notes, full tool results, its own state
 
-Once the inputs are ready, the first agent turn is queued (lumina.harness.turns).
+The inputs are put together in ``.lumina/`` and moved to their place when all of them are there. In
+the same moment the first agent turn is queued (lumina.harness.turns). Before that, Cancel stops the
+work within about a second, and Try again starts it from the beginning.
 """
 
+import errno
 import json
+import logging
 import os
 import shutil
 import uuid
@@ -45,11 +49,14 @@ from lumina.models import (
     StoredFile,
     Ticket,
     TicketAttachment,
+    Turn,
     TurnKind,
     Upload,
 )
-from lumina.services import people, stored_files
+from lumina.services import people, starting, stored_files
 from lumina.services.people import Caller
+
+log = logging.getLogger("lumina.investigations")
 
 ACTIVE = (
     InvestigationStatus.preparing,
@@ -57,6 +64,10 @@ ACTIVE = (
     InvestigationStatus.running,
     InvestigationStatus.waiting,
 )
+
+
+PREPARING = "Copying and unpacking the ticked files."
+PREPARING_TICKET = "Getting the ticket ready."
 
 
 def workspace(settings: Settings, investigation_id: uuid.UUID) -> Path:
@@ -306,9 +317,8 @@ def create(
         started_by=user.name,
         started_by_id=user.person_id,
         started_via=started_via,
-        status_detail="Copying and unpacking the ticked files."
-        if resolved
-        else "Getting the ticket ready.",
+        status_detail=PREPARING if resolved else PREPARING_TICKET,
+        start_progress=starting.begin(logs=bool(resolved)),
         # The graph that is live now stays this investigation's graph (docs/08).
         graph_version_id=db.scalar(
             select(GraphVersion.id).where(
@@ -340,8 +350,35 @@ def create(
         )
     db.add(inv)
     db.flush()
-    jobs.enqueue(db, "prepare_investigation", {"investigation_id": str(inv.id)})
+    _enqueue_prepare(db, inv)
     return inv
+
+
+def _enqueue_prepare(db: Session, inv: Investigation) -> None:
+    payload = {"investigation_id": str(inv.id), "attempt": starting.attempt(inv)}
+    jobs.enqueue(db, "prepare_investigation", payload)
+
+
+def try_again(
+    db: Session, inv: Investigation, by: Caller, model_id: uuid.UUID | None = None
+) -> Turn | None:
+    """Try a failed or cancelled investigation again. If its files were not prepared to the end,
+    that starts from the beginning and there is no turn yet: the agent has nothing to go on with."""
+    if turns.prepared(db, inv):
+        return turns.retry(db, inv, by, model_id)
+    turns.check_may_go_on(db, inv)
+    if inv.status not in (InvestigationStatus.failed, InvestigationStatus.cancelled):
+        raise Conflict("Only a failed or cancelled investigation can be tried again.")
+    model = turns.model_for(db, inv, model_id)
+    inv.model_id, inv.model_name = model.id, model.name
+    logs = bool(inv.files)
+    inv.start_progress = starting.begin(logs, starting.attempt(inv) + 1)
+    inv.status = InvestigationStatus.preparing
+    inv.status_detail = PREPARING if logs else PREPARING_TICKET
+    _enqueue_prepare(db, inv)
+    db.commit()
+    jobs.wake()
+    return None
 
 
 @dataclass
@@ -473,54 +510,79 @@ def _ticket_markdown(inv: Investigation, ticket: Ticket | None) -> str:
     return "\n".join(lines)
 
 
+class _NotWanted(Exception):
+    """It was cancelled or deleted, or its files are prepared again by another job."""
+
+
+def _attempt(payload: dict[str, Any]) -> int:
+    return int(payload.get("attempt", 1))
+
+
+def _wanted(inv: Investigation | None, payload: dict[str, Any]) -> bool:
+    return (
+        inv is not None
+        and inv.status == InvestigationStatus.preparing
+        and starting.attempt(inv) == _attempt(payload)
+    )
+
+
 def _prepare_failed(ctx: jobs.JobContext, payload: dict[str, Any], error: str) -> None:
     with ctx.sessions() as db:
         inv = db.get(Investigation, payload["investigation_id"])
-        if inv is not None:
+        if inv is not None and _wanted(inv, payload):
             inv.status = InvestigationStatus.failed
             inv.status_detail = f"Preparing the files failed: {error}"
             db.commit()
+    _clean_up(ctx, payload)
+
+
+def _clean_up(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
+    """Take away what an attempt unpacked, and the whole folder if someone deleted the
+    investigation in the meantime."""
+    with ctx.sessions() as db:
+        deleted = db.get(Investigation, payload["investigation_id"]) is None
+    root = workspace(ctx.settings, payload["investigation_id"])
+    shutil.rmtree(root if deleted else _staging(ctx.settings, payload), ignore_errors=True)
+
+
+def _staging(settings: Settings, payload: dict[str, Any]) -> Path:
+    """Where one attempt puts the inputs together. Nobody sees them there."""
+    root = workspace(settings, payload["investigation_id"])
+    return root / ".lumina" / f"inputs-{_attempt(payload)}"
 
 
 @jobs.handler("prepare_investigation", on_failure=_prepare_failed)
 def run_prepare(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
-    settings = ctx.settings
-    lim = stored_files.limits(settings)
-    with ctx.sessions() as db:
-        inv = db.get(Investigation, payload["investigation_id"])
-        if inv is None or inv.status != InvestigationStatus.preparing:
-            return
-        root = workspace(settings, inv.id)
-        inputs = root / "inputs"
-        if inputs.exists():
-            shutil.rmtree(inputs)  # a retry after a restart starts clean
-        inputs.mkdir(parents=True)
+    inv_id = uuid.UUID(payload["investigation_id"])
+    staging = _staging(ctx.settings, payload)
+    shutil.rmtree(staging, ignore_errors=True)  # what a job left that a restart cut off
+    try:
+        _prepare(ctx, inv_id, payload, staging)
+    except _NotWanted:
+        _clean_up(ctx, payload)
+        log.info("Not prepared to the end: cancelled, deleted or started again")
+    except OSError as exc:
+        if exc.errno == errno.ENOSPC:
+            raise archives.ArchiveError("the server's disk is full") from exc
+        raise
 
-        groups: dict[str, list[InvestigationFile]] = {}
-        for f in inv.files:
-            groups.setdefault(f.sha256, []).append(f)
-        for sha, items in groups.items():
-            blob = stored_files.blob_path(settings, sha)
-            whole = [f for f in items if f.member == ""]
-            for f in whole:
-                archives.link_or_copy(blob, inputs / f.input_path)
-                f.size = (inputs / f.input_path).stat().st_size
-            members = [f for f in items if f.member]
-            if not members:
-                continue
-            found = stored_files.read_inventory(settings, sha)
-            if found is None:
-                raise archives.ArchiveError(f"The file list of {items[0].source_name} is missing")
-            written = archives.extract_members(
-                blob,
-                items[0].source_name,
-                found,
-                stored_files.cache_dir(settings, sha),
-                {f.member: inputs / f.input_path for f in members},
-                lim,
-            )
-            for f in members:
-                f.size = written[f.member]
+
+def _prepare(
+    ctx: jobs.JobContext, inv_id: uuid.UUID, payload: dict[str, Any], inputs: Path
+) -> None:
+    settings = ctx.settings
+    with ctx.sessions() as db:
+        inv = db.get(Investigation, inv_id)
+        if inv is None or not _wanted(inv, payload):
+            raise _NotWanted
+        inputs.mkdir(parents=True)
+        progress = starting.Progress(
+            ctx.sessions, inv.id, inv.start_progress, lambda: _check_wanted(ctx, inv_id, payload)
+        )
+        if inv.files:
+            _unpack(db, settings, inv, inputs, progress)
+        else:
+            progress.step("ticket", PREPARING_TICKET)
 
         total = sum(f.size for f in inv.files)
         if total > settings.max_investigation_bytes:
@@ -540,10 +602,23 @@ def run_prepare(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
         ]
         (inputs / "manifest.json").write_text(json.dumps(manifest, indent=2))
         ticket = db.get(Ticket, inv.ticket_id) if inv.ticket_id else None
-        tmp = inputs / "ticket.md.tmp"
-        tmp.write_text(_ticket_markdown(inv, ticket))
-        os.replace(tmp, inputs / "ticket.md")
+        (inputs / "ticket.md").write_text(_ticket_markdown(inv, ticket))
+
+        # From here on Cancel waits, and then finds the turn.
+        db.execute(
+            select(Investigation.id)
+            .where(Investigation.id == inv_id)
+            .with_for_update(key_share=True, of=Investigation)
+        )
+        db.refresh(inv, ["status", "start_progress"])
+        if not _wanted(inv, payload):
+            raise _NotWanted
+        place = workspace(settings, inv.id) / "inputs"
+        if place.exists():
+            shutil.rmtree(place)  # half-prepared by a release before 0.17.0
+        os.replace(inputs, place)
         inv.input_bytes = total
+        inv.start_progress = starting.prepared(inv)
         inv.status = InvestigationStatus.queued
         try:
             turns.enqueue(db, inv, TurnKind.start, people.starter(inv), channel=inv.started_via)
@@ -553,3 +628,52 @@ def run_prepare(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
         db.commit()
     trace.notify()
     turns.wake()
+
+
+def _check_wanted(ctx: jobs.JobContext, inv_id: uuid.UUID, payload: dict[str, Any]) -> None:
+    with ctx.sessions() as db:
+        if not _wanted(db.get(Investigation, inv_id), payload):
+            raise _NotWanted
+
+
+def _unpack(
+    db: Session, settings: Settings, inv: Investigation, inputs: Path, progress: starting.Progress
+) -> None:
+    """Every ticked file to its place under ``inputs``."""
+    lim = stored_files.limits(settings)
+    total, done = sum(f.size for f in inv.files), 0
+    progress.step("logs", PREPARING, total=total)
+
+    def copied(name: str, size: int) -> None:
+        nonlocal done
+        done += size
+        text = f"Unpacking the files: {size_text(done)} of {size_text(total)}."
+        progress.tick(text, done=done, total=total, file=name.rsplit("/", 1)[-1])
+
+    groups: dict[str, list[InvestigationFile]] = {}
+    for f in inv.files:
+        groups.setdefault(f.sha256, []).append(f)
+    for sha, items in groups.items():
+        blob = stored_files.blob_path(settings, sha)
+        for f in items:
+            if f.member == "":
+                archives.link_or_copy(blob, inputs / f.input_path)
+                f.size = (inputs / f.input_path).stat().st_size
+                copied(f.source_name, f.size)
+        members = [f for f in items if f.member]
+        if not members:
+            continue
+        found = stored_files.read_inventory(settings, sha)
+        if found is None:
+            raise archives.ArchiveError(f"The file list of {items[0].source_name} is missing")
+        written = archives.extract_members(
+            blob,
+            items[0].source_name,
+            found,
+            stored_files.cache_dir(settings, sha),
+            {f.member: inputs / f.input_path for f in members},
+            lim,
+            copied,
+        )
+        for f in members:
+            f.size = written[f.member]

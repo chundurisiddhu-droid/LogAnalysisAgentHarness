@@ -10,6 +10,7 @@ from conftest import USER
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 from pydantic import ValidationError
+from sqlalchemy import update
 from test_mcp import call_error, make_key
 
 from lumina import cli, jobs, logs
@@ -17,6 +18,7 @@ from lumina.config import Settings
 from lumina.db import get_sessionmaker
 from lumina.harness import llm, logindex, runner
 from lumina.main import create_app
+from lumina.models import Investigation
 from lumina.services import projects, stored_files
 
 ENTRY = re.compile(
@@ -177,6 +179,7 @@ def test_a_failed_job_keeps_its_traceback(client, project, run_jobs, model, log_
     assert f"[investigation={inv['id']} job=" in find(log_file(), "(prepare_investigation) done in")
     monkeypatch.setattr(stored_files, "limits", broken)
     with get_sessionmaker()() as db:
+        db.execute(update(Investigation).values(status="preparing"))
         jobs.enqueue(db, "prepare_investigation", {"investigation_id": inv["id"]})
         db.commit()
     run_jobs()

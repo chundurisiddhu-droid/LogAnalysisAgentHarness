@@ -9,10 +9,11 @@ off by a restart is queued again and continues from its last step.
 import logging
 import threading
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import exists, func, select, text
+from sqlalchemy import and_, exists, func, select, text
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
 from lumina import logs
@@ -74,7 +75,7 @@ def sync_status(db: Session, inv: Investigation) -> None:
             inv.status, inv.status_detail = InvestigationStatus.failed, error or "The turn failed."
 
 
-def _model_for(db: Session, inv: Investigation, model_id: uuid.UUID | None) -> LlmModel:
+def model_for(db: Session, inv: Investigation, model_id: uuid.UUID | None) -> LlmModel:
     model = db.get(LlmModel, model_id or inv.model_id) if (model_id or inv.model_id) else None
     if model is None or not model.enabled:
         raise Invalid("Pick a model: the one this investigation used is no longer available.")
@@ -91,7 +92,7 @@ def enqueue(
     model_id: uuid.UUID | None = None,
 ) -> Turn:
     """Add a turn (it runs after the caller commits; call :func:`wake` then)."""
-    model = _model_for(db, inv, model_id)
+    model = model_for(db, inv, model_id)
     if model.id != inv.model_id:
         inv.model_id, inv.model_name = model.id, model.name  # F-24: the model can change
     number = (
@@ -146,13 +147,25 @@ def _hold(db: Session, inv: Investigation) -> None:
         raise Conflict(files_deleted_text(inv))
 
 
-def _check_open(db: Session, inv: Investigation) -> None:
-    """May someone add a turn?"""
+def check_may_go_on(db: Session, inv: Investigation) -> None:
+    """May this investigation go on? Holds its row until the caller commits."""
     _hold(db, inv)
     if inv.project.status == ProjectStatus.locked:
         raise Conflict(f"{inv.project.name} is locked. Reports stay readable.")
     if inv.status == InvestigationStatus.preparing:
         raise Conflict("The input files are still being prepared.")
+
+
+def _check_open(db: Session, inv: Investigation) -> None:
+    """May someone add a turn?"""
+    check_may_go_on(db, inv)
+    if not prepared(db, inv):
+        raise Conflict("The input files were not prepared to the end. Press Try again first.")
+
+
+def prepared(db: Session, inv: Investigation) -> bool:
+    """Were its input files prepared to the end? The first turn is added in the same moment."""
+    return bool(db.scalar(select(exists().where(Turn.investigation_id == inv.id))))
 
 
 def open_question(db: Session, inv: Investigation) -> Question | None:
@@ -190,6 +203,8 @@ def post_message(
 
 
 def retry(db: Session, inv: Investigation, by: Caller, model_id: uuid.UUID | None = None) -> Turn:
+    """The agent goes on where it stopped. ``services.investigations.try_again`` calls it when the
+    input files are there."""
     _check_open(db, inv)
     if inv.status not in (InvestigationStatus.failed, InvestigationStatus.cancelled):
         raise Conflict("Only a failed or cancelled investigation can be tried again.")
@@ -255,10 +270,21 @@ def cancel(db: Session, inv: Investigation, by: Caller, is_admin: bool) -> int:
         raise Conflict(
             f"Only {inv.started_by}, who started this investigation, or an admin can cancel it."
         )
+    # Locked, so that a turn a worker takes at this very moment is seen as running.
     active = db.scalars(
-        select(Turn).where(Turn.investigation_id == inv.id, Turn.status.in_(list(ACTIVE)))
+        select(Turn)
+        .where(Turn.investigation_id == inv.id, Turn.status.in_(list(ACTIVE)))
+        .order_by(Turn.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     ).all()
     if not active:
+        if _cancel_preparing(db, inv, by):
+            return 1
+        if db.scalar(
+            select(exists().where(Turn.investigation_id == inv.id, Turn.status.in_(list(ACTIVE))))
+        ):  # the preparation ended just now: its turn is there
+            return cancel(db, inv, by, is_admin)
         raise Conflict("Nothing is running.")
     now = datetime.now(UTC)
     for turn in active:
@@ -291,9 +317,27 @@ def cancel(db: Session, inv: Investigation, by: Caller, is_admin: bool) -> int:
     return len(active)
 
 
-def claim(db: Session, worker: str) -> int | None:
-    """Take the oldest queued turn of an investigation with nothing else running."""
-    db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": CLAIM_LOCK})
+def _cancel_preparing(db: Session, inv: Investigation, by: Caller) -> bool:
+    """Cancel while the input files are prepared. The worker sees it about a second later and takes
+    away what it unpacked (services/investigations.py)."""
+    db.execute(
+        select(Investigation.id)
+        .where(Investigation.id == inv.id)
+        .with_for_update(key_share=True, of=Investigation)
+    )
+    db.refresh(inv)
+    if inv.status != InvestigationStatus.preparing:
+        db.rollback()
+        return False
+    inv.status, inv.status_detail = InvestigationStatus.cancelled, f"Cancelled by {by.name}."
+    trace.add(db, inv.id, None, "cancel_requested", {"by": by.name})
+    db.commit()
+    trace.notify()
+    return True
+
+
+def _can_run() -> Any:
+    """Queued turns of investigations where nothing else runs or comes before."""
     other = aliased(Turn)
     busy = exists().where(
         other.investigation_id == Turn.investigation_id,
@@ -305,12 +349,34 @@ def claim(db: Session, worker: str) -> int | None:
         other.number < Turn.number,
         other.status == TurnStatus.queued,
     )
+    return and_(Turn.status == TurnStatus.queued, ~busy, ~earlier)
+
+
+@dataclass
+class Queue:
+    """All places are taken: what a queued turn waits for."""
+
+    places: int
+    before: int  # how many are started before it
+    seconds: float  # how long it has waited
+
+
+def queue(db: Session, turn: Turn, places: int) -> Queue | None:
+    """Why a queued turn doesn't start yet; nothing if a place is free (it starts in a moment)."""
+    count = select(func.count()).select_from(Turn)
+    running = db.scalar(count.where(Turn.status == TurnStatus.running)) or 0
+    before = db.scalar(count.where(_can_run(), Turn.id < turn.id)) or 0
+    if running + before < places:
+        return None
+    waited = (datetime.now(UTC) - turn.created_at).total_seconds()
+    return Queue(places=places, before=before, seconds=max(0.0, waited))
+
+
+def claim(db: Session, worker: str) -> int | None:
+    """Take the oldest queued turn of an investigation with nothing else running."""
+    db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": CLAIM_LOCK})
     turn = db.scalar(
-        select(Turn)
-        .where(Turn.status == TurnStatus.queued, ~busy, ~earlier)
-        .order_by(Turn.id)
-        .limit(1)
-        .with_for_update(skip_locked=True)
+        select(Turn).where(_can_run()).order_by(Turn.id).limit(1).with_for_update(skip_locked=True)
     )
     if turn is None:
         db.rollback()
