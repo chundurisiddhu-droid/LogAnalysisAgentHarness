@@ -16,7 +16,7 @@ const page = (over: Partial<SetupPage> = {}): SetupPage => ({
   project_key: "SUZ",
   project_name: "Suzuka",
   password_set: true,
-  access: { role: "project_admin", actor: "Bench tester", project_key: "SUZ", expires_at: "", can_approve: false },
+  access: { role: "project_admin", actor: "Bench tester", project_key: "SUZ", expires_at: "", can_approve: false, by_password: true },
   live_number: 1,
   has_draft: true,
   draft_base: 1,
@@ -101,7 +101,7 @@ describe("agent setup editor", () => {
 
   it("keeps the Project Admin's sign-in for this project only", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      json(page({ access: { role: "project_admin", actor: "B", project_key: "SUZ", expires_at: "", can_approve: false, token: "pa-token" } })),
+      json(page({ access: { role: "project_admin", actor: "B", project_key: "SUZ", expires_at: "", can_approve: false, by_password: true, token: "pa-token" } })),
     );
     await setupApi.signIn("SUZ", "a long password");
     expect(getGraphToken("SUZ")).toBe("pa-token");

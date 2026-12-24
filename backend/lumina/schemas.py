@@ -159,6 +159,7 @@ class AdminSessionOut(BaseModel):
     role: str
     actor: str
     expires_at: datetime
+    by_password: bool = True  # else a person who has the role by name
 
 
 class AdminPasswordChange(BaseModel):
@@ -823,6 +824,7 @@ class GraphAccessOut(BaseModel):
     actor: str
     project_key: str
     expires_at: datetime
+    by_password: bool = True  # else a person who has the role by name
     can_delete: bool
     can_override: bool
     token: str | None = None
@@ -916,6 +918,7 @@ class SetupAccess(BaseModel):
     actor: str
     project_key: str | None
     expires_at: datetime
+    by_password: bool = True  # else a person who has the role by name
     can_approve: bool  # the LUMINA Admin approves scripts
     token: str | None = None
 
@@ -1050,13 +1053,20 @@ class SandboxTestOut(BaseModel):
 
 
 class McpKeyCreate(BaseModel):
-    user_name: str = Field(min_length=1, max_length=80)
+    """For a person, or (only while company sign-in is off) for a typed name."""
+
+    user_name: str = Field(default="", max_length=80)
+    person_id: uuid.UUID | None = None
     note: str = Field(default="", max_length=500)
 
 
 class McpKeyOut(Orm):
     id: uuid.UUID
     user_name: str
+    person_id: uuid.UUID | None = None  # whose it is, also through a name they typed before
+    # blocked: its person is. asleep: its person hasn't signed in for too long.
+    state: Literal["active", "revoked", "blocked", "asleep"] = "active"
+    works_until: datetime | None = None  # with company sign-in on, unless they sign in again
     note: str
     prefix: str
     created_by: str
@@ -1079,6 +1089,7 @@ class SignInState(BaseModel):
     company: bool  # on: everyone signs in with their company account
     name: str | None = None
     email: str = ""
+    admin: bool = False  # has the role LUMINA Admin
     ends_at: datetime | None = None
     address: str = ""  # where the sign-in starts and ends; people may use another name for LUMINA
 
@@ -1097,6 +1108,8 @@ class SignInTest(BaseModel):
     name_from: str = ""
     email: str = ""
     fields: list[str] = []
+    person_id: uuid.UUID | None = None  # so that they can be made LUMINA Admin right there
+    is_admin: bool = False
 
 
 SignInMode = Literal["off", "test", "on"]
@@ -1144,6 +1157,61 @@ class SignInModeIn(BaseModel):
 
 class SignInTry(BaseModel):
     url: str
+
+
+# --- People and their roles (SSO) -----------------------------------------------------------
+
+
+class ProjectRoleOut(BaseModel):
+    project_id: uuid.UUID
+    project_key: str
+    project_name: str
+    role: Literal["project_admin", "graph_manager"]
+    given_by: str
+    given_at: datetime
+
+
+class TypedNameOut(BaseModel):
+    """A name that was typed while company sign-in was off."""
+
+    name: str
+    investigations: int
+    questions: int
+    mcp_keys: int
+    last_at: datetime | None
+
+
+class PersonOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    email: str
+    created_at: datetime
+    last_sign_in_at: datetime | None
+    signed_in: bool  # right now, in some browser
+    blocked_at: datetime | None
+    blocked_by: str
+    admin: bool
+    roles: list[ProjectRoleOut]
+    typed_names: list[str]
+    mcp_keys: int
+
+
+class PeopleOut(BaseModel):
+    people: list[PersonOut]
+    total: int  # that fit the search; ``people`` holds the first of them
+    typed_names: list[TypedNameOut]  # that belong to nobody yet
+    sign_in_on: bool
+
+
+class PersonRoleIn(BaseModel):
+    """One role for LUMINA as a whole (no project), and one per project. None takes it away."""
+
+    project_id: uuid.UUID | None = None
+    role: Literal["lumina_admin", "project_admin", "graph_manager"] | None = None
+
+
+class TypedNameIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
 
 
 # --- Deleting investigations, and the Storage page ------------------------------------------

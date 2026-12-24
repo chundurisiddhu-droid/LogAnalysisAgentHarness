@@ -23,7 +23,7 @@ import { CodeDrawing, relationWords } from "../components/CodeDrawing";
 import { Dialog } from "../components/Dialog";
 import { money } from "../components/RunPanels";
 import { count, fmtCount, fmtWhen } from "../format";
-import { useAdminToken } from "../identity";
+import { useIsAdmin } from "../identity";
 import { InvestigationSelect, OutcomeChip, useInvestigationsWithLogs } from "./AskPage";
 
 const OPEN = new Set(["queued", "running"]);
@@ -36,7 +36,7 @@ export function CodeAnswerPage() {
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const navigate = useNavigate();
-  const admin = useAdminToken();
+  const admin = useIsAdmin();
 
   const load = useCallback(() => askApi.get(id).then(setQ, (e: Error) => setError(e.message)), [id]);
   useEffect(() => {

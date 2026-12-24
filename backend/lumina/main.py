@@ -19,6 +19,7 @@ from lumina.api import (
     graphs,
     intake,
     investigations,
+    people,
     public,
     report_layouts,
     reports,
@@ -189,6 +190,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         code_questions,
         admin,
         sign_in,
+        people,
     ):
         api.include_router(module.router)
     app.include_router(api)

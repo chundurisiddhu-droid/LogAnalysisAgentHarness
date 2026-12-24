@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { mcpKeysApi, type McpKey, type McpKeyCreated } from "../../api";
+import { mcpKeysApi, peopleApi, type McpKey, type McpKeyCreated } from "../../api";
+import { PersonSelect } from "../../components/PersonSelect";
 import { Snippet } from "../../components/Snippet";
-import { fmtWhen } from "../../format";
+import { fmtDay, fmtWhen } from "../../format";
+import { useCompany } from "../../identity";
 import { claudeCodeCommand, mcpUrl, otherConfig } from "../../mcpClients";
 import { useAsync } from "../../useAsync";
 
@@ -31,14 +33,35 @@ function NewKey({ made, onClose }: { made: McpKeyCreated; onClose: () => void })
 }
 
 function Status({ k }: { k: McpKey }) {
-  if (k.revoked_at) return <span className="tag old">Revoked</span>;
+  if (k.state === "revoked") return <span className="tag old">Revoked</span>;
+  if (k.state === "blocked") return <span className="tag fail">Person blocked</span>;
+  if (k.state === "asleep") return <span className="tag warn">Asleep</span>;
   return <span className="tag ok">Active</span>;
+}
+
+const DAY = 24 * 3600 * 1000;
+
+/** What to know about a key beyond its state, with company sign-in on. */
+function Until({ k }: { k: McpKey }) {
+  if (k.state === "asleep") {
+    return <>{k.person_id ? "Works again once they sign in to LUMINA" : "Belongs to nobody. Make a new one"}</>;
+  }
+  if (k.state !== "active" || !k.works_until) return null;
+  if (!k.person_id) return <>Belongs to nobody, stops {fmtDay(k.works_until)}</>;
+  if (Date.parse(k.works_until) - Date.now() > 30 * DAY) return null;
+  return <>Falls asleep {fmtDay(k.works_until)}, unless they sign in</>;
 }
 
 /** /admin/mcp-keys: one key per person for LUMINA's MCP server (F-28). */
 export function AdminMcpKeys() {
   const keys = useAsync(mcpKeysApi.list);
+  const company = useCompany();
+  const people = useAsync(
+    () => (company ? peopleApi.list({ limit: 1000 }).then((p) => p.people) : Promise.resolve([])),
+    [Boolean(company)],
+  );
   const [name, setName] = useState("");
+  const [personId, setPersonId] = useState("");
   const [note, setNote] = useState("");
   const [made, setMade] = useState<McpKeyCreated | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
@@ -50,8 +73,9 @@ export function AdminMcpKeys() {
     setBusy(true);
     setError(null);
     try {
-      setMade(await mcpKeysApi.create(name, note));
+      setMade(await mcpKeysApi.create(company ? { person_id: personId } : { user_name: name }, note));
       setName("");
+      setPersonId("");
       setNote("");
       keys.reload();
     } catch (err) {
@@ -72,7 +96,7 @@ export function AdminMcpKeys() {
     }
   }
 
-  const active = (keys.data ?? []).filter((k) => !k.revoked_at).length;
+  const active = (keys.data ?? []).filter((k) => k.state === "active").length;
   return (
     <>
       <div className="adm-head">
@@ -81,7 +105,9 @@ export function AdminMcpKeys() {
           <p>
             AI assistants (Claude Code and other MCP clients) use LUMINA at{" "}
             <span className="mono">{mcpUrl()}</span> with a person's key. One key per person; revoke it when they
-            leave or lose it. The <Link to="/guide/mcp">MCP guide</Link> is for them. {active} active.
+            leave or lose it.{" "}
+            {company && "You can choose everyone who signed in once. A key falls asleep when its person hasn't signed in for 90 days. "}
+            The <Link to="/guide/mcp">MCP guide</Link> is for them. {active} active.
           </p>
         </div>
       </div>
@@ -89,19 +115,23 @@ export function AdminMcpKeys() {
         <form className="card mk-form" onSubmit={create} aria-label="Make a key">
           <label className="field">
             Person
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Their name, as they type it in LUMINA"
-              maxLength={80}
-              required
-            />
+            {company ? (
+              <PersonSelect people={people.data ?? []} value={personId} onChange={setPersonId} />
+            ) : (
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Their name, as they type it in LUMINA"
+                maxLength={80}
+                required
+              />
+            )}
           </label>
           <label className="field wide">
             Note
             <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional: which laptop, why" />
           </label>
-          <button className="btn pri" disabled={busy || !name.trim()}>
+          <button className="btn pri" disabled={busy || !(company ? personId : name.trim())}>
             Make a key
           </button>
         </form>
@@ -140,6 +170,9 @@ export function AdminMcpKeys() {
                   <td>{k.last_used_at ? fmtWhen(k.last_used_at) : <span className="muted">Never</span>}</td>
                   <td>
                     <Status k={k} />
+                    <div className="muted" style={{ fontSize: 12.5 }}>
+                      <Until k={k} />
+                    </div>
                     {k.revoked_at && (
                       <div className="muted" style={{ fontSize: 12.5 }}>
                         {fmtWhen(k.revoked_at)} by {k.revoked_by}

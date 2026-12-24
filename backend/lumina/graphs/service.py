@@ -40,6 +40,7 @@ from lumina.security import (
     token_hash,
     verify_password,
 )
+from lumina.services import people
 from lumina.services.uploads import append_chunk, clean_filename
 
 log = logging.getLogger("lumina.graphs")
@@ -165,6 +166,7 @@ def sign_in(
     db: Session, project: Project, password: str, *, actor: str, hours: int
 ) -> tuple[str, AdminSession] | None:
     """A Graph Manager sign-in for one project, or None if the password is wrong."""
+    people.refuse_project_passwords(db)
     if project.graph_password_hash is None or not verify_password(
         password, project.graph_password_hash
     ):

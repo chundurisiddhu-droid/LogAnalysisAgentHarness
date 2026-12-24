@@ -17,6 +17,7 @@ from lumina.security import (
     token_hash,
     verify_password,
 )
+from lumina.services import people
 
 
 def set_password(db: Session, project: Project, password: str | None, *, actor: str) -> None:
@@ -56,6 +57,7 @@ def sign_in(
     db: Session, project: Project, password: str, *, actor: str, hours: int
 ) -> tuple[str, AdminSession] | None:
     """A Project Admin sign-in for one project, or None if the password is wrong."""
+    people.refuse_project_passwords(db)
     if project.admin_password_hash is None or not verify_password(
         password, project.admin_password_hash
     ):

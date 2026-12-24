@@ -4,7 +4,7 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.16.0** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.17.0** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
@@ -144,7 +144,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.16.0                                   # the version in the zip's name
+V=0.17.0                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -660,7 +660,7 @@ Then in LUMINA Admin, *Python sandbox*: engine **Podman**, image `localhost/lumi
   HTML file; upload it, look at the preview, make it live ([19](19-report-template.md)). Without it,
   reports have LUMINA's own layout.
 - **Project Admins and Graph Managers** (optional): each project has a password for each, in
-  LUMINA Admin. The Project Admin writes the project's `AGENTS.md`, skills and scripts at
+  LUMINA Admin (with company sign-in on, they are people with a role, step 16). The Project Admin writes the project's `AGENTS.md`, skills and scripts at
   `/manage/<KEY>`. A good `AGENTS.md` helps the agent more than anything else here; see the
   [sample](samples/project-config/AGENTS.md).
 
@@ -798,9 +798,15 @@ LUMINA works without. It needs HTTPS (step 7), and what it does is in
 4. **Set *Test*, then *Try the sign-in*.** A person has to sign in with their own account. The page then shows the name that
    LUMINA was told. Is it a login name instead of a full name? Choose another field under *More settings*; the page lists
    the fields that came. Nothing has changed for anyone else yet.
-5. **Tell people, then set *On*.** Whoever is working is asked to sign in and keeps what they typed.
+5. **Choose the LUMINA Admins.** *On* needs one, by name: press *Make … a LUMINA Admin* under the try. Do steps 4 and 5 with
+   everyone who will be LUMINA Admin; two are better than one. They are all on the page *People*.
+6. **Tell people, then set *On*.** Whoever is working is asked to sign in and keeps what they typed.
+7. **In the days after,** on the page *People*: people are listed once they have signed in. Give the Project Admins and Graph
+   Managers their role, because the projects' passwords open nothing any more. Under *Names that were typed*, say whose each
+   name is; do it within 90 days for names with an MCP key, or make those people a new key.
 
 **Check:** a private browser window goes to the company's sign-in page and comes back with the person's full name on top.
+A LUMINA Admin opens `/admin` without a password.
 `curl -sS https://lumina.example.com/api/v1/projects` answers *Sign in with your company account first*. An assistant with an MCP
 key still works.
 
@@ -809,6 +815,7 @@ key still works.
 - *The try fails:* the page says why. *"calls itself …":* enter that as the issuer.
 - *Nobody can get in:* `sudo -u lumina LUMINA_HOME=/srv/lumina /opt/lumina/current/venv/bin/lumina sign-in off`, at once and
   without a restart.
+- *Nobody is LUMINA Admin any more:* open `/admin`, *Use the password*, then *People*.
 - **Write down** in the handover note who to ask at IT, and when the secret or certificate **expires**.
 
 ## Looking after it

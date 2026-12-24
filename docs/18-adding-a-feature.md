@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.16.0**. Where this page and the code differ, the code is right: fix the
+It describes release **0.17.0**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -140,7 +140,7 @@ What happens to an investigation: route `POST /investigations`, service `create`
 
 1. Change `models.py`. New columns are nullable or have a `server_default`.
 2. `cd backend && alembic revision --autogenerate -m "..."`, then edit it: the next number
-   (`0014`), a name like the others, a text on top that says what it is for and whether the
+   (`0015`), a name like the others, a text on top that says what it is for and whether the
    release before can still run on it. Index each foreign key that a delete follows.
 3. `alembic check` must find nothing more.
 4. Try it on a database from the release before, with data in it, not only on an empty one.
@@ -171,14 +171,20 @@ What happens to an investigation: route `POST /investigations`, service `create`
 
 ### Who is calling
 
-Company sign-in (SSO) is there, switched off until Siddhu needs it ([13](13-security-and-operations.md#company-sign-in-sso));
-roles by person come next ([14](14-roadmap.md)). So that a new feature works with it:
+Company sign-in (SSO) is there, switched off until Siddhu needs it ([13](13-security-and-operations.md#company-sign-in-sso)).
+When it is on, people have roles by name instead of passwords. So that a new feature works with it:
 
 - **A new router goes into the list in `main.py`**, behind `identity.caller`. `tests/test_identity.py` switches sign-in
   on and fails for every route that still answers. Only the `open_router` in `public.py`, `admin.py` and `sign_in.py` are open
   to anyone.
 - **"Is this mine?"** is `people.started(inv, who)` in `services/people.py`, and the field `mine` for the web app. Never
   compare names: two people can have the same one, and anyone can type one.
+- **"May they?"** is `Admin`, `OptionalAdmin` or `OptionalSignIn` in the route (`identity.py`). They look at the person's
+  roles first and then at a password's token, so don't read the token yourself. A project's role comes from `{key}` or `{scope}` in
+  the path: a new route for a Project Admin needs one of these names. Say no with `not_allowed()`, which doesn't ask people for a
+  password that opens nothing. In the web app it is `useIsAdmin()`, never "is there a token?".
+- **Something that stays open for long** has to ask again whether the person may still see it, as the live steps do
+  (`still_allowed` in `api/investigations.py`).
 - **Pass the `Caller`** (`User` in a route), not just the name, when a table keeps the person too. For a new "who did it"
   that somebody must be able to rely on, add a link to `people` beside the name. The audit log finds the person itself.
 - `EventSource` and download links can't send headers. They work through the cookie: don't build a route that needs a

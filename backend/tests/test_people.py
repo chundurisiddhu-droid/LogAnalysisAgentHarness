@@ -1,0 +1,397 @@
+"""People instead of shared passwords (F-37): roles by name, blocking, old names, MCP keys."""
+
+import threading
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from agent_helpers import start
+from conftest import USER
+from oidc_service import ASHA, AUTH, RAVI, SETTINGS, WEB, go_in, switch_on
+from sqlalchemy import select, update
+from test_mcp import call, rpc
+
+from lumina.api import investigations as investigations_api
+from lumina.models import AppSetting, AuditEvent, CodeQuestion, Investigation, Person, Project
+
+PEOPLE = "/api/v1/admin/people"
+KEYS = "/api/v1/admin/mcp-keys"
+
+
+@pytest.fixture
+def signed_in(browser, admin, company):
+    """Browsers in which someone signed in. The first one switches company sign-in on."""
+    on = []
+
+    def make(person):
+        if not on:
+            switch_on(admin, company)
+            on.append(True)
+        b = browser()
+        assert go_in(b, company, person).status_code == 302
+        b.headers.update(WEB)
+        return b
+
+    return make
+
+
+@pytest.fixture
+def other(db, project) -> str:
+    """A second project."""
+    row = Project(key="TOY", name="Other", tracker_type="jira", created_by="t")
+    db.add(row)
+    db.commit()
+    return str(row.id)
+
+
+def someone(admin, name: str) -> dict:
+    return next(p for p in admin.get(PEOPLE).json()["people"] if p["name"] == name)
+
+
+def give(admin, name: str, role: str | None, project_id: str | None = None):
+    who = someone(admin, name)["id"]
+    return admin.put(f"{PEOPLE}/{who}/role", json={"project_id": project_id, "role": role})
+
+
+# --- Roles ---------------------------------------------------------------------------------------
+
+
+def test_a_lumina_admin_by_name(signed_in, admin, db):
+    asha = signed_in(ASHA)
+    assert asha.get(f"{AUTH}/session").json()["admin"] is False
+    refused = asha.get("/api/v1/admin/projects")
+    assert refused.status_code == 401 and "X-Lumina-Sign-In" not in refused.headers
+
+    assert give(admin, "Asha Rao", "lumina_admin").json()["admin"] is True
+    assert asha.get(f"{AUTH}/session").json()["admin"] is True
+    session = asha.get("/api/v1/admin/session").json()
+    assert (session["actor"], session["by_password"]) == ("Asha Rao", False)
+    made = asha.post(
+        "/api/v1/admin/projects", json={"key": "NEW", "name": "New", "tracker_type": "rtc"}
+    )
+    assert made.status_code == 201
+    line = db.scalar(select(AuditEvent).where(AuditEvent.action == "project.create"))
+    assert (line.actor, line.actor_role) == ("Asha Rao", "lumina_admin")
+    assert str(line.actor_id) == someone(admin, "Asha Rao")["id"]
+    # Leaving LUMINA Admin is no sign-out for someone who is it by name.
+    assert asha.post("/api/v1/admin/sign-out").status_code == 204
+    assert asha.get("/api/v1/admin/session").status_code == 200
+
+    give(admin, "Asha Rao", None)
+    assert asha.get("/api/v1/admin/projects").status_code == 401  # at once
+
+
+def test_a_role_in_one_project(signed_in, admin, project, other):
+    asha = signed_in(ASHA)
+    graphs, setup = "/api/v1/projects/{}/graphs", "/api/v1/agent-setup/{}"
+    assert asha.get(graphs.format("SUZ")).json()["access"] is None
+    refused = asha.get(f"{setup.format('SUZ')}/file?path=AGENTS.md")
+    assert refused.status_code == 403 and "on the page People" in refused.json()["detail"]
+
+    give(admin, "Asha Rao", "graph_manager", project["id"])
+    access = asha.get(graphs.format("suz")).json()["access"]
+    assert (access["role"], access["actor"]) == ("graph_manager", "Asha Rao")
+    assert access["by_password"] is False and access["can_delete"] is False
+    assert asha.get(setup.format("SUZ")).json()["access"] is None
+    refused = asha.get(f"{setup.format('SUZ')}/file?path=AGENTS.md")
+    assert refused.status_code == 403 and "Project Admin of this project" in refused.text
+
+    given = give(admin, "Asha Rao", "project_admin", project["id"]).json()["roles"]
+    assert [(r["project_key"], r["role"], r["given_by"]) for r in given] == [
+        ("SUZ", "project_admin", "Ana")
+    ]
+    assert asha.get(setup.format("SUZ")).json()["access"]["role"] == "project_admin"
+    assert asha.get(graphs.format("SUZ")).json()["access"]["role"] == "project_admin"
+    # Nothing of it elsewhere.
+    assert asha.get(graphs.format("TOY")).json()["access"] is None
+    assert asha.get(setup.format("TOY")).json()["access"] is None
+    assert asha.get(setup.format("global")).status_code == 403
+    assert asha.get("/api/v1/admin/projects").status_code == 401
+
+    here = admin.get(PEOPLE, params={"project_id": project["id"]}).json()["people"]
+    assert [p["name"] for p in here] == ["Asha Rao"]
+
+
+def test_roles_that_make_no_sense(signed_in, admin, project):
+    signed_in(ASHA)
+    assert give(admin, "Asha Rao", "project_admin").status_code == 422
+    assert give(admin, "Asha Rao", "lumina_admin", project["id"]).status_code == 422
+    assert give(admin, "Asha Rao", "graph_manager", str(uuid.uuid4())).status_code == 404
+    nobody = f"{PEOPLE}/{uuid.uuid4()}/role"
+    assert admin.put(nobody, json={"role": "lumina_admin"}).status_code == 404
+
+
+def test_only_a_lumina_admin_gives_roles(signed_in, admin, project):
+    asha = signed_in(ASHA)
+    give(admin, "Asha Rao", "project_admin", project["id"])
+    me = someone(admin, "Asha Rao")["id"]
+    assert asha.get(PEOPLE).status_code == 401
+    assert asha.put(f"{PEOPLE}/{me}/role", json={"role": "lumina_admin"}).status_code == 401
+    assert someone(admin, "Asha Rao")["admin"] is False
+
+
+def test_project_passwords_open_nothing_while_people_sign_in(
+    client, admin_headers, project, browser, admin, company
+):
+    password = {"password": "graph manager 1"}
+    path = f"/api/v1/admin/projects/{project['id']}/graph-password"
+    assert client.put(path, json=password, headers=admin_headers).status_code == 204
+    page, door = "/api/v1/projects/SUZ/graphs", "/api/v1/projects/SUZ/graphs/sign-in"
+    token = client.post(door, json=password, headers=USER).json()["token"]
+    with_token = {**USER, "Authorization": f"Bearer {token}"}
+    assert client.get(page, headers=with_token).json()["access"]["by_password"] is True
+
+    switch_on(admin, company)
+    asha = browser()
+    go_in(asha, company)
+    refused = asha.post(door, json=password, headers=WEB)
+    assert refused.status_code == 403 and "on the page People" in refused.json()["detail"]
+    again = asha.get(page, headers={"Authorization": f"Bearer {token}"})
+    assert again.json()["access"] is None
+
+    admin.post(f"{SETTINGS}/mode", json={"mode": "off"})
+    assert client.get(page, headers=with_token).json()["access"]["role"] == "graph_manager"
+
+
+def test_someone_stays_lumina_admin(signed_in, admin):
+    signed_in(ASHA)
+    refused = give(admin, "Meera Iyer", None)
+    assert refused.status_code == 409 and "only LUMINA Admin" in refused.json()["detail"]
+    meera = someone(admin, "Meera Iyer")["id"]
+    assert admin.post(f"{PEOPLE}/{meera}/block").status_code == 409
+    give(admin, "Asha Rao", "lumina_admin")
+    assert give(admin, "Meera Iyer", None).status_code == 200
+    # While it is off, the password does, so nobody has to be left.
+    admin.post(f"{SETTINGS}/mode", json={"mode": "off"})
+    assert give(admin, "Asha Rao", None).status_code == 200
+
+
+def test_the_audit_log_tells_who_got_what(signed_in, admin, project, db):
+    signed_in(ASHA)
+    give(admin, "Asha Rao", "graph_manager", project["id"])
+    give(admin, "Asha Rao", "graph_manager", project["id"])  # nothing changes, nothing is written
+    give(admin, "Asha Rao", None, project["id"])
+    lines = db.scalars(select(AuditEvent).where(AuditEvent.action == "person.role")).all()
+    assert [line.summary for line in lines] == [
+        "Meera Iyer is now LUMINA Admin",
+        "Asha Rao is now Graph Manager of SUZ",
+        "Asha Rao is no longer Graph Manager of SUZ",
+    ]
+
+
+# --- Blocking ------------------------------------------------------------------------------------
+
+
+def test_blocking_works_at_once(signed_in, admin, client, browser, company, db):
+    asha = signed_in(ASHA)
+    who = someone(admin, "Asha Rao")
+    assert who["signed_in"] is True
+    give(admin, "Asha Rao", "lumina_admin")
+    key = admin.post(KEYS, json={"person_id": who["id"]}).json()["key"]
+    assert "tools" in rpc(client, key, "tools/list").json()["result"]
+
+    own = asha.post(f"{PEOPLE}/{who['id']}/block")
+    assert own.status_code == 409 and "can't block yourself" in own.json()["detail"]
+    blocked = admin.post(f"{PEOPLE}/{who['id']}/block").json()
+    assert (blocked["blocked_by"], blocked["signed_in"]) == ("Ana", False)
+    assert asha.get("/api/v1/me").status_code == 401
+    assert go_in(browser(), company).headers["location"] == "/signed-out?problem=blocked"
+    refused = rpc(client, key, "tools/list")
+    assert refused.status_code == 401 and "is blocked" in refused.json()["error"]
+    assert admin.get(KEYS).json()[0]["state"] == "blocked"
+    assert admin.post(f"{PEOPLE}/{who['id']}/block").status_code == 409
+
+    back = admin.post(f"{PEOPLE}/{who['id']}/unblock").json()
+    assert back["blocked_at"] is None and back["admin"] is True
+    assert asha.get("/api/v1/me").status_code == 401  # the old sign-in stays over
+    assert go_in(browser(), company).headers["location"] == "/"
+    assert rpc(client, key, "tools/list").status_code == 200
+
+
+def test_blocking_ends_what_the_password_opened(signed_in, admin, admin_password):
+    """That sign-in knows only a name, so it can't be told whose it is."""
+    asha = signed_in(ASHA)
+    r = asha.post("/api/v1/admin/sign-in", json={"password": admin_password})
+    assert r.json()["actor"] == "Asha Rao"
+    token = {"Authorization": f"Bearer {r.json()['token']}"}
+    assert asha.get("/api/v1/admin/projects", headers=token).status_code == 200
+    admin.post(f"{PEOPLE}/{someone(admin, 'Asha Rao')['id']}/block")
+    assert asha.get("/api/v1/admin/projects", headers=token).status_code == 401
+    assert admin.get(PEOPLE).status_code == 200  # the one who blocked them goes on
+
+
+def test_live_steps_end_with_the_sign_in(signed_in, admin, db, project, monkeypatch):
+    """That answer stays open for half an hour, so it has to notice that someone was blocked."""
+    inv = Investigation(
+        project_id=project["id"],
+        title="t",
+        description="d",
+        agent="rca",
+        model_name="m",
+        started_by="Asha Rao",
+    )
+    db.add(inv)
+    db.commit()
+    monkeypatch.setattr(investigations_api, "PING_SECONDS", 0)
+    asha = signed_in(ASHA)
+    reading = threading.Thread(
+        target=asha.get, args=(f"/api/v1/investigations/{inv.id}/stream",), daemon=True
+    )
+    reading.start()
+    reading.join(3)
+    assert reading.is_alive()
+    admin.post(f"{PEOPLE}/{someone(admin, 'Asha Rao')['id']}/block")
+    reading.join(10)
+    assert not reading.is_alive()
+
+
+# --- Names that were typed before ----------------------------------------------------------------
+
+
+def test_an_old_typed_name_gets_a_person(client, run_jobs, project, admin, signed_in, db):
+    inv = start(client, run_jobs)
+    typed = inv["started_by"]
+    key = admin.post(KEYS, json={"user_name": f" {typed.upper()} "}).json()["key"]
+    page = f"/api/v1/investigations/{inv['id']}"
+    asha, ravi = signed_in(ASHA), signed_in(RAVI)
+    assert asha.get(page).json()["mine"] is False
+    old = admin.get(PEOPLE).json()["typed_names"]
+    assert [(n["name"], n["investigations"], n["mcp_keys"]) for n in old] == [(typed, 1, 1)]
+
+    names = f"{PEOPLE}/{someone(admin, 'Asha Rao')['id']}/typed-names"
+    linked = admin.post(names, json={"name": f"{typed.lower()} "}).json()
+    assert (linked["typed_names"], linked["mcp_keys"]) == ([typed.lower()], 1)
+    assert admin.get(PEOPLE).json()["typed_names"] == []
+    # It is hers now, and nobody else's. The name on the page stays the one that was typed.
+    mine = asha.get(page).json()
+    assert (mine["mine"], mine["started_by"]) == (True, typed)
+    assert ravi.get(page).json()["mine"] is False
+    refused = ravi.post(f"{page}/cancel")
+    assert refused.status_code == 409 and "who started this investigation" in refused.text
+    call(
+        client, key, "cancel_investigation", investigation_id=inv["id"]
+    )  # their old key stands for them too
+    again = asha.post(f"{page}/cancel")
+    assert again.status_code == 409 and "Nothing is running" in again.text
+
+    # One name, one person.
+    ravis = f"{PEOPLE}/{someone(admin, 'Ravi K')['id']}/typed-names"
+    taken = admin.post(ravis, json={"name": typed})
+    assert taken.status_code == 409 and "belongs to Asha Rao already" in taken.json()["detail"]
+    assert admin.delete(ravis, params={"name": typed}).status_code == 404
+    assert admin.delete(names, params={"name": typed}).json()["typed_names"] == []
+    assert asha.get(page).json()["mine"] is False
+
+
+def test_questions_about_the_code_belong_to_a_person_too(project, admin, signed_in, db):
+    row = CodeQuestion(
+        project_id=uuid.UUID(project["id"]), question="Why?", asked_by="asha r", model_name="A"
+    )
+    db.add(row)
+    db.commit()
+    page = f"/api/v1/code-questions/{row.id}"
+    asha, ravi = signed_in(ASHA), signed_in(RAVI)
+    old = admin.get(PEOPLE).json()["typed_names"]
+    assert [(n["name"], n["investigations"], n["questions"]) for n in old] == [("asha r", 0, 1)]
+    assert asha.get(page).json()["mine"] is False and asha.delete(page).status_code == 403
+    names = f"{PEOPLE}/{someone(admin, 'Asha Rao')['id']}/typed-names"
+    assert admin.post(names, json={"name": "Asha R"}).status_code in (200, 201)
+    assert asha.get(page).json()["mine"] is True
+    assert ravi.delete(page).status_code == 403
+    assert asha.delete(page).status_code == 204
+
+
+def test_typing_someones_name_makes_nothing_theirs(client, run_jobs, project, admin, signed_in):
+    """An old investigation of a typed name "Asha Rao" may be anybody's."""
+    inv = start(client, run_jobs)
+    assert (
+        signed_in({**ASHA, "name": inv["started_by"]})
+        .get(f"/api/v1/investigations/{inv['id']}")
+        .json()["mine"]
+        is False
+    )
+
+
+def test_finding_people(signed_in, admin):
+    for person in (ASHA, RAVI):
+        signed_in(person)
+
+    def names(q):
+        return [p["name"] for p in admin.get(PEOPLE, params={"q": q}).json()["people"]]
+
+    assert names("") == ["Meera Iyer", "Asha Rao", "Ravi K"]  # those with a role first
+    assert names("ASHA@") == ["Asha Rao"]
+    assert names("%") == []
+    ravi = someone(admin, "Ravi K")["id"]
+    admin.post(f"{PEOPLE}/{ravi}/typed-names", json={"name": "Kay"})
+    assert names("kay") == ["Ravi K"]
+    page = admin.get(PEOPLE, params={"limit": 1}).json()
+    assert (len(page["people"]), page["total"], page["sign_in_on"]) == (1, 3, True)
+
+
+# --- MCP keys ------------------------------------------------------------------------------------
+
+
+def test_a_key_belongs_to_a_person(signed_in, admin, client, project, run_jobs, db):
+    asha = signed_in(ASHA)
+    nobody = admin.post(KEYS, json={"user_name": "Asha Rao"})
+    assert nobody.status_code == 422 and "Choose the person" in nobody.json()["detail"]
+    who = someone(admin, "Asha Rao")["id"]
+    assert admin.post(KEYS, json={"person_id": str(uuid.uuid4())}).status_code == 404
+    made = admin.post(KEYS, json={"person_id": who, "note": "laptop"}).json()
+    assert (made["user_name"], made["person_id"], made["state"]) == ("Asha Rao", who, "active")
+
+    started = call(
+        client,
+        made["key"],
+        "start_investigation",
+        project=project["key"],
+        description="Upload stops after the token expires.",
+        agent="fta",
+    )
+    inv = asha.get(f"/api/v1/investigations/{started['id']}").json()
+    assert (inv["started_by"], inv["mine"]) == ("Asha Rao", True)
+
+
+def test_a_key_rests_when_its_person_stays_away(signed_in, admin, client, browser, company, db):
+    signed_in(ASHA)
+    who = someone(admin, "Asha Rao")["id"]
+    key = admin.post(KEYS, json={"person_id": who}).json()["key"]
+
+    def went_by(days: int) -> None:
+        """Asha signed in, and company sign-in was switched on, so many days ago."""
+        then = datetime.now(UTC) - timedelta(days=days)
+        db.execute(update(Person).where(Person.id == who).values(last_sign_in_at=then))
+        row = db.get(AppSetting, "sign_in", populate_existing=True)
+        row.value = {**row.value, "on_since": then.isoformat()}
+        db.commit()
+
+    went_by(89)
+    assert rpc(client, key, "tools/list").status_code == 200
+    went_by(91)
+    refused = rpc(client, key, "tools/list")
+    assert refused.status_code == 401 and "sign in once" in refused.json()["error"]
+    assert admin.get(KEYS).json()[0]["state"] == "asleep"
+    go_in(browser(), company)
+    assert rpc(client, key, "tools/list").status_code == 200
+
+    went_by(91)
+    admin.post(f"{SETTINGS}/mode", json={"mode": "off"})
+    assert rpc(client, key, "tools/list").status_code == 200  # as before there was a sign-in
+    admin.post(f"{SETTINGS}/mode", json={"mode": "on"})
+    assert rpc(client, key, "tools/list").status_code == 200  # the days count from now
+
+
+def test_an_old_key_of_nobody_stops_after_a_while(signed_in, admin, client, db):
+    key = admin.post(KEYS, json={"user_name": "Ravi"}).json()["key"]
+    signed_in(ASHA)
+    row = admin.get(KEYS).json()[0]
+    until = datetime.fromisoformat(row["works_until"]) - datetime.now(UTC)
+    assert (row["state"], row["person_id"], until.days) == ("active", None, 89)
+    assert rpc(client, key, "tools/list").status_code == 200
+    setting = db.get(AppSetting, "sign_in", populate_existing=True)
+    then = datetime.now(UTC) - timedelta(days=91)
+    setting.value = {**setting.value, "on_since": then.isoformat()}
+    db.commit()
+    refused = rpc(client, key, "tools/list")
+    assert refused.status_code == 401 and "belongs to nobody" in refused.json()["error"]
