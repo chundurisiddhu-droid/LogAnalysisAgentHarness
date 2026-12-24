@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type DeleteMode, type DeletePlan, type InvestigationBrief } from "../api";
 import { count, fmtBytes } from "../format";
-import { cleanName, getUserName, useAdminToken } from "../identity";
+import { useAdminToken } from "../identity";
 import { Dialog } from "./Dialog";
 
 const WORKING = new Set(["preparing", "queued", "running"]);
@@ -187,8 +187,8 @@ export function SkippedList({
 }
 
 /** Why this person can't delete the investigation now; null if they can. The server decides. */
-export function whyNotDelete(inv: InvestigationBrief, user: string | null, admin: boolean): string | null {
-  if (!admin && cleanName(user ?? "").toLowerCase() !== cleanName(inv.started_by).toLowerCase()) {
+export function whyNotDelete(inv: InvestigationBrief, admin: boolean): string | null {
+  if (!admin && !inv.mine) {
     return `Only ${inv.started_by}, who started it, or the LUMINA Admin can delete it.`;
   }
   if (WORKING.has(inv.status)) return "It is still working. Cancel it first.";
@@ -208,7 +208,7 @@ export function DeleteInvestigation({
 }) {
   const admin = useAdminToken() !== null;
   const [open, setOpen] = useState(false);
-  const why = whyNotDelete(inv, getUserName(), admin);
+  const why = whyNotDelete(inv, admin);
   if (inList && why) return null;
   return (
     <>

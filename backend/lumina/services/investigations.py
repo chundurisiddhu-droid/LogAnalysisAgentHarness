@@ -48,7 +48,8 @@ from lumina.models import (
     TurnKind,
     Upload,
 )
-from lumina.services import stored_files
+from lumina.services import people, stored_files
+from lumina.services.people import Caller
 
 ACTIVE = (
     InvestigationStatus.preparing,
@@ -233,7 +234,7 @@ def create(
     settings: Settings,
     *,
     project: Project,
-    user: str,
+    user: Caller,
     ticket_id: uuid.UUID | None,
     description: str,
     additional_request: str,
@@ -302,7 +303,8 @@ def create(
         model_name=model.name,
         comment_ids=picked_comments,
         input_bytes=total,
-        started_by=user,
+        started_by=user.name,
+        started_by_id=user.person_id,
         started_via=started_via,
         status_detail="Copying and unpacking the ticked files."
         if resolved
@@ -544,7 +546,7 @@ def run_prepare(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
         inv.input_bytes = total
         inv.status = InvestigationStatus.queued
         try:
-            turns.enqueue(db, inv, TurnKind.start, inv.started_by, channel=inv.started_via)
+            turns.enqueue(db, inv, TurnKind.start, people.starter(inv), channel=inv.started_via)
         except LuminaError as exc:
             inv.status = InvestigationStatus.failed
             inv.status_detail = f"Inputs ready, but the agent can't start: {exc.message}"

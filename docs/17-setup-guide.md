@@ -4,7 +4,7 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.12.1** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.13.0** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
@@ -143,7 +143,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.12.1                                   # the version in the zip's name
+V=0.13.0                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -242,7 +242,7 @@ sudo -u lumina LUMINA_HOME=/srv/lumina /opt/lumina/current/venv/bin/lumina statu
 ```
 
 `status` shows the release, the config file as *found*, and the database as *empty, needs
-0010*. If the file belongs to root, `chown lumina:lumina` it; LUMINA can't read it otherwise.
+0012*. If the file belongs to root, `chown lumina:lumina` it; LUMINA can't read it otherwise.
 
 ### All settings
 

@@ -12,6 +12,7 @@ from lumina.fta import export
 from lumina.fta import tree as ft
 from lumina.harness import trace, turns
 from lumina.models import AgentType, Investigation, Report, Turn
+from lumina.services.people import Caller
 
 ADD_FTA_MESSAGE = (
     "Add a fault tree (FTA) to this investigation. Build it from what you found so far with "
@@ -33,7 +34,7 @@ def tree_for_page(root: Path, cause: str | None = None) -> dict[str, Any]:
 def add_fta(
     db: Session,
     inv: Investigation,
-    by: str,
+    by: Caller,
     model_id: uuid.UUID | None = None,
     channel: str = "ui",
 ) -> Turn:
@@ -57,7 +58,7 @@ def add_fta(
             "The agent is working or waiting for an answer. Add FTA once it has replied."
         )
     inv.agent = AgentType.rca_fta
-    trace.add(db, inv.id, None, "agent_changed", {"from": "rca", "to": "rca_fta", "by": by})
+    trace.add(db, inv.id, None, "agent_changed", {"from": "rca", "to": "rca_fta", "by": by.name})
     return turns.post_message(db, inv, by, ADD_FTA_MESSAGE, model_id, channel)
 
 

@@ -5,6 +5,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from lumina.models import AuditEvent
+from lumina.services import people
 
 
 def record(
@@ -21,6 +22,7 @@ def record(
 ) -> AuditEvent:
     event = AuditEvent(
         actor=actor,
+        actor_id=people.person_id_of(db),
         actor_role=actor_role,
         action=action,
         entity=entity,

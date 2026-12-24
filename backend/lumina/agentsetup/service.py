@@ -34,6 +34,7 @@ from lumina.models import (
     ScriptApproval,
     TurnKind,
 )
+from lumina.services import people
 
 GLOBAL = "global"
 MAX_DIFF_CHARS = 200_000
@@ -667,6 +668,7 @@ def start_test_run(
         comment_ids=list(of.comment_ids or []),
         input_bytes=of.input_bytes,
         started_by=actor,
+        started_by_id=people.person_id_of(db),
         status=InvestigationStatus.queued,
         status_detail=f"Test run of {what} of the agent setup.",
         graph_version_id=of.graph_version_id,
@@ -696,7 +698,7 @@ def start_test_run(
     for path in src.rglob("*"):
         if path.is_file():
             archives.link_or_copy(path, dest / path.relative_to(src))
-    turns.enqueue(db, inv, TurnKind.start, actor)
+    turns.enqueue(db, inv, TurnKind.start, people.starter(inv))
     audit.record(
         db,
         actor=actor,

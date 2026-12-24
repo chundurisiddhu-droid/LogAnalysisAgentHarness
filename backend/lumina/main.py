@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
@@ -27,6 +27,7 @@ from lumina.config import Settings, get_settings
 from lumina.errors import LuminaError
 from lumina.harness import turns
 from lumina.home import ensure_layout
+from lumina.identity import caller
 from lumina.mcp import server as mcp_server
 from lumina.services import deletion
 
@@ -165,16 +166,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.router.routes.append(
         Route("/mcp", endpoint=mcp_endpoint, methods=["GET", "POST", "DELETE"])
     )
-    app.include_router(public.router)
-    app.include_router(intake.router)
-    app.include_router(investigations.router)
-    app.include_router(reports.router)
-    app.include_router(fta.router)
-    app.include_router(graphs.router)
-    app.include_router(agentsetup.router)
-    app.include_router(storage.router)
-    app.include_router(report_layouts.router)
-    app.include_router(admin.router)
+    # Open to whoever asks. Everything else asks identity.caller first; a new router goes
+    # below, and tests/test_identity.py fails for a route that answers without it.
+    app.include_router(public.open_router)
+    app.include_router(admin.open_router)
+    api = APIRouter(dependencies=[Depends(caller)])
+    for module in (
+        public,
+        intake,
+        investigations,
+        reports,
+        fta,
+        graphs,
+        agentsetup,
+        storage,
+        report_layouts,
+        admin,
+    ):
+        api.include_router(module.router)
+    app.include_router(api)
 
     web_dir = settings.resolved_web_dir()
     if web_dir:

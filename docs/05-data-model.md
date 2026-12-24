@@ -1,6 +1,6 @@
 # 05 – Data model
 
-**As built, release 0.11.0** (migration `0011`). The tables are in
+**As built, release 0.13.0** (migration `0012`). The tables are in
 `backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
 table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
 
@@ -35,6 +35,7 @@ Investigation 0..1─* Investigation           (test runs, test_of_id)
 | `app_settings` | Settings for the whole instance as key and value: admin password (hashed), LLM proxy (key encrypted), limits, sandbox, decision model |
 | `admin_sessions`, `mcp_keys` | Sign-ins and MCP keys, only as SHA-256 |
 | `audit_events` | Who changed what, with before and after |
+| `people` | Someone who signed in with their company account: `issuer` and `subject` together, name, e-mail, blocked or not. **Empty** until company sign-in exists ([15](15-open-questions.md), F-37) |
 
 **Work**
 
@@ -61,6 +62,13 @@ Investigation 0..1─* Investigation           (test runs, test_of_id)
 |-------|---------------|
 | `releases` | Each release that has run on this data |
 | `release_heartbeats` | The processes that are alive now, so that two releases never run together |
+
+## Names and people
+
+Who did something is kept as the name they typed. Five tables also have a link to `people` beside that name, empty as
+long as nobody signs in: `investigations.started_by_id`, `turns.requested_by_id`, `questions.answered_by_id`,
+`report_views.viewer_id` and `audit_events.actor_id`. An old row keeps only its typed name, because nobody checked it.
+The other names (who uploaded, who deleted the files) are only shown; for deletes, the audit log has the person.
 
 ## Statuses
 

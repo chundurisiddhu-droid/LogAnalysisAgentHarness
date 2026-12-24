@@ -26,6 +26,7 @@ from lumina.models import (
 from lumina.reports import render, template
 from lumina.reports.checks import Checked
 from lumina.services import report_layouts
+from lumina.services.people import Caller
 
 REVIEW_LABELS = set(template.LABEL_TEXT)
 EVENT_LABELS = {*REVIEW_LABELS, "no_data"}
@@ -220,8 +221,10 @@ def view_counts(db: Session, report_ids: list[uuid.UUID]) -> dict[uuid.UUID, int
     return {r[0]: r[1] for r in rows}
 
 
-def record_view(db: Session, report: Report, viewer: str, kind: str) -> None:
-    db.add(ReportView(report_id=report.id, viewer=viewer, kind=kind))
+def record_view(db: Session, report: Report, viewer: Caller, kind: str) -> None:
+    db.add(
+        ReportView(report_id=report.id, viewer=viewer.name, viewer_id=viewer.person_id, kind=kind)
+    )
     db.commit()
 
 
@@ -266,7 +269,7 @@ def review(
     db: Session,
     inv: Investigation,
     report: Report,
-    by: str,
+    by: Caller,
     changes: list[dict[str, Any]],
     comment: str,
     model_id: uuid.UUID | None = None,
@@ -328,7 +331,7 @@ def review(
         "evidence), update the report and submit the next version.",
     ]
     turn = turns.post_message(db, inv, by, "\n".join(text), model_id, channel)
-    _record_dispositions(root, report, by, dispositions)
+    _record_dispositions(root, report, by.name, dispositions)
     return turn
 
 

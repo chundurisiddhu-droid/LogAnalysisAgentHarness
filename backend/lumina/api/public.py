@@ -1,16 +1,18 @@
-"""Routes every user can call: health, me, projects, models."""
+"""Routes every user can call: me, projects, models. And health, which anyone can call."""
 
 from fastapi import APIRouter
 from sqlalchemy import text
 
 from lumina import __version__
 from lumina.graphs import service as graphs
-from lumina.identity import Db, OptionalUserName
+from lumina.identity import Db, OpenDb, OptionalCaller
 from lumina.models import GraphVersion, Project
 from lumina.schemas import GraphBrief, Health, Me, ModelRef, ProjectOut
 from lumina.services import llm_models, projects
 
 router = APIRouter(prefix="/api/v1", tags=["public"])
+# Not behind identity.caller: these answer whoever asks (see main.py).
+open_router = APIRouter(prefix="/api/v1", tags=["public"])
 
 
 def graph_brief(version: GraphVersion | None) -> GraphBrief | None:
@@ -27,8 +29,8 @@ def _public(project: Project, live: GraphVersion | None = None) -> ProjectOut:
     return out
 
 
-@router.get("/health", response_model=Health)
-def health(db: Db) -> Health:
+@open_router.get("/health", response_model=Health)
+def health(db: OpenDb) -> Health:
     try:
         db.execute(text("SELECT 1"))
         database = "ok"
@@ -40,8 +42,8 @@ def health(db: Db) -> Health:
 
 
 @router.get("/me", response_model=Me)
-def me(name: OptionalUserName) -> Me:
-    return Me(name=name)
+def me(who: OptionalCaller) -> Me:
+    return Me(name=who.name if who else None)
 
 
 @router.get("/projects", response_model=list[ProjectOut])
