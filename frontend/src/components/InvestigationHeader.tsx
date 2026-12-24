@@ -1,0 +1,173 @@
+import { useState } from "react";
+import { AGENT_LABELS, api, type DeleteMode, type Investigation } from "../api";
+import { fmtBytes, fmtWhen } from "../format";
+import { useShell } from "./AppShell";
+import { useDeleteInvestigation } from "./DeleteInvestigation";
+import { GraphLine } from "./GraphLine";
+import { StatusChip } from "./InvestigationsTable";
+import { Menu } from "./Menu";
+import { ReportLink } from "./ReportLink";
+import { ShellHeader } from "./ShellHeader";
+
+const ACTIVE = new Set(["queued", "running", "waiting"]);
+
+interface Action {
+  label: string;
+  title?: string;
+  run: () => void;
+}
+
+/** What can be done with the run now: cancel it, try it again, or add a fault tree. */
+function useRunActions(inv: Investigation, reload: () => void) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+      reload();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const actions: Action[] = [];
+  if (ACTIVE.has(inv.status)) {
+    actions.push({ label: "Cancel turn", run: () => run(() => api.cancel(inv.id)) });
+  }
+  if ((inv.status === "failed" || inv.status === "cancelled") && !inv.files_deleted_at) {
+    actions.push({ label: "Try again", run: () => run(() => api.retry(inv.id, null)) });
+  }
+  if (
+    inv.agent === "rca" &&
+    !inv.test_run &&
+    !inv.files_deleted_at &&
+    !ACTIVE.has(inv.status) &&
+    inv.status !== "preparing"
+  ) {
+    actions.push({
+      label: "Add FTA",
+      title:
+        "Adds a fault tree: the next turn builds it from what the agent found, and the next report is RCA + FTA. This can't be undone.",
+      run: () => {
+        if (window.confirm("Add a fault tree (FTA) to this investigation? It becomes RCA + FTA for good.")) {
+          run(() => api.addFta(inv.id, null));
+        }
+      },
+    });
+  }
+  return { actions, busy, error };
+}
+
+/** The one row on top of an investigation (Siddhu, 23 Dec: the conversation gets the height).
+ * Title, status, report and the run's buttons are in it; what is needed less often is in "…". */
+export function InvestigationHeader({
+  inv,
+  reload,
+  panel,
+  togglePanel,
+  onDeleted,
+}: {
+  inv: Investigation;
+  reload: () => void;
+  panel: boolean;
+  togglePanel: () => void;
+  onDeleted: (mode: DeleteMode) => void;
+}) {
+  const { sidebar, toggleSidebar } = useShell();
+  const { actions, busy, error } = useRunActions(inv, reload);
+  const del = useDeleteInvestigation(inv, onDeleted);
+  const source = inv.ticket_key ?? (inv.file_count ? "Local files" : "No ticket");
+  const rest = `${inv.project_name} · ${AGENT_LABELS[inv.agent]} · ${inv.started_by}, ${fmtWhen(inv.created_at)}`;
+  return (
+    <>
+      <ShellHeader sidebar={sidebar} toggleSidebar={toggleSidebar} slim>
+        <div className="ph-h">
+          <h1 className="ph-t" title={inv.title}>
+            {inv.title}
+          </h1>
+          <div className="ph-s" title={`${source} · ${rest}`}>
+            {inv.ticket_url?.startsWith("http") ? (
+              <a href={inv.ticket_url} title={`Open ${source} in the tracker`}>
+                {source}
+              </a>
+            ) : (
+              <b>{source}</b>
+            )}{" "}
+            · {rest}
+          </div>
+        </div>
+        <StatusChip status={inv.status} />
+        {inv.report_version && (
+          <ReportLink className="ebtn red" id={inv.id} version={inv.report_version}>
+            Report v{inv.report_version}
+          </ReportLink>
+        )}
+        {actions.map((a) => (
+          <button key={a.label} type="button" className="ebtn roomy" disabled={busy} title={a.title} onClick={a.run}>
+            {a.label}
+          </button>
+        ))}
+        <button
+          type="button"
+          className="ebtn icon"
+          aria-label={panel ? "Hide the side panel" : "Show the side panel"}
+          title={panel ? "Hide the side panel" : "Show the side panel: plan, notes, files and cost"}
+          aria-expanded={panel}
+          aria-controls="side-panel"
+          onClick={togglePanel}
+        >
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M3 5h18v14H3zM15 5v14" />
+          </svg>
+          <span className="roomy">{panel ? "Hide panel" : "Show panel"}</span>
+        </button>
+        <Menu
+          label="More actions"
+          className="ebtn icon"
+          button={
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <circle cx="5" cy="12" r="2" />
+              <circle cx="12" cy="12" r="2" />
+              <circle cx="19" cy="12" r="2" />
+            </svg>
+          }
+        >
+          {/* In a narrow window these leave the row, so they are here too. */}
+          {actions.map((a) => (
+            <button key={a.label} type="button" className="mn-i tight" disabled={busy} title={a.title} onClick={a.run}>
+              {a.label}
+            </button>
+          ))}
+          <button type="button" className="mn-i" disabled={del.why !== null} onClick={del.ask}>
+            Delete
+            {del.why && <small>{del.why}</small>}
+          </button>
+          <dl className="mn-d">
+            <dt>Started</dt>
+            <dd>
+              {fmtWhen(inv.created_at)} by {inv.started_by}
+              {inv.started_via === "mcp" && " via MCP"}
+            </dd>
+            <dt>Model</dt>
+            <dd>{inv.model_name}</dd>
+            <dt>Input</dt>
+            <dd>{inv.file_count ? `${inv.file_count} files, ${fmtBytes(inv.input_bytes)}` : "no log files"}</dd>
+            <dt>Code</dt>
+            <dd>
+              <GraphLine graph={inv.graph} />
+            </dd>
+          </dl>
+        </Menu>
+      </ShellHeader>
+      {error && (
+        <div className="inv-error" role="alert">
+          {error}
+        </div>
+      )}
+      {del.dialog}
+    </>
+  );
+}

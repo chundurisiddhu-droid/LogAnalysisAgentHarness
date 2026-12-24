@@ -195,48 +195,45 @@ export function whyNotDelete(inv: InvestigationBrief, admin: boolean): string | 
   return null;
 }
 
-/** The Delete button of one investigation, with its dialog. */
+/** Deleting one investigation: why this person can't, what opens the dialog, and the dialog. */
+export function useDeleteInvestigation(inv: InvestigationBrief, onDeleted: (mode: DeleteMode) => void) {
+  const admin = useAdminToken() !== null;
+  const [open, setOpen] = useState(false);
+  const dialog = open && (
+    <DeleteDialog
+      title={`Delete ${inv.ticket_key ? `${inv.ticket_key}: ` : ""}${inv.title}?`}
+      load={() => api.deletePlan(inv.id)}
+      filesGone={Boolean(inv.files_deleted_at)}
+      remove={async (mode) => {
+        const done = await api.deleteInvestigation(inv.id, mode);
+        if (!done.investigations) {
+          throw new Error(done.skipped[0]?.reason ?? "It could not be deleted.");
+        }
+        setOpen(false);
+        onDeleted(mode);
+      }}
+      onClose={() => setOpen(false)}
+    />
+  );
+  return { why: whyNotDelete(inv, admin), ask: () => setOpen(true), dialog };
+}
+
+/** Delete in a list: a small link, and nothing for investigations this person can't delete. */
 export function DeleteInvestigation({
   inv,
   onDeleted,
-  inList = false,
 }: {
   inv: InvestigationBrief;
   onDeleted: (mode: DeleteMode) => void;
-  /** In a list: a small link, and nothing for investigations this person can't delete. */
-  inList?: boolean;
 }) {
-  const admin = useAdminToken() !== null;
-  const [open, setOpen] = useState(false);
-  const why = whyNotDelete(inv, admin);
-  if (inList && why) return null;
+  const { why, ask, dialog } = useDeleteInvestigation(inv, onDeleted);
+  if (why) return null;
   return (
     <>
-      <button
-        className={inList ? "elk" : "ebtn"}
-        disabled={why !== null}
-        title={why ?? undefined}
-        aria-label={inList ? `Delete ${inv.ticket_key ?? "Local"} ${inv.title}` : undefined}
-        onClick={() => setOpen(true)}
-      >
+      <button className="elk" aria-label={`Delete ${inv.ticket_key ?? "Local"} ${inv.title}`} onClick={ask}>
         Delete
       </button>
-      {open && (
-        <DeleteDialog
-          title={`Delete ${inv.ticket_key ? `${inv.ticket_key}: ` : ""}${inv.title}?`}
-          load={() => api.deletePlan(inv.id)}
-          filesGone={Boolean(inv.files_deleted_at)}
-          remove={async (mode) => {
-            const done = await api.deleteInvestigation(inv.id, mode);
-            if (!done.investigations) {
-              throw new Error(done.skipped[0]?.reason ?? "It could not be deleted.");
-            }
-            setOpen(false);
-            onDeleted(mode);
-          }}
-          onClose={() => setOpen(false)}
-        />
-      )}
+      {dialog}
     </>
   );
 }

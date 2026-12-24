@@ -76,6 +76,10 @@ for Siddhu, not a side effect of a feature.
   1280 x 580 (a 1920 x 1080 screen at 125 % and 150 %). No list may shrink to nothing, and no name may
   push something out of its box: a name in a table cell gets the class `long`, a shortened one gets a
   `title`, a grid column is `minmax(0, 1fr)`. The tests don't see layout, so look at it.
+- **On the investigation page the conversation gets the height.** Siddhu asked for it on 23 Dec. The page has one row on
+  top (`InvestigationHeader.tsx`) and one row to write in. A new button goes into the "…" menu, or gets the class
+  `roomy` and a `tight` twin in the menu, so that it leaves the row when the row is narrow. New facts about an
+  investigation go into the side panel or the menu, not into another row.
 - **One process, PostgreSQL, files.** No Redis, no second service, no container for LUMINA itself.
   One developer runs all of this.
 

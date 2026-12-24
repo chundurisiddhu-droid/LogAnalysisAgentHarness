@@ -81,8 +81,10 @@ decision model for tool results (0.9.0), clearer tool outputs (0.9.1), the MCP t
 past investigations (0.9.2), deleting investigations (0.10.0), LUMINA's own log
 (0.10.1), the team's report template (0.11.0), fixes for lists and names that were cut off or
 squeezed in the web app (0.11.1, 0.11.3), a fix for downloading attachments from RTC (0.11.4) and
-FTA as an agent of its own that needs no logs (0.12.0). Since 0.12.1 a report opens in a browser tab. 0.13.0 is the
-first of three steps to company sign-in, which stays switched off.
+FTA as an agent of its own that needs no logs (0.12.0). Since 0.12.1 a report opens in a browser tab, since
+0.12.2 the logo in LUMINA Admin stays in Admin, and since 0.12.3 the conversation has more room on the
+investigation page. 0.13.0 is the first of three steps to company sign-in, which stays
+switched off.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -410,6 +412,23 @@ agent, FTA, that doesn't need log files; RCA and RCA + FTA still do (22 Dec). It
 - Not built: adding log files to an FTA that has run.
 - Tested with the scripted and the demo model. How good the trees of a real model are, from a real ticket and a real code
   graph, needs the LLM proxy (F-26).
+
+### More room for the conversation (between phases 8 and 9)
+
+**As built (23 Dec 2026, release 0.12.3).** Siddhu saw in the sample UI that the top and bottom of the investigation page
+took more space than the conversation, and that the buttons to hide the side panels did nothing. The real page had the
+same problem: in a window of 1536 x 743 its top and bottom took 364 of the 743 pixels. Now they take 136.
+
+- One row on top instead of two: title, ticket, status, report and the buttons that fit the status. *Delete* and the start
+  details (model, input files, code graph) are in the "…" menu; the name, *Documentation* and *LUMINA Admin* are behind
+  the round button with the first letter of the name. The other pages keep their header.
+- One row to write in, which grows with the text. Under it, one thin line with the files, the cost and the tokens. It
+  stays when LUMINA asks a question. *Files* and *Details* open the side panel at that place.
+- ☰ hides the sidebar on every page, *Hide panel* hides plan, notes, files and cost. The browser remembers both.
+- Code: `frontend/src/components/InvestigationHeader.tsx`, `ShellHeader.tsx`, `Menu.tsx`, `frontend/src/useStoredFlag.ts`.
+  No change in the backend. Tests: `frontend/src/investigation.test.tsx`; the layout was looked at in six window sizes.
+- Proposed here, not confirmed by Siddhu yet: *Delete* and the start details in the menu, *Cancel* is now called
+  *Cancel turn*, and lines in the conversation are at most 960 px wide when the side panel is hidden.
 
 ### Company sign-in (SSO), switched off (between phases 8 and 9)
 

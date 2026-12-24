@@ -551,7 +551,7 @@ mcp start_investigation "{\"project\":\"TRY\",\"ticket\":\"TRY-1\",\"model\":\"M
 
 - **It costs money, and nothing stops it by itself.** LUMINA has no limit on cost or time
   (Siddhu's decision). Watch the *Cost* panel. A good run searches, takes notes and submits a
-  report. If it repeats the same call, press **Cancel**.
+  report. If it repeats the same call, press **Cancel turn**.
 - *Fails on the second or later call:* a gateway that handles one tool call but not the
   answers to it. The trace has the failed call with the proxy's request id.
 - *`context_length_exceeded`:* the limits are too high for the model.

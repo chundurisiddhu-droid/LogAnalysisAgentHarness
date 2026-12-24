@@ -1,17 +1,21 @@
 import { useEffect } from "react";
-import { Link, NavLink, Outlet, useLocation, useOutletContext } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useMatch, useOutletContext } from "react-router-dom";
 import { api, type InvestigationBrief, type Project } from "../api";
 import { fmtWhen } from "../format";
-import { setUserName, useUserName } from "../identity";
 import { useAsync, type AsyncState } from "../useAsync";
+import { useStoredFlag } from "../useStoredFlag";
 import { STATUS_LABELS } from "./InvestigationsTable";
 import { Logo } from "./Logo";
+import { ShellHeader } from "./ShellHeader";
 import { ACTIVE } from "./TicketDialog";
 
 export interface ShellContext {
   projects: AsyncState<Project[]>;
   investigations: AsyncState<InvestigationBrief[]>;
   reloadInvestigations: () => void;
+  /** Whether the sidebar is shown; this browser remembers it. */
+  sidebar: boolean;
+  toggleSidebar: () => void;
 }
 
 export function useShell() {
@@ -27,19 +31,19 @@ const TITLES: Record<string, string> = {
 
 /** Sidebar + header of the engineer screens, in the prototype's layout. */
 export function AppShell() {
-  const name = useUserName();
   const projects = useAsync(api.projects);
   const investigations = useAsync(() => api.investigations({ limit: 200 }));
   const location = useLocation();
+  const [sidebar, setSidebar] = useStoredFlag("lumina.sidebar", true);
+  const toggleSidebar = () => setSidebar(!sidebar);
+  // The investigation page puts its own title and buttons in the header.
+  const ownHeader = useMatch("/investigations/:id") !== null;
   const list = projects.data ?? [];
   const all = investigations.data ?? [];
   const active = all.filter((i) => ACTIVE.has(i.status));
   const recent = all.slice(0, 12);
   const current = list.find((p) => location.pathname === `/projects/${p.key}`);
-  const subtitle =
-    TITLES[location.pathname] ??
-    current?.name ??
-    (location.pathname.startsWith("/investigations/") ? "Investigation" : "");
+  const subtitle = TITLES[location.pathname] ?? current?.name ?? "";
   const reload = investigations.reload;
 
   // Keep the sidebar's counts fresh while people start and finish investigations.
@@ -60,7 +64,7 @@ export function AppShell() {
 
   return (
     <div className="app">
-      <aside className="ps" aria-label="LUMINA">
+      <aside className="ps" id="sidebar" aria-label="LUMINA" hidden={!sidebar}>
         <Link className="ps-brand" to="/">
           <Logo size={34} />
           <span>
@@ -121,27 +125,19 @@ export function AppShell() {
         </div>
       </aside>
       <div className="main">
-        <header className="ph">
-          <div>
-            <div className="ph-t">Log analysis</div>
-            <div className="ph-s">{subtitle}</div>
-          </div>
-          <div className="ph-r">
-            <span>
-              Signed in as <strong style={{ color: "#1a1a1a" }}>{name}</strong> ·{" "}
-              <button className="linkish" onClick={() => setUserName(null)}>
-                change
-              </button>
-            </span>
-            <a href="https://github.com/chundurisiddhu-droid/LogAnalysisAgentHarness/tree/main/docs">
-              Documentation
-            </a>
-            <Link to="/admin">LUMINA Admin</Link>
-          </div>
-        </header>
+        {!ownHeader && (
+          <ShellHeader sidebar={sidebar} toggleSidebar={toggleSidebar}>
+            <div className="ph-h">
+              <div className="ph-t">Log analysis</div>
+              <div className="ph-s">{subtitle}</div>
+            </div>
+          </ShellHeader>
+        )}
         <div className="pc">
           <Outlet
-            context={{ projects, investigations, reloadInvestigations: reload } satisfies ShellContext}
+            context={
+              { projects, investigations, reloadInvestigations: reload, sidebar, toggleSidebar } satisfies ShellContext
+            }
           />
         </div>
       </div>
