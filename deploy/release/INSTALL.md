@@ -8,8 +8,8 @@ never moves data.
 /opt/lumina/
   releases/
     lumina-0.10.0/       one folder per release (code + its own venv)
-    lumina-0.14.0/
-  current -> releases/lumina-0.14.0    the release that runs (a symlink)
+    lumina-0.15.0/
+  current -> releases/lumina-0.15.0    the release that runs (a symlink)
 
 /srv/lumina/             the central folder (LUMINA_HOME)
   config/lumina.env      database address and settings, kept across releases
@@ -81,7 +81,7 @@ before. It is for RHEL 9.4 or newer on x86_64; run it as root (`sudo -i`).
 3. **Unpack and install the release** (`V` is the version in the name of the zip):
 
    ```bash
-   V=0.14.0
+   V=0.15.0
    install -d /opt/lumina/releases
    unzip lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
    /opt/lumina/releases/lumina-$V/install.sh
@@ -134,7 +134,8 @@ before. It is for RHEL 9.4 or newer on x86_64; run it as root (`sudo -i`).
 
 9. **MCP (optional).** AI assistants such as Claude Code use LUMINA at
    `https://<server>/mcp`. In LUMINA Admin, *MCP keys*, make a key for each person
-   (it is shown once, with the command for Claude Code).
+   (it is shown once, with the command for Claude Code). The people find how to connect and what to
+   say in the web app, under *MCP guide*.
 
 10. **Decision model (optional).** A small model can read big tool results
     before the agent does. Add it under *Models and limits* (switch it off there if
@@ -148,7 +149,7 @@ Read the notes of the new release first. LUMINA is down for a minute or two; inv
 running continue afterwards from their last step.
 
 ```bash
-NEW=0.14.0                                      # the version of the new zip
+NEW=0.15.0                                      # the version of the new zip
 unzip lumina-$NEW-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$NEW/install.sh
 restorecon -R /opt/lumina

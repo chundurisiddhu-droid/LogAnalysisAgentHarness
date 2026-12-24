@@ -1,11 +1,18 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mcpKeysApi, type McpKey } from "./api";
+import { App } from "./App";
+import { api, mcpKeysApi, type McpKey } from "./api";
+import { Snippet } from "./components/Snippet";
+import { setUserName } from "./identity";
 import { AdminMcpKeys } from "./pages/admin/AdminMcpKeys";
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  setUserName(null);
+  window.history.replaceState(null, "", "/");
 });
 
 const key = (over: Partial<McpKey> = {}): McpKey => ({
@@ -28,7 +35,11 @@ describe("MCP keys (LUMINA Admin)", () => {
       .spyOn(mcpKeysApi, "create")
       .mockResolvedValue({ ...key({ id: "k2", user_name: "Ravi K", note: "" }), key: "lmn_SECRET123" });
     const revoke = vi.spyOn(mcpKeysApi, "revoke").mockResolvedValue(key({ revoked_at: "2026-12-21T11:00:00Z" }));
-    render(<AdminMcpKeys />);
+    render(
+      <MemoryRouter>
+        <AdminMcpKeys />
+      </MemoryRouter>,
+    );
 
     expect(await screen.findByText("Asha Rao")).toBeTruthy();
     expect(screen.getByText("lmn_AbCdEfGh…")).toBeTruthy();
@@ -38,7 +49,8 @@ describe("MCP keys (LUMINA Admin)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Make a key" }));
     await waitFor(() => expect(create).toHaveBeenCalledWith("Ravi K", ""));
     expect(await screen.findByText("lmn_SECRET123")).toBeTruthy();
-    expect(screen.getByText(/claude mcp add --transport http lumina .*\/mcp/)).toBeTruthy();
+    expect(screen.getByText(/claude mcp add --transport http lumina .*\/mcp --scope user .*lmn_SECRET123/)).toBeTruthy();
+    expect(screen.getByText(/\/guide\/mcp$/)).toBeTruthy();
     expect(screen.getByText(/only this once/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByText("lmn_SECRET123")).toBeNull();
@@ -48,5 +60,69 @@ describe("MCP keys (LUMINA Admin)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Revoke for good" }));
     await waitFor(() => expect(revoke).toHaveBeenCalledWith("k1"));
     await waitFor(() => expect(list).toHaveBeenCalledTimes(3));
+  });
+});
+
+describe("the MCP guide", () => {
+  function open() {
+    vi.spyOn(api, "projects").mockResolvedValue([]);
+    vi.spyOn(api, "investigations").mockResolvedValue([]);
+    vi.spyOn(api, "health").mockResolvedValue({ status: "ok", database: "ok", version: "9.8.7" });
+    setUserName("Asha Rao");
+    window.history.replaceState(null, "", "/guide/mcp");
+    render(<App />);
+  }
+
+  it("shows how to connect each assistant to this server, and never a real key", async () => {
+    open();
+    const url = `${window.location.origin}/mcp`;
+    expect(await screen.findByRole("heading", { name: "Use LUMINA from your AI assistant" })).toBeTruthy();
+    const text = () => document.querySelector("#connect")?.textContent ?? "";
+    expect(text()).toContain(`claude mcp add --transport http lumina ${url} --scope user`);
+    expect(text()).toContain("Bearer lmn_YOUR_KEY");
+
+    fireEvent.click(screen.getByRole("button", { name: "VS Code" }));
+    const json = JSON.parse(document.querySelector("#connect pre")?.textContent ?? "");
+    expect(json.servers.lumina).toMatchObject({ type: "http", url });
+    // VS Code asks for the key: it must be the same input that the header uses.
+    expect(json.servers.lumina.headers.Authorization).toBe(`Bearer \${input:${json.inputs[0].id}}`);
+    expect(json.inputs[0].password).toBe(true);
+    expect(text()).not.toContain("lmn_");
+
+    fireEvent.click(screen.getByRole("button", { name: "Other assistants" }));
+    expect(text()).toContain("claude.ai don't work");
+  });
+
+  it("is linked from the header, and every entry of its list leads to a section", async () => {
+    open();
+    expect((await screen.findByRole("link", { name: "MCP guide" })).getAttribute("href")).toBe("/guide/mcp");
+    const links = [...document.querySelectorAll(".gd-toc a")].map((a) => a.getAttribute("href") ?? "");
+    expect(links.length).toBeGreaterThan(5);
+    for (const href of links) expect(document.querySelector(href), href).toBeTruthy();
+  });
+
+  it("names the release in the sidebar and in the help", async () => {
+    open();
+    await waitFor(() => expect(screen.getAllByText("LUMINA release 9.8.7")).toHaveLength(2));
+    expect(document.querySelector(".ps-foot")?.textContent).toContain("LUMINA release 9.8.7");
+  });
+});
+
+describe("text to copy", () => {
+  it("copies it", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    render(<Snippet title="Address" text="https://lumina.example/mcp" />);
+    fireEvent.click(screen.getByRole("button", { name: "Copy: Address" }));
+    expect(writeText).toHaveBeenCalledWith("https://lumina.example/mcp");
+    expect(await screen.findByText("Copied")).toBeTruthy();
+  });
+
+  it("selects it when the page may not use the clipboard, as over http://", () => {
+    vi.stubGlobal("navigator", { ...navigator, clipboard: undefined });
+    render(<Snippet title="Address" text="https://lumina.example/mcp" />);
+    fireEvent.click(screen.getByRole("button", { name: "Copy: Address" }));
+    expect(screen.getByText(/press Ctrl\+C/)).toBeTruthy();
+    expect(window.getSelection()?.toString()).toBe("https://lumina.example/mcp");
   });
 });

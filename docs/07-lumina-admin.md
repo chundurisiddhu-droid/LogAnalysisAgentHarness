@@ -14,7 +14,7 @@
 | **Script approvals** | Yes or no to one exact Python file |
 | **Python sandbox** | Engine, image, limits, and a test. Off at first |
 | **Report template** | The HTML file that decides how new reports look: upload, preview, make live, go back ([19](19-report-template.md)) |
-| **MCP keys** | One key per person, shown once, can be revoked |
+| **MCP keys** | One key per person, shown once, can be revoked. Links the MCP guide for the people who get one |
 | **Storage** | Free disk space, deleting old investigations, unused downloads ([13](13-security-and-operations.md#freeing-the-disk)) |
 | **Audit log** | Who changed what, before and after |
 | **Admin password** | Change it. This ends every admin sign-in |

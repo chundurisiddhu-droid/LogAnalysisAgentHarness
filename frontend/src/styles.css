@@ -903,10 +903,12 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .mk-new-h { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
 .mk-new-h h2 { font-size: 16px; margin: 0; }
 .mk-new-h p { margin: 4px 0 0; font-size: 13px; }
-.mk-snip { display: flex; flex-direction: column; gap: 4px; }
-.mk-snip-h { display: flex; justify-content: space-between; font-size: 12.5px; }
-.mk-snip pre, .mk-key { margin: 0; padding: 8px 10px; background: #fff; border: 1px solid var(--a-line); border-radius: 6px; font-size: 12px; white-space: pre-wrap; word-break: break-all; }
-.mk-key { display: block; }
+/* Text to copy, in Admin and on engineer screens (components/Snippet.tsx). */
+.snip { display: flex; flex-direction: column; gap: 4px; }
+.snip-h { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; }
+.snip-h button { border: 0; background: transparent; padding: 4px 0; min-height: 28px; font: inherit; font-weight: 600; color: var(--indigo, var(--red)); cursor: pointer; }
+.snip-h button:hover { text-decoration: underline; }
+.snip pre { margin: 0; padding: 8px 10px; background: #fff; border: 1px solid var(--a-line, var(--line)); border-radius: 6px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mk-revoked th, .mk-revoked td { color: var(--a-muted); }
 .mk-confirm { display: inline-flex; gap: 12px; }
 
@@ -985,3 +987,41 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .rt-prev-h .btn { margin-left: auto; }
 .rt-prev-h select { min-height: 32px; }
 .rt-prev iframe { flex: 1 1 auto; width: 100%; min-height: 0; border: 0; }
+
+/* ---------- which release runs: the sidebar, the name menu, the name page, LUMINA Admin ---------- */
+.rel { display: block; font-size: 12px; color: var(--muted-2); }
+.ps-foot .rel { margin-top: 8px; text-align: center; }
+.mn-p .rel { flex: 0 0 auto; margin-top: 6px; padding: 8px 10px 4px; border-top: 1px solid #e4e4e4; }
+.adm-nav .rel { flex: 0 0 auto; padding: 14px 10px; }
+
+/* ---------- the MCP guide: a text to read, so the page scrolls and the list of sections stays ---------- */
+.page.guide { max-width: 1120px; flex: 1 0 auto; display: grid; grid-template-columns: 190px minmax(0, 1fr); align-items: start; gap: 24px; }
+.gd-toc { position: sticky; top: 16px; display: flex; flex-direction: column; font-size: 13.5px; }
+.gd-toc b { font: 600 11.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--red); padding: 4px 10px 8px; }
+.gd-toc a { padding: 6px 10px; color: var(--ink); text-decoration: none; border-left: 2px solid var(--line); }
+.gd-toc a:hover { background: #eaeaea; color: var(--ink); border-left-color: var(--red); }
+.gd { padding: 26px 34px 30px; font-size: 14.5px; line-height: 1.6; }
+.gd p, .gd ul, .gd ol { margin: 10px 0 0; max-width: 760px; }
+.gd ul, .gd ol { padding-left: 22px; }
+.gd li + li { margin-top: 6px; }
+.gd section { margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--line); scroll-margin-top: 8px; }
+.gd h2 { display: flex; align-items: center; gap: 10px; font-size: 18px; }
+.gd h3 { margin: 18px 0 6px; font-size: 14.5px; }
+.gd h3 small { font-size: 13px; font-weight: 400; color: var(--muted-2); margin-left: 6px; }
+.gd-n { flex: 0 0 26px; height: 26px; border: 1px solid var(--line); border-radius: 3px; background: var(--panel); color: var(--red); display: grid; place-items: center; font-size: 13.5px; }
+.gd code { font: 13px var(--mono); background: #f1f1f1; padding: 1px 4px; border-radius: 2px; overflow-wrap: anywhere; }
+.gd .snip { margin-top: 12px; }
+.gd .snip pre { background: var(--panel); border-radius: 2px; font-size: 12.5px; line-height: 1.5; }
+.gd-tabs { display: flex; border-bottom: 1px solid var(--line); margin-top: 12px; }
+.gd-tabs button { border: 0; background: transparent; padding: 0 14px; min-height: 40px; font-size: 14px; font-weight: 500; color: var(--muted); cursor: pointer; }
+.gd-tabs button:hover { color: var(--ink); }
+.gd-tabs button[aria-pressed="true"] { color: var(--ink); font-weight: 600; box-shadow: inset 0 -3px 0 var(--red); }
+.gd-note { border-left: 3px solid var(--red); background: var(--panel); padding: 8px 12px; }
+.gd-scroll { overflow-x: auto; }
+.gd-t { border-collapse: collapse; width: 100%; margin-top: 12px; font-size: 14px; line-height: 1.5; }
+.gd-t th, .gd-t td { text-align: left; vertical-align: top; padding: 9px 12px 9px 0; border-bottom: 1px solid #ececec; }
+.gd-t thead th { font-size: 12.5px; color: var(--muted-2); font-weight: 600; border-bottom-color: var(--line); }
+.gd-t tbody th { width: 240px; font-weight: 600; }
+.gd-t.tools { margin-top: 0; }
+.gd-t.tools th { font-weight: 400; }
+.gd .rel { display: inline; font-size: inherit; font-weight: 600; color: var(--ink); }

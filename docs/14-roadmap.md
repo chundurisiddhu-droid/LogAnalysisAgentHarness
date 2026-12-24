@@ -84,7 +84,8 @@ squeezed in the web app (0.11.1, 0.11.3), a fix for downloading attachments from
 FTA as an agent of its own that needs no logs (0.12.0). Since 0.12.1 a report opens in a browser tab, since
 0.12.2 the logo in LUMINA Admin stays in Admin, and since 0.12.3 the conversation has more room on the
 investigation page. 0.13.0 is the first of three steps to company sign-in, which stays
-switched off. Since 0.14.0 LUMINA has an opening animation.
+switched off. Since 0.14.0 LUMINA has an opening animation, and since 0.15.0 a guide for
+using it over MCP and its release number in the web app.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -478,3 +479,21 @@ logo while the points write the name. Then the logo goes to its place on the pag
 - The red line in the logo said "ERRON". It says "ERROR" now, in every size of the picture.
 - Proposed here, not confirmed by Siddhu yet: when it plays, and the small one.
 - Not tried: a slow office computer or a remote desktop. If it isn't smooth there, it takes longer rather than skipping.
+
+### The MCP guide and the release number in the web app (between phases 8 and 9)
+
+**As built (24 Dec 2026, release 0.15.0).** Siddhu asked for documentation on using LUMINA over MCP, in the web app, and
+for the version number to be shown somewhere.
+
+- **MCP guide** at `/guide/mcp`, linked in the header, in the name menu of the investigation page and on the *MCP keys*
+  page. For the people who use an assistant: get a key, connect (Claude Code, VS Code, others) with this server's address
+  filled in, what to say, how an investigation runs, the 14 tools in plain words, what to know, and what to do when it
+  fails. The technical side stays in [11](11-mcp-server.md).
+- **Release number**, as "LUMINA release 0.15.0": at the bottom of the sidebar, in the name menu, on the name page, in the
+  guide's help and, as before, in LUMINA Admin. It is the server's, from `/api/v1/health`.
+- The command for Claude Code has `--scope user` now. Before, LUMINA was known only in the folder where it ran.
+- *Copy* on a page opened over `http://`, where browsers don't allow it, selects the text instead of doing nothing.
+- Code: `pages/McpGuide.tsx`, `mcpClients.ts` (connection), `mcpTools.ts` (the tools; a backend test compares them with
+  the server's), `components/Snippet.tsx`, `components/Release.tsx`. No change to the database or the API.
+- Proposed here, not confirmed by Siddhu yet: where the link and the number are, and that the guide names Claude Code first.
+- Not tried: VS Code and Cursor, and any assistant on the company network. Not in it: screenshots, other languages.

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Logo } from "../components/Logo";
+import { Release } from "../components/Release";
 import { cleanName, setUserName } from "../identity";
 
 /** Name entry. There's no login (F-21): the name is remembered by this browser. */
@@ -87,6 +88,7 @@ export function Welcome() {
             You can change your name any time from the header. LUMINA Admin is separate and needs a
             password.
           </p>
+          <Release />
         </form>
       </section>
     </div>

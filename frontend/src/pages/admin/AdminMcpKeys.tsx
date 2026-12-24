@@ -1,30 +1,12 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { mcpKeysApi, type McpKey, type McpKeyCreated } from "../../api";
+import { Snippet } from "../../components/Snippet";
 import { fmtWhen } from "../../format";
+import { claudeCodeCommand, mcpUrl, otherConfig } from "../../mcpClients";
 import { useAsync } from "../../useAsync";
 
-/** The address MCP clients connect to: this server's /mcp. */
-function mcpUrl() {
-  return `${window.location.origin}/mcp`;
-}
-
 function NewKey({ made, onClose }: { made: McpKeyCreated; onClose: () => void }) {
-  const [copied, setCopied] = useState<string | null>(null);
-  const url = mcpUrl();
-  const claudeCode = `claude mcp add --transport http lumina ${url} --header "Authorization: Bearer ${made.key}"`;
-  const json = JSON.stringify(
-    { mcpServers: { lumina: { type: "http", url, headers: { Authorization: `Bearer ${made.key}` } } } },
-    null,
-    2,
-  );
-
-  function copy(what: string, text: string) {
-    navigator.clipboard?.writeText(text).then(
-      () => setCopied(what),
-      () => setCopied(null),
-    );
-  }
-
   return (
     <section className="card mk-new" aria-label="The new key">
       <div className="mk-new-h">
@@ -32,40 +14,18 @@ function NewKey({ made, onClose }: { made: McpKeyCreated; onClose: () => void })
           <h2>Key for {made.user_name}</h2>
           <p className="muted">
             Give it to {made.user_name} now: LUMINA shows it only this once and keeps only a hash. Whatever their
-            assistant does with it is recorded under their name.
+            assistant does with it is recorded under their name. The <Link to="/guide/mcp">MCP guide</Link> tells them
+            how to connect and what to say.
           </p>
         </div>
         <button className="btn" onClick={onClose}>
           Done
         </button>
       </div>
-      <div className="mk-snip">
-        <div className="mk-snip-h">
-          <b>Key</b>
-          <button className="lk" onClick={() => copy("key", made.key)}>
-            {copied === "key" ? "Copied" : "Copy"}
-          </button>
-        </div>
-        <code className="mono mk-key">{made.key}</code>
-      </div>
-      <div className="mk-snip">
-        <div className="mk-snip-h">
-          <b>Claude Code</b>
-          <button className="lk" onClick={() => copy("cc", claudeCode)}>
-            {copied === "cc" ? "Copied" : "Copy"}
-          </button>
-        </div>
-        <pre className="mono">{claudeCode}</pre>
-      </div>
-      <div className="mk-snip">
-        <div className="mk-snip-h">
-          <b>Other MCP clients (Streamable HTTP)</b>
-          <button className="lk" onClick={() => copy("json", json)}>
-            {copied === "json" ? "Copied" : "Copy"}
-          </button>
-        </div>
-        <pre className="mono">{json}</pre>
-      </div>
+      <Snippet title="Key" text={made.key} />
+      <Snippet title="Claude Code" text={claudeCodeCommand(made.key)} />
+      <Snippet title="Other MCP clients (Streamable HTTP)" text={otherConfig(made.key)} />
+      <Snippet title="The guide, to send with the key" text={`${window.location.origin}/guide/mcp`} />
     </section>
   );
 }
@@ -121,7 +81,7 @@ export function AdminMcpKeys() {
           <p>
             AI assistants (Claude Code and other MCP clients) use LUMINA at{" "}
             <span className="mono">{mcpUrl()}</span> with a person's key. One key per person; revoke it when they
-            leave or lose it. {active} active.
+            leave or lose it. The <Link to="/guide/mcp">MCP guide</Link> is for them. {active} active.
           </p>
         </div>
       </div>

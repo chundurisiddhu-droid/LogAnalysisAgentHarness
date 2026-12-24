@@ -1,8 +1,10 @@
 """Phase 8: the MCP server at /mcp (docs/11). MCP keys made by the LUMINA Admin, the key
 check, the tools, and the whole flow from an MCP client with the demo tracker and model."""
 
+import re
 import shutil
 import uuid
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -134,6 +136,13 @@ def test_tools_and_prompt(client, admin_headers):
     assert set(start["inputSchema"]["required"]) == {"project"}
     prompts = rpc(client, key, "prompts/list").json()["result"]["prompts"]
     assert [p["name"] for p in prompts] == ["investigate"]
+
+
+def test_the_guide_in_the_web_app_names_every_tool():
+    """People read about the tools at /guide/mcp: a new one must be explained there too."""
+    guide = Path(__file__).parents[2] / "frontend" / "src" / "mcpTools.ts"
+    names = re.findall(r'\bname: "(\w+)"', guide.read_text(encoding="utf-8"))
+    assert len(names) == len(set(names)) and set(names) == TOOLS
 
 
 # -- the whole flow ----------------------------------------------------------------------------
