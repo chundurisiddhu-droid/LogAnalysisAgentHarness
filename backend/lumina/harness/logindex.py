@@ -283,10 +283,11 @@ def _is_binary(head: bytes) -> bool:
     return text_bytes < 0.9 * len(head[:8192])
 
 
-def _iter_lines(path: Path) -> Iterator[str]:
+def _iter_lines(path: Path) -> Iterator[tuple[str, int]]:
+    """Every line, and how many bytes it takes in the file."""
     with path.open("rb") as fh:
         for raw in fh:
-            yield raw.rstrip(b"\r\n").decode("utf-8", errors="replace")
+            yield raw.rstrip(b"\r\n").decode("utf-8", errors="replace"), len(raw)
 
 
 # Codes that tell two problems apart ("HTTP 401" and "HTTP 503", "errno=110", "signal 11", a
@@ -526,7 +527,23 @@ CREATE INDEX ix_lines_ts ON lines (ts);
 CREATE INDEX ix_lines_level ON lines (level);
 """
 
-ProgressFn = Callable[[str], None]
+CHECK_STEPS = 200_000  # SQLite steps between two looks at the clock while it sorts
+
+
+@dataclass
+class Progress:
+    """How far a build is. ``done`` of ``total`` bytes are read; at the end SQLite sorts."""
+
+    file: str
+    number: int  # of the file, from 1
+    count: int
+    done: int
+    total: int
+    lines: int
+
+
+# Called for every file and every BATCH lines. It may raise to stop the build.
+ProgressFn = Callable[[Progress], None]
 
 
 def fingerprint(inputs: Path) -> str:
@@ -551,6 +568,7 @@ def _input_files(inputs: Path) -> list[Path]:
 
 def build(inputs: Path, index_path: Path, progress: ProgressFn | None = None) -> None:
     """(Re)build the index of every file under ``inputs``, atomically."""
+    tell = progress or (lambda _: None)
     index_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = index_path.with_suffix(".building")
     if tmp.exists():
@@ -561,20 +579,34 @@ def build(inputs: Path, index_path: Path, progress: ProgressFn | None = None) ->
         conn.execute("PRAGMA synchronous = OFF")
         conn.executescript(SCHEMA)
         files = sorted(_input_files(inputs), key=lambda p: str(p.relative_to(inputs)))
-        total_lines = 0
+        at = Progress("", 0, len(files), 0, sum(p.stat().st_size for p in files), 0)
+        before = total_lines = 0
         for file_id, path in enumerate(files, start=1):
             rel = "/inputs/" + str(path.relative_to(inputs)).replace(os.sep, "/")
-            if progress:
-                progress(f"Indexing {rel} ({file_id} of {len(files)})")
-            total_lines += _index_file(conn, file_id, path, rel)
-        conn.executescript(INDEXES)
+            at.file, at.number, at.done, at.lines = rel, file_id, before, total_lines
+            tell(at)
+
+            def read(
+                offset: int, lines: int, start: tuple[int, int] = (before, total_lines)
+            ) -> None:
+                at.done, at.lines = start[0] + offset, start[1] + lines
+                tell(at)
+
+            total_lines += _index_file(conn, file_id, path, rel, read)
+            before += path.stat().st_size
+        at.done, at.lines = at.total, total_lines
+        tell(at)
+        _sort(conn, lambda: tell(at))
         conn.execute("INSERT INTO meta VALUES ('version', ?)", (str(INDEX_VERSION),))
         conn.execute("INSERT INTO meta VALUES ('fingerprint', ?)", (fingerprint(inputs),))
         conn.execute("INSERT INTO meta VALUES ('built_at', ?)", (datetime.now(UTC).isoformat(),))
         conn.execute("INSERT INTO meta VALUES ('lines', ?)", (str(total_lines),))
         conn.commit()
-    finally:
+    except BaseException:
         conn.close()
+        tmp.unlink(missing_ok=True)
+        raise
+    conn.close()
     os.replace(tmp, index_path)
 
 
@@ -582,19 +614,58 @@ _building: dict[str, threading.Lock] = {}
 _guard = threading.Lock()
 
 
-def ensure(inputs: Path, index_path: Path, progress: ProgressFn | None = None) -> bool:
+def ensure(
+    inputs: Path,
+    index_path: Path,
+    progress: ProgressFn | None = None,
+    waiting: Callable[[], None] = lambda: None,
+) -> bool:
     """Build the index if there is none or the inputs changed. True when it was built now.
-    A turn and a question about the code can need the same one at the same time."""
+    A turn and a question about the code can need the same one at the same time: the second one
+    waits, and ``waiting``, which may raise like ``progress``, is called while it does."""
     with _guard:
         lock = _building.setdefault(str(index_path), threading.Lock())
-    with lock:
+    while not lock.acquire(timeout=0.5):
+        waiting()
+    try:
         if is_current(inputs, index_path):
             return False
         build(inputs, index_path, progress)
         return True
+    finally:
+        lock.release()
 
 
-def _index_file(conn: sqlite3.Connection, file_id: int, path: Path, rel: str) -> int:
+def _sort(conn: sqlite3.Connection, tell: Callable[[], None]) -> None:
+    """SQLite's own indexes. For big logs this takes minutes, and ``tell`` may still stop it."""
+    stopped: list[Exception] = []
+
+    def look() -> int:
+        try:
+            tell()
+        except Exception as exc:
+            stopped.append(exc)
+        return len(stopped)
+
+    conn.set_progress_handler(look, CHECK_STEPS)
+    try:
+        conn.executescript(INDEXES)
+    except sqlite3.OperationalError:
+        if stopped:
+            raise stopped[0] from None
+        raise
+    finally:
+        conn.set_progress_handler(None, 0)
+
+
+def _index_file(
+    conn: sqlite3.Connection,
+    file_id: int,
+    path: Path,
+    rel: str,
+    read: Callable[[int, int], None] = lambda offset, lines: None,
+) -> int:
+    """One file. ``read`` hears after every batch how many bytes and lines are done."""
     size = path.stat().st_size
     with path.open("rb") as fh:
         head = fh.read(65536)
@@ -621,7 +692,12 @@ def _index_file(conn: sqlite3.Connection, file_id: int, path: Path, rel: str) ->
     first_ts = first_up = None
     max_up = None
     n = 0
-    for n, line in enumerate(_iter_lines(path), start=1):
+    offset = 0
+    for n, (line, length) in enumerate(_iter_lines(path), start=1):
+        offset += length
+        if len(rows) >= BATCH:
+            _flush(conn, rows)
+            read(offset, n)
         text = line[:MAX_TEXT]
         p = None
         if rx is not None and parse is not None:
@@ -655,8 +731,6 @@ def _index_file(conn: sqlite3.Connection, file_id: int, path: Path, rel: str) ->
         if level:
             levels[level] += 1
         rows.append((file_id, n, last_ts, last_kind, p.uptime, level, p.tag, p.pid, boot, 0, text))
-        if len(rows) >= BATCH:
-            _flush(conn, rows)
     _flush(conn, rows)
     conn.execute(
         "INSERT INTO files (id, path, size, lines, format, clock, kind, first_ts, last_ts, "

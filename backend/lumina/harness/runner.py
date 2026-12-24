@@ -6,6 +6,7 @@ stopped, a question pauses it (and frees the worker), the answer resumes it, and
 cut off by a restart or a failure continues from its last step.
 """
 
+import errno
 import logging
 import os
 import sqlite3
@@ -61,7 +62,8 @@ from lumina.models import (
 from lumina.reports import service as reports
 from lumina.reports import template
 from lumina.reports.checks import EvidenceReader
-from lumina.services.investigations import workspace
+from lumina.services import starting
+from lumina.services.investigations import size_text, workspace
 
 log = logging.getLogger("lumina.harness")
 
@@ -70,6 +72,7 @@ os.environ["LANGSMITH_TRACING"] = "false"
 os.environ["LANGCHAIN_TRACING_V2"] = "false"
 
 INTERNAL = ".lumina"
+STATUS_SECONDS = 10.0  # between two lines about the indexing in the trace
 PERMISSIONS = [
     FilesystemPermission(operations=["read", "write"], paths=[f"/{INTERNAL}/**"], mode="deny"),
     # Only the report tools write the draft, so it always has the template's shape.
@@ -114,19 +117,45 @@ def internal_dir(root: Path) -> Path:
     return root / INTERNAL
 
 
-def _index_logs(st: TurnState, inputs: Path, index_path: Path) -> None:
-    if logindex.is_current(inputs, index_path):
-        return
-    st.event("status", {"text": "Indexing the logs…"})
-    last = [0.0]
+class DiskFull(Exception):
+    def __init__(self) -> None:
+        super().__init__("The server's disk is full.")
 
-    def progress(text: str) -> None:
-        if time.monotonic() - last[0] > 2:
-            last[0] = time.monotonic()
+
+def _index_logs(
+    st: TurnState, inputs: Path, index_path: Path, start: starting.Progress
+) -> int | None:
+    """Reads every line of the logs into the index; the number of lines, or None if they are in it
+    already. Cancel is heard on the way (``start`` checks it about once a second)."""
+    if logindex.is_current(inputs, index_path):
+        return None
+    st.event("status", {"text": "Indexing the logs…"})
+    start.step("index", "Indexing the logs.")
+    started = time.monotonic()
+    told = [started]
+
+    def progress(p: logindex.Progress) -> None:
+        so_far = f"{size_text(p.done)} of {size_text(p.total)}"
+        start.tick(
+            f"Indexing the logs: {so_far}.",
+            done=p.done,
+            total=p.total,
+            lines=p.lines,
+            file=p.file.rsplit("/", 1)[-1],
+        )
+        if time.monotonic() - told[0] > STATUS_SECONDS:
+            told[0] = time.monotonic()
+            text = f"Indexing {p.file} ({p.number} of {p.count}), {so_far}"
             st.event("status", {"text": text})
 
-    started = time.monotonic()
-    logindex.ensure(inputs, index_path, progress)
+    try:
+        logindex.ensure(
+            inputs, index_path, progress, waiting=lambda: start.tick("Indexing the logs.")
+        )
+    except (OSError, sqlite3.OperationalError) as exc:
+        if getattr(exc, "errno", None) == errno.ENOSPC or "disk is full" in str(exc):
+            raise DiskFull from exc
+        raise
     files = logindex.LogIndex(index_path)
     try:
         info = files.files()
@@ -140,6 +169,7 @@ def _index_logs(st: TurnState, inputs: Path, index_path: Path) -> None:
             f"({time.monotonic() - started:.1f} s)."
         },
     )
+    return lines
 
 
 def _finish(
@@ -220,6 +250,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             return
         inv_id: uuid.UUID = inv.id
         agent_type, started_by = inv.agent, inv.started_by
+        start_progress = inv.start_progress
         logs = bool(inv.files)  # only FTA can start without
         number, kind, channel = turn.number, turn.kind, turn.channel
         requested_by, text, resume = turn.requested_by, turn.message, turn.resume
@@ -287,14 +318,16 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
     conn: sqlite3.Connection | None = None
     graph: GraphIndex | None = None
     try:
-        if logs:
-            _index_logs(st, inputs, index_path)
-        st.check_cancel()
+        start = starting.Progress(sessions, inv_id, start_progress, st.check_cancel)
+        lines = _index_logs(st, inputs, index_path, start) if logs else None
+        found = {} if lines is None else {"lines": lines}
         if graph_index_path is not None:
+            start.step("graph", "Connecting the code graph.", **found)
             graph = GraphIndex(graph_index_path)
             _write_graph_map(root, graph_map)
         if graph_note:
             st.event("status", {"text": graph_note})
+        start.step("agent", "Building the agent.", **found)
         ui = channel == "ui"
         key = hconfig.proxy_key(settings, proxy) if proxy.key_encrypted else None
         chat = model_factory(model, proxy, key)
@@ -490,6 +523,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
                     )
                 ]
             }
+        start.step(starting.DONE, "The agent is working.")
         result = agent.invoke(agent_input, cfg)
         if (
             remind_report
@@ -527,7 +561,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         )
     except TurnCancelled as exc:
         _finish(sessions, turn_id, TurnStatus.cancelled, error=f"Cancelled by {exc.by}.")
-    except llm.ProxyNotConfigured as exc:
+    except (llm.ProxyNotConfigured, DiskFull) as exc:
         _finish(sessions, turn_id, TurnStatus.failed, error=str(exc))
     except Exception as exc:
         log.exception("Turn %s failed", number)

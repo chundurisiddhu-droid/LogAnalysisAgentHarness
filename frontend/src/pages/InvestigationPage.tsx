@@ -11,6 +11,8 @@ import { money, RunPanels, type PanelTab } from "../components/RunPanels";
 import { ShellHeader } from "../components/ShellHeader";
 import { count, fmtBytes, fmtDate, fmtWhen } from "../format";
 import { getUserName } from "../identity";
+import { StartScreen } from "../starting/StartScreen";
+import { useStartScreen } from "../starting/useStartScreen";
 import {
   argSummary,
   buildFeed,
@@ -64,7 +66,9 @@ export function InvestigationPage() {
   const feed = useMemo(() => buildFeed(trace.events), [trace.events]);
 
   // While preparing, nothing is in the trace yet: poll until the first turn is queued.
-  const preparing = inv.data?.status === "preparing";
+  // The start screen asks by itself.
+  const start = useStartScreen(inv.data);
+  const preparing = inv.data?.status === "preparing" && !start.on;
   useEffect(() => {
     if (!preparing) return;
     const timer = window.setInterval(inv.reload, 1500);
@@ -105,6 +109,7 @@ export function InvestigationPage() {
       <InvestigationHeader
         inv={i}
         reload={inv.reload}
+        starting={start.on && !start.leaving}
         panel={panel}
         togglePanel={() => setPanel(!panel)}
         onDeleted={(mode) => {
@@ -113,77 +118,91 @@ export function InvestigationPage() {
           else inv.reload();
         }}
       />
-      <main className="inv-page">
-        {i.files_deleted_at && (
-          <div className="banner-old" role="note">
-            The log files of this investigation were deleted on {fmtDate(i.files_deleted_at)} by {i.files_deleted_by}.
-            {i.report_version ? " The report, the conversation" : " The conversation"} and the notes are still here.
-          </div>
-        )}
-        {i.test_run && (
-          <div className="banner-old banner-test" role="note">
-            Test run on a copy of{" "}
-            {i.test_of_id ? (
-              <Link to={`/investigations/${i.test_of_id}`}>{i.test_of_title ?? "an investigation"}</Link>
-            ) : (
-              "an investigation"
-            )}
-            , with the agent setup {(i.test_setup ?? "draft").replace(/ \(test run\)$/, "")}. It
-            isn't in the lists, the dashboard or the stats.
-          </div>
-        )}
-        <div className={panel ? "run-grid" : "run-grid solo"}>
-          <Conversation
+      <main className={start.on ? "inv-page starting" : "inv-page"}>
+        {start.on && (
+          <StartScreen
+            key={i.id}
             inv={i}
-            items={feed.items}
-            traceError={trace.error}
-            models={models.data ?? []}
+            leaving={start.leaving}
+            leave={start.leave}
+            end={start.end}
             reload={inv.reload}
-            showFile={showFile}
-            footer={
-              <div className="dock-m">
-                {i.file_count > 0 && !i.files_deleted_at ? (
-                  <button type="button" title="Show the files in the side panel" onClick={() => showTab("files")}>
-                    <u>{count(i.file_count, "file")}</u>
-                  </button>
-                ) : (
-                  <span>{i.files_deleted_at ? "log files deleted" : "no log files"}</span>
-                )}
-                <button
-                  type="button"
-                  title="Cost and tokens so far, updated after every model call. Click for the cost of each turn, model and agent."
-                  onClick={() => showTab("cost")}
-                >
-                  <span>
-                    Cost{" "}
-                    <strong>
-                      {money(totals.cost)}
-                      {totals.cost_missing && " *"}
-                    </strong>
-                  </span>
-                  <span>
-                    {(totals.input_tokens / 1000).toFixed(1)}k in · {(totals.output_tokens / 1000).toFixed(1)}k out
-                  </span>
-                  <u>Details</u>
-                </button>
-                <span className="dock-who">as {getUserName()}</span>
+          />
+        )}
+        {(!start.on || start.leaving) && (
+          <>
+            {i.files_deleted_at && (
+              <div className="banner-old" role="note">
+                The log files of this investigation were deleted on {fmtDate(i.files_deleted_at)} by {i.files_deleted_by}.
+                {i.report_version ? " The report, the conversation" : " The conversation"} and the notes are still here.
               </div>
-            }
-          />
-          <RunPanels
-            hidden={!panel}
-            id={id}
-            feed={feed}
-            tab={tab}
-            setTab={setTab}
-            notesVersion={notesVersion}
-            usageVersion={usageVersion}
-            openFile={openFile}
-            setOpenFile={setOpenFile}
-            fta={i.agent !== "rca"}
-            treeVersion={treeVersion}
-          />
-        </div>
+            )}
+            {i.test_run && (
+              <div className="banner-old banner-test" role="note">
+                Test run on a copy of{" "}
+                {i.test_of_id ? (
+                  <Link to={`/investigations/${i.test_of_id}`}>{i.test_of_title ?? "an investigation"}</Link>
+                ) : (
+                  "an investigation"
+                )}
+                , with the agent setup {(i.test_setup ?? "draft").replace(/ \(test run\)$/, "")}. It
+                isn't in the lists, the dashboard or the stats.
+              </div>
+            )}
+            <div className={panel ? "run-grid" : "run-grid solo"}>
+              <Conversation
+                inv={i}
+                items={feed.items}
+                traceError={trace.error}
+                models={models.data ?? []}
+                reload={inv.reload}
+                showFile={showFile}
+                footer={
+                  <div className="dock-m">
+                    {i.file_count > 0 && !i.files_deleted_at ? (
+                      <button type="button" title="Show the files in the side panel" onClick={() => showTab("files")}>
+                        <u>{count(i.file_count, "file")}</u>
+                      </button>
+                    ) : (
+                      <span>{i.files_deleted_at ? "log files deleted" : "no log files"}</span>
+                    )}
+                    <button
+                      type="button"
+                      title="Cost and tokens so far, updated after every model call. Click for the cost of each turn, model and agent."
+                      onClick={() => showTab("cost")}
+                    >
+                      <span>
+                        Cost{" "}
+                        <strong>
+                          {money(totals.cost)}
+                          {totals.cost_missing && " *"}
+                        </strong>
+                      </span>
+                      <span>
+                        {(totals.input_tokens / 1000).toFixed(1)}k in · {(totals.output_tokens / 1000).toFixed(1)}k out
+                      </span>
+                      <u>Details</u>
+                    </button>
+                    <span className="dock-who">as {getUserName()}</span>
+                  </div>
+                }
+              />
+              <RunPanels
+                hidden={!panel}
+                id={id}
+                feed={feed}
+                tab={tab}
+                setTab={setTab}
+                notesVersion={notesVersion}
+                usageVersion={usageVersion}
+                openFile={openFile}
+                setOpenFile={setOpenFile}
+                fta={i.agent !== "rca"}
+                treeVersion={treeVersion}
+              />
+            </div>
+          </>
+        )}
       </main>
     </>
   );

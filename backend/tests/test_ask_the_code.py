@@ -3,6 +3,7 @@ API, the MCP tools and the agent's graph_explore. The models are scripted, the g
 logs are made up."""
 
 import json
+import threading
 import uuid
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ from agent_helpers import (
     last_tool_message,
     run_turns,
     start,
+    upload,
     upload_graph,
 )
 from conftest import USER
@@ -445,6 +447,29 @@ def test_ask_a_question(client, run_jobs, ready, script):
     assert (stats["questions"], stats["cost"]) == (1, 0.02)
 
 
+def test_a_turn_can_give_up_waiting_for_the_index_of_a_question(tmp_path):
+    inputs, index_path = tmp_path / "inputs", tmp_path / "logs.sqlite"
+    inputs.mkdir()
+    (inputs / "a.log").write_bytes(LOG)
+    begun, go_on = threading.Event(), threading.Event()
+
+    def slow(_: logindex.Progress) -> None:
+        begun.set()
+        assert go_on.wait(10)
+
+    def cancelled() -> None:
+        raise InterruptedError
+
+    question = threading.Thread(target=logindex.ensure, args=(inputs, index_path, slow))
+    question.start()
+    assert begun.wait(10)
+    with pytest.raises(InterruptedError):
+        logindex.ensure(inputs, index_path, waiting=cancelled)
+    assert logindex.ensure(inputs, index_path, waiting=go_on.set) is False  # built by the other
+    question.join(10)
+    assert logindex.is_current(inputs, index_path)
+
+
 def test_open_a_box_of_the_drawing(client, run_jobs, ready, script):
     script.script = list(WAKE)
     q = post(client).json()
@@ -609,6 +634,21 @@ def test_search_another_investigation(client, run_jobs, with_logs, settings):
     none = "00000000-0000-0000-0000-000000000000"
     r = client.post(f"{url}/logs", json={"investigation_id": none}, headers=USER)
     assert r.status_code == 422
+
+    body = {
+        "project_key": "SUZ",
+        "description": "Cancelled at once.",
+        "agent": "rca",
+        "files": [{"source": "upload", "id": upload(client, "third.txt", LOG)["id"]}],
+    }
+    run_jobs()
+    never = client.post("/api/v1/investigations", json=body, headers=USER).json()["id"]
+    r = client.post(f"{url}/logs", json={"investigation_id": never}, headers=USER)
+    assert r.status_code == 409 and "being prepared" in r.json()["detail"]
+    assert client.post(f"/api/v1/investigations/{never}/cancel", headers=USER).status_code == 200
+    run_jobs()
+    r = client.post(f"{url}/logs", json={"investigation_id": never}, headers=USER)
+    assert r.status_code == 409 and "before its log files were prepared" in r.json()["detail"]
 
 
 def test_one_log_filter_runs_at_a_time(client, db, with_logs):

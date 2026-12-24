@@ -449,6 +449,42 @@ class QuestionOut(BaseModel):
     created_at: datetime
 
 
+class QueueOut(Orm):
+    places: int  # how many investigations run at once
+    before: int  # how many wait before this one
+    seconds: float
+
+
+class StartOut(Orm):
+    """How far the start is (services/starting.py)."""
+
+    step: str  # space | ticket | logs | index | graph | agent | done
+    attempt: int
+    seconds: float
+    done: int
+    total: int
+    file: str
+    lines: int
+    logs: bool
+    file_count: int
+    files: list[str]
+    graph: str
+    queue: QueueOut | None
+
+
+class StartStatusOut(BaseModel):
+    """What the start screen and the small card ask for once a second."""
+
+    id: uuid.UUID
+    ticket_key: str | None
+    title: str
+    status: str
+    status_detail: str
+    agent: str
+    input_bytes: int
+    start: StartOut | None
+
+
 class InvestigationOut(InvestigationBrief):
     ticket_url: str | None
     description: str
@@ -461,6 +497,7 @@ class InvestigationOut(InvestigationBrief):
     question: QuestionOut | None = None
     reports: list["ReportBrief"] = []
     graph: GraphBrief | None = None  # the code graph its turns use
+    start: StartOut | None = None  # empty for test runs and for those from before 0.18.0
     test_of_id: uuid.UUID | None = None  # a test run: the investigation it copies
     test_of_title: str | None = None
     test_setup: str | None = None  # what it tests: 'project draft (test run)'

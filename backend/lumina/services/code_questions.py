@@ -6,6 +6,7 @@ of the answer can have printed (harness/codelines.py), so the answer is there fi
 """
 
 import logging
+import time
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -75,7 +76,7 @@ def ask(
     model = project.default_model
     if model is None or not model.enabled:
         raise Conflict(f"{project.name} has no default model. The LUMINA Admin sets it.")
-    inv = _with_logs(db, project, investigation_id) if investigation_id else None
+    inv = _with_logs(db, settings, project, investigation_id) if investigation_id else None
     q = CodeQuestion(
         project_id=project.id,
         investigation_id=inv.id if inv else None,
@@ -97,7 +98,9 @@ def ask(
     return q
 
 
-def _with_logs(db: Session, project: Project, investigation_id: uuid.UUID) -> Investigation:
+def _with_logs(
+    db: Session, settings: Settings, project: Project, investigation_id: uuid.UUID
+) -> Investigation:
     inv = db.get(Investigation, investigation_id)
     if inv is None or inv.project_id != project.id:
         raise Invalid("That investigation is not in this project.")
@@ -107,6 +110,8 @@ def _with_logs(db: Session, project: Project, investigation_id: uuid.UUID) -> In
         raise Conflict("That investigation has no log files.")
     if inv.status == InvestigationStatus.preparing:
         raise Conflict("The log files of that investigation are still being prepared.")
+    if not (investigations.workspace(settings, inv.id) / "inputs").is_dir():
+        raise Conflict("That investigation ended before its log files were prepared.")
     return inv
 
 
@@ -344,7 +349,7 @@ def search_logs(
         raise Conflict("The question has no answer yet.")
     if not statements(q.answer):
         raise Conflict("The code of this answer has no log statements to look for.")
-    inv = _with_logs(db, q.project, investigation_id)
+    inv = _with_logs(db, settings, q.project, investigation_id)
     before = _lines_file(settings, q)
     q.investigation_id = inv.id
     _start_filter(db, q, inv)
@@ -385,6 +390,13 @@ def run_filter(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
         if not _put_logs(ctx, payload, {"status": AskStatus.running}):
             raise codeask.Stopped
 
+    checked = [time.monotonic()]
+
+    def now_and_then() -> None:
+        if time.monotonic() - checked[0] > 1:
+            stop()
+            checked[0] = time.monotonic()
+
     try:
         stop()
         with ctx.sessions() as db:
@@ -395,7 +407,7 @@ def run_filter(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
             return
         root = investigations.workspace(ctx.settings, uuid.UUID(payload["investigation_id"]))
         index = root / INTERNAL / "logs.sqlite"
-        logindex.ensure(root / "inputs", index)
+        logindex.ensure(root / "inputs", index, lambda _: now_and_then(), now_and_then)
         stop()
         logs = logindex.LogIndex(index)
         try:

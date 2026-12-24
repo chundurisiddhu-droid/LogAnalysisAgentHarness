@@ -181,7 +181,7 @@ systemctl start lumina
 `sudo -u lumina LUMINA_HOME=/srv/lumina /opt/lumina/current/venv/bin/lumina sign-in off`. Older releases can't sign anyone in
 and would let nobody in.
 
-**From 0.17 back to 0.16, with company sign-in on:** people keep signing in, but roles by name don't exist there, so the passwords of
+**From 0.17 or newer back to 0.16, with company sign-in on:** people keep signing in, but roles by name don't exist there, so the passwords of
 the LUMINA Admin and of the projects count again. Whoever you blocked can get in again if the backup below is older than that.
 
 If the old release refuses to start because the newer one changed the database, restore the backup

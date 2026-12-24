@@ -17,6 +17,7 @@ import { graphText } from "../components/GraphLine";
 import { InvestigatedBefore, TicketDialog, type TicketSelection } from "../components/TicketDialog";
 import { fmtBytes } from "../format";
 import { useUserName } from "../identity";
+import { startedHere } from "../starting/watch";
 import { uploadFile } from "../uploader";
 import { useAsync } from "../useAsync";
 
@@ -309,6 +310,7 @@ export function NewInvestigation() {
         comment_ids: selection?.commentIds ?? [],
         files: files.map((r) => parsePickKey(r.key)),
       });
+      startedHere(inv.id);
       reloadInvestigations();
       navigate(`/investigations/${inv.id}`);
     } catch (err) {

@@ -570,6 +570,9 @@ class Investigation(Base):
         String(16), nullable=False, default=InvestigationStatus.preparing
     )
     status_detail: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # How far its start is, for the start screen (services/starting.py). Empty for test runs and
+    # for investigations from before release 0.18.0.
+    start_progress: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
     input_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     started_by: Mapped[str] = mapped_column(String(80), nullable=False)
     started_by_id: Mapped[uuid.UUID | None] = _person_col()

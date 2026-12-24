@@ -163,3 +163,46 @@ def test_log_tools(tmp_path, index):
     )
     assert run("log_lines", {"file": "*.log", "first_line": 1, "last_line": 2}).startswith("Error")
     index.close()
+
+
+def test_building_says_how_far_it_is(tmp_path, monkeypatch):
+    monkeypatch.setattr(li, "BATCH", 10)
+    inputs = tmp_path / "inputs"
+    inputs.mkdir()
+    (inputs / "a.log").write_text(SYSLOG * 20)
+    (inputs / "b.txt").write_text("no time stamp in this one\n" * 95)
+    seen: list[tuple[str, int, int, int]] = []
+    li.build(
+        inputs,
+        tmp_path / "logs.sqlite",
+        lambda p: seen.append((p.file, p.number, p.done, p.lines)),
+    )
+    size = len(SYSLOG) * 20
+    assert seen[0] == ("/inputs/a.log", 1, 0, 0)
+    assert ("/inputs/b.txt", 2, size, 40) in seen
+    # Lines without a time stamp are written in batches too: a big file isn't kept in memory.
+    in_b = [done for file, _, done, _ in seen if file == "/inputs/b.txt"]
+    assert len(in_b) >= 9 and in_b == sorted(in_b)
+    index = li.LogIndex(tmp_path / "logs.sqlite")
+    assert [f.lines for f in index.files()] == [40, 95]
+    index.close()
+
+
+@pytest.mark.parametrize("when", ["reading", "sorting"])
+def test_a_build_can_be_stopped(tmp_path, monkeypatch, when):
+    monkeypatch.setattr(li, "BATCH", 10)
+    monkeypatch.setattr(li, "CHECK_STEPS", 50)
+    inputs = tmp_path / "inputs"
+    inputs.mkdir()
+    (inputs / "a.log").write_text(SYSLOG * 200)
+
+    class Stop(Exception):
+        pass
+
+    def progress(p: li.Progress) -> None:
+        if (p.done == p.total) == (when == "sorting") and p.done:
+            raise Stop
+
+    with pytest.raises(Stop):
+        li.build(inputs, tmp_path / "logs.sqlite", progress)
+    assert [p.name for p in tmp_path.iterdir()] == ["inputs"]

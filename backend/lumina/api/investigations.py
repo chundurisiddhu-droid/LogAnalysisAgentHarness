@@ -29,13 +29,15 @@ from lumina.schemas import (
     EventsOut,
     MessageIn,
     RetryIn,
+    StartOut,
+    StartStatusOut,
     TurnOut,
     UsageOut,
     UsageRow,
     WorkspaceEntry,
     WorkspaceFile,
 )
-from lumina.services import investigations
+from lumina.services import investigations, starting
 
 router = APIRouter(prefix="/api/v1/investigations", tags=["investigations"])
 
@@ -55,9 +57,32 @@ def post_message(investigation_id: uuid.UUID, body: MessageIn, user: User, db: D
     return TurnOut.model_validate(turn)
 
 
-@router.post("/{investigation_id}/retry", response_model=TurnOut, status_code=201)
-def retry(investigation_id: uuid.UUID, body: RetryIn, user: User, db: Db) -> TurnOut:
-    return TurnOut.model_validate(turns.retry(db, _inv(db, investigation_id), user, body.model_id))
+@router.post("/{investigation_id}/retry", response_model=TurnOut | None, status_code=201)
+def retry(investigation_id: uuid.UUID, body: RetryIn, user: User, db: Db) -> TurnOut | None:
+    """The new turn, or null: then the input files are prepared again first."""
+    turn = investigations.try_again(db, _inv(db, investigation_id), user, body.model_id)
+    return TurnOut.model_validate(turn) if turn else None
+
+
+def start_out(db: Db, settings: AppSettings, inv: Investigation) -> StartOut | None:
+    view = starting.view(db, settings, inv)
+    return StartOut.model_validate(view) if view else None
+
+
+@router.get("/{investigation_id}/start", response_model=StartStatusOut)
+def start_status(investigation_id: uuid.UUID, db: Db, settings: AppSettings) -> StartStatusOut:
+    """How far the start is, without the rest of the investigation."""
+    inv = _inv(db, investigation_id)
+    return StartStatusOut(
+        id=inv.id,
+        ticket_key=inv.ticket_key,
+        title=inv.title,
+        status=inv.status,
+        status_detail=inv.status_detail,
+        agent=inv.agent,
+        input_bytes=inv.input_bytes,
+        start=start_out(db, settings, inv),
+    )
 
 
 @router.post("/{investigation_id}/questions/{question_id}/answer")

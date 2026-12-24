@@ -243,7 +243,7 @@ sudo -u lumina LUMINA_HOME=/srv/lumina /opt/lumina/current/venv/bin/lumina statu
 ```
 
 `status` shows the release, the config file as *found*, and the database as *empty, needs
-0013*. If the file belongs to root, `chown lumina:lumina` it; LUMINA can't read it otherwise.
+0015*. If the file belongs to root, `chown lumina:lumina` it; LUMINA can't read it otherwise.
 
 ### All settings
 
@@ -840,7 +840,7 @@ key still works.
 | Podman without root on RHEL (SV-2, SV-7) | Docker | step 12 |
 | Company sign-in with the company's own service | Keycloak 26.6 on the same machine, with a secret and with a certificate | which field has the full name, the company CA, whether IT allows a client secret |
 | Claude Code on the company network | The official MCP Python client, and connecting Claude Code to a LUMINA on the same computer | the company CA and the web proxy in the assistant's own settings; the MCP guide, *When it doesn't work* |
-| 30 to 40 people at once, 5 GB of logs | Small logs | Reading logs into the index runs at about 1.5 MB/s, so **5 GB takes about an hour**, and *Cancel* isn't heard until it ends |
+| 30 to 40 people at once, 5 GB of logs | Small logs | Reading logs into the index runs at 1.5 to 4 MB/s, so **5 GB can take an hour**. The start screen shows how far it is, and *Cancel* works in the middle; both were tried with 240 MB |
 
 ## If you are stuck
 

@@ -128,12 +128,13 @@ frontend/src/
   pages/, components/, styles.css
   mcpTools.ts, mcpClients.ts   the MCP guide's tools and connection steps (pages/McpGuide.tsx)
   opening/        the animation on the first visit, over any page; when.ts says when it plays
+  starting/       the start screen of an investigation and its small card; flow.ts says what they show
 backend/tests/    against a real PostgreSQL; agent_helpers.py has the scripted model
 ```
 
 What happens to an investigation: route `POST /investigations`, service `create`, job
 `prepare_investigation` (copies files), `turns.enqueue`, an agent thread that builds the log index in
-`runner.py`, tools with the trace around them, `submit_report`, page over server-sent events.
+`runner.py` (up to here `services/starting.py` records each step for the start screen), tools with the trace around them, `submit_report`, page over server-sent events.
 [04](04-architecture.md) has it in more detail.
 
 ## Recipes
@@ -142,7 +143,7 @@ What happens to an investigation: route `POST /investigations`, service `create`
 
 1. Change `models.py`. New columns are nullable or have a `server_default`.
 2. `cd backend && alembic revision --autogenerate -m "..."`, then edit it: the next number
-   (`0015`), a name like the others, a text on top that says what it is for and whether the
+   (`0016`), a name like the others, a text on top that says what it is for and whether the
    release before can still run on it. Index each foreign key that a delete follows.
 3. `alembic check` must find nothing more.
 4. Try it on a database from the release before, with data in it, not only on an empty one.
@@ -353,8 +354,8 @@ hold, tests cover what can go wrong, docs and version match, and a person knows 
 Things a new feature may run into. None is a secret defect; they wait for a decision or a real server.
 
 - Never tried for real: see [17, What has never been tried](17-setup-guide.md#what-has-never-been-tried).
-- Reading logs into the index runs at about 1.5 MB/s, and *Cancel* isn't heard until it ends
-  (`logindex.py`).
+- Reading logs into the index runs at 1.5 to 4 MB/s (`logindex.py`), so 5 GB can take an hour. It runs in
+  LUMINA's own process: while it does, the web app answers more slowly.
 - Binary DLT traces are not decoded, RAR archives are not opened.
 - Deleting a project together with its reports hides its investigations; their data goes on the
   *Storage* page.

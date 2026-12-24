@@ -86,8 +86,9 @@ FTA as an agent of its own that needs no logs (0.12.0). Since 0.12.1 a report op
 investigation page. 0.13.0 is the first of three steps to company sign-in, which stays
 switched off. Since 0.14.0 LUMINA has an opening animation, and since 0.15.0 a guide for
 using it over MCP and its release number in the web app. 0.16.0 is the second step to company sign-in: it
-can be switched on. 0.17.0 is the third: people have roles by name then, instead of shared passwords. Since 0.19.0 people can ask
-questions in plain English about a project's code.
+can be switched on. 0.17.0 is the third: people have roles by name then, instead of shared passwords. Since 0.18.0 a
+start screen shows what LUMINA does until the agent works, and since 0.19.0 people can ask questions in plain English
+about a project's code.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -532,6 +533,48 @@ for the version number to be shown somewhere.
   the server's), `components/Snippet.tsx`, `components/Release.tsx`. No change to the database or the API.
 - Proposed here, not confirmed by Siddhu yet: where the link and the number are, and that the guide names Claude Code first.
 - Not tried: VS Code and Cursor, and any assistant on the company network. Not in it: screenshots, other languages.
+
+### The start screen of an investigation (between phases 8 and 9)
+
+**As built (24 Dec 2026, release 0.18.0).** Siddhu asked for an animation after *Start investigation* (creating the space,
+adding the logs, building the agent) that people can close while everything goes on, and the main screen once the agent
+works. Out of three demos Siddhu chose the one where the logo comes together from the real steps, then: the sidebar stays,
+all places taken needs an animation of its own, and it is a white card in LUMINA's own colours with the animation on top.
+
+| Step | What LUMINA does | In the animation |
+|------|------------------|------------------|
+| Space | The investigation exists, its files wait for a worker | the ring |
+| Logs (or Ticket, for an FTA without logs) | Unpacks the picked files | files fly into the window |
+| Search index | Reads every line; first waits if all places are taken | the magnifier goes over the lines |
+| Code graph | Opens the project's graph (left out without one) | the points behind are joined |
+| Agent | Skills, tools, helpers | the head fills up, then the star |
+
+- **It shows what really happens**, with the bytes read, the file and about how long it still takes. Nothing is played on a
+  clock of its own. Only for who has just pressed the button, a step that takes no time is shown for a moment: about
+  8 seconds in all with small logs. *Show the investigation* skips the rest as soon as the agent works.
+- **Everyone else sees where it is now**: who comes back, opens a shared link or looks at a start from an AI assistant.
+- **Leaving is fine.** The work never needed the page. *Continue in the background* goes to the dashboard, where a small
+  card follows the investigation. It has a row of its own below the page, so it never lies over a button, and isn't shown
+  on the page of another investigation: there the conversation gets the height. It goes 30 seconds after the agent begins.
+  The browser remembers which ones to show (`localStorage`, `lumina.starting`).
+- **All places taken:** how many run, how many wait before this one, and since when. They move up in the picture.
+- **When it fails or is cancelled**, the card says why, with *Try again* and *New investigation*.
+- With less motion set on the computer, only the steps change.
+
+Three faults were fixed on the way:
+
+- *Cancel* was refused while the files were unpacked, and heard only at the end of the indexing. Now it takes about a second.
+- *Try again* after the unpacking had failed started the agent without any log files. Now the files are prepared again.
+- A big log without any time stamps was kept in memory as a whole while it was indexed. Now it is written in parts.
+
+Where it is: `services/starting.py` (the steps), `investigations.start_progress` (migration `0015`, one new column that may be
+empty; 0.17.0 still runs on it), `GET /investigations/{id}/start`, and `frontend/src/starting/`: `flow.ts` what is shown and when,
+`Stage.tsx` and `Scene.ts` the picture and what moves it, `StartScreen.tsx`, `StartCards.tsx`, `watch.ts` the questions to the
+server. Tests: `backend/tests/test_start.py`, `frontend/src/starting.test.tsx`.
+
+- Proposed here, not confirmed by Siddhu yet: that everyone sees the start screen and not only who started it, the small card
+  below the page, the 8 seconds, and *Show the investigation*.
+- Not tried: a real model, more than 240 MB of logs, a slow office computer or a remote desktop.
 
 ### Ask the code (between phases 8 and 9)
 
