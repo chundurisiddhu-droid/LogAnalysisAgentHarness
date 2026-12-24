@@ -29,6 +29,7 @@ from lumina.config import Settings
 from lumina.errors import Conflict, Invalid
 from lumina.models import AppSetting, Person, SignIn
 from lumina.security import new_token, token_hash
+from lumina.services import people
 from lumina.services.people import SIGN_IN_KEY
 
 log = logging.getLogger(__name__)
@@ -49,6 +50,7 @@ MAX_NAME = 80
 @dataclass
 class SignInConfig:
     mode: str = "off"
+    on_since: str = ""  # when it was switched on the last time
     # LUMINA's own address, as people open it. The sign-in service sends them back to it.
     address: str = ""
     issuer: str = ""
@@ -156,7 +158,11 @@ def save(
     """Change the values that are given; the others stay. The mode has :func:`set_mode`."""
     current = get_config(db)
     before = current.public()
-    changed = {k: v for k, v in values.items() if k in SignInConfig.__annotations__ and k != "mode"}
+    changed = {
+        k: v
+        for k, v in values.items()
+        if k in SignInConfig.__annotations__ and k not in ("mode", "on_since")
+    }
     cfg = SignInConfig(**{**asdict(current), **changed})
     cfg.address = _clean_address(cfg.address)
     cfg.issuer = _clean_issuer(cfg.issuer)
@@ -210,6 +216,7 @@ def last_test(db: Session, cfg: SignInConfig) -> dict[str, Any] | None:
     if not test:
         return None
     test["current"] = test.pop("fingerprint", "") == cfg.fingerprint()
+    test["is_admin"] = test.get("person_id") in [str(p.id) for p in people.admins(db, cfg.issuer)]
     return test
 
 
@@ -230,6 +237,8 @@ def missing(db: Session, cfg: SignInConfig, mode: str) -> list[str]:
         test = last_test(db, cfg)
         if test is None or not test["ok"] or not test["current"]:
             todo.append("Try the sign-in with the values as they are now. It must work once.")
+        elif not people.admins(db, cfg.issuer):
+            todo.append("Make at least one person LUMINA Admin, on the page People.")
     return todo
 
 
@@ -243,6 +252,8 @@ def set_mode(db: Session, mode: str, actor: str, role: str) -> SignInConfig:
     if mode == cfg.mode:
         return cfg
     before, cfg.mode = cfg.mode, mode
+    if mode == "on":
+        cfg.on_since = datetime.now(UTC).isoformat()
     _put(db, SIGN_IN_KEY, asdict(cfg))
     if before == "on":
         # Whoever comes back after it was off signs in again.
@@ -421,6 +432,8 @@ def _record_test(
             "name_from": account.name_from,
             "email": account.email,
             "fields": list(account.fields),
+            # So that they can be made LUMINA Admin before it is switched on.
+            "person_id": str(_person(db, account).id),
         }
     _put(db, TEST_KEY, result)
     audit.record(
@@ -435,25 +448,32 @@ def _record_test(
     )
 
 
-def _sign_in(db: Session, cfg: SignInConfig, account: oidc.Account, to: str) -> Finished:
-    now = datetime.now(UTC)
-    seen = {"name": account.name[:MAX_NAME], "email": account.email[:320], "last_sign_in_at": now}
+def _person(db: Session, account: oidc.Account) -> Person:
+    """The person behind a company account, with the name and e-mail address as they are now."""
+    seen = {"name": account.name[:MAX_NAME], "email": account.email[:320]}
     # One statement, because someone may sign in for the first time in two tabs at once.
     row = insert(Person).values(
         id=uuid.uuid4(), issuer=account.issuer, subject=account.subject, **seen
     )
-    person_id, blocked_at = db.execute(
+    return db.scalars(
         row.on_conflict_do_update(constraint="uq_people_issuer_subject", set_=seen).returning(
-            Person.id, Person.blocked_at
-        )
+            Person
+        ),
+        execution_options={"populate_existing": True},
     ).one()
-    if blocked_at is not None:
-        log.warning("Person %s is blocked and tried to sign in.", person_id)
+
+
+def _sign_in(db: Session, cfg: SignInConfig, account: oidc.Account, to: str) -> Finished:
+    now = datetime.now(UTC)
+    person = _person(db, account)
+    if person.blocked_at is not None:
+        log.warning("Person %s is blocked and tried to sign in.", person.id)
         return Finished(problem_page("blocked"))
+    person.last_sign_in_at = now
     token = new_token()
     until = now + timedelta(hours=cfg.hours)
-    db.add(SignIn(token_hash=token_hash(token), person_id=person_id, expires_at=until))
-    log.info("Person %s signed in with their company account.", person_id)
+    db.add(SignIn(token_hash=token_hash(token), person_id=person.id, expires_at=until))
+    log.info("Person %s signed in with their company account.", person.id)
     return Finished(to, token=token, seconds=cfg.hours * 3600)
 
 

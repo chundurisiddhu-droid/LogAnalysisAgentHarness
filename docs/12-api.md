@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.17.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.18.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -10,9 +10,12 @@ same as a page, but loads its viewer from the internet, so it stays empty on a c
 - **With [company sign-in](13-security-and-operations.md#company-sign-in-sso) on**, that header counts for nothing. The
   browser's cookie says who it is, and every change also needs the header `X-Lumina-Web` (any value), which another site
   can't send. Without a sign-in every route answers 401 with the header `X-Lumina-Sign-In: required`, except `/health`,
-  `/admin/status`, `/admin/sign-in` and `/auth/…`. A script can use a LUMINA Admin's token; it opens the other routes too.
+  `/admin/status`, `/admin/sign-in` and `/auth/…`. A script can use a token from the
+  LUMINA Admin password; it opens the other routes too.
 - **Admin routes** also need `Authorization: Bearer <token>` from `POST /admin/sign-in`; it lasts 12 hours.
-  Graph Managers and Project Admins sign in at their project's own route and get a token for that project.
+  Graph Managers and Project Admins sign in at their project's own route and get a token for that project. With company
+  sign-in on, a person with the role needs no token, and the passwords and tokens of projects answer 403. `by_password` in the
+  answers says which of the two it is.
 - **Errors:** a 4xx status and `{"detail": "a sentence for the person"}`. Every answer has `X-Request-Id`, which
   finds its lines in LUMINA's log.
 - Examples with `curl`: [17](17-setup-guide.md#8-sign-in-to-lumina-admin-and-try-it-without-an-llm).
@@ -31,7 +34,7 @@ For the web app. `callback` is the address that the company's sign-in service se
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/auth/session` | Is company sign-in on, and who is signed in in this browser, until when |
+| GET | `/auth/session` | Is company sign-in on, who is signed in in this browser, until when, and whether they are LUMINA Admin |
 | GET | `/auth/sign-in?to=` | To the company's sign-in page, then back to the page `to` |
 | GET | `/auth/callback` | Checks the answer, sets the cookie, goes on to that page |
 | POST | `/auth/sign-out` | Ends this browser's sign-in. `company_url` ends the company's own one too, for whoever wants that |
@@ -58,7 +61,7 @@ For the web app. `callback` is the address that the company's sign-in service se
 | GET | `/investigations/search` | `q`, `project`, `agent`, `status`, `label`, `started_by`, `days`, `limit`, `offset` |
 | GET | `/investigations/{id}` | One, with its turns, reports and open question. `mine`, here and in the lists: the caller started it |
 | POST | `/investigations/{id}/messages` | Continue: `{text, model_id}` |
-| GET | `/investigations/{id}/start` | How far the start is: step (`space`, `ticket`, `logs`, `index`, `graph`, `agent`, `done`), bytes done and in total, the file, the place in the queue. Small, for asking once a second. An investigation has the same in `start`; null before 0.17.0 and for test runs |
+| GET | `/investigations/{id}/start` | How far the start is: step (`space`, `ticket`, `logs`, `index`, `graph`, `agent`, `done`), bytes done and in total, the file, the place in the queue. Small, for asking once a second. An investigation has the same in `start`; null before 0.18.0 and for test runs |
 | POST | `/investigations/{id}/retry` | Run a failed or cancelled turn again. Answers `null` instead of a turn when the files weren't ready: they are prepared again first |
 | POST | `/investigations/{id}/cancel` | Stop, from the first second on (who started it, or the LUMINA Admin) |
 | POST | `/investigations/{id}/questions/{qid}/answer` | Answer the agent's question |
@@ -147,7 +150,11 @@ For the project's Graph Manager, its Project Admin or the LUMINA Admin.
 | PUT | `/admin/report-layouts/live` | `{agent, number}`; without a number LUMINA's own layout |
 | GET | `/admin/report-layouts/preview?agent=&number=&small=` | A made-up report in a template |
 | GET, DELETE | `/admin/report-layouts/{n}/file`, `/admin/report-layouts/{n}` | Download; delete one that isn't live |
-| GET, POST | `/admin/mcp-keys`, `/admin/mcp-keys/{id}/revoke` | MCP keys; a new key is shown once |
+| GET, POST | `/admin/mcp-keys`, `/admin/mcp-keys/{id}/revoke` | MCP keys; a new key `{person_id, note}` is shown once (`user_name` instead of `person_id` while company sign-in is off). `state`: `active`, `asleep`, `blocked`, `revoked`; `works_until` |
+| GET | `/admin/people?q=&project_id=&limit=` | People who signed in, with their roles; typed names that belong to nobody |
+| PUT | `/admin/people/{id}/role` | `{project_id, role}`: `project_admin`, `graph_manager` or null; without a project `lumina_admin` or null |
+| POST | `/admin/people/{id}/block`, `/unblock` | Sign them out and keep them out; let them in again |
+| POST, DELETE | `/admin/people/{id}/typed-names` | `{name}` belongs to this person; `DELETE ?name=` undoes it |
 | GET, PUT | `/admin/company-sign-in` | Settings of company sign-in; the secret or certificate is write-only (`credential`). A field left out stays |
-| POST | `/admin/company-sign-in/mode`, `/try` | `{mode}`: `off`, `test` or `on` (`on` only after a try that worked); the address to try it at |
+| POST | `/admin/company-sign-in/mode`, `/try` | `{mode}`: `off`, `test` or `on` (`on` only after a try that worked, and with a LUMINA Admin by name); the address to try it at |
 | GET | `/admin/audit` | Audit log |

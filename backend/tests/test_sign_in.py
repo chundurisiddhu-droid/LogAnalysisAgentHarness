@@ -10,70 +10,29 @@ import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.x509.oid import NameOID
-from fastapi.testclient import TestClient
-from oidc_service import ASHA, CLIENT_ID, ISSUER, LUMINA, RAVI, SECRET, SignInService, make_key
+from oidc_service import (
+    ASHA,
+    AUTH,
+    CLIENT_ID,
+    ISSUER,
+    LUMINA,
+    RAVI,
+    SECRET,
+    SETTINGS,
+    VALUES,
+    WEB,
+    SignInService,
+    go_in,
+    make_admin,
+    make_key,
+    switch_on,
+    try_it,
+)
 from sqlalchemy import select, update
 
 from lumina import cli, oidc
-from lumina.main import create_app
 from lumina.models import AppSetting, AuditEvent, Person, SignIn
 from lumina.services import sign_in, uploads
-
-AUTH = "/api/v1/auth"
-SETTINGS = "/api/v1/admin/company-sign-in"
-WEB = {"X-Lumina-Web": "1"}
-VALUES = {"address": LUMINA, "issuer": ISSUER, "client_id": CLIENT_ID, "credential": SECRET}
-
-
-@pytest.fixture
-def company(monkeypatch) -> SignInService:
-    service = SignInService()
-    monkeypatch.setattr(oidc, "transport", service.transport)
-    oidc.forget()
-    return service
-
-
-@pytest.fixture
-def browser(settings):
-    """A new browser each time: no cookies, HTTPS, and it shows where it is sent."""
-    app = create_app(settings)
-    with TestClient(app):  # starts and stops LUMINA once
-
-        def make() -> TestClient:
-            return TestClient(app, base_url=LUMINA, follow_redirects=False)
-
-        yield make
-
-
-@pytest.fixture
-def admin(browser, admin_password) -> TestClient:
-    b = browser()
-    r = b.post(
-        "/api/v1/admin/sign-in", json={"password": admin_password}, headers={"X-Lumina-User": "Ana"}
-    )
-    b.headers.update({"Authorization": f"Bearer {r.json()['token']}", "X-Lumina-User": "Ana"})
-    return b
-
-
-def try_it(admin: TestClient, company: SignInService, person=ASHA) -> dict:
-    url = admin.post(f"{SETTINGS}/try", headers={"Origin": LUMINA}).json()["url"]
-    back = admin.get(company.sign_in(url, person))
-    assert back.headers["location"] == "/admin/sign-in"
-    return admin.get(SETTINGS).json()["test"]
-
-
-def switch_on(admin: TestClient, company: SignInService, **values) -> None:
-    assert admin.put(SETTINGS, json={**VALUES, **values}).status_code == 200
-    assert admin.post(f"{SETTINGS}/mode", json={"mode": "test"}).status_code == 200
-    assert try_it(admin, company)["ok"]
-    assert admin.post(f"{SETTINGS}/mode", json={"mode": "on"}).status_code == 200
-
-
-def go_in(b: TestClient, company: SignInService, person=ASHA, to="/"):
-    """Sign in and return LUMINA's answer to the browser that comes back."""
-    away = b.get(f"{AUTH}/sign-in", params={"to": to})
-    assert away.status_code == 302 and away.headers["cache-control"] == "no-store"
-    return b.get(company.sign_in(away.headers["location"], person))
 
 
 def problem(answer) -> str:
@@ -112,7 +71,7 @@ def test_someone_signs_in_and_out(browser, admin, company, db):
     # The name is the one of the company account, whatever the browser claims.
     assert b.get("/api/v1/me", headers={"X-Lumina-User": "Ravi%20K"}).json() == {"name": "Asha Rao"}
     assert b.get(f"{AUTH}/session").json()["email"] == "asha@example.com"
-    person = db.scalar(select(Person))
+    person = db.scalar(select(Person).where(Person.subject == "u-1"))
     assert (person.issuer, person.subject, person.name) == (ISSUER, "u-1", "Asha Rao")
     row = db.scalar(select(SignIn))
     assert b.cookies["__Host-lumina"] not in (row.token_hash, str(row.id))
@@ -142,7 +101,9 @@ def test_the_name_follows_the_company_account(browser, admin, company, db):
     b = browser()
     go_in(b, company, {**ASHA, "name": "  Asha\n Miller "})
     assert b.get("/api/v1/me").json() == {"name": "Asha Miller"}
-    assert db.scalars(select(Person.name)).all() == ["Asha Miller"]  # still one person
+    assert db.scalars(select(Person.name).where(Person.subject == "u-1")).all() == [
+        "Asha Miller"
+    ]  # still one person
 
 
 @pytest.mark.parametrize(
@@ -386,7 +347,11 @@ def test_on_needs_a_sign_in_that_worked_with_these_values(admin, company):
     admin.put(SETTINGS, json={"scopes": "openid profile"})  # so the test counts no more
     assert admin.get(SETTINGS).json()["test"]["current"] is False
     assert on().status_code == 409
-    try_it(admin, company)
+    tested = try_it(admin, company)
+    assert "at least one person LUMINA Admin" in on().json()["detail"]
+    assert tested["is_admin"] is False
+    make_admin(admin, tested["person_id"])
+    assert admin.get(SETTINGS).json()["test"]["is_admin"] is True
     assert on().status_code == 200
 
 
@@ -394,7 +359,9 @@ def test_trying_it_signs_nobody_in(browser, admin, company, db):
     admin.put(SETTINGS, json=VALUES)
     admin.post(f"{SETTINGS}/mode", json={"mode": "test"})
     try_it(admin, company)
-    assert db.scalar(select(Person)) is None and "__Host-lumina" not in admin.cookies
+    asha = db.scalar(select(Person))  # so that she can be made LUMINA Admin
+    assert asha.name == "Asha Rao" and asha.last_sign_in_at is None
+    assert db.scalar(select(SignIn)) is None and "__Host-lumina" not in admin.cookies
     b = browser()
     assert b.get(f"{AUTH}/session").json()["company"] is False
     assert b.get(f"{AUTH}/sign-in").headers["location"] == "/"

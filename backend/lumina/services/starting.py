@@ -13,7 +13,7 @@ written to ``investigations.start_progress`` as it begins, and about once a seco
     done    the agent works; the start is never shown again
 
 The same writes tell the worker when nobody wants the investigation any more, so Cancel works in the
-middle of a long step. Investigations from before release 0.17.0, and test runs, have no progress.
+middle of a long step. Investigations from before release 0.18.0, and test runs, have no progress.
 """
 
 import time

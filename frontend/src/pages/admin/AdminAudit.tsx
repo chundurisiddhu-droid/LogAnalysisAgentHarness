@@ -6,6 +6,7 @@ const ENTITIES = [
   { value: "project", label: "Projects" },
   { value: "model", label: "Models" },
   { value: "investigation", label: "Deleted investigations" },
+  { value: "person", label: "People and their roles" },
   { value: "admin", label: "Admin sign-in and password" },
 ];
 

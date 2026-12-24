@@ -21,6 +21,8 @@ export function cleanName(raw: string): string {
 export interface Company {
   name: string | null;
   email: string;
+  /** They have the role LUMINA Admin, so its pages open without the password. */
+  admin: boolean;
   /** Where LUMINA is, for the company's sign-in page: people may have opened it under another name. */
   address: string;
   /** LUMINA's pages were open when the sign-in ended (or was switched on): they stay, below a dialog. */
@@ -90,6 +92,11 @@ export function useCompany(): Company | null | undefined {
 
 export function useAdminToken(): string | null {
   return useSyncExternalStore(subscribe, getAdminToken);
+}
+
+/** May this browser do what only the LUMINA Admin may: by name, or with the password? */
+export function useIsAdmin(): boolean {
+  return useSyncExternalStore(subscribe, () => getAdminToken() !== null || company?.admin === true);
 }
 
 export function useGraphToken(project: string): string | null {

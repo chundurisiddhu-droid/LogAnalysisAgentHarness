@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.17.0. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.18.0. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -12,8 +12,10 @@ How LUMINA protects data and how to run it, as built in release 0.17.0. Setting 
   their name comes from there. Everyone the company's sign-in service lets in can still read everything.
 - **Passwords exist for three roles:** the LUMINA Admin (everything), and per project a Project Admin (agent
   setup, code graph) and a Graph Manager (code graph). They are stored hashed (scrypt). A sign-in lasts 12
-  hours, and 10 wrong tries block for 15 minutes. What each may do: [07](07-lumina-admin.md#permissions).
-- **MCP** needs a key per person, which the LUMINA Admin makes and can revoke. Only its SHA-256 is stored.
+  hours, and 10 wrong tries block for 15 minutes. What each may do: [07](07-lumina-admin.md#permissions). With company
+  sign-in on, people have these roles by name, on the page [*People*](07-lumina-admin.md#people).
+- **MCP** needs a key per person, which the LUMINA Admin makes and can revoke. Only its SHA-256 is stored. With
+  company sign-in on, a key stops when its person is blocked or hasn't signed in for 90 days ([11](11-mcp-server.md)).
 - **Restricted tickets:** LUMINA fetches tickets with one service account and shows them to everyone. An account
   that can't see restricted tickets is the only protection until v2 (F-14).
 - **HTTPS** comes from the reverse proxy in front. LUMINA itself speaks HTTP and should listen only on
@@ -65,18 +67,25 @@ the company's own sign-in.
 - *On* is only possible after a try that worked with exactly the values that are stored. While it is on, address, issuer
   and client ID can't be changed.
 
-**What stays the same.** The passwords of the LUMINA Admin, Project Admins and Graph Managers, and the MCP keys. The LUMINA
-Admin password works without a company sign-in, so that someone can get in when the service is down; the audit log then
-says *password only*. Protect it.
+- It also needs someone who is LUMINA Admin by name. The last one can't lose that role or be blocked.
 
-**What changes for older investigations.** They keep the typed name. Because nobody can prove who typed it, only the LUMINA
-Admin can cancel or delete those.
+**Roles.** LUMINA Admin, Project Admin and Graph Manager are people then, chosen on the page [*People*](07-lumina-admin.md#people).
+The two passwords of a project, and sign-ins made with them, open nothing while it is on. **The LUMINA Admin password still works**, also
+without a company sign-in, so that someone can get in when the service is down. The audit log has each use of it, with the
+name of whoever is signed in, else *password only*. Few people should know it. Everything else in the audit log has the
+person's own name.
+
+**When someone leaves or must be kept out.** The company closes their account; LUMINA notices when their sign-in ends (12
+hours at most), and their MCP keys stop 90 days after their last sign-in. For *at once*, block them on the page *People*.
+
+**What changes for older investigations.** They keep the typed name. Because nobody can prove who typed it, only a LUMINA
+Admin can cancel or delete those, until they say on the page *People* whose the name is.
 
 **When nobody can get in**
 
 | What | Do |
 |------|----|
-| The company's sign-in service is down | Wait: whoever is signed in works on. The LUMINA Admin can use the password at `/admin` |
+| The company's sign-in service is down | Wait: whoever is signed in works on. The LUMINA Admin can use the password at `/admin`, *Use the password* |
 | The secret or certificate expired | Enter the new one in LUMINA Admin, *Company sign-in*. It warns 30 days before |
 | Something else, or the password is lost too | On the server: `sudo -u lumina LUMINA_HOME=/srv/lumina /opt/lumina/current/venv/bin/lumina sign-in off`. It works at once, without a restart, and keeps the settings. LUMINA is then open to the network again |
 
@@ -85,14 +94,14 @@ The page only says that it didn't work; the reason is in LUMINA's log (`grep ser
 **Limits to know**
 
 - LUMINA asks the company only when someone signs in. Someone who leaves the company can go on until their sign-in ends, 12
-  hours at most, and live steps that are already open run for up to 30 minutes more. Set *On* to *Test* and back to end all
-  sign-ins at once.
-- If IT registers LUMINA anew, some services (Entra ID) give everyone a new `sub`: people then count as new and can't delete
-  what they started before.
+  hours at most, unless they are blocked. Live steps that are already open end within 20 seconds. Set *On* to *Test* and
+  back to end all sign-ins at once.
+- If IT registers LUMINA anew, some services (Entra ID) give everyone a new `sub`: people then count as new, have no
+  roles and can't delete what they started before. The LUMINA Admin password gets you in to give the roles again.
 - An older release doesn't know company sign-in and lets nobody in while it is on. Run `lumina sign-in off` before a
   [roll back](../deploy/release/INSTALL.md#roll-back).
 - Tried with Keycloak 26.6, with a secret and with a certificate, but never with a company's real service.
-- Coming next (step 3): roles by person instead of shared passwords, blocking one person, linking a typed name to a person.
+- Not built: SAML, roles from the company's groups, signing in from an AI assistant instead of a key (OAuth for MCP).
 
 ## Data handling
 

@@ -88,7 +88,7 @@ def sign_in(db: Session, password: str, *, actor: str, hours: int) -> tuple[str,
         action="admin.sign_in",
         entity="admin",
         entity_id=AdminRole.lumina_admin,
-        summary="Signed in to LUMINA Admin",
+        summary="Signed in to LUMINA Admin with the password",
     )
     return token, session
 

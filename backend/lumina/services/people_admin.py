@@ -1,0 +1,338 @@
+"""The page People in LUMINA Admin: who has which role, who is blocked, whose a typed name is.
+
+People are here once they signed in with their company account (or tried it as LUMINA Admin).
+They are never deleted, because what they did points to them. Roles count while company sign-in
+is on; while it is off, the passwords do (identity.py).
+"""
+
+import uuid
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.orm import Session
+
+from lumina import audit
+from lumina.errors import Conflict, Invalid, NotFound
+from lumina.identity import PASSWORD_ONLY, AdminContext, clean_name
+from lumina.models import (
+    AdminRole,
+    AdminSession,
+    Investigation,
+    McpKey,
+    Person,
+    PersonRole,
+    Project,
+    SignIn,
+    TypedName,
+)
+from lumina.services import people, sign_in
+
+ROLE_NAMES = {
+    AdminRole.lumina_admin: "LUMINA Admin",
+    AdminRole.project_admin: "Project Admin",
+    AdminRole.graph_manager: "Graph Manager",
+}
+
+
+@dataclass
+class Shown:
+    """A person with everything the page shows about them."""
+
+    person: Person
+    admin: bool = False
+    roles: list[tuple[PersonRole, Project]] = field(default_factory=list)
+    names: list[TypedName] = field(default_factory=list)
+    mcp_keys: int = 0
+    signed_in: bool = False
+
+
+@dataclass
+class OldName:
+    """A typed name that belongs to nobody yet."""
+
+    name: str
+    investigations: int = 0
+    mcp_keys: int = 0
+    last_at: datetime | None = None
+
+
+# --- Reading ----------------------------------------------------------------------------------
+
+
+def find(
+    db: Session, q: str = "", project_id: uuid.UUID | None = None, limit: int = 200
+) -> tuple[list[Shown], int]:
+    """People by name, those who may do something first. With a project: who has a role in it."""
+    query = select(Person)
+    if q.strip():
+        like = f"%{q.strip().replace('%', r'\%').replace('_', r'\_')}%"
+        typed = select(TypedName.person_id).where(TypedName.name.ilike(like))
+        query = query.where(
+            or_(Person.name.ilike(like), Person.email.ilike(like), Person.id.in_(typed))
+        )
+    if project_id is not None:
+        query = query.where(
+            Person.id.in_(select(PersonRole.person_id).where(PersonRole.project_id == project_id))
+        )
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    has_role = Person.id.in_(select(PersonRole.person_id))
+    rows = db.scalars(query.order_by(has_role.desc(), func.lower(Person.name)).limit(limit))
+    return _show(db, list(rows)), total
+
+
+def show(db: Session, person: Person) -> Shown:
+    return _show(db, [person])[0]
+
+
+def _show(db: Session, rows: list[Person]) -> list[Shown]:
+    shown = {p.id: Shown(p) for p in rows}
+    ids = list(shown)
+    roles = db.execute(
+        select(PersonRole, Project)
+        .outerjoin(Project, Project.id == PersonRole.project_id)
+        .where(PersonRole.person_id.in_(ids))
+        .order_by(Project.name)
+    )
+    for role, project in roles:
+        if role.project_id is None:
+            shown[role.person_id].admin = role.role == AdminRole.lumina_admin
+        elif project.deleted_at is None:
+            shown[role.person_id].roles.append((role, project))
+    names = db.scalars(
+        select(TypedName).where(TypedName.person_id.in_(ids)).order_by(TypedName.name)
+    )
+    owner: dict[str, uuid.UUID] = {}
+    for name in names:
+        shown[name.person_id].names.append(name)
+        owner[name.key] = name.person_id
+    for key in db.scalars(select(McpKey).where(McpKey.revoked_at.is_(None))):
+        whose = key.person_id or owner.get(people.name_key(key.user_name))
+        if whose in shown:
+            shown[whose].mcp_keys += 1
+    now = datetime.now(UTC)
+    here = select(SignIn.person_id).where(
+        SignIn.person_id.in_(ids), SignIn.ended_at.is_(None), SignIn.expires_at > now
+    )
+    for person_id in db.scalars(here.distinct()):
+        shown[person_id].signed_in = True
+    return list(shown.values())
+
+
+def names_without_person(db: Session) -> list[OldName]:
+    """Every name that was typed and belongs to nobody yet, the last used first."""
+    taken = set(db.scalars(select(TypedName.key)))
+    found: dict[str, OldName] = {}
+
+    def at(name: str) -> OldName | None:
+        key = people.name_key(name)
+        if not key or key in taken or name == PASSWORD_ONLY:
+            return None
+        return found.setdefault(key, OldName(name))
+
+    started = db.execute(
+        select(
+            Investigation.started_by,
+            func.count(Investigation.id),
+            func.max(Investigation.created_at),
+        )
+        .where(Investigation.started_by_id.is_(None))
+        .group_by(Investigation.started_by)
+        .order_by(func.max(Investigation.created_at).desc())
+    )
+    for name, count, last_at in started:
+        old = at(name)
+        if old is not None:
+            old.investigations += count
+            old.last_at = max(filter(None, (old.last_at, last_at)))
+    keys = select(McpKey.user_name, McpKey.last_used_at).where(
+        McpKey.person_id.is_(None), McpKey.revoked_at.is_(None)
+    )
+    for name, used_at in db.execute(keys):
+        old = at(name)
+        if old is not None:
+            old.mcp_keys += 1
+            old.last_at = max(filter(None, (old.last_at, used_at)), default=None)
+    first = datetime.min.replace(tzinfo=UTC)
+    return sorted(found.values(), key=lambda o: o.last_at or first, reverse=True)
+
+
+def get(db: Session, person_id: uuid.UUID) -> Person:
+    person = db.get(Person, person_id)
+    if person is None:
+        raise NotFound("That person doesn't exist.")
+    return person
+
+
+# --- Changing ---------------------------------------------------------------------------------
+
+
+def _record(
+    db: Session, admin: AdminContext, action: str, person: Person, summary: str, **values
+) -> None:
+    audit.record(
+        db,
+        actor=admin.actor,
+        actor_role=admin.role,
+        action=action,
+        entity="person",
+        entity_id=str(person.id),
+        summary=summary,
+        **values,
+    )
+
+
+def _keep_an_admin(db: Session, person: Person) -> None:
+    """While company sign-in is on, someone must be LUMINA Admin by name: the password is for
+    emergencies."""
+    cfg = sign_in.get_config(db)
+    if cfg.mode != "on":
+        return
+    left = people.admins(db, cfg.issuer)
+    if [p.id for p in left] == [person.id]:
+        raise Conflict(
+            f"{person.name} is the only LUMINA Admin. Give someone else that role first."
+        )
+
+
+def set_role(
+    db: Session,
+    person_id: uuid.UUID,
+    project_id: uuid.UUID | None,
+    role: str | None,
+    admin: AdminContext,
+) -> Person:
+    """Give a person a role in a project, or (without a project) the role LUMINA Admin. It takes
+    the place of the one they had there; None takes it away."""
+    person = get(db, person_id)
+    project = None
+    if project_id is None:
+        if role not in (None, AdminRole.lumina_admin):
+            raise Invalid(f"Choose the project for the role {ROLE_NAMES[AdminRole(role)]}.")
+    else:
+        if role == AdminRole.lumina_admin:
+            raise Invalid("A LUMINA Admin is that for every project.")
+        project = db.get(Project, project_id)
+        if project is None or project.deleted_at is not None:
+            raise NotFound("That project doesn't exist.")
+    row = db.scalar(
+        select(PersonRole)
+        .where(
+            PersonRole.person_id == person.id,
+            PersonRole.project_id.is_(None)
+            if project_id is None
+            else PersonRole.project_id == project_id,
+        )
+        .with_for_update()
+    )
+    before = row.role if row else None
+    if role == before:
+        return person
+    if before == AdminRole.lumina_admin:
+        _keep_an_admin(db, person)
+    if role is None:
+        db.delete(row)
+    elif row is None:
+        db.add(
+            PersonRole(person_id=person.id, project_id=project_id, role=role, given_by=admin.actor)
+        )
+    else:
+        row.role, row.given_by, row.given_at = role, admin.actor, datetime.now(UTC)
+    where = f" of {project.key}" if project else ""
+    summary = (
+        f"{person.name} is now {ROLE_NAMES[AdminRole(role)]}{where}"
+        if role
+        else f"{person.name} is no longer {ROLE_NAMES[AdminRole(before)]}{where}"
+    )
+    place = {"project": project.key} if project else {}
+    _record(
+        db,
+        admin,
+        "person.role",
+        person,
+        summary,
+        before={"role": before, **place},
+        after={"role": role, **place},
+    )
+    db.flush()
+    return person
+
+
+def block(db: Session, person_id: uuid.UUID, admin: AdminContext) -> Person:
+    """Nobody gets in with this account any more, at once. Their MCP keys rest. Their roles stay,
+    for the day they are let in again."""
+    person = get(db, person_id)
+    if person.blocked_at is not None:
+        raise Conflict(f"{person.name} is blocked already.")
+    if people.person_id_of(db) == person.id:
+        raise Conflict("You can't block yourself. Another LUMINA Admin can.")
+    _keep_an_admin(db, person)
+    now = datetime.now(UTC)
+    person.blocked_at, person.blocked_by = now, admin.actor
+    db.execute(
+        update(SignIn)
+        .where(SignIn.person_id == person.id, SignIn.ended_at.is_(None))
+        .values(ended_at=now)
+    )
+    if people.sign_in_required(db):
+        # They may have opened LUMINA Admin with its password, which knows only a name. So all of
+        # these sign-ins end; whoever still needs one enters the password again.
+        others = update(AdminSession).where(
+            AdminSession.role == AdminRole.lumina_admin, AdminSession.revoked_at.is_(None)
+        )
+        if admin.by_password:
+            others = others.where(AdminSession.id != uuid.UUID(admin.session_id))
+        db.execute(others.values(revoked_at=now))
+    _record(db, admin, "person.block", person, f"{person.name} blocked")
+    return person
+
+
+def unblock(db: Session, person_id: uuid.UUID, admin: AdminContext) -> Person:
+    person = get(db, person_id)
+    if person.blocked_at is None:
+        raise Conflict(f"{person.name} isn't blocked.")
+    person.blocked_at, person.blocked_by = None, ""
+    _record(db, admin, "person.unblock", person, f"{person.name} no longer blocked")
+    return person
+
+
+def link_name(db: Session, person_id: uuid.UUID, name: str, admin: AdminContext) -> Person:
+    """Say that a name typed earlier is this person's."""
+    person = get(db, person_id)
+    cleaned = clean_name(name)
+    if cleaned is None or cleaned == PASSWORD_ONLY:
+        raise Invalid("Choose a name that someone typed, 1 to 80 characters.")
+    key = people.name_key(cleaned)
+    row = db.get(TypedName, key)
+    if row is not None:
+        whose = get(db, row.person_id)
+        raise Conflict(f"The name {row.name} belongs to {whose.name} already.")
+    db.add(TypedName(key=key, name=cleaned, person_id=person.id, linked_by=admin.actor))
+    _record(
+        db,
+        admin,
+        "person.name_link",
+        person,
+        f"The typed name {cleaned} belongs to {person.name}",
+        after={"name": cleaned},
+    )
+    db.flush()
+    return person
+
+
+def unlink_name(db: Session, person_id: uuid.UUID, name: str, admin: AdminContext) -> Person:
+    person = get(db, person_id)
+    row = db.get(TypedName, people.name_key(name))
+    if row is None or row.person_id != person.id:
+        raise NotFound(f"The name {name} doesn't belong to {person.name}.")
+    db.delete(row)
+    _record(
+        db,
+        admin,
+        "person.name_unlink",
+        person,
+        f"The typed name {row.name} no longer belongs to {person.name}",
+        before={"name": row.name},
+    )
+    db.flush()
+    return person

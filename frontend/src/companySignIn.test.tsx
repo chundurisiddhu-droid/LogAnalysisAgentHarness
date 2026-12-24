@@ -15,7 +15,7 @@ const settings: SignInSettings = {
 };
 
 /** A small LUMINA server: ``server.name`` is who the cookie belongs to. */
-const server = { company: true, name: null as string | null, settings };
+const server = { company: true, name: null as string | null, admin: false, settings };
 let calls: { method: string; path: string; headers: Record<string, string>; body?: string }[] = [];
 const gone = vi.fn<(url: string) => void>();
 
@@ -27,7 +27,7 @@ async function serve(url: string, init: RequestInit = {}): Promise<Response> {
   const headers = (init.headers ?? {}) as Record<string, string>;
   calls.push({ method: init.method ?? "GET", path, headers, body: init.body as string | undefined });
   if (path === "/auth/session") {
-    return answer(server.company ? { company: true, name: server.name, email: "", address: ADDRESS } : { company: false });
+    return answer(server.company ? { company: true, name: server.name, email: "", admin: server.admin, address: ADDRESS } : { company: false });
   }
   if (path === "/auth/sign-out") return answer({ company_url: "https://sign-in.example.com/logout" });
   if (path === "/admin/status") return answer({ password_set: true });
@@ -35,7 +35,17 @@ async function serve(url: string, init: RequestInit = {}): Promise<Response> {
   if (server.company && !server.name && headers.Authorization !== "Bearer by-password") {
     return answer({ detail: "Sign in with your company account first." }, 401, { "X-Lumina-Sign-In": "required" });
   }
-  if (path === "/admin/session") return answer({ role: "lumina_admin", actor: "password only", expires_at: "" });
+  if (path.startsWith("/admin/") && !server.admin && !headers.Authorization) {
+    return answer({ detail: "Sign in to LUMINA Admin first." }, 401);
+  }
+  if (path === "/admin/session") {
+    const by_password = !server.admin;
+    return answer({ role: "lumina_admin", actor: server.name ?? "password only", expires_at: "", by_password });
+  }
+  if (path.startsWith("/admin/people")) {
+    if (path.endsWith("/role")) server.settings = { ...server.settings, test: { ...server.settings.test!, is_admin: true } };
+    return answer({ people: [], total: 0, typed_names: [], sign_in_on: server.company });
+  }
   if (path.startsWith("/admin/company-sign-in")) return answer(server.settings);
   if (path.includes("/messages")) return answer({ id: 1 }, 201);
   return answer(path.includes("/search") ? { items: [], total: 0 } : []);
@@ -48,7 +58,7 @@ function open(path: string) {
 
 beforeEach(() => {
   calls = [];
-  Object.assign(server, { company: true, name: null, settings });
+  Object.assign(server, { company: true, name: null, admin: false, settings });
   localStorage.clear();
   sessionStorage.clear();
   setAdminToken(null);
@@ -171,6 +181,7 @@ describe("company sign-in on", () => {
 
   it("opens LUMINA Admin with the password alone", async () => {
     open("/admin/sign-in");
+    fireEvent.click(await screen.findByRole("button", { name: "Use the password" }));
     expect(await screen.findByLabelText("Password")).toBeTruthy();
     expect(gone).not.toHaveBeenCalled();
     act(() => setAdminToken("by-password"));
@@ -178,6 +189,44 @@ describe("company sign-in on", () => {
     calls = [];
     await api.models(); // not an admin route, but pages of LUMINA Admin use it
     expect(calls[0].headers.Authorization).toBe("Bearer by-password");
+  });
+});
+
+describe("LUMINA Admin by name", () => {
+  it("opens without the password for who has the role, and has no sign-out of its own", async () => {
+    server.name = "Meera Iyer";
+    server.admin = true;
+    open("/admin/people");
+    expect(await screen.findByRole("heading", { name: "People" })).toBeTruthy();
+    expect(screen.getByText(/\(Meera Iyer\)/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+    expect(calls.every((c) => !c.headers.Authorization)).toBe(true);
+
+    server.admin = false; // another LUMINA Admin took the role away
+    fireEvent.click(screen.getByRole("link", { name: "Audit log" }));
+    expect(await screen.findByText(/who isn't a LUMINA Admin/)).toBeTruthy();
+  });
+
+  it("offers the company sign-in first to someone who isn't signed in", async () => {
+    open("/admin/people");
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in with your company account" }));
+    expect(gone.mock.calls[0][0]).toContain("to=%2Fadmin%2Fpeople");
+  });
+
+  it("is given to whoever tried the sign-in, which On needs", async () => {
+    server.name = "Asha Rao";
+    const test = {
+      at: "2026-12-24T10:00:00Z", by: "Ana M", current: true, email: "", ok: true, message: "", name: "Meera Iyer",
+      name_from: "name", fields: ["sub"], person_id: "p1", is_admin: false,
+    };
+    server.settings = { ...settings, test };
+    setAdminToken("t");
+    open("/admin/sign-in");
+    fireEvent.click(await screen.findByRole("button", { name: "Make Meera Iyer a LUMINA Admin" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Make/ })).toBeNull());
+    expect(calls.find((c) => c.method === "PUT")).toMatchObject({
+      path: "/admin/people/p1/role", body: '{"role":"lumina_admin"}',
+    });
   });
 });
 
@@ -208,7 +257,7 @@ describe("the page Company sign-in in LUMINA Admin", () => {
   });
 
   it("shows what LUMINA was told, and why a try failed", async () => {
-    const t = { at: "2026-12-24T10:00:00Z", by: "Ana M", current: true, email: "asha@example.com" };
+    const t = { at: "2026-12-24T10:00:00Z", by: "Ana M", current: true, email: "asha@example.com", person_id: null, is_admin: false };
     await page({
       test: { ...t, ok: true, message: "", name: "arao", name_from: "preferred_username", fields: ["name", "sub"] },
     });

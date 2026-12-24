@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, type Investigation, type StartStatus } from "../api";
 import { count } from "../format";
-import { useAdminToken } from "../identity";
+import { useIsAdmin } from "../identity";
 import { Flow, isDone, READY_MS, type View } from "./flow";
 import { flyToBrand, shrinkToCorner } from "./leave";
 import { Scene } from "./Scene";
@@ -63,7 +63,7 @@ export function StartScreen({
   const screen = useRef<HTMLElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLElement>(null);
-  const admin = useAdminToken() !== null;
+  const admin = useIsAdmin();
   const navigate = useNavigate();
   const status = useRef(inv.status);
   const { id } = inv;

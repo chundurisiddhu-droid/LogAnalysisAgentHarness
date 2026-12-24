@@ -154,6 +154,50 @@ class SignIn(Base):
     person: Mapped[Person] = relationship()
 
 
+class PersonRole(Base):
+    """What a person may do beyond everyone (F-37), given by a LUMINA Admin. At most one role for
+    LUMINA as a whole (``project_id`` is empty, LUMINA Admin) and one for each project (Project
+    Admin or Graph Manager). It counts only while company sign-in is on; otherwise the passwords
+    do. A role that is taken away is deleted: the audit log keeps who had it."""
+
+    __tablename__ = "person_roles"
+    __table_args__ = (
+        UniqueConstraint(
+            "person_id",
+            "project_id",
+            name="uq_person_roles_person_project",
+            postgresql_nulls_not_distinct=True,
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    person_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("people.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    role: Mapped[str] = mapped_column(String(32), nullable=False)  # AdminRole
+    given_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    given_at: Mapped[datetime] = _now_col()
+
+
+class TypedName(Base):
+    """A name that a person typed before company sign-in was on. A LUMINA Admin says whose it is,
+    because nobody checked it. What was done under that name stays as it is; this only says that
+    it is theirs now: they may cancel and delete it, and MCP keys made for that name are theirs."""
+
+    __tablename__ = "typed_names"
+
+    key: Mapped[str] = mapped_column(String(200), primary_key=True)  # people.name_key(name)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    person_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("people.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    linked_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    linked_at: Mapped[datetime] = _now_col()
+
+
 def _person_col() -> Mapped[uuid.UUID | None]:
     """The person behind a name in the same row. Empty for a typed name."""
     return mapped_column(ForeignKey("people.id"), nullable=True)
@@ -168,6 +212,8 @@ class McpKey(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     user_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    # Whose key it is. Empty for a key that was made for a typed name.
+    person_id: Mapped[uuid.UUID | None] = _person_col()
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
     prefix: Mapped[str] = mapped_column(String(16), nullable=False)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
@@ -524,7 +570,7 @@ class Investigation(Base):
     )
     status_detail: Mapped[str] = mapped_column(Text, nullable=False, default="")
     # How far its start is, for the start screen (services/starting.py). Empty for test runs and
-    # for investigations from before release 0.17.0.
+    # for investigations from before release 0.18.0.
     start_progress: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
     input_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     started_by: Mapped[str] = mapped_column(String(80), nullable=False)

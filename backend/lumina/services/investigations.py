@@ -615,7 +615,7 @@ def _prepare(
             raise _NotWanted
         place = workspace(settings, inv.id) / "inputs"
         if place.exists():
-            shutil.rmtree(place)  # half-prepared by a release before 0.17.0
+            shutil.rmtree(place)  # half-prepared by a release before 0.18.0
         os.replace(inputs, place)
         inv.input_bytes = total
         inv.start_progress = starting.prepared(inv)

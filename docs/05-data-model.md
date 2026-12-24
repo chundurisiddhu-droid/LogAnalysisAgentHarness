@@ -1,6 +1,6 @@
 # 05 – Data model
 
-**As built, release 0.17.0** (migration `0014`). The tables are in
+**As built, release 0.18.0** (migration `0015`). The tables are in
 `backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
 table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
 
@@ -33,10 +33,12 @@ Investigation 0..1─* Investigation           (test runs, test_of_id)
 | `script_approvals` | The LUMINA Admin's yes or no to one exact script (by SHA-256) |
 | `graph_versions` | One uploaded code graph: status, date and version of the code, checks, counts, comparison with the live one, who made it live. The row stays when the files are deleted |
 | `app_settings` | Settings for the whole instance as key and value: admin password (hashed), LLM proxy (key encrypted), limits, sandbox, decision model, company sign-in (secret encrypted) and its last try |
-| `admin_sessions`, `mcp_keys` | Sign-ins and MCP keys, only as SHA-256 |
+| `admin_sessions`, `mcp_keys` | Sign-ins with a password, and MCP keys, both only as SHA-256. A key made while people sign in has its person (`person_id`) |
 | `audit_events` | Who changed what, with before and after |
 | `people` | Someone who signed in with their company account: `issuer` and `subject` together, name, e-mail, blocked or not. **Empty** until [company sign-in](13-security-and-operations.md#company-sign-in-sso) is switched on |
 | `sign_ins` | One browser of a person that signed in with a company account: only the SHA-256 of its cookie, when it began, when it ends or was ended |
+| `person_roles` | What a person may do beyond everyone: one role for LUMINA as a whole (`project_id` empty: LUMINA Admin) and one per project (Project Admin or Graph Manager). A role that was taken away is deleted; the audit log keeps it |
+| `typed_names` | A name that was typed before, and the person a LUMINA Admin said it belongs to. No row of an investigation is rewritten |
 
 **Work**
 
@@ -45,7 +47,7 @@ Investigation 0..1─* Investigation           (test runs, test_of_id)
 | `tickets`, `ticket_attachments` | The last fetched state of a ticket; each attachment and its download |
 | `uploads` | Files from someone's PC, sent in pieces |
 | `stored_files` | One row per different file in `data/files`, and whether LUMINA has looked inside |
-| `investigations` | Ticket or description, extra request, agent (`rca`, `rca_fta`, `fta`), model, status, who started it and how (web or MCP), totals of cost and tokens, last root cause and label, graph version, how far its start is (`start_progress`, null before 0.17.0 and for test runs), who deleted its log files and when |
+| `investigations` | Ticket or description, extra request, agent (`rca`, `rca_fta`, `fta`), model, status, who started it and how (web or MCP), totals of cost and tokens, last root cause and label, graph version, how far its start is (`start_progress`, null before 0.18.0 and for test runs), who deleted its log files and when |
 | `investigation_files` | Each input: where it came from, the path inside its archive, the path the agent sees, why it was suggested |
 | `turns` | One run of the agent, from a message to its reply: number, kind (`start`, `message`, `retry`), channel (web or MCP), status, setup versions, error. This table is also the agent's queue |
 | `events` | The trace: every message, model call, tool call, result, plan and question in order |
@@ -68,7 +70,8 @@ Investigation 0..1─* Investigation           (test runs, test_of_id)
 
 Who did something is kept as the name they typed. Five tables also have a link to `people` beside that name, empty as
 long as nobody signs in: `investigations.started_by_id`, `turns.requested_by_id`, `questions.answered_by_id`,
-`report_views.viewer_id` and `audit_events.actor_id`. An old row keeps only its typed name, because nobody checked it.
+`report_views.viewer_id` and `audit_events.actor_id`. An old row keeps only its typed name, because nobody checked it. A LUMINA Admin
+can say whose it is (`typed_names`); that changes who may cancel and delete, not the row.
 The other names (who uploaded, who deleted the files) are only shown; for deletes, the audit log has the person.
 
 ## Statuses
