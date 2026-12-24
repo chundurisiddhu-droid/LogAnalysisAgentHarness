@@ -114,6 +114,10 @@ ARCHIVE_ERRORS = (
 )
 
 
+# (file inside the archive, bytes written just now)
+Copied = Callable[[str, int], None]
+
+
 def _read_up_to(stream: IO[bytes], n: int) -> bytes:
     data = b""
     while len(data) < n:
@@ -124,7 +128,14 @@ def _read_up_to(stream: IO[bytes], n: int) -> bytes:
     return data
 
 
-def _copy(head: bytes, stream: IO[bytes], dest: Path, cap: int, what: str) -> int:
+def _copy(
+    head: bytes,
+    stream: IO[bytes],
+    dest: Path,
+    cap: int,
+    what: str,
+    copied: Copied | None = None,
+) -> int:
     """Write head + the rest of stream to dest. Stops with an error past cap bytes."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     written = 0
@@ -141,6 +152,8 @@ def _copy(head: bytes, stream: IO[bytes], dest: Path, cap: int, what: str) -> in
                 if written > cap:
                     raise ArchiveError(f"{what} is bigger than {_size(cap)}, stopped unpacking it")
                 out.write(chunk)
+                if copied:
+                    copied(what, len(chunk))
     except BaseException:
         with suppress(OSError):
             dest.unlink()
@@ -246,8 +259,14 @@ def _members(path: Path, kind: str, name: str, stats: _Stats) -> Iterator[_Membe
 class _SevenZipWriter(Py7zIO):
     """Keeps the first bytes, counts the rest, and spools archives (or wanted files) to disk."""
 
-    def __init__(self, name: str, spool: Callable[[str, bytes], Path | None], cap: int) -> None:
-        self.name, self._spool, self.cap = name, spool, cap
+    def __init__(
+        self,
+        name: str,
+        spool: Callable[[str, bytes], Path | None],
+        cap: int,
+        copied: Copied | None = None,
+    ) -> None:
+        self.name, self._spool, self.cap, self._copied = name, spool, cap, copied
         self.head = b""
         self.count = 0
         self.dest: Path | None = None
@@ -266,6 +285,8 @@ class _SevenZipWriter(Py7zIO):
     def write(self, s: bytes | bytearray) -> int:
         n = len(s)
         self.count += n
+        if self._copied:
+            self._copied(self.name, n)
         if self.count > self.cap:
             self.error = f"{self.name} unpacks to more than {_size(self.cap)}"
             self._abort()
@@ -314,12 +335,17 @@ class _SevenZipWriter(Py7zIO):
 
 
 class _SevenZipFactory(WriterFactory):
-    def __init__(self, spool: Callable[[str, bytes], Path | None], cap: int) -> None:
-        self.spool, self.cap = spool, cap
+    def __init__(
+        self,
+        spool: Callable[[str, bytes], Path | None],
+        cap: int,
+        copied: Copied | None = None,
+    ) -> None:
+        self.spool, self.cap, self.copied = spool, cap, copied
         self.writers: dict[str, _SevenZipWriter] = {}
 
     def create(self, filename: str) -> Py7zIO:
-        writer = _SevenZipWriter(filename, self.spool, self.cap)
+        writer = _SevenZipWriter(filename, self.spool, self.cap, self.copied)
         self.writers[filename] = writer
         return writer
 
@@ -575,7 +601,12 @@ def _resolve_archive(
 
 
 def _extract_from(
-    path: Path, kind: str, name: str, wanted: dict[str, tuple[Path, int]], limits: Limits
+    path: Path,
+    kind: str,
+    name: str,
+    wanted: dict[str, tuple[Path, int]],
+    limits: Limits,
+    copied: Copied | None = None,
 ) -> dict[str, int]:
     """Unpack some members of one archive in a single pass. wanted: member -> (dest, cap)."""
     done: dict[str, int] = {}
@@ -589,7 +620,7 @@ def _extract_from(
             return wanted[member][0] if member else None
 
         cap = max((c for _, c in wanted.values()), default=limits.max_file_bytes)
-        factory = _SevenZipFactory(spool, cap)
+        factory = _SevenZipFactory(spool, cap, copied)
         with _open_7z(path) as archive:
             archive.extract(targets=list(targets), factory=factory)
         for inner, member in targets.items():
@@ -603,7 +634,7 @@ def _extract_from(
                 continue
             dest, cap = wanted[member.path]
             with member.open() as stream:
-                done[member.path] = _copy(b"", stream, dest, cap, member.path)
+                done[member.path] = _copy(b"", stream, dest, cap, member.path, copied)
             if len(done) == len(wanted):
                 break
     missing = [m for m in wanted if m not in done]
@@ -619,8 +650,10 @@ def extract_members(
     cache_dir: Path,
     wanted: dict[str, Path],
     limits: Limits,
+    copied: Copied | None = None,
 ) -> dict[str, int]:
-    """Unpack the given member paths to their destinations. Returns bytes per member."""
+    """Unpack the given member paths to their destinations. Returns bytes per member. ``copied``
+    hears of every piece that was written; it may raise to stop."""
     groups: dict[tuple[str, ...], dict[str, tuple[Path, int]]] = {}
     for member, dest in wanted.items():
         entry = find_member(inv, member)
@@ -634,7 +667,7 @@ def extract_members(
     written: dict[str, int] = {}
     for chain, items in groups.items():
         path, kind, inner_name = _resolve_archive(stored, inv, list(chain), name, cache_dir, limits)
-        result = _extract_from(path, kind, inner_name, items, limits)
+        result = _extract_from(path, kind, inner_name, items, limits, copied)
         prefix = "".join(part + SEPARATOR for part in chain)
         written.update({prefix + m: n for m, n in result.items()})
     return written

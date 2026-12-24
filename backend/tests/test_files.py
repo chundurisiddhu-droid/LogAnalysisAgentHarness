@@ -259,6 +259,31 @@ def test_extract_only_the_picked_members(tmp_path):
     assert again == {"inner.7z!/deep/radio.log": len(LOGCAT)}
 
 
+@pytest.mark.parametrize("name", ["logs.zip", "logs.tar.gz", "logs.7z"])
+def test_unpacking_says_how_far_it_is_and_can_be_stopped(tmp_path, name):
+    files = {"a.log": LOGCAT * 400, "b.log": LOGCAT * 400}
+    make = {"logs.zip": _zip, "logs.tar.gz": _tar_gz, "logs.7z": _7z}[name]
+    path = _write(tmp_path, name, make(files))
+    inv = archives.inventory(path, name, tmp_path / "cache", LIMITS)
+    seen: dict[str, int] = {}
+
+    def copied(member: str, size: int) -> None:
+        seen[member] = seen.get(member, 0) + size
+
+    wanted = {f: tmp_path / "out" / f for f in files}
+    archives.extract_members(path, name, inv, tmp_path / "cache", wanted, LIMITS, copied)
+    assert seen == {f: len(data) for f, data in files.items()}
+
+    class Stop(Exception):
+        pass
+
+    def stop(member: str, size: int) -> None:
+        raise Stop
+
+    with pytest.raises(Stop):
+        archives.extract_members(path, name, inv, tmp_path / "cache", wanted, LIMITS, stop)
+
+
 def test_extract_refuses_members_that_are_not_there(tmp_path):
     path = _write(tmp_path, "bug.zip", _bugreport())
     inv = archives.inventory(path, "bug.zip", tmp_path / "cache", LIMITS)

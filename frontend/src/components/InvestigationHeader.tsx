@@ -36,6 +36,8 @@ function useRunActions(inv: Investigation, reload: () => void) {
   const actions: Action[] = [];
   if (ACTIVE.has(inv.status)) {
     actions.push({ label: "Cancel turn", run: () => run(() => api.cancel(inv.id)) });
+  } else if (inv.status === "preparing") {
+    actions.push({ label: "Cancel", run: () => run(() => api.cancel(inv.id)) });
   }
   if ((inv.status === "failed" || inv.status === "cancelled") && !inv.files_deleted_at) {
     actions.push({ label: "Try again", run: () => run(() => api.retry(inv.id, null)) });
@@ -66,18 +68,22 @@ function useRunActions(inv: Investigation, reload: () => void) {
 export function InvestigationHeader({
   inv,
   reload,
+  starting,
   panel,
   togglePanel,
   onDeleted,
 }: {
   inv: Investigation;
   reload: () => void;
+  /** The start screen is shown: it has the status and the buttons itself. */
+  starting: boolean;
   panel: boolean;
   togglePanel: () => void;
   onDeleted: (mode: DeleteMode) => void;
 }) {
   const { sidebar, toggleSidebar } = useShell();
-  const { actions, busy, error } = useRunActions(inv, reload);
+  const { actions: all, busy, error } = useRunActions(inv, reload);
+  const actions = starting ? [] : all;
   const del = useDeleteInvestigation(inv, onDeleted);
   const source = inv.ticket_key ?? (inv.file_count ? "Local files" : "No ticket");
   const rest = `${inv.project_name} · ${AGENT_LABELS[inv.agent]} · ${inv.started_by}, ${fmtWhen(inv.created_at)}`;
@@ -99,7 +105,7 @@ export function InvestigationHeader({
             · {rest}
           </div>
         </div>
-        <StatusChip status={inv.status} />
+        {!starting && <StatusChip status={inv.status} />}
         {inv.report_version && (
           <ReportLink className="ebtn red" id={inv.id} version={inv.report_version}>
             Report v{inv.report_version}
@@ -110,20 +116,22 @@ export function InvestigationHeader({
             {a.label}
           </button>
         ))}
-        <button
-          type="button"
-          className="ebtn icon"
-          aria-label={panel ? "Hide the side panel" : "Show the side panel"}
-          title={panel ? "Hide the side panel" : "Show the side panel: plan, notes, files and cost"}
-          aria-expanded={panel}
-          aria-controls="side-panel"
-          onClick={togglePanel}
-        >
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <path d="M3 5h18v14H3zM15 5v14" />
-          </svg>
-          <span className="roomy">{panel ? "Hide panel" : "Show panel"}</span>
-        </button>
+        {!starting && (
+          <button
+            type="button"
+            className="ebtn icon"
+            aria-label={panel ? "Hide the side panel" : "Show the side panel"}
+            title={panel ? "Hide the side panel" : "Show the side panel: plan, notes, files and cost"}
+            aria-expanded={panel}
+            aria-controls="side-panel"
+            onClick={togglePanel}
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M3 5h18v14H3zM15 5v14" />
+            </svg>
+            <span className="roomy">{panel ? "Hide panel" : "Show panel"}</span>
+          </button>
+        )}
         <Menu
           label="More actions"
           className="ebtn icon"

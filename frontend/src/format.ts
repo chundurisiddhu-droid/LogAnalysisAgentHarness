@@ -56,3 +56,8 @@ export function fmtCount(n: number | null | undefined): string {
 export function count(n: number, one: string, many = `${one}s`): string {
   return `${n.toLocaleString("en-GB")} ${n === 1 ? one : many}`;
 }
+
+/** At most n letters, the last one "…" if some are missing. */
+export function shorten(text: string, n: number): string {
+  return text.length > n ? `${text.slice(0, n - 1)}…` : text;
+}

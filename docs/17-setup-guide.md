@@ -4,7 +4,7 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.17.0** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.18.0** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
@@ -144,7 +144,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.17.0                                   # the version in the zip's name
+V=0.18.0                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -243,7 +243,7 @@ sudo -u lumina LUMINA_HOME=/srv/lumina /opt/lumina/current/venv/bin/lumina statu
 ```
 
 `status` shows the release, the config file as *found*, and the database as *empty, needs
-0013*. If the file belongs to root, `chown lumina:lumina` it; LUMINA can't read it otherwise.
+0015*. If the file belongs to root, `chown lumina:lumina` it; LUMINA can't read it otherwise.
 
 ### All settings
 
@@ -840,7 +840,7 @@ key still works.
 | Podman without root on RHEL (SV-2, SV-7) | Docker | step 12 |
 | Company sign-in with the company's own service | Keycloak 26.6 on the same machine, with a secret and with a certificate | which field has the full name, the company CA, whether IT allows a client secret |
 | Claude Code on the company network | The official MCP Python client, and connecting Claude Code to a LUMINA on the same computer | the company CA and the web proxy in the assistant's own settings; the MCP guide, *When it doesn't work* |
-| 30 to 40 people at once, 5 GB of logs | Small logs | Reading logs into the index runs at about 1.5 MB/s, so **5 GB takes about an hour**, and *Cancel* isn't heard until it ends |
+| 30 to 40 people at once, 5 GB of logs | Small logs | Reading logs into the index runs at 1.5 to 4 MB/s, so **5 GB can take an hour**. The start screen shows how far it is, and *Cancel* works in the middle; both were tried with 240 MB |
 
 ## If you are stuck
 

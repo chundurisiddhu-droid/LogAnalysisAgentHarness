@@ -1,0 +1,94 @@
+/* The start screen of an investigation (StartScreen.tsx) and its small card (StartCards.tsx).
+   A white card on LUMINA's grey, the animation on top, the steps in a row below. */
+
+.inv-page { position: relative; }
+.start-screen { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 24px; background: var(--bg); }
+.start-screen.leaving { pointer-events: none; }
+.start-box { position: relative; width: 100%; max-width: 940px; height: 100%; max-height: 700px; display: grid; grid-template-rows: minmax(0, 1fr) auto; background: #fff; border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 12px 32px rgba(20, 30, 50, .07); overflow: hidden; }
+
+.start-stage { position: relative; overflow: hidden; background: #f7f9fc; }
+.start-net, .start-logo { position: absolute; inset: 0; width: 100%; height: 100%; }
+.start-logo { padding: 14px 0; overflow: visible; }
+.start-logo .node { transform-box: fill-box; transform-origin: center; }
+.start-logo .star, .start-logo .file, .start-logo .part, .start-logo .light, .start-logo .mag, .start-logo .queue { will-change: transform, opacity; }
+.start-logo text { font: 500 23px var(--mono); }
+.start-logo .file text { font-size: 18px; fill: var(--ink); }
+.start-logo .part text { font: 600 20px "IBM Plex Sans", sans-serif; fill: #0a2c74; }
+.start-logo .queue text { font: 600 19px "IBM Plex Sans", sans-serif; fill: var(--muted); }
+/* Not hidden: the copy that flies uses the shapes of this one to cut its parts out. */
+.start-screen.leaving .start-logo { opacity: 0; }
+
+.start-skip { position: absolute; top: 10px; right: 10px; border: 1px solid transparent; border-radius: 3px; background: rgba(255, 255, 255, .8); min-height: 34px; padding: 0 12px; font-size: 14px; font-weight: 500; color: var(--red); cursor: pointer; }
+.start-skip:hover { border-color: #bdbdbd; background: #fff; }
+
+.start-side { display: flex; flex-direction: column; gap: 16px; padding: 20px 40px; border-top: 1px solid #e6e6e6; min-width: 0; }
+.start-head { min-width: 0; text-align: center; }
+.start-head h2 { font-size: 25px; line-height: 1.2; font-weight: 600; letter-spacing: -.01em; }
+.start-line { margin: 5px 0 0; color: var(--muted); line-height: 1.45; font-variant-numeric: tabular-nums; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.start-bar { visibility: hidden; width: min(100%, 520px); height: 6px; margin: 10px auto 0; border-radius: 99px; background: var(--line); overflow: hidden; }
+.start-bar.on { visibility: visible; }
+.start-bar i { display: block; height: 100%; background: var(--ok); transform-origin: 0 0; }
+.start-small { margin: 5px 0 0; min-height: 20px; font: 400 14px/20px var(--mono); color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.start-steps { list-style: none; margin: 0; padding: 0; display: flex; }
+.start-steps li { flex: 1 1 0; min-width: 0; position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 14.5px; }
+.start-steps li + li::before { content: ""; position: absolute; top: 13px; right: calc(50% + 22px); width: calc(100% - 44px); height: 2px; background: var(--line); }
+.start-steps li.done + li::before { background: var(--ok); }
+.start-steps b { font-weight: 500; }
+.start-steps .now b { font-weight: 600; }
+.start-steps .later b { color: var(--muted-2); }
+.start-dot { width: 28px; height: 28px; border-radius: 50%; border: 2px solid #c4c4c4; display: grid; place-items: center; background: #fff; }
+.start-dot svg { display: none; width: 15px; height: 15px; }
+.done .start-dot { background: var(--ok); border-color: var(--ok); color: #fff; }
+.done .start-dot svg { display: block; }
+.now .start-dot { border: 3px solid #f1cdd3; border-top-color: var(--red); animation: start-turn 900ms linear infinite; }
+@keyframes start-turn { to { transform: rotate(360deg); } }
+/* waiting for a place: amber and slower */
+.start-screen.wait .now .start-dot { border-color: #f3dcc0; border-top-color: var(--warn); animation-duration: 1800ms; }
+.start-screen.wait .start-small { color: var(--warn); }
+.start-screen.stopped .now .start-dot { border-color: var(--fail); background: var(--fail); animation: none; }
+.start-screen.stopped h2, .start-screen.stopped .start-line { color: var(--fail); }
+
+.start-foot { display: flex; align-items: center; gap: 24px; border-top: 1px solid #e6e6e6; padding-top: 16px; }
+.start-note { flex: 1 1 0; min-width: 0; margin: 0; font-size: 14.5px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+.start-note.bad { color: var(--fail); }
+.start-act { flex: 0 0 auto; display: flex; gap: 10px; }
+
+/* a low window: the words come closer together, the animation keeps its height */
+@media (max-height: 700px) {
+  .start-screen { padding: 12px; }
+  .start-side { gap: 10px; padding: 12px 32px; }
+  .start-head h2 { font-size: 21px; }
+  .start-bar { margin-top: 6px; }
+  .start-foot { padding-top: 10px; }
+}
+
+/* the copies that fly, over everything (leave.ts) */
+.start-fly, .start-ghost { position: fixed; z-index: 60; pointer-events: none; }
+.start-ghost { transform-origin: 0 0; }
+
+/* The small cards on the other pages. They have a row of their own, so they never lie over a button. */
+.start-cards { flex: 0 0 auto; display: flex; justify-content: flex-end; gap: 12px; padding: 10px 24px; border-top: 1px solid var(--line); background: #fff; }
+.start-cards[hidden] { display: none; }
+.start-card { flex: 0 1 440px; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 12px; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+.start-card > a { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; color: var(--ink); text-decoration: none; }
+.start-card:hover { border-color: var(--ink); }
+.start-ring { flex: 0 0 44px; height: 44px; position: relative; display: grid; place-items: center; }
+.start-ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.start-ring circle { fill: none; stroke: #e6e6e6; stroke-width: 5; }
+.start-ring .far { stroke: var(--red); stroke-linecap: round; transition: stroke-dasharray 600ms; }
+.start-card.ready .far { stroke: var(--ok); }
+.start-card.wait .far { stroke: var(--warn); }
+.start-card.stopped .far { stroke: var(--fail); }
+.start-card span.t { flex: 1 1 auto; min-width: 0; }
+.start-card b, .start-card small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.start-card b { font-size: 14.5px; font-weight: 600; }
+.start-card small { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.start-card u { flex: 0 0 auto; font-size: 14px; font-weight: 600; color: var(--red); text-underline-offset: 3px; }
+.start-card .x { flex: 0 0 32px; height: 32px; border: 0; border-radius: 2px; background: transparent; font-size: 18px; line-height: 1; color: var(--muted-2); cursor: pointer; }
+.start-card .x:hover { background: #f0f0f0; color: var(--ink); }
+
+@media (prefers-reduced-motion: reduce) {
+  .now .start-dot { animation: none; }
+  .start-ring .far { transition: none; }
+}
