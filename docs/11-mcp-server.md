@@ -1,7 +1,10 @@
 # 11 – MCP server
 
-Lets AI assistants (Claude Code, Claude Desktop, IDE agents, other MCP clients) use
+Lets AI assistants (Claude Code, Copilot in VS Code, other MCP clients) use
 LUMINA. It calls the same service layer as the web app (AD-1).
+
+**For the people who use it** there is a guide in the web app: *MCP guide* in the header, or
+`https://<lumina server>/guide/mcp`. This page is the technical side.
 
 **As built (phase 8, release 0.8.0):** the official MCP Python SDK (`mcp` 2.4),
 served by the LUMINA process itself.
@@ -34,12 +37,15 @@ served by the LUMINA process itself.
 
 ## Setting up a client
 
-The *MCP keys* page shows the commands with the new key filled in. Claude Code:
+The *MCP keys* page shows the commands with the new key filled in, and the MCP guide has them with a
+placeholder; both come from `frontend/src/mcpClients.ts`. Claude Code:
 
 ```
 claude mcp add --transport http lumina https://<lumina server>/mcp \
-  --header "Authorization: Bearer lmn_…"
+  --scope user --header "Authorization: Bearer lmn_…"
 ```
+
+Without `--scope user`, Claude Code knows LUMINA only in the folder where the command ran.
 
 Other clients take the same URL and header, for example:
 
@@ -47,6 +53,19 @@ Other clients take the same URL and header, for example:
 { "mcpServers": { "lumina": { "type": "http", "url": "https://<lumina server>/mcp",
   "headers": { "Authorization": "Bearer lmn_…" } } } }
 ```
+
+VS Code reads `servers` instead of `mcpServers` and can ask for the key (`inputs`), so that it isn't in
+the file.
+
+**Claude Desktop's chat and claude.ai** don't reach a LUMINA inside the company network: they connect
+to custom connectors [from Anthropic's servers](https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors),
+not from the person's computer. Such a connector also uses one key for everyone in a team.
+
+| Client | Tried |
+|--------|-------|
+| Official MCP Python client | the tools, on a running LUMINA |
+| Claude Code 2.1.358 | connects, finds the 14 tools and the prompt (`/mcp__lumina__investigate`), says what is wrong with a bad key; on one computer, over `http://`, no tool called by a real model |
+| VS Code, Cursor | not tried, written from their documentation (Dec 2026) |
 
 Behind a reverse proxy, pass `/mcp` through without buffering, keep the
 `Authorization` header, and allow request bodies as big as the largest upload.

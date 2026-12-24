@@ -654,7 +654,8 @@ Then in LUMINA Admin, *Python sandbox*: engine **Podman**, image `localhost/lumi
 
 - **People** open the address and type their name. Nothing to set up.
 - **AI assistants:** in LUMINA Admin, *MCP keys*, one key per person. The page shows the command
-  for Claude Code. Each key is shown once; give it to its person, not to a group.
+  for Claude Code. Each key is shown once; give it to its person, not to a group. Send them the guide
+  too: `https://<server>/guide/mcp`, *MCP guide* in the header of the web app.
 - **The team's report look** (optional): LUMINA Admin, *Report template*. A person gives you the prepared
   HTML file; upload it, look at the preview, make it live ([19](19-report-template.md)). Without it,
   reports have LUMINA's own layout.
@@ -831,7 +832,7 @@ key still works.
 | A real code graph (S3) | Graphify output for made-up code | size, time, warnings of the checks |
 | Podman without root on RHEL (SV-2, SV-7) | Docker | step 12 |
 | Company sign-in with the company's own service | Keycloak 26.6 on the same machine, with a secret and with a certificate | which field has the full name, the company CA, whether IT allows a client secret |
-| Claude Code on the company network | The official MCP Python client | the company CA in the assistant's own settings |
+| Claude Code on the company network | The official MCP Python client, and connecting Claude Code to a LUMINA on the same computer | the company CA and the web proxy in the assistant's own settings; the MCP guide, *When it doesn't work* |
 | 30 to 40 people at once, 5 GB of logs | Small logs | Reading logs into the index runs at about 1.5 MB/s, so **5 GB takes about an hour**, and *Cancel* isn't heard until it ends |
 
 ## If you are stuck

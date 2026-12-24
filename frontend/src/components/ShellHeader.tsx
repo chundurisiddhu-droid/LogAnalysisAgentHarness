@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { signOut } from "../companySignIn";
 import { setUserName, useCompany, useUserName } from "../identity";
 import { Menu } from "./Menu";
+import { Release } from "./Release";
 
 const DOCS = "https://github.com/chundurisiddhu-droid/LogAnalysisAgentHarness/tree/main/docs";
 
@@ -48,12 +49,16 @@ export function ShellHeader({
           <button type="button" className="mn-i" onClick={leave}>
             {company ? "Sign out" : "Change name"}
           </button>
+          <Link className="mn-i" to="/guide/mcp">
+            MCP guide
+          </Link>
           <a className="mn-i" href={DOCS}>
             Documentation
           </a>
           <Link className="mn-i" to="/admin">
             LUMINA Admin
           </Link>
+          <Release />
         </Menu>
       ) : (
         <div className="ph-r">
@@ -63,6 +68,7 @@ export function ShellHeader({
               {company ? "sign out" : "change"}
             </button>
           </span>
+          <Link to="/guide/mcp">MCP guide</Link>
           <a href={DOCS}>Documentation</a>
           <Link to="/admin">LUMINA Admin</Link>
         </div>

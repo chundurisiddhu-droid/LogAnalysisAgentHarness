@@ -221,7 +221,7 @@ describe("the page Company sign-in in LUMINA Admin", () => {
   it("warns on every page of LUMINA Admin before the secret expires, once it is on", async () => {
     await page({ mode: "on" });
     expect((await screen.findByRole("alert")).textContent).toMatch(/client secret .* expires in 17 days/);
-    expect((screen.getByLabelText(/^Issuer/) as HTMLInputElement).disabled).toBe(true);
+    expect(((await screen.findByLabelText(/^Issuer/)) as HTMLInputElement).disabled).toBe(true);
     cleanup();
     await page({ mode: "off" });
     await screen.findAllByRole("radio");

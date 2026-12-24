@@ -6,6 +6,7 @@ import { useAsync, type AsyncState } from "../useAsync";
 import { useStoredFlag } from "../useStoredFlag";
 import { STATUS_LABELS } from "./InvestigationsTable";
 import { Logo } from "./Logo";
+import { Release } from "./Release";
 import { ShellHeader } from "./ShellHeader";
 import { ACTIVE } from "./TicketDialog";
 
@@ -27,6 +28,7 @@ const TITLES: Record<string, string> = {
   "/investigations": "Investigations",
   "/active": "Active runs",
   "/new": "New investigation",
+  "/guide/mcp": "MCP guide",
 };
 
 /** Sidebar + header of the engineer screens, in the prototype's layout. */
@@ -122,6 +124,7 @@ export function AppShell() {
           <NavLink className="ps-new" to={current ? `/new?project=${current.key}` : "/new"}>
             + New investigation
           </NavLink>
+          <Release />
         </div>
       </aside>
       <div className="main">

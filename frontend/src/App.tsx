@@ -11,6 +11,7 @@ import { GraphPage } from "./pages/GraphPage";
 import { InvestigationPage } from "./pages/InvestigationPage";
 import { InvestigationsPage } from "./pages/InvestigationsPage";
 import { ManagePage } from "./pages/ManagePage";
+import { McpGuide } from "./pages/McpGuide";
 import { NewInvestigation } from "./pages/NewInvestigation";
 import { ProjectPage } from "./pages/ProjectPage";
 import { ReportPage } from "./pages/ReportPage";
@@ -73,6 +74,7 @@ function Pages() {
         <Route path="investigations" element={<InvestigationsPage active={false} />} />
         <Route path="investigations/:id" element={<InvestigationPage />} />
         <Route path="active" element={<InvestigationsPage active />} />
+        <Route path="guide/mcp" element={<McpGuide />} />
       </Route>
       {/* A report fills its tab: no header, no menu. */}
       <Route path="investigations/:id/report" element={<ReportPage />} />
