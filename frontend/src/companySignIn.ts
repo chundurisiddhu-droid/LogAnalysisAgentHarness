@@ -27,7 +27,7 @@ export function askCompany(): Promise<boolean> {
 
 async function ask(): Promise<boolean> {
   const before = getCompany();
-  let now: { company?: boolean; name?: string | null; email?: string; address?: string };
+  let now: { company?: boolean; name?: string | null; email?: string; admin?: boolean; address?: string };
   try {
     const res = await fetch("/api/v1/auth/session", { headers: { Accept: "application/json" } });
     if (!res.ok) throw new Error();
@@ -46,7 +46,7 @@ async function ask(): Promise<boolean> {
   const name = now.name ?? null;
   // Someone who had LUMINA open keeps their pages, below the dialog that asks to sign in again.
   const ended = !name && (before === null || Boolean(before?.name) || Boolean(before?.ended));
-  setCompany({ name, email: now.email ?? "", address: now.address ?? "", ended });
+  setCompany({ name, email: now.email ?? "", admin: now.admin === true, address: now.address ?? "", ended });
   if (name) release();
   return true;
 }

@@ -1,18 +1,26 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { adminApi, signInApi, type AdminSession } from "../../api";
+import { askCompany, goSignIn } from "../../companySignIn";
 import { Logo } from "../../components/Logo";
 import { Release } from "../../components/Release";
 import { count } from "../../format";
-import { setAdminToken, useAdminToken } from "../../identity";
+import { setAdminToken, useAdminToken, useCompany, useIsAdmin } from "../../identity";
 import { useAsync } from "../../useAsync";
 
-/** Password page for LUMINA Admin (F-33). */
+/** LUMINA Admin's password (F-33). With company sign-in on, people have the role by name, and the
+ * password is there for the day that sign-in is down. */
 function PasswordPage() {
   const status = useAsync(adminApi.status);
+  const company = useCompany();
+  const { pathname } = useLocation();
+  const [usePassword, setUsePassword] = useState(false);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // Someone may have been given the role since this tab was opened.
+  useEffect(() => void askCompany(), []);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -44,7 +52,26 @@ function PasswordPage() {
             <h1>LUMINA Admin</h1>
             <p>Projects, models and limits, the agent setup, and the audit log</p>
           </div>
-          {status.data && !status.data.password_set ? (
+          {company && !usePassword ? (
+            <>
+              {company.name ? (
+                <p>
+                  You are signed in as <strong>{company.name}</strong>, who isn't a LUMINA Admin. Someone who
+                  is can give you that role, on the page People.
+                </p>
+              ) : (
+                <button className="go" type="button" onClick={() => goSignIn(pathname)}>
+                  Sign in with your company account
+                </button>
+              )}
+              <p className="note">
+                Is the company sign-in down, or is nobody left who is a LUMINA Admin?{" "}
+                <button className="lk" type="button" onClick={() => setUsePassword(true)}>
+                  Use the password
+                </button>
+              </p>
+            </>
+          ) : status.data && !status.data.password_set ? (
             <p className="note">
               No admin password is set yet. On the server, run{" "}
               <code>lumina set-admin-password</code>, or start LUMINA once with{" "}
@@ -69,8 +96,10 @@ function PasswordPage() {
               </button>
               <p className="note">
                 Full access: projects, models and limits, code graphs, agent setups, script
-                approvals and the audit log. A project's Graph Manager signs in on that project's
-                code graph page instead, and its Project Admin on its agent setup page.
+                approvals and the audit log.{" "}
+                {company
+                  ? "The audit log says that the password was used."
+                  : "A project's Graph Manager signs in on that project's code graph page instead, and its Project Admin on its agent setup page."}
               </p>
             </>
           )}
@@ -97,19 +126,24 @@ function SignInExpires() {
 
 export function AdminLayout() {
   const token = useAdminToken();
+  const admin = useIsAdmin();
   const [session, setSession] = useState<AdminSession | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (!token) {
+    if (!admin) {
       setSession(null);
       return;
     }
-    adminApi.session().then(setSession, () => setAdminToken(null));
-  }, [token]);
+    adminApi.session().then(setSession, (e: Error) => {
+      if (token) setAdminToken(null);
+      else setError(e.message);
+    });
+  }, [admin, token]);
 
-  if (!token) return <PasswordPage />;
-  if (!session) return null;
+  if (!admin) return <PasswordPage />;
+  if (!session) return error ? <p className="error adm-err">{error}</p> : null;
 
   async function signOut() {
     await adminApi.signOut().catch(() => undefined);
@@ -129,7 +163,7 @@ export function AdminLayout() {
             <span>
               Signed in as <strong>LUMINA Admin</strong> ({session.actor})
             </span>
-            <button onClick={signOut}>Sign out</button>
+            {session.by_password && <button onClick={signOut}>Sign out</button>}
             <Link to="/">Leave Admin</Link>
           </div>
         </div>
@@ -157,6 +191,9 @@ export function AdminLayout() {
           </NavLink>
           <NavLink className="side" to="/admin/report-template">
             Report template
+          </NavLink>
+          <NavLink className="side" to="/admin/people">
+            People
           </NavLink>
           <NavLink className="side" to="/admin/mcp-keys">
             MCP keys

@@ -17,7 +17,7 @@ from lumina.harness import config as hconfig
 from lumina.harness import decision, llm
 from lumina.identity import Admin, AppSettings, Db, OpenDb, PasswordCaller
 from lumina.mcp import keys as mcp_keys
-from lumina.models import AdminRole, AuditEvent, Project, TrackerConnection
+from lumina.models import AdminRole, AuditEvent, McpKey, Project, TrackerConnection
 from lumina.schemas import (
     AdminPasswordChange,
     AdminSessionOut,
@@ -141,13 +141,19 @@ def password_sign_in(
 
 @router.get("/session", response_model=AdminSessionOut)
 def current_session(admin: Admin) -> AdminSessionOut:
-    return AdminSessionOut(role=admin.role, actor=admin.actor, expires_at=admin.expires_at)
+    return AdminSessionOut(
+        role=admin.role,
+        actor=admin.actor,
+        expires_at=admin.expires_at,
+        by_password=admin.by_password,
+    )
 
 
 @router.post("/sign-out", status_code=status.HTTP_204_NO_CONTENT)
 def sign_out(admin: Admin, db: Db) -> None:
-    admin_auth.sign_out(db, admin.session_id, actor=admin.actor)
-    db.commit()
+    if admin.by_password:
+        admin_auth.sign_out(db, admin.session_id, actor=admin.actor)
+        db.commit()
 
 
 @router.post("/password", status_code=status.HTTP_204_NO_CONTENT)
@@ -368,22 +374,33 @@ def update_model(model_id: uuid.UUID, body: LlmModelUpdate, admin: Admin, db: Db
 
 @router.get("/mcp-keys", response_model=list[McpKeyOut])
 def list_mcp_keys(_: Admin, db: Db) -> list[McpKeyOut]:
-    return [McpKeyOut.model_validate(k) for k in mcp_keys.list_keys(db)]
+    standing = mcp_keys.standings(db)
+    return [_mcp_key_out(k, standing(k)) for k in mcp_keys.list_keys(db)]
+
+
+def _mcp_key_out(row: McpKey, now_is: mcp_keys.Standing) -> McpKeyOut:
+    out = McpKeyOut.model_validate(row)
+    out.state, out.works_until = now_is.state, now_is.works_until
+    if now_is.person is not None:
+        out.person_id = now_is.person.id
+        if row.person_id is not None:
+            out.user_name = now_is.person.name  # it may have changed since
+    return out
 
 
 @router.post("/mcp-keys", response_model=McpKeyCreated, status_code=status.HTTP_201_CREATED)
 def create_mcp_key(body: McpKeyCreate, admin: Admin, db: Db) -> McpKeyCreated:
     """A new key for one person. The key is in this answer only: LUMINA keeps its hash."""
-    row, key = mcp_keys.create_key(db, body.user_name, body.note, admin)
+    row, key = mcp_keys.create_key(db, body.user_name, body.note, admin, body.person_id)
     db.commit()
-    return McpKeyCreated(**McpKeyOut.model_validate(row).model_dump(), key=key)
+    return McpKeyCreated(**_mcp_key_out(row, mcp_keys.standings(db)(row)).model_dump(), key=key)
 
 
 @router.post("/mcp-keys/{key_id}/revoke", response_model=McpKeyOut)
 def revoke_mcp_key(key_id: uuid.UUID, admin: Admin, db: Db) -> McpKeyOut:
     row = mcp_keys.revoke_key(db, key_id, admin)
     db.commit()
-    return McpKeyOut.model_validate(row)
+    return _mcp_key_out(row, mcp_keys.standings(db)(row))
 
 
 # --- Audit log ------------------------------------------------------------------------

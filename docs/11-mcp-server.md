@@ -18,10 +18,15 @@ served by the LUMINA process itself.
   characters (to tell keys apart), who made it, and when it was last used. Making and
   revoking a key is in the audit log. The client sends it as
   `Authorization: Bearer lmn_…`. No OAuth and no SSO (M-3): requests without a valid
-  key get `401`, and `/.well-known/…` answers `404`. Keys work the same when
-  [company sign-in](13-security-and-operations.md#company-sign-in-sso) is on.
+  key get `401`, and `/.well-known/…` answers `404`.
+- **Keys with [company sign-in](13-security-and-operations.md#company-sign-in-sso) on** belong to a person: the LUMINA Admin
+  picks someone who signed in once. LUMINA doesn't hear when someone leaves the company, so a key stops when its person hasn't signed in to the
+  web app for **90 days**, and works again after they do. It also stops while they are blocked. A key made
+  earlier for a typed name belongs to whoever gets that name on the page
+  [*People*](07-lumina-admin.md#people); without anyone it goes on for 90 days after the switch. The `401` says which of
+  these it is. *MCP keys* shows it too (*Asleep*, *Person blocked*).
 - **Acts as the person:** everything an assistant does is recorded under the key's
-  name, like the name typed in the web app (started by, messages, report views). An
+  name, like the name typed in the web app, or the person's (started by, messages, report views). An
   investigation started over MCP says so on its page (*via MCP*), and so does every
   MCP turn.
 - **No questions on MCP turns:** the agent doesn't get `ask_user`; it states its

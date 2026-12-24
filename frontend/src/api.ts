@@ -3,7 +3,7 @@
 // requests also carry the LUMINA Admin token, and a project's graph page the LUMINA Admin's or its
 // Graph Manager's.
 
-import { signedInAgain, signInMissing } from "./companySignIn";
+import { askCompany, signedInAgain, signInMissing } from "./companySignIn";
 import {
   getAdminToken,
   getCompany,
@@ -87,6 +87,8 @@ export interface AdminSession {
   role: string;
   actor: string;
   expires_at: string;
+  /** Else the person has the role by name (company sign-in). */
+  by_password: boolean;
 }
 
 // --- Phase 2: tickets, uploads, investigations ---------------------------------------------
@@ -656,6 +658,7 @@ export interface GraphAccess {
   expires_at: string;
   can_delete: boolean;
   can_override: boolean;
+  by_password: boolean;
   token?: string | null;
 }
 
@@ -753,6 +756,7 @@ async function send(
   if (res.status === 401) {
     if (res.headers.get("X-Lumina-Sign-In") && (await signInMissing())) return send(method, path, o);
     if (who?.token) who.forget();
+    else if (getCompany()?.admin) void askCompany(); // someone took the role away
   }
   const data = await res.json().catch(() => ({}));
   throw new ApiError(res.status, o.failed ?? detailText(data.detail));
@@ -1139,6 +1143,7 @@ export interface SetupAccess {
   project_key: string | null;
   expires_at: string;
   can_approve: boolean;
+  by_password: boolean;
   token?: string | null;
 }
 
@@ -1365,6 +1370,12 @@ export interface McpKey {
   last_used_at: string | null;
   revoked_at: string | null;
   revoked_by: string;
+  /** Whose it is, also through a name they typed before. */
+  person_id: string | null;
+  /** blocked: its person is. asleep: its person hasn't signed in for too long. */
+  state: "active" | "revoked" | "blocked" | "asleep";
+  /** With company sign-in on: when it stops, unless its person signs in again. */
+  works_until: string | null;
 }
 
 export interface McpKeyCreated extends McpKey {
@@ -1373,8 +1384,9 @@ export interface McpKeyCreated extends McpKey {
 
 export const mcpKeysApi = {
   list: () => request<McpKey[]>("GET", "/admin/mcp-keys", undefined, true),
-  create: (user_name: string, note: string) =>
-    request<McpKeyCreated>("POST", "/admin/mcp-keys", { user_name, note }, true),
+  /** For a person or, only while company sign-in is off, for a typed name. */
+  create: (body: { user_name: string } | { person_id: string }, note: string) =>
+    request<McpKeyCreated>("POST", "/admin/mcp-keys", { ...body, note }, true),
   revoke: (id: string) => request<McpKey>("POST", `/admin/mcp-keys/${id}/revoke`, undefined, true),
 };
 
@@ -1621,6 +1633,8 @@ export interface SignInTest {
   name_from: string;
   email: string;
   fields: string[];
+  person_id: string | null;
+  is_admin: boolean;
 }
 
 export interface SignInValues {
@@ -1656,4 +1670,78 @@ export const signInApi = {
     request<SignInSettings>("POST", "/admin/company-sign-in/mode", { mode }, true),
   /** The company's sign-in page; the browser comes back to LUMINA Admin from there. */
   tryIt: () => request<{ url: string }>("POST", "/admin/company-sign-in/try", undefined, true),
+};
+
+// --- People and their roles (company sign-in) ------------------------------------------------------
+
+export type ProjectRoleName = "project_admin" | "graph_manager";
+export const ROLE_LABELS: Record<ProjectRoleName, string> = {
+  project_admin: "Project Admin",
+  graph_manager: "Graph Manager",
+};
+
+export interface ProjectRole {
+  project_id: string;
+  project_key: string;
+  project_name: string;
+  role: ProjectRoleName;
+  given_by: string;
+  given_at: string;
+}
+
+/** Someone who signed in with their company account. */
+export interface Person {
+  id: string;
+  name: string;
+  email: string;
+  created_at: string;
+  last_sign_in_at: string | null;
+  /** Right now, in some browser. */
+  signed_in: boolean;
+  blocked_at: string | null;
+  blocked_by: string;
+  admin: boolean;
+  roles: ProjectRole[];
+  typed_names: string[];
+  mcp_keys: number;
+}
+
+/** A name that was typed while company sign-in was off, and belongs to nobody yet. */
+export interface TypedName {
+  name: string;
+  investigations: number;
+  mcp_keys: number;
+  last_at: string | null;
+}
+
+export interface People {
+  people: Person[];
+  /** How many fit the search; ``people`` holds the first of them. */
+  total: number;
+  typed_names: TypedName[];
+  sign_in_on: boolean;
+}
+
+const person = (id: string) => `/admin/people/${id}`;
+
+/** LUMINA Admin's page People. */
+export const peopleApi = {
+  list: (params: { q?: string; project_id?: string; limit?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (params.q) q.set("q", params.q);
+    if (params.project_id) q.set("project_id", params.project_id);
+    if (params.limit) q.set("limit", String(params.limit));
+    return request<People>("GET", `/admin/people?${q}`, undefined, true);
+  },
+  /** One role per project, and LUMINA Admin without a project. null takes it away. */
+  setAdmin: (id: string, admin: boolean) =>
+    request<Person>("PUT", `${person(id)}/role`, { role: admin ? "lumina_admin" : null }, true),
+  setRole: (id: string, project_id: string, role: ProjectRoleName | null) =>
+    request<Person>("PUT", `${person(id)}/role`, { project_id, role }, true),
+  block: (id: string) => request<Person>("POST", `${person(id)}/block`, undefined, true),
+  unblock: (id: string) => request<Person>("POST", `${person(id)}/unblock`, undefined, true),
+  linkName: (id: string, name: string) =>
+    request<Person>("POST", `${person(id)}/typed-names`, { name }, true),
+  unlinkName: (id: string, name: string) =>
+    request<Person>("DELETE", `${person(id)}/typed-names?name=${encodeURIComponent(name)}`, undefined, true),
 };

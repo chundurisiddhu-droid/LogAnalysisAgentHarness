@@ -16,7 +16,7 @@ from lumina.schemas import (
     SignInState,
     SignInTry,
 )
-from lumina.services import sign_in
+from lumina.services import people, sign_in
 
 router = APIRouter(prefix="/api/v1/admin/company-sign-in", tags=["admin"])
 # Not behind identity.caller: this is how people get in.
@@ -56,6 +56,7 @@ def session(request: Request, response: Response, db: OpenDb) -> SignInState:
         address=cfg.address,
         name=here.person.name,
         email=here.person.email,
+        admin=people.is_admin(people.as_caller(db, here.person)),
         ends_at=here.expires_at,
     )
 

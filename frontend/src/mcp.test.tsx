@@ -2,9 +2,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
-import { api, mcpKeysApi, type McpKey } from "./api";
+import { api, mcpKeysApi, peopleApi, type McpKey, type Person } from "./api";
 import { Snippet } from "./components/Snippet";
-import { setUserName } from "./identity";
+import { setCompany, setUserName } from "./identity";
 import { AdminMcpKeys } from "./pages/admin/AdminMcpKeys";
 
 afterEach(() => {
@@ -12,6 +12,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   setUserName(null);
+  setCompany(undefined);
   window.history.replaceState(null, "", "/");
 });
 
@@ -25,6 +26,9 @@ const key = (over: Partial<McpKey> = {}): McpKey => ({
   last_used_at: null,
   revoked_at: null,
   revoked_by: "",
+  person_id: null,
+  state: "active",
+  works_until: null,
   ...over,
 });
 
@@ -47,7 +51,7 @@ describe("MCP keys (LUMINA Admin)", () => {
 
     fireEvent.change(screen.getByPlaceholderText(/Their name/), { target: { value: "Ravi K" } });
     fireEvent.click(screen.getByRole("button", { name: "Make a key" }));
-    await waitFor(() => expect(create).toHaveBeenCalledWith("Ravi K", ""));
+    await waitFor(() => expect(create).toHaveBeenCalledWith({ user_name: "Ravi K" }, ""));
     expect(await screen.findByText("lmn_SECRET123")).toBeTruthy();
     expect(screen.getByText(/claude mcp add --transport http lumina .*\/mcp --scope user .*lmn_SECRET123/)).toBeTruthy();
     expect(screen.getByText(/\/guide\/mcp$/)).toBeTruthy();
@@ -60,6 +64,45 @@ describe("MCP keys (LUMINA Admin)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Revoke for good" }));
     await waitFor(() => expect(revoke).toHaveBeenCalledWith("k1"));
     await waitFor(() => expect(list).toHaveBeenCalledTimes(3));
+  });
+});
+
+describe("MCP keys with company sign-in on", () => {
+  it("makes a key for a person who signed in, and says which keys don't work", async () => {
+    setCompany({ name: "Meera Iyer", email: "", admin: true, address: "", ended: false });
+    const person = (id: string, name: string, over: Partial<Person> = {}): Person => ({
+      id, name, email: `${id}@example.com`, created_at: "", last_sign_in_at: null, signed_in: false,
+      blocked_at: null, blocked_by: "", admin: false, roles: [], typed_names: [], mcp_keys: 0, ...over,
+    });
+    vi.spyOn(peopleApi, "list").mockResolvedValue({
+      people: [person("p1", "Asha Rao"), person("p2", "Ravi K", { blocked_at: "2026-12-24T10:00:00Z" })],
+      total: 2,
+      typed_names: [],
+      sign_in_on: true,
+    });
+    vi.spyOn(mcpKeysApi, "list").mockResolvedValue([
+      key({ id: "k1", person_id: "p1", works_until: new Date(Date.now() + 80 * 864e5).toISOString() }),
+      key({ id: "k2", person_id: "p3", state: "asleep", works_until: "2026-12-01T10:00:00Z" }),
+      key({ id: "k3", person_id: "p2", state: "blocked" }),
+      key({ id: "k4", works_until: "2027-03-24T10:00:00Z" }),
+    ]);
+    const create = vi.spyOn(mcpKeysApi, "create").mockResolvedValue({ ...key(), key: "lmn_SECRET123" });
+    render(
+      <MemoryRouter>
+        <AdminMcpKeys />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Works again once they sign in to LUMINA")).toBeTruthy();
+    expect(screen.getByText("Person blocked")).toBeTruthy();
+    expect(screen.getByText("Belongs to nobody, stops 24 Mar 2027")).toBeTruthy();
+    expect(screen.queryByText(/^Falls asleep/)).toBeNull(); // still far away
+    expect(screen.getByText(/2 active/)).toBeTruthy();
+
+    await screen.findByRole("option", { name: "Asha Rao (p1@example.com)" });
+    expect(screen.queryByRole("option", { name: /Ravi K/ })).toBeNull();
+    fireEvent.change(screen.getByLabelText(/^Person/), { target: { value: "p1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Make a key" }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith({ person_id: "p1" }, ""));
   });
 });
 

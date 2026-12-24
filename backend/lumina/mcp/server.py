@@ -99,10 +99,10 @@ def _session(ctx: Context) -> Iterator[tuple[Session, Caller]]:
     """A database session and the key's person; LUMINA's own errors become tool errors."""
     sessions = dbmod.get_sessionmaker()
     with sessions() as db:
-        key = keys.verify(db, (ctx.headers or {}).get("authorization"))
-        if key is None:
-            raise ToolError("Your MCP key is missing or was revoked. Ask the LUMINA Admin.")
-        who = Caller(key.user_name)
+        try:
+            who = keys.check(db, (ctx.headers or {}).get("authorization"))
+        except keys.KeyRefused as exc:
+            raise ToolError(str(exc)) from None
         people.set_caller(db, who)
         try:
             yield db, who
@@ -1267,12 +1267,10 @@ class McpEndpoint:
                 scope, receive, send
             )
             return
-        if not await _key_ok(headers.get("authorization")):
+        refused = await _key_refused(headers.get("authorization"))
+        if refused:
             await JSONResponse(
-                {
-                    "error": "LUMINA needs your MCP key: Authorization: Bearer lmn_… "
-                    "(ask the LUMINA Admin for one)."
-                },
+                {"error": refused},
                 401,
                 headers={"WWW-Authenticate": 'Bearer realm="LUMINA"'},
             )(scope, receive, send)
@@ -1280,13 +1278,19 @@ class McpEndpoint:
         await self.manager.handle_request(scope, receive, send)
 
 
-async def _key_ok(authorization: str | None) -> bool:
-    def check() -> bool:
+async def _key_refused(authorization: str | None) -> str | None:
+    """Why the key doesn't work, or None if it does."""
+
+    def check() -> str | None:
         with dbmod.get_sessionmaker()() as db:
-            return keys.verify(db, authorization) is not None
+            try:
+                keys.check(db, authorization)
+            except keys.KeyRefused as exc:
+                return str(exc)
+        return None
 
     if keys.bearer(authorization) is None:
-        return False
+        return keys.NO_KEY
     return await anyio.to_thread.run_sync(check)
 
 

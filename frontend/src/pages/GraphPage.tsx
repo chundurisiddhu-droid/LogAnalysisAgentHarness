@@ -17,8 +17,9 @@ import {
 } from "../api";
 import { Dialog } from "../components/Dialog";
 import { Logo } from "../components/Logo";
+import { NoRole } from "../components/NoRole";
 import { fmtBytes, fmtCount, fmtDate, fmtDay, fmtWhen } from "../format";
-import { useAdminToken, useGraphToken, useUserName } from "../identity";
+import { useAdminToken, useCompany, useGraphToken, useUserName } from "../identity";
 import { uploadGraph, type UploadProgress } from "../uploader";
 
 const RESULT_TEXT: Record<CheckResult, string> = {
@@ -113,7 +114,7 @@ function Frame({
                 Signed in as <strong>{ROLE_TEXT[access.role]}</strong> ({access.actor})
               </span>
             )}
-            {access && access.role !== "lumina_admin" && onSignOut && (
+            {access?.by_password && access.role !== "lumina_admin" && onSignOut && (
               <button onClick={onSignOut}>Sign out</button>
             )}
             {access?.role === "project_admin" && (
@@ -994,6 +995,7 @@ function Manager({ page, reload }: { page: Page; reload: () => void }) {
 export function GraphPage() {
   const { key = "" } = useParams();
   const adminToken = useAdminToken();
+  const company = useCompany();
   const graphToken = useGraphToken(key);
   const [page, setPage] = useState<Page | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1026,6 +1028,16 @@ export function GraphPage() {
         <main className="gm-main">{error ? <p className="error">{error}</p> : <p className="muted">Loading…</p>}</main>
       </Frame>
     );
+  if (!page.access && company?.name) {
+    return (
+      <NoRole
+        projectKey={key}
+        title={`Code graph of ${page.project_name}`}
+        about="Upload this project's Graphify graph, check it and make it live."
+        roles="the project's Graph Manager or Project Admin"
+      />
+    );
+  }
   if (!page.access) return <SignIn page={page} onDone={load} />;
   return (
     <Frame projectKey={key} access={page.access} onSignOut={signOut}>

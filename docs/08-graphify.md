@@ -228,6 +228,7 @@ Where the build differs from, or settles, the proposals above:
   Projects, the project). It opens only that project's graph page
   (`/graphs/<key>`): upload, checks, notes, make live, roll back. Delete and
   override stay with the LUMINA Admin. A new password ends the old sign-ins.
+  With company sign-in on, it is a person with that role instead ([07](07-lumina-admin.md#people)).
 - **Versions.** Make live, roll back (make an older one live), delete (never the
   live one; the files go, the row stays). An investigation keeps the version that
   was live when it started; if that version is deleted, its next turn uses the

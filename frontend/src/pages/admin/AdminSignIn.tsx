@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { signInApi, type SignInMode, type SignInSettings, type SignInValues } from "../../api";
+import { peopleApi, signInApi, type SignInMode, type SignInSettings, type SignInValues } from "../../api";
+import { Link } from "react-router-dom";
 import { Dialog } from "../../components/Dialog";
 import { count, fmtWhen } from "../../format";
 import { useAsync } from "../../useAsync";
@@ -25,6 +26,8 @@ export function AdminSignIn() {
   useEffect(() => {
     if (saved.data) setNow(saved.data);
   }, [saved.data]);
+  // Someone was made LUMINA Admin: what is still to do before On has changed.
+  const again = () => void signInApi.get().then(setNow, () => undefined);
 
   return (
     <>
@@ -42,7 +45,7 @@ export function AdminSignIn() {
             <Settings now={now} onChange={setNow} />
             <div className="csi-col">
               <ForIt now={now} />
-              <TryIt now={now} />
+              <TryIt now={now} onAdmin={again} />
             </div>
           </div>
         </div>
@@ -109,13 +112,16 @@ function Position({ now, onChange }: { now: SignInSettings; onChange: (s: SignIn
           {wanted === "on" ? (
             <p className="csi-p">
               From now on LUMINA opens only for people who sign in with their company account. Whoever is
-              working in LUMINA is asked to sign in and keeps what they have typed. Investigations started
-              before keep the typed name, so only the LUMINA Admin can cancel or delete those.
+              working in LUMINA is asked to sign in and keeps what they have typed. Roles count by name, as on
+              the page <Link to="/admin/people">People</Link>; the passwords of projects open nothing any more.
+              Investigations started before keep the typed name: until you say whose it is, only a LUMINA
+              Admin can cancel or delete those.
             </p>
           ) : (
             <p className="csi-p">
               LUMINA is then open to everyone on the network again, and people type their name. Everyone who
-              is signed in now ({now.signed_in}) is signed out. The settings stay.
+              is signed in now ({now.signed_in}) is signed out, and the passwords count again. The settings and
+              the roles stay.
             </p>
           )}
           {error && <div className="error">{error}</div>}
@@ -295,7 +301,7 @@ function ForIt({ now }: { now: SignInSettings }) {
   );
 }
 
-function TryIt({ now }: { now: SignInSettings }) {
+function TryIt({ now, onAdmin }: { now: SignInSettings; onAdmin: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const t = now.test;
@@ -311,12 +317,26 @@ function TryIt({ now }: { now: SignInSettings }) {
     }
   }
 
+  async function makeAdmin(id: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await peopleApi.setAdmin(id, true);
+      onAdmin();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="card" aria-labelledby="csi-t">
       <h2 id="csi-t">Try it</h2>
       <p className="csi-p">
         You sign in on the company's page and come back here. LUMINA shows what it was told about you.
-        Nothing else changes.
+        Nothing else changes, except that you are then listed on the page{" "}
+        <Link to="/admin/people">People</Link>.
       </p>
       <div>
         <button className="btn" disabled={busy || now.mode === "off"} onClick={() => void go()}>
@@ -343,6 +363,20 @@ function TryIt({ now }: { now: SignInSettings }) {
               <dd>{t.email || "not sent"}</dd>
               <dt>Fields sent</dt>
               <dd className="mono">{t.fields.join(", ")}</dd>
+              {t.person_id && (
+                <>
+                  <dt>Role</dt>
+                  <dd>
+                    {t.is_admin ? (
+                      "LUMINA Admin"
+                    ) : (
+                      <button className="btn" disabled={busy} onClick={() => void makeAdmin(t.person_id!)}>
+                        Make {t.name} a LUMINA Admin
+                      </button>
+                    )}
+                  </dd>
+                </>
+              )}
             </dl>
           ) : (
             <pre className="sb-out">{t.message}</pre>

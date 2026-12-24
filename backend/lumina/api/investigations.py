@@ -13,11 +13,12 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import anyio
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import func, select
 
 from lumina import db as dbmod
+from lumina import identity
 from lumina.errors import Invalid, NotFound
 from lumina.harness import trace, turns
 from lumina.identity import AppSettings, Db, OptionalAdmin, User
@@ -112,15 +113,28 @@ async def stream(
                 for e in trace.events_after(db, inv_id, since, 500)
             ]
 
+    def still_allowed() -> bool:
+        """The answer stays open for half an hour. Someone who signed out, was blocked, or typed
+        a name before company sign-in was switched on, must not go on reading that long."""
+        try:
+            identity.caller(request, None, request.headers.get("authorization"))
+        except HTTPException:
+            return False
+        return True
+
     async def gen() -> AsyncIterator[str]:
         nonlocal last
         started = anyio.current_time()
         seen = trace.current_version()
-        pinged = anyio.current_time()
+        pinged = asked = anyio.current_time()
         yield "retry: 2000\n\n"
         while anyio.current_time() - started < STREAM_SECONDS:
             if await request.is_disconnected():
                 return
+            if anyio.current_time() - asked > PING_SECONDS:
+                asked = anyio.current_time()
+                if not await anyio.to_thread.run_sync(still_allowed):
+                    return
             rows = await anyio.to_thread.run_sync(fetch, last)
             for row in rows:
                 last = row["id"]

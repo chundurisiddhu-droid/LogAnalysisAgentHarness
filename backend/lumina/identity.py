@@ -10,8 +10,13 @@ LUMINA Admin pages also need a password (F-33), which gives a bearer token for
 ``/api/v1/admin/*``. A project's Graph Manager has a password of its own (set by the LUMINA
 Admin) that opens only that project's graphs, and its Project Admin one that opens its agent
 setup and graphs (phase 6).
+
+With company sign-in on, people have these roles by name instead (services/people_admin.py). The
+passwords of the projects then open nothing. The one of the LUMINA Admin still does, for the day
+the company sign-in is down.
 """
 
+import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -73,7 +78,7 @@ def _signed_in_caller(request: Request, db: Session, authorization: str | None) 
     if here is not None:
         if request.method not in ("GET", "HEAD", "OPTIONS"):
             require_web(request)
-        return Caller(here.person.name, here.person_id)
+        return people.as_caller(db, here.person, here.expires_at)
     # The curl commands that an MCP assistant gets for one upload carry their own proof.
     upload = request.path_params.get("upload_id")
     if upload and uploads.link_fits(
@@ -139,16 +144,23 @@ def request_db(who: OptionalCaller) -> Iterator[Session]:
 
 @dataclass(frozen=True)
 class AdminContext:
-    session_id: str
+    """Someone who may do more than everyone: which role, and in which project."""
+
+    session_id: str  # of the password's sign-in; "" for a person who has the role by name
     role: str
     actor: str
     expires_at: datetime
     # Set for a Graph Manager or a Project Admin: the one project they manage.
     project_id: str | None = None
 
+    @property
+    def by_password(self) -> bool:
+        return bool(self.session_id)
+
 
 def signed_in(db: Session, authorization: str | None) -> AdminContext | None:
-    """Any valid sign-in (LUMINA Admin or Graph Manager) from a bearer token, else None."""
+    """Any valid sign-in with a password (LUMINA Admin, Project Admin or Graph Manager) from a
+    bearer token, else None."""
     if not authorization or not authorization.lower().startswith("bearer "):
         return None
     token = authorization.split(" ", 1)[1].strip()
@@ -156,6 +168,8 @@ def signed_in(db: Session, authorization: str | None) -> AdminContext | None:
     now = datetime.now(UTC)
     if session is None or session.revoked_at is not None or session.expires_at <= now:
         return None
+    if session.role != AdminRole.lumina_admin and people.sign_in_required(db):
+        return None  # a shared password of a project; people have the role by name now
     return AdminContext(
         session_id=str(session.id),
         role=session.role,
@@ -165,11 +179,25 @@ def signed_in(db: Session, authorization: str | None) -> AdminContext | None:
     )
 
 
+def _by_name(who: Caller, role: str, project_id: uuid.UUID | None = None) -> AdminContext:
+    return AdminContext(
+        session_id="",
+        role=role,
+        actor=who.name,
+        expires_at=who.signed_in_until or datetime.now(UTC),
+        project_id=str(project_id) if project_id else None,
+    )
+
+
 def require_admin(
     db: Annotated[Session, Depends(request_db)],
     authorization: Annotated[str | None, Header()] = None,
 ) -> AdminContext:
-    """The LUMINA Admin. A Graph Manager's sign-in doesn't open LUMINA Admin."""
+    """The LUMINA Admin: a person with that role, or whoever knows the password. A Graph
+    Manager's sign-in doesn't open LUMINA Admin."""
+    who = people.caller_of(db)
+    if who is not None and people.is_admin(who):
+        return _by_name(who, AdminRole.lumina_admin)
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to LUMINA Admin first.")
     ctx = signed_in(db, authorization)
@@ -187,16 +215,39 @@ def optional_admin(
     authorization: Annotated[str | None, Header()] = None,
 ) -> AdminContext | None:
     """The admin's sign-in when the request carries a valid one, else None."""
+    who = people.caller_of(db)
+    if who is not None and people.is_admin(who):
+        return _by_name(who, AdminRole.lumina_admin)
     ctx = signed_in(db, authorization)
     return ctx if ctx is not None and ctx.role == AdminRole.lumina_admin else None
 
 
 def optional_sign_in(
+    request: Request,
     db: Annotated[Session, Depends(request_db)],
     authorization: Annotated[str | None, Header()] = None,
 ) -> AdminContext | None:
-    """A LUMINA Admin's or a Graph Manager's sign-in, else None (graph pages check which)."""
+    """The LUMINA Admin's, or a Project Admin's or Graph Manager's (the route checks of which
+    project), else None. A person's role is the one in the project that the path names."""
+    admin = optional_admin(db, authorization)
+    if admin is not None:
+        return admin
+    who = people.caller_of(db)
+    if who is not None and who.person_id is not None:
+        key = request.path_params.get("key") or request.path_params.get("scope") or ""
+        found = people.role_in(db, who, key)
+        return _by_name(who, found[1], found[0]) if found else None
     return signed_in(db, authorization)
+
+
+def not_allowed(db: Session, password_hint: str) -> HTTPException:
+    """What someone without the role is told. With company sign-in on, a password is no help."""
+    if people.sign_in_required(db):
+        return HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "You don't have a role for this. A LUMINA Admin gives it to you on the page People.",
+        )
+    return HTTPException(status.HTTP_401_UNAUTHORIZED, password_hint)
 
 
 def app_settings(request: Request) -> Settings:

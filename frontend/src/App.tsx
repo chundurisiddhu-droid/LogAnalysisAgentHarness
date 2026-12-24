@@ -22,6 +22,7 @@ import { AdminLayout } from "./pages/admin/AdminLayout";
 import { AdminMcpKeys } from "./pages/admin/AdminMcpKeys";
 import { AdminModels } from "./pages/admin/AdminModels";
 import { AdminPassword } from "./pages/admin/AdminPassword";
+import { AdminPeople } from "./pages/admin/AdminPeople";
 import { AdminProjectSetup } from "./pages/admin/AdminProjectSetup";
 import { AdminProjects } from "./pages/admin/AdminProjects";
 import { AdminDecision } from "./pages/admin/AdminDecision";
@@ -90,6 +91,7 @@ function Pages() {
         <Route path="decision-model" element={<AdminDecision />} />
         <Route path="sandbox" element={<AdminSandbox />} />
         <Route path="report-template" element={<AdminReportTemplate />} />
+        <Route path="people" element={<AdminPeople />} />
         <Route path="mcp-keys" element={<AdminMcpKeys />} />
         <Route path="storage" element={<AdminStorage />} />
         <Route path="audit" element={<AdminAudit />} />
