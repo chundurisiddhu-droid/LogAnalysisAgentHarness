@@ -4,6 +4,7 @@ import threading
 import time
 import uuid
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import asdict
 from typing import Annotated
 
@@ -11,13 +12,12 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
 
 from lumina import admin_auth, audit
-from lumina.errors import LuminaError
 from lumina.files.rules import FileRules
 from lumina.harness import config as hconfig
 from lumina.harness import decision, llm
 from lumina.identity import Admin, AppSettings, Db, OpenDb, PasswordCaller
 from lumina.mcp import keys as mcp_keys
-from lumina.models import AdminRole, AuditEvent, McpKey, Project, TrackerConnection
+from lumina.models import AdminRole, AuditEvent, McpKey, Project, Tracker
 from lumina.schemas import (
     AdminPasswordChange,
     AdminSessionOut,
@@ -43,13 +43,15 @@ from lumina.schemas import (
     ProjectAdminOut,
     ProjectCreate,
     ProjectLock,
+    ProjectRef,
     ProjectUpdate,
     ProxyIn,
     ProxyOut,
     ProxyTestIn,
-    TrackerConnectionIn,
-    TrackerConnectionOut,
+    TrackerCreate,
+    TrackerOut,
     TrackerTestOut,
+    TrackerUpdate,
 )
 from lumina.services import decisions, llm_models, people, projects, trackers
 
@@ -239,83 +241,62 @@ def delete_project(
     return _project_out(db, project)
 
 
-# --- Tracker connection and file rules -------------------------------------------------
+# --- Jira and RTC connections -----------------------------------------------------------
 
 
-def _tracker_out(project: Project, conn: TrackerConnection | None) -> TrackerConnectionOut:
-    allowed = list(trackers.AUTH_TYPES[project.tracker_type])
-    if conn is None:
-        return TrackerConnectionOut(
-            configured=False,
-            tracker_type=project.tracker_type,
-            auth_types=allowed,
-            auth_type=allowed[0],
-            api_version="3" if project.tracker_type == "jira" else "",
-        )
-    snap = trackers.snapshot(conn) or {}
-    return TrackerConnectionOut(
-        configured=True,
-        tracker_type=project.tracker_type,
-        auth_types=allowed,
-        updated_by=conn.updated_by,
-        updated_at=conn.updated_at,
-        **snap,
+def _tracker_out(tracker: Tracker, users: Sequence[Project] = ()) -> TrackerOut:
+    return TrackerOut(
+        **{
+            key: getattr(tracker, key)
+            for key in TrackerOut.model_fields
+            if key not in ("has_secret", "projects")
+        },
+        has_secret=tracker.secret_encrypted is not None,
+        projects=[ProjectRef.model_validate(p) for p in users],
     )
 
 
-@router.get("/projects/{project_id}/tracker", response_model=TrackerConnectionOut)
-def get_tracker(project_id: uuid.UUID, _: Admin, db: Db) -> TrackerConnectionOut:
-    project = projects.get_project(db, project_id)
-    return _tracker_out(project, trackers.get_connection(db, project))
+@router.get("/trackers", response_model=list[TrackerOut])
+def list_trackers(_: Admin, db: Db) -> list[TrackerOut]:
+    users = trackers.projects_by_tracker(db)
+    return [_tracker_out(t, users.get(t.id, ())) for t in trackers.list_trackers(db)]
 
 
-@router.put("/projects/{project_id}/tracker", response_model=TrackerConnectionOut)
-def put_tracker(
-    project_id: uuid.UUID,
-    body: TrackerConnectionIn,
-    admin: Admin,
-    db: Db,
-    settings: AppSettings,
-) -> TrackerConnectionOut:
-    project = projects.get_project(db, project_id)
-    values = body.model_dump(exclude={"secret", "clear_secret"})
-    conn = trackers.save_connection(
-        db,
-        settings,
-        project,
-        values,
-        body.secret,
-        body.clear_secret,
-        actor=admin.actor,
-        role=admin.role,
-    )
+@router.post("/trackers", response_model=TrackerOut, status_code=status.HTTP_201_CREATED)
+def create_tracker(body: TrackerCreate, admin: Admin, db: Db, settings: AppSettings) -> TrackerOut:
+    tracker = trackers.create_tracker(db, settings, body, admin)
     db.commit()
-    db.refresh(conn)
-    return _tracker_out(project, conn)
+    db.refresh(tracker)
+    return _tracker_out(tracker)
 
 
-@router.post("/projects/{project_id}/tracker/test", response_model=TrackerTestOut)
+@router.patch("/trackers/{tracker_id}", response_model=TrackerOut)
+def update_tracker(
+    tracker_id: uuid.UUID, body: TrackerUpdate, admin: Admin, db: Db, settings: AppSettings
+) -> TrackerOut:
+    tracker = trackers.update_tracker(db, settings, tracker_id, body, admin)
+    db.commit()
+    db.refresh(tracker)
+    return _tracker_out(tracker, trackers.projects_by_tracker(db).get(tracker.id, ()))
+
+
+@router.delete("/trackers/{tracker_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_tracker(tracker_id: uuid.UUID, admin: Admin, db: Db) -> None:
+    trackers.delete_tracker(db, tracker_id, admin)
+    db.commit()
+
+
+@router.post("/trackers/{tracker_id}/test", response_model=TrackerTestOut)
 def test_tracker(
-    project_id: uuid.UUID, admin: Admin, db: Db, settings: AppSettings
+    tracker_id: uuid.UUID, admin: Admin, db: Db, settings: AppSettings
 ) -> TrackerTestOut:
-    project = projects.get_project(db, project_id)
-    try:
-        message = trackers.test_connection(db, settings, project)
-        ok = True
-    except LuminaError as exc:
-        message, ok = exc.message, False
-    audit.record(
-        db,
-        actor=admin.actor,
-        actor_role=admin.role,
-        action="tracker.test",
-        entity="project",
-        entity_id=str(project.id),
-        summary=f"Tracker test for {project.key}: {'ok' if ok else 'failed'}",
-        after={"ok": ok, "message": message},
-    )
+    """Always 200: ok, or why not."""
+    ok, message = trackers.test_tracker(db, settings, tracker_id, admin)
     db.commit()
     return TrackerTestOut(ok=ok, message=message)
+
+
+# --- File rules --------------------------------------------------------------------------
 
 
 def _rules_out(project: Project) -> FileRulesOut:

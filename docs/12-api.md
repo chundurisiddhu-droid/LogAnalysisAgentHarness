@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.19.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.20.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -146,10 +146,11 @@ For the project's Graph Manager, its Project Admin or the LUMINA Admin.
 | GET | `/admin/status` | Is a password set |
 | POST | `/admin/sign-in`, `/sign-out`, `/password` | `{password}` gives a token; change the password |
 | GET | `/admin/session` | Whose token, until when |
-| GET, POST | `/admin/projects` | List; create `{key, name, description, tracker_type, default_agent, default_model_id}` |
-| GET, PATCH, DELETE | `/admin/projects/{id}` | One project; `DELETE ?keep_reports=true\|false` |
+| GET, POST | `/admin/projects` | List; create `{key, name, description, tracker_id, ticket_prefixes, default_agent, default_model_id}`. Without a connection yet: `tracker_type` (`jira`, `rtc`) in place of `tracker_id` |
+| GET, PATCH, DELETE | `/admin/projects/{id}` | One project; `PATCH {tracker_id}` or `{clear_tracker: true}` changes its connection; `DELETE ?keep_reports=true\|false` |
+| GET, POST | `/admin/trackers` | Jira and RTC connections with the projects that use them; create `{name, tracker_type, mode, base_url, auth_type, username, secret, ...}`. The secret is write-only |
+| PATCH, DELETE | `/admin/trackers/{id}` | Change what is sent (`clear_secret` removes the secret); delete one that no project uses. `POST …/test` signs in once |
 | POST | `/admin/projects/{id}/lock`, `/unlock` | Stop and allow new work |
-| GET, PUT | `/admin/projects/{id}/tracker` | Connection; the secret is write-only. `POST …/tracker/test` tries it |
 | GET, PUT, DELETE | `/admin/projects/{id}/file-rules` | Which files are ticked; `DELETE` goes back to the defaults |
 | PUT | `/admin/projects/{id}/graph-password`, `/admin-password` | Passwords of the Graph Manager and Project Admin |
 | GET, POST, PATCH | `/admin/models`, `/admin/models/{id}` | Models and their limits |

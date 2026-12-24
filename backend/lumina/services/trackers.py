@@ -1,131 +1,268 @@
-"""Each project's tracker connection, set by the LUMINA Admin (T-1, F-13, F-14)."""
+"""Jira and RTC connections: the server and its service account, kept once by the LUMINA Admin.
+Each project uses one of them (T-1, F-13, F-14, F-39)."""
 
+import uuid
 from typing import Any
 
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from lumina import audit, secret_box
 from lumina.config import Settings
-from lumina.errors import Conflict, Invalid, LuminaError
-from lumina.models import Project, TrackerConnection, TrackerMode
+from lumina.errors import Conflict, Invalid, LuminaError, NotFound
+from lumina.identity import AdminContext
+from lumina.models import Project, Tracker, TrackerConnection, TrackerMode
+from lumina.schemas import TrackerCreate, TrackerUpdate
 from lumina.trackers.base import ConnectionConfig, TrackerAdapter, TrackerError
 from lumina.trackers.registry import make_adapter
 
 AUTH_TYPES = {"jira": ("basic", "bearer"), "rtc": ("form", "basic", "bearer")}
+LABELS = {"jira": "Jira", "rtc": "RTC"}
+FIELDS = (
+    "name",
+    "mode",
+    "base_url",
+    "auth_type",
+    "username",
+    "api_version",
+    "verify_tls",
+    "ca_bundle",
+    "timeout_seconds",
+    "extra",
+)
+# When one of these or the secret changes, the login from before is out of date.
+LOGIN = ("mode", "base_url", "auth_type", "username")
 
 
 class TrackerUnavailable(LuminaError):
     status_code = 502
 
 
-def get_connection(db: Session, project: Project) -> TrackerConnection | None:
-    return db.get(TrackerConnection, project.id)
+def list_trackers(db: Session) -> list[Tracker]:
+    return list(db.scalars(select(Tracker).order_by(func.lower(Tracker.name))))
 
 
-def snapshot(conn: TrackerConnection | None) -> dict[str, Any] | None:
-    if conn is None:
-        return None
+def get_tracker(db: Session, tracker_id: uuid.UUID) -> Tracker:
+    tracker = db.get(Tracker, tracker_id)
+    if tracker is None:
+        raise NotFound("Connection not found.")
+    return tracker
+
+
+def projects_by_tracker(db: Session) -> dict[uuid.UUID, list[Project]]:
+    """The projects that use each connection, without the deleted ones."""
+    rows = db.scalars(
+        select(Project)
+        .where(Project.tracker_id.is_not(None), Project.deleted_at.is_(None))
+        .order_by(func.lower(Project.name))
+    )
+    users: dict[uuid.UUID, list[Project]] = {}
+    for project in rows:
+        assert project.tracker_id is not None
+        users.setdefault(project.tracker_id, []).append(project)
+    return users
+
+
+def _snapshot(tracker: Tracker) -> dict[str, Any]:
+    """For the audit log: everything but the secret."""
     return {
-        "mode": conn.mode,
-        "base_url": conn.base_url,
-        "auth_type": conn.auth_type,
-        "username": conn.username,
-        "has_secret": conn.secret_encrypted is not None,
-        "api_version": conn.api_version,
-        "ticket_prefixes": list(conn.ticket_prefixes or []),
-        "verify_tls": conn.verify_tls,
-        "ca_bundle": conn.ca_bundle,
-        "timeout_seconds": conn.timeout_seconds,
-        "extra": dict(conn.extra or {}),
+        "tracker_type": tracker.tracker_type,
+        **{key: getattr(tracker, key) for key in FIELDS},
+        "has_secret": tracker.secret_encrypted is not None,
     }
 
 
-def save_connection(
+def _check(tracker: Tracker) -> None:
+    if tracker.mode != TrackerMode.live:
+        return
+    allowed = AUTH_TYPES[tracker.tracker_type]
+    if tracker.auth_type not in allowed:
+        label = LABELS[tracker.tracker_type]
+        raise Invalid(f"Login type for {label}: one of {', '.join(allowed)}.")
+    if not tracker.base_url.startswith(("https://", "http://")):
+        raise Invalid("The address must start with https:// (or http://).")
+
+
+def _save(db: Session, name: str) -> None:
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        raise Conflict(f"A connection named “{name}” already exists.") from exc
+
+
+def _record(
     db: Session,
-    settings: Settings,
-    project: Project,
-    values: dict[str, Any],
-    secret: str | None,
-    clear_secret: bool,
-    actor: str,
-    role: str,
-) -> TrackerConnection:
-    conn = get_connection(db, project)
-    before = snapshot(conn)
-    if conn is None:
-        conn = TrackerConnection(project_id=project.id)
-        db.add(conn)
-    for key, value in values.items():
-        setattr(conn, key, value)
-    if conn.mode == TrackerMode.live:
-        allowed = AUTH_TYPES[project.tracker_type]
-        if conn.auth_type not in allowed:
-            raise Invalid(f"Login type for {project.tracker_type}: one of {', '.join(allowed)}.")
-        if not conn.base_url.startswith(("https://", "http://")):
-            raise Invalid("The tracker address must start with https:// (or http://).")
-    if clear_secret:
-        conn.secret_encrypted = None
-    elif secret:
-        conn.secret_encrypted = secret_box.encrypt(settings.home, secret)
-    conn.updated_by = actor
-    db.flush()
-    after = snapshot(conn)
-    if secret and not clear_secret and after is not None:
-        after["secret_changed"] = True
+    admin: AdminContext,
+    action: str,
+    tracker: Tracker,
+    summary: str,
+    before: dict[str, Any] | None = None,
+    after: dict[str, Any] | None = None,
+) -> None:
     audit.record(
         db,
-        actor=actor,
-        actor_role=role,
-        action="tracker.update",
-        entity="project",
-        entity_id=str(project.id),
-        summary=f"Tracker connection of {project.key}: {conn.mode}",
+        actor=admin.actor,
+        actor_role=admin.role,
+        action=f"tracker.{action}",
+        entity="tracker",
+        entity_id=str(tracker.id),
+        summary=summary,
         before=before,
         after=after,
     )
-    return conn
 
 
-def config_for(settings: Settings, project: Project, conn: TrackerConnection) -> ConnectionConfig:
-    secret = ""
-    if conn.secret_encrypted:
-        try:
-            secret = secret_box.decrypt(settings.home, conn.secret_encrypted)
-        except secret_box.SecretUnreadable as exc:
-            raise TrackerUnavailable(str(exc)) from exc
-    return ConnectionConfig(
-        kind=project.tracker_type,
-        mode=conn.mode,
-        base_url=conn.base_url,
-        auth_type=conn.auth_type,
-        username=conn.username,
-        secret=secret,
-        api_version=conn.api_version,
-        verify_tls=conn.verify_tls,
-        ca_bundle=conn.ca_bundle,
-        timeout_seconds=conn.timeout_seconds,
-        extra=dict(conn.extra or {}),
+def create_tracker(
+    db: Session, settings: Settings, body: TrackerCreate, admin: AdminContext
+) -> Tracker:
+    values = body.model_dump(exclude={"secret", "tracker_type"})
+    values["auth_type"] = values["auth_type"] or AUTH_TYPES[body.tracker_type][0]
+    tracker = Tracker(tracker_type=body.tracker_type, updated_by=admin.actor, **values)
+    if body.secret:
+        tracker.secret_encrypted = secret_box.encrypt(settings.home, body.secret)
+    _check(tracker)
+    db.add(tracker)
+    _save(db, body.name)
+    summary = f"Added the {LABELS[tracker.tracker_type]} connection {tracker.name}"
+    _record(db, admin, "create", tracker, summary, after=_snapshot(tracker))
+    return tracker
+
+
+def update_tracker(
+    db: Session,
+    settings: Settings,
+    tracker_id: uuid.UUID,
+    body: TrackerUpdate,
+    admin: AdminContext,
+) -> Tracker:
+    """Change what ``body`` names, for all projects that use the connection."""
+    tracker = get_tracker(db, tracker_id)
+    before = _snapshot(tracker)
+    values = body.model_dump(exclude_unset=True, exclude={"secret", "clear_secret"})
+    for key, value in values.items():
+        setattr(tracker, key, value)
+    tracker.auth_type = tracker.auth_type or AUTH_TYPES[tracker.tracker_type][0]
+    _check(tracker)
+    new_secret = bool(body.secret) and not body.clear_secret
+    if body.clear_secret:
+        tracker.secret_encrypted = None
+    elif body.secret:
+        tracker.secret_encrypted = secret_box.encrypt(settings.home, body.secret)
+    after = _snapshot(tracker)
+    if after == before and not new_secret:
+        return tracker
+    tracker.updated_by = admin.actor
+    _save(db, after["name"])
+    if new_secret or body.clear_secret or any(before[key] != after[key] for key in LOGIN):
+        forget_old_login(db, Project.tracker_id == tracker.id)
+    if new_secret:
+        after["secret_changed"] = True
+    _record(db, admin, "update", tracker, f"Changed the connection {tracker.name}", before, after)
+    return tracker
+
+
+def delete_tracker(db: Session, tracker_id: uuid.UUID, admin: AdminContext) -> None:
+    """Delete a connection that no project uses any more."""
+    # Locked, so that no project can choose it at the same moment (see ``choose``).
+    tracker = db.get(Tracker, tracker_id, with_for_update=True)
+    if tracker is None:
+        raise NotFound("Connection not found.")
+    users = projects_by_tracker(db).get(tracker.id, [])
+    if users:
+        names = ", ".join(p.name for p in users)
+        raise Conflict(f"{tracker.name} is used by {names}. Choose another connection there first.")
+    forget_old_login(db, Project.tracker_id == tracker.id)  # of deleted projects
+    _record(
+        db,
+        admin,
+        "delete",
+        tracker,
+        f"Deleted the connection {tracker.name}",
+        before=_snapshot(tracker),
+    )
+    db.delete(tracker)
+    db.flush()
+
+
+def choose(db: Session, tracker_id: uuid.UUID) -> Tracker:
+    """The connection that a project is about to use."""
+    tracker = db.get(Tracker, tracker_id, with_for_update={"read": True})
+    if tracker is None:
+        raise Invalid("That Jira or RTC connection doesn't exist any more. Choose another one.")
+    return tracker
+
+
+def forget_old_login(db: Session, which: Any) -> None:
+    """Remove the copies that 0.19 kept per project (:class:`TrackerConnection`) once they are
+    out of date: a removed password must be gone, and an old one could lock the service account
+    if 0.19 ran again."""
+    db.execute(
+        update(TrackerConnection)
+        .where(TrackerConnection.project_id.in_(select(Project.id).where(which)))
+        .values(secret_encrypted=None)
+        .execution_options(synchronize_session=False)
     )
 
 
-def adapter_for(db: Session, settings: Settings, project: Project) -> TrackerAdapter:
-    conn = get_connection(db, project)
-    if conn is None:
+def config_for(settings: Settings, tracker: Tracker) -> ConnectionConfig:
+    secret = ""
+    if tracker.secret_encrypted:
+        try:
+            secret = secret_box.decrypt(settings.home, tracker.secret_encrypted)
+        except secret_box.SecretUnreadable as exc:
+            raise TrackerUnavailable(str(exc)) from exc
+    return ConnectionConfig(
+        kind=tracker.tracker_type,
+        mode=tracker.mode,
+        base_url=tracker.base_url,
+        auth_type=tracker.auth_type,
+        username=tracker.username,
+        secret=secret,
+        api_version=tracker.api_version,
+        verify_tls=tracker.verify_tls,
+        ca_bundle=tracker.ca_bundle,
+        timeout_seconds=tracker.timeout_seconds,
+        extra=dict(tracker.extra or {}),
+    )
+
+
+def _adapter(settings: Settings, tracker: Tracker) -> TrackerAdapter:
+    try:
+        return make_adapter(config_for(settings, tracker))
+    except TrackerError as exc:
+        raise TrackerUnavailable(str(exc)) from exc
+
+
+def adapter_for(settings: Settings, project: Project) -> TrackerAdapter:
+    if project.tracker is None:
         raise Conflict(
-            f"{project.name} has no tracker connection yet. The LUMINA Admin sets it up under "
-            "Projects, Tracker. You can still start with your own files."
+            f"{project.name} has no {LABELS[project.tracker_type]} connection yet. The LUMINA "
+            "Admin chooses one under Projects, Edit. You can still start with your own files."
         )
-    try:
-        return make_adapter(config_for(settings, project, conn))
-    except TrackerError as exc:
-        raise TrackerUnavailable(str(exc)) from exc
+    return _adapter(settings, project.tracker)
 
 
-def test_connection(db: Session, settings: Settings, project: Project) -> str:
-    adapter = adapter_for(db, settings, project)
+def test_tracker(
+    db: Session, settings: Settings, tracker_id: uuid.UUID, admin: AdminContext
+) -> tuple[bool, str]:
+    """Sign in to the server once. Says whether it worked, and what the server said."""
+    tracker = get_tracker(db, tracker_id)
     try:
-        return adapter.test_connection()
-    except TrackerError as exc:
-        raise TrackerUnavailable(str(exc)) from exc
-    finally:
-        adapter.close()
+        adapter = _adapter(settings, tracker)
+        try:
+            message = adapter.test_connection()
+        finally:
+            adapter.close()
+        ok = True
+    except (LuminaError, TrackerError) as exc:
+        message, ok = str(exc), False
+    _record(
+        db,
+        admin,
+        "test",
+        tracker,
+        f"Test of the connection {tracker.name}: {'ok' if ok else 'failed'}",
+        after={"ok": ok, "message": message},
+    )
+    return ok, message

@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.19.1**. Where this page and the code differ, the code is right: fix the
+It describes release **0.20.0**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -143,7 +143,7 @@ What happens to an investigation: route `POST /investigations`, service `create`
 
 1. Change `models.py`. New columns are nullable or have a `server_default`.
 2. `cd backend && alembic revision --autogenerate -m "..."`, then edit it: the next number
-   (`0016`), a name like the others, a text on top that says what it is for and whether the
+   (`0018`), a name like the others, a text on top that says what it is for and whether the
    release before can still run on it. Index each foreign key that a delete follows.
 3. `alembic check` must find nothing more.
 4. Try it on a database from the release before, with data in it, not only on an empty one.

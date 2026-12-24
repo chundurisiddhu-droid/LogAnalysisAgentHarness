@@ -126,9 +126,12 @@ def backup(database_url: str, backups_dir: Path, *, label: str) -> Path:
     return target
 
 
-def upgrade(database_url: str, revision: str = "head") -> None:
-    """Apply migrations under an advisory lock, so two processes never migrate at once."""
+def upgrade(database_url: str, revision: str = "head", *, home: Path | None = None) -> None:
+    """Apply migrations under an advisory lock, so two processes never migrate at once.
+
+    ``home`` is the central folder, for a migration that needs the key in it (0017)."""
     cfg = alembic_config(database_url)
+    cfg.attributes["home"] = home
     engine = create_engine(database_url)
     try:
         with engine.begin() as conn:
@@ -140,16 +143,18 @@ def upgrade(database_url: str, revision: str = "head") -> None:
 
 
 def bring_up_to_date(
-    database_url: str, backups_dir: Path, *, allow_newer: bool, make_backup: bool = True
+    database_url: str, home: Path, *, allow_newer: bool, make_backup: bool = True
 ) -> Path | None:
-    """Check, back up if there is something to change, then migrate. Returns the backup."""
+    """Check, back up if there is something to change, then migrate. Returns the backup.
+
+    ``home`` is the central folder: the backup goes to its ``backups``."""
     state = status(database_url)
     check_not_newer(state, allow_newer=allow_newer)
     if state.up_to_date or state.newer_than_release:
         return None
     saved = None
     if make_backup and state.current is not None:  # an empty database needs no backup
-        saved = backup(database_url, backups_dir, label=f"before-{__version__}")
+        saved = backup(database_url, home / "backups", label=f"before-{__version__}")
         log.warning("Database backed up to %s before the schema change.", saved)
-    upgrade(database_url)
+    upgrade(database_url, home=home)
     return saved

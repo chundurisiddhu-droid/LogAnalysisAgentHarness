@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  adminApi, graphApi, peopleApi, setupApi,
+  adminApi, graphApi, peopleApi, setupApi, trackersApi,
   type AdminProject, type GraphPage as GraphPageData, type People, type Person, type SetupPage,
 } from "./api";
 import { setCompany } from "./identity";
@@ -15,7 +15,7 @@ const person = (id: string, name: string, over: Partial<Person> = {}): Person =>
   id, name, email: `${id}@example.com`, created_at: "2026-12-24T09:00:00Z", last_sign_in_at: "2026-12-24T09:00:00Z",
   signed_in: false, blocked_at: null, blocked_by: "", admin: false, roles: [], typed_names: [], mcp_keys: 0, ...over,
 });
-const suz = { id: "x1", key: "SUZ", name: "Suzuka", graph: null } as AdminProject;
+const suz = { id: "x1", key: "SUZ", name: "Suzuka", graph: null, tracker_type: "jira", tracker: null, ticket_prefixes: [] } as unknown as AdminProject;
 const clu = { id: "x2", key: "CLU", name: "Cluster", graph: null } as AdminProject;
 const role = { project_id: "x1", project_key: "SUZ", project_name: "Suzuka", role: "graph_manager", given_by: "Ana", given_at: "" } as const;
 
@@ -123,7 +123,7 @@ describe("the page People", () => {
 describe("a project with company sign-in on", () => {
   beforeEach(() => {
     vi.spyOn(adminApi, "project").mockResolvedValue(suz);
-    vi.spyOn(adminApi, "tracker").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(trackersApi, "list").mockReturnValue(new Promise(() => {}));
     vi.spyOn(adminApi, "fileRules").mockReturnValue(new Promise(() => {}));
   });
 

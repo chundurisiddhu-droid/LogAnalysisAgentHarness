@@ -28,10 +28,8 @@ def fetch(
     db: Session, settings: Settings, project: Project, ref: str, user: str, refresh: bool
 ) -> Ticket:
     """Fetch a ticket from the project's tracker and remember it (cached for a few minutes)."""
-    conn = trackers.get_connection(db, project)
-    prefixes = list(conn.ticket_prefixes or []) if conn else []
     try:
-        key = parse_ref(ref, prefixes, numeric=project.tracker_type == "rtc")
+        key = parse_ref(ref, project.ticket_prefixes or [], numeric=project.tracker_type == "rtc")
     except TrackerError as exc:
         raise Invalid(str(exc)) from exc
     ticket = db.scalar(select(Ticket).where(Ticket.project_id == project.id, Ticket.key == key))
@@ -39,7 +37,7 @@ def fetch(
     if ticket is not None and not refresh and ticket.fetched_at >= fresh:
         return ticket
 
-    adapter = trackers.adapter_for(db, settings, project)
+    adapter = trackers.adapter_for(settings, project)
     try:
         data = adapter.fetch_ticket(key)
     except TicketNotFound as exc:
@@ -131,7 +129,7 @@ def run_download(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
             return
         project = db.get(Project, att.ticket.project_id)
         assert project is not None
-        adapter = trackers.adapter_for(db, settings, project)
+        adapter = trackers.adapter_for(settings, project)
         item = AttachmentData(
             id=att.external_id,
             filename=att.filename,

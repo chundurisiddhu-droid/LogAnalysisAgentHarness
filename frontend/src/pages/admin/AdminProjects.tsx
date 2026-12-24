@@ -6,10 +6,12 @@ import {
   adminApi,
   type AdminProject,
   type AgentType,
+  trackersApi,
   type ModelRef,
-  type TrackerType,
+  type Tracker,
 } from "../../api";
 import { Dialog } from "../../components/Dialog";
+import { TrackerSelect, trackerChange, trackerValue } from "../../components/TrackerSelect";
 import { useAsync } from "../../useAsync";
 
 const AGENT_HINTS: Record<AgentType, string> = {
@@ -28,18 +30,23 @@ function StatusTag({ p }: { p: AdminProject }) {
 function ProjectForm({
   project,
   models,
+  trackers,
   onDone,
   onClose,
 }: {
   project?: AdminProject;
   models: ModelRef[];
+  trackers: Tracker[];
   onDone: () => void;
   onClose: () => void;
 }) {
   const [key, setKey] = useState(project?.key ?? "");
   const [name, setName] = useState(project?.name ?? "");
   const [description, setDescription] = useState(project?.description ?? "");
-  const [tracker, setTracker] = useState<TrackerType>(project?.tracker_type ?? "jira");
+  // For a new project: the only connection there is, else the admin chooses.
+  const [tracker, setTracker] = useState(
+    project ? trackerValue(project) : trackers.length === 1 ? trackers[0].id : "",
+  );
   const [agent, setAgent] = useState<AgentType>(project?.default_agent ?? "rca");
   const [modelId, setModelId] = useState(project?.default_model?.id ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +61,7 @@ function ProjectForm({
         await adminApi.updateProject(project.id, {
           name,
           description,
-          tracker_type: tracker,
+          ...trackerChange(tracker),
           default_agent: agent,
           ...(modelId ? { default_model_id: modelId } : { clear_default_model: true }),
         });
@@ -63,7 +70,7 @@ function ProjectForm({
           key,
           name,
           description,
-          tracker_type: tracker,
+          ...trackerChange(tracker),
           default_agent: agent,
           default_model_id: modelId || null,
         });
@@ -109,12 +116,11 @@ function ProjectForm({
         </label>
         <div className="row">
           <label className="field">
-            Ticket tracker
-            <select value={tracker} onChange={(e) => setTracker(e.target.value as TrackerType)}>
-              <option value="jira">Jira</option>
-              <option value="rtc">RTC</option>
-            </select>
-            <span className="hint">Its address and service account: Tracker and files.</span>
+            Tickets from
+            <TrackerSelect trackers={trackers} value={tracker} onChange={setTracker} />
+            <span className="hint">
+              Address and login are kept on the page <Link to="/admin/trackers">Jira and RTC</Link>.
+            </span>
           </label>
           <label className="field">
             Default model
@@ -154,7 +160,7 @@ function ProjectForm({
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="btn pri" disabled={busy || !name || !key}>
+          <button type="submit" className="btn pri" disabled={busy || !name || !key || !tracker}>
             {project ? "Save" : "Create project"}
           </button>
         </div>
@@ -265,6 +271,7 @@ export function AdminProjects() {
   const [showDeleted, setShowDeleted] = useState(false);
   const projects = useAsync(() => adminApi.projects(showDeleted), [showDeleted]);
   const models = useAsync(adminApi.models);
+  const trackers = useAsync(trackersApi.list);
   const [open, setOpen] = useState<Open>(null);
   const [error, setError] = useState<string | null>(null);
   const enabledModels = (models.data ?? []).filter((m) => m.enabled);
@@ -279,7 +286,10 @@ export function AdminProjects() {
       <div className="adm-head">
         <div>
           <h1>Projects</h1>
-          <p>Each project has one ticket tracker, a default agent and a default model.</p>
+          <p>
+            Each project has one Jira or RTC connection for its tickets, a default agent and a default
+            model.
+          </p>
         </div>
         <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
           <label className="toggle">
@@ -295,14 +305,16 @@ export function AdminProjects() {
           </button>
         </div>
       </div>
-      {(projects.error || error) && <div className="error">{projects.error || error}</div>}
+      {(projects.error || trackers.error || error) && (
+        <div className="error">{projects.error || trackers.error || error}</div>
+      )}
       <section className="card scroll" aria-label="Projects">
         <table className="t">
           <thead>
             <tr>
               <th scope="col">Project</th>
               <th scope="col">Key</th>
-              <th scope="col">Tracker</th>
+              <th scope="col">Tickets from</th>
               <th scope="col">Default agent</th>
               <th scope="col">Default model</th>
               <th scope="col">Status</th>
@@ -323,7 +335,11 @@ export function AdminProjects() {
                   )}
                 </th>
                 <td className="mono">{p.key}</td>
-                <td>{TRACKER_LABELS[p.tracker_type]}</td>
+                <td className="long">
+                  {p.tracker?.name ?? (
+                    <span className="muted">{TRACKER_LABELS[p.tracker_type]}, not connected</span>
+                  )}
+                </td>
                 <td className="nowrap">{AGENT_LABELS[p.default_agent]}</td>
                 <td className="long">{p.default_model?.name ?? <span className="muted">None</span>}</td>
                 <td>
@@ -337,7 +353,7 @@ export function AdminProjects() {
                           Edit
                         </button>
                         <Link className="lk" to={`/admin/projects/${p.id}`}>
-                          Tracker and files
+                          Tickets and files
                         </Link>
                         {p.status === "locked" ? (
                           <button
@@ -378,12 +394,13 @@ export function AdminProjects() {
         </table>
       </section>
       {open?.kind === "new" && (
-        <ProjectForm models={enabledModels} onDone={done} onClose={() => setOpen(null)} />
+        <ProjectForm models={enabledModels} trackers={trackers.data ?? []} onDone={done} onClose={() => setOpen(null)} />
       )}
       {open?.kind === "edit" && (
         <ProjectForm
           project={open.project}
           models={enabledModels}
+          trackers={trackers.data ?? []}
           onDone={done}
           onClose={() => setOpen(null)}
         />

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from agent_helpers import run_turns
+from agent_helpers import connect, run_turns
 from conftest import USER
 from sqlalchemy import func, select
 
@@ -167,12 +167,7 @@ def demo(client, admin_headers):
         },
         headers=admin_headers,
     ).json()
-    r = client.put(
-        f"/api/v1/admin/projects/{project['id']}/tracker",
-        json={"mode": "demo"},
-        headers=admin_headers,
-    )
-    assert r.status_code == 200, r.text
+    connect(client, admin_headers, project)
     return make_key(client, admin_headers)["key"]
 
 

@@ -8,8 +8,8 @@ never moves data.
 /opt/lumina/
   releases/
     lumina-0.10.0/       one folder per release (code + its own venv)
-    lumina-0.19.1/
-  current -> releases/lumina-0.19.1    the release that runs (a symlink)
+    lumina-0.20.0/
+  current -> releases/lumina-0.20.0    the release that runs (a symlink)
 
 /srv/lumina/             the central folder (LUMINA_HOME)
   config/lumina.env      database address and settings, kept across releases
@@ -81,7 +81,7 @@ before. It is for RHEL 9.4 or newer on x86_64; run it as root (`sudo -i`).
 3. **Unpack and install the release** (`V` is the version in the name of the zip):
 
    ```bash
-   V=0.19.1
+   V=0.20.0
    install -d /opt/lumina/releases
    unzip lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
    /opt/lumina/releases/lumina-$V/install.sh
@@ -149,7 +149,7 @@ Read the notes of the new release first. LUMINA is down for a minute or two; inv
 running continue afterwards from their last step.
 
 ```bash
-NEW=0.19.1                                      # the version of the new zip
+NEW=0.20.0                                      # the version of the new zip
 unzip lumina-$NEW-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$NEW/install.sh
 restorecon -R /opt/lumina
@@ -183,6 +183,9 @@ and would let nobody in.
 
 **From 0.17 or newer back to 0.16, with company sign-in on:** people keep signing in, but roles by name don't exist there, so the passwords of
 the LUMINA Admin and of the projects count again. Whoever you blocked can get in again if the backup below is older than that.
+
+**From 0.20 or newer back to 0.19 or older:** the older release reads the Jira and RTC login that each project had before the
+upgrade to 0.20. Where a login was changed since, or a project was added, enter it there again under *Tracker and files*.
 
 If the old release refuses to start because the newer one changed the database, restore the backup
 taken before that upgrade. **Everything done since the upgrade is lost**, so ask first:

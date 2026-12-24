@@ -848,6 +848,13 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .act-tool-h:has(.act-agent) { grid-template-columns: 40px auto auto minmax(0, 1fr) auto; }
 .act-compact { background: #f5f5f5; border-left: 3px solid #9a9a9a; margin: 4px 12px 4px 28px; padding: 6px 10px; color: var(--ink); font-size: 13px; }
 .banner-test { background: #eef1fb; border-color: #c9d2f2; color: #23336e; }
+/* Jira and RTC connections */
+.lk:disabled { color: #a3abb9; cursor: default; }
+.trk-at { overflow-wrap: anywhere; }
+.trk-used { margin: 0; font-size: 13.5px; }
+.trk-result { flex: 0 0 auto; border-radius: 10px; padding: 10px 14px; font-size: 13.5px; overflow-wrap: anywhere; }
+.trk-result.ok { background: #e4f3e8; color: #1f6e35; }
+.trk-result.fail { background: #fde9e9; color: #a81f1f; }
 .gcards { flex: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
 .gcards .gcard { grid-template-columns: minmax(0, 1fr); align-items: start; }
 .logo { flex: 0 0 auto; object-fit: contain; }

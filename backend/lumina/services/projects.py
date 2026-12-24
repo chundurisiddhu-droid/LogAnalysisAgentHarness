@@ -14,6 +14,7 @@ from lumina.files.rules import validate as validate_rules
 from lumina.identity import AdminContext
 from lumina.models import LlmModel, Project, ProjectStatus
 from lumina.schemas import ProjectAdminOut, ProjectCreate, ProjectUpdate
+from lumina.services import trackers
 
 
 def _snapshot(project: Project) -> dict:
@@ -75,11 +76,21 @@ def create_project(db: Session, body: ProjectCreate, admin: AdminContext) -> Pro
         raise Conflict(f"A project named “{body.name}” already exists.")
     if body.default_model_id is not None:
         _enabled_model(db, body.default_model_id)
+    if body.tracker_id is not None:
+        tracker_type = trackers.choose(db, body.tracker_id).tracker_type
+    elif body.tracker_type is not None:
+        tracker_type = body.tracker_type
+    else:
+        raise Invalid(
+            "Choose a Jira or RTC connection, or say which of the two the project will use."
+        )
     project = Project(
         key=body.key,
         name=body.name,
         description=body.description,
-        tracker_type=body.tracker_type,
+        tracker_type=tracker_type,
+        tracker_id=body.tracker_id,
+        ticket_prefixes=body.ticket_prefixes or None,
         default_agent=body.default_agent,
         default_model_id=body.default_model_id,
         status=ProjectStatus.active,
@@ -104,6 +115,25 @@ def create_project(db: Session, body: ProjectCreate, admin: AdminContext) -> Pro
     return project
 
 
+def _set_tracker(db: Session, project: Project, body: ProjectUpdate) -> None:
+    """Which Jira or RTC connection the project's tickets come from."""
+    before = project.tracker_id
+    if body.clear_tracker:
+        project.tracker_id = None
+    elif body.tracker_id is not None:
+        project.tracker_type = trackers.choose(db, body.tracker_id).tracker_type
+        project.tracker_id = body.tracker_id
+    if body.tracker_type is not None and body.tracker_type != project.tracker_type:
+        if project.tracker_id is not None:
+            raise Invalid(
+                "The project's connection says whether it uses Jira or RTC. Choose another "
+                "connection instead."
+            )
+        project.tracker_type = body.tracker_type
+    if project.tracker_id != before:
+        trackers.forget_old_login(db, Project.id == project.id)
+
+
 def update_project(
     db: Session, project_id: uuid.UUID, body: ProjectUpdate, admin: AdminContext
 ) -> Project:
@@ -116,8 +146,9 @@ def update_project(
         project.name = body.name
     if body.description is not None:
         project.description = body.description
-    if body.tracker_type is not None:
-        project.tracker_type = body.tracker_type
+    _set_tracker(db, project, body)
+    if body.ticket_prefixes is not None:
+        project.ticket_prefixes = body.ticket_prefixes or None
     if body.default_agent is not None:
         project.default_agent = body.default_agent
     if body.clear_default_model:

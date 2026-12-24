@@ -63,7 +63,7 @@ def _start_up(settings: Settings) -> _Running:
     # 2. Bring the schema up to date (backup first), or refuse if a newer release changed it.
     if settings.migrate_on_start:
         saved = migrate.bring_up_to_date(
-            settings.database_url, settings.backups_dir, allow_newer=settings.allow_newer_schema
+            settings.database_url, settings.home, allow_newer=settings.allow_newer_schema
         )
         if saved:
             log.info("Database schema updated. Backup from before the change: %s", saved)

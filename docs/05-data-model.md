@@ -1,13 +1,13 @@
 # 05 – Data model
 
-**As built, release 0.19.0** (migration `0016`). The tables are in
+**As built, release 0.20.0** (migration `0017`). The tables are in
 `backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
 table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
 
 ## Relationships
 
 ```
-Project 1─1 TrackerConnection
+Project *─0..1 Tracker                       (a Jira or RTC connection, shared by projects)
 Project 1─* Ticket 1─* TicketAttachment ─┐
 Project 1─* Upload ──────────────────────┴─▶ StoredFile   (each different file once, by SHA-256)
 Project 1─* GraphVersion                     (one is live)
@@ -27,8 +27,9 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 
 | Table | What it holds |
 |-------|---------------|
-| `projects` | Key, name, tracker type, default agent and model, status (`active`, `locked`, `deleted`), whether a deleted project's reports were kept, file rules, hashed passwords of its Graph Manager and Project Admin, the decision model's mode |
-| `tracker_connections` | Address, login type, user, **encrypted** secret, ticket prefixes, CA file; mode `live` or `demo` |
+| `projects` | Key, name, tracker type, its Jira or RTC connection (`tracker_id`) and ticket prefixes, default agent and model, status (`active`, `locked`, `deleted`), whether a deleted project's reports were kept, file rules, hashed passwords of its Graph Manager and Project Admin, the decision model's mode |
+| `trackers` | Jira and RTC connections, kept once for all projects: name, address, login type, user, **encrypted** secret, CA file; mode `live` or `demo` |
+| `tracker_connections` | The same per project, as 0.19 kept it. Not read any more, only there for going back to 0.19. When a login changes, its old copies are removed |
 | `llm_models` | Name, deployment, provider (`proxy`, `demo`), context window, soft and hard limit, enabled |
 | `agent_configs`, `agent_config_versions` | The draft and the published versions of a bundle: `AGENTS.md`, skills, sub-agents, docs, scripts. One global, one per project |
 | `script_approvals` | The LUMINA Admin's yes or no to one exact script (by SHA-256) |

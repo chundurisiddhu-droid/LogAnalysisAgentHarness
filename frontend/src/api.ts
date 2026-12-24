@@ -40,6 +40,9 @@ export interface Project {
 }
 
 export interface AdminProject extends Project {
+  /** The Jira or RTC connection its tickets come from. */
+  tracker: { id: string; name: string; mode: "live" | "demo" } | null;
+  ticket_prefixes: string[];
   graph_password_set: boolean;
   /** The Project Admin's password (phase 6). */
   admin_password_set: boolean;
@@ -567,24 +570,29 @@ export interface Limits {
   upload_chunk_bytes: number;
 }
 
-export interface TrackerConnection {
-  configured: boolean;
+/** A Jira or RTC server and its service account, kept once for all projects. */
+export interface Tracker {
+  id: string;
+  name: string;
   tracker_type: TrackerType;
-  auth_types: string[];
   mode: "live" | "demo";
   base_url: string;
   auth_type: string;
   username: string;
   has_secret: boolean;
   api_version: string;
-  ticket_prefixes: string[];
   verify_tls: boolean;
   ca_bundle: string;
   timeout_seconds: number;
-  extra: Record<string, unknown>;
   updated_by: string;
-  updated_at: string | null;
+  updated_at: string;
+  projects: { id: string; key: string; name: string }[];
 }
+
+/** What can be changed. The secret only goes in; what is left out stays as it is. */
+export type TrackerChange = Partial<
+  Omit<Tracker, "id" | "tracker_type" | "has_secret" | "updated_by" | "updated_at" | "projects">
+> & { secret?: string | null; clear_secret?: boolean };
 
 export interface FileRules {
   include: string[];
@@ -1093,6 +1101,17 @@ export const api = {
     `/api/v1/investigations/${id}/workspace/file?path=${encodeURIComponent(path)}&download=true`,
 };
 
+export const trackersApi = {
+  list: () => request<Tracker[]>("GET", "/admin/trackers", undefined, true),
+  create: (body: TrackerChange & { name: string; tracker_type: TrackerType }) =>
+    request<Tracker>("POST", "/admin/trackers", body, true),
+  update: (id: string, body: TrackerChange) => request<Tracker>("PATCH", `/admin/trackers/${id}`, body, true),
+  remove: (id: string) => request<void>("DELETE", `/admin/trackers/${id}`, undefined, true),
+  /** Signs in to the server once. */
+  test: (id: string) =>
+    request<{ ok: boolean; message: string }>("POST", `/admin/trackers/${id}/test`, undefined, true),
+};
+
 export const adminApi = {
   status: () => request<{ password_set: boolean }>("GET", "/admin/status"),
   signIn: (password: string) => request<AdminSession>("POST", "/admin/sign-in", { password }),
@@ -1112,7 +1131,9 @@ export const adminApi = {
     key: string;
     name: string;
     description: string;
-    tracker_type: TrackerType;
+    /** A connection, or only its type while there is none yet. */
+    tracker_id?: string;
+    tracker_type?: TrackerType;
     default_agent: AgentType;
     default_model_id: string | null;
   }) => request<AdminProject>("POST", "/admin/projects", body, true),
@@ -1121,7 +1142,10 @@ export const adminApi = {
     body: Partial<{
       name: string;
       description: string;
+      tracker_id: string;
+      clear_tracker: boolean;
       tracker_type: TrackerType;
+      ticket_prefixes: string[];
       default_agent: AgentType;
       default_model_id: string | null;
       clear_default_model: boolean;
@@ -1140,22 +1164,6 @@ export const adminApi = {
     ),
 
   project: (id: string) => request<AdminProject>("GET", `/admin/projects/${id}`, undefined, true),
-  tracker: (id: string) =>
-    request<TrackerConnection>("GET", `/admin/projects/${id}/tracker`, undefined, true),
-  saveTracker: (
-    id: string,
-    body: Partial<Omit<TrackerConnection, "configured" | "tracker_type" | "auth_types">> & {
-      secret?: string | null;
-      clear_secret?: boolean;
-    },
-  ) => request<TrackerConnection>("PUT", `/admin/projects/${id}/tracker`, body, true),
-  testTracker: (id: string) =>
-    request<{ ok: boolean; message: string }>(
-      "POST",
-      `/admin/projects/${id}/tracker/test`,
-      undefined,
-      true,
-    ),
   fileRules: (id: string) =>
     request<FileRulesState>("GET", `/admin/projects/${id}/file-rules`, undefined, true),
   saveFileRules: (id: string, body: FileRules) =>
