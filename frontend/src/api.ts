@@ -189,7 +189,41 @@ export interface Investigation extends InvestigationBrief {
   test_of_id?: string | null;
   test_of_title?: string | null;
   test_setup?: string | null;
+  /** How far its start is; null for test runs and investigations from before release 0.17.0. */
+  start?: StartProgress | null;
 }
+
+export type StartStep = "space" | "ticket" | "logs" | "index" | "graph" | "agent";
+
+/** From "Start investigation" to the agent's first step (backend: services/starting.py). */
+export interface StartProgress {
+  /** "done": the agent works. */
+  step: StartStep | "done";
+  /** Counts up when the files are prepared again. */
+  attempt: number;
+  /** Since the step began. */
+  seconds: number;
+  /** Bytes, while logs are unpacked and indexed. */
+  done: number;
+  total: number;
+  /** The file it is at. */
+  file: string;
+  lines: number;
+  logs: boolean;
+  file_count: number;
+  /** The names of the first ones. */
+  files: string[];
+  /** The code graph's name, or nothing. */
+  graph: string;
+  /** Set while all places are taken. */
+  queue: { places: number; before: number; seconds: number } | null;
+}
+
+/** What the start screen asks for once a second. An investigation has all of it too. */
+export type StartStatus = Pick<
+  Investigation,
+  "id" | "ticket_key" | "title" | "status" | "status_detail" | "agent" | "input_bytes" | "start"
+>;
 
 // --- Phase 4: reports, review, search, stats ------------------------------------------------
 
@@ -837,6 +871,7 @@ export const api = {
     return request<InvestigationBrief[]>("GET", `/investigations?${q}`);
   },
   investigation: (id: string) => request<Investigation>("GET", `/investigations/${id}`),
+  startStatus: (id: string) => request<StartStatus>("GET", `/investigations/${id}/start`),
   search: (p: SearchParams) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(p)) {
@@ -869,8 +904,9 @@ export const api = {
     ),
   sendMessage: (id: string, text: string, modelId: string | null) =>
     request<Turn>("POST", `/investigations/${id}/messages`, { text, model_id: modelId }),
+  /** The new turn, or null: then the files are prepared again first. */
   retry: (id: string, modelId: string | null) =>
-    request<Turn>("POST", `/investigations/${id}/retry`, { model_id: modelId }),
+    request<Turn | null>("POST", `/investigations/${id}/retry`, { model_id: modelId }),
   answer: (id: string, questionId: string, answers: Answer[], skipped: boolean) =>
     request<{ status: string }>("POST", `/investigations/${id}/questions/${questionId}/answer`, {
       answers,

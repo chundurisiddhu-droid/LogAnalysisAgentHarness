@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useMatch, useOutletContext } from "
 import { api, type InvestigationBrief, type Project } from "../api";
 import { fmtWhen } from "../format";
 import { useAsync, type AsyncState } from "../useAsync";
+import { StartCards } from "../starting/StartCards";
 import { useStoredFlag } from "../useStoredFlag";
 import { STATUS_LABELS } from "./InvestigationsTable";
 import { Logo } from "./Logo";
@@ -143,6 +144,7 @@ export function AppShell() {
             }
           />
         </div>
+        <StartCards />
       </div>
     </div>
   );
