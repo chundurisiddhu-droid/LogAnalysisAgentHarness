@@ -1,6 +1,6 @@
 # 05 – Data model
 
-**As built, release 0.17.0** (migration `0014`). The tables are in
+**As built, release 0.19.0** (migration `0016`). The tables are in
 `backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
 table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
 
@@ -18,6 +18,7 @@ Investigation 1─* InvestigationFile ─▶ StoredFile
 Investigation 1─* Turn 1─* Event, ModelCall, Question, OutputCheck
 Investigation 1─* Report 1─* ReportView      (v1, v2, …)
 Investigation 0..1─* Investigation           (test runs, test_of_id)
+Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 ```
 
 ## Tables
@@ -57,6 +58,7 @@ Investigation 0..1─* Investigation           (test runs, test_of_id)
 | `reports` | One version of a report: the checked sections, a copy of the cited evidence, label, root cause, template version, which HTML template drew it. Never changed afterwards |
 | `report_layouts` | HTML templates for reports, uploaded by the LUMINA Admin ([19](19-report-template.md)). Which one is live is in `app_settings` |
 | `report_views` | Who opened or downloaded which version |
+| `code_questions` | *Ask the code* ([08](08-graphify.md#ask-the-code)): the question, who asked, the graph version and model, the answer (sentences, code, links), cost and tokens, and how many log lines of an investigation fit it. The lines themselves are in that investigation's folder |
 | `jobs` | Background work and its state |
 
 **Releases**
@@ -68,9 +70,10 @@ Investigation 0..1─* Investigation           (test runs, test_of_id)
 
 ## Names and people
 
-Who did something is kept as the name they typed. Five tables also have a link to `people` beside that name, empty as
+Who did something is kept as the name they typed. Six tables also have a link to `people` beside that name, empty as
 long as nobody signs in: `investigations.started_by_id`, `turns.requested_by_id`, `questions.answered_by_id`,
-`report_views.viewer_id` and `audit_events.actor_id`. An old row keeps only its typed name, because nobody checked it. A LUMINA Admin
+`report_views.viewer_id`,
+`code_questions.asked_by_id` and `audit_events.actor_id`. An old row keeps only its typed name, because nobody checked it. A LUMINA Admin
 can say whose it is (`typed_names`); that changes who may cancel and delete, not the row.
 The other names (who uploaded, who deleted the files) are only shown; for deletes, the audit log has the person.
 

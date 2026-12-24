@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.17.0**. Where this page and the code differ, the code is right: fix the
+It describes release **0.19.0**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -118,6 +118,8 @@ backend/lumina/
   harness/        the agent: runner, prompt, tools, middleware (trace, sizes), compaction, sandbox
   reports/        sections, checks, own layout, uploaded templates      fta/     fault tree
   graphs/         code graph: checks, index, queries
+                  "Ask the code": graphs/explore.py finds and follows, harness/codeask.py asks the model,
+                  harness/codelines.py filters the logs, services/code_questions.py keeps it all
   trackers/       Jira, RTC, demo             files/   archives, file rules
   agentsetup/     AGENTS.md, skills, sub-agents, scripts    builtin/   LUMINA's own ones
   mcp/            the MCP server: thin, over the same services
