@@ -5,26 +5,56 @@
 
 ## Pages
 
-| Page | What for |
-|------|----------|
-| **Projects** | Create, change, lock, delete. Each project has the Jira or RTC connection it uses, its file rules, who looks after it, and links to its code graph and agent setup |
-| **Jira and RTC** | The servers that tickets come from, each with its login, kept once for all projects. [Below](#jira-and-rtc) |
-| **New code graphs** | Lets the job that builds the code graphs hand them to LUMINA: the switch, how every project stands, and the text for the team that builds them ([08](08-graphify.md#new-graphs-by-themselves)). Off at first |
-| **Models and limits** | The LLM proxy and its key, the models with their context window and limits, sizes of tool results, calls before compaction |
-| **Decision model** | A small model that reads big tool results before the agent: off, watch or on per project, its numbers and its wrong answers ([09](09-analysis-engine.md#decision-model)) |
-| **Agent setup** | The global bundle, which every project gets |
-| **Script approvals** | Yes or no to one exact Python file |
-| **Python sandbox** | Engine, image, limits, and a test. Off at first |
-| **Report template** | The HTML file that decides how new reports look: upload, preview, make live, go back ([19](19-report-template.md)) |
-| **People** | Who looks after LUMINA and its projects: adding someone with an ID and a password, roles, blocking. With company sign-in also whose an earlier typed name is. [Below](#people) |
-| **MCP keys** | One key per person, shown once, can be revoked. Links the MCP guide for the people who get one |
-| **Storage** | Free disk space, deleting old investigations, unused downloads ([13](13-security-and-operations.md#freeing-the-disk)) |
-| **Audit log** | Who changed what, before and after |
-| **Company sign-in** | Single sign-on (SSO) with the company's own accounts: off, test or on, the values from the IT team, and a try ([13](13-security-and-operations.md#company-sign-in-sso)). Off at first |
-| **My password** | Change your own. You stay signed in; every other sign-in with your ID ends |
+The menu on the left has the pages in groups. Above it is a box that finds a page, a project or a setting, also by the name
+that a page had before 0.26 (try *agent setup*).
 
-Two pages are for one project's own people: `/graphs/<KEY>` (code graphs) and `/manage/<KEY>` (agent setup). They sign in
-there with the same ID and password as everywhere; one sign-in opens the pages of all their projects.
+| Group | Page | What for |
+|-------|------|----------|
+| | **Home** | What needs you, with a button that goes there; the usual jobs, such as *Upload a skill*; how much each project was used in the last 30 days; the last changes |
+| | **Projects** | All projects. A click opens [the project's page](#a-projects-page), which has everything about it |
+| For all projects | **Skills and instructions** | What the agent knows in every project. [Below](#skills-and-instructions) |
+| | **Python scripts** | *Approvals*: yes or no to one exact Python file. *Where scripts run*: the Python sandbox, its engine, image, limits and a test. Off at first |
+| | **Report template** | The HTML file that decides how new reports look: upload, preview, make live, go back ([19](19-report-template.md)) |
+| Connections | **Jira and RTC** | The servers that tickets come from, each with its login, kept once for all projects, and since when one doesn't work. [Below](#jira-and-rtc) |
+| | **New code graphs** | Lets the job that builds the code graphs hand them to LUMINA: the switch, how every project stands, and the text for the team that builds them ([08](08-graphify.md#new-graphs-by-themselves)). Off at first |
+| | **Models** | *Models* with their context window and limits. *LLM proxy*: its address and key. *Long investigations*: sizes of tool results, calls before compaction. *Decision model*: a small model that reads big tool results before the agent, off, watch or on per project, its numbers and its wrong answers ([09](09-analysis-engine.md#decision-model)) |
+| Access | **People** | Who looks after LUMINA and its projects: adding someone with an ID and a password, roles, blocking. With company sign-in also whose an earlier typed name is. [Below](#people) |
+| | **MCP keys** | One key per person, shown once, can be revoked. Links the MCP guide for the people who get one |
+| | **Company sign-in** | Single sign-on (SSO) with the company's own accounts: off, test or on, the values from the IT team, and a try ([13](13-security-and-operations.md#company-sign-in-sso)). Off at first |
+| Server | **Storage** | Free disk space, deleting old investigations, unused downloads ([13](13-security-and-operations.md#freeing-the-disk)) |
+| | **Audit log** | Who changed what, before and after; also for one project or one person |
+
+At the bottom of the menu: who you are, *Sign out*, *My password* (you stay signed in; every other sign-in with your ID ends),
+the release, and the way back to LUMINA.
+
+**A number in the menu** says how much on that page needs someone. What belongs to one project, such as a missing code graph, is
+on Home, and has a dot on the tab of the project's page.
+
+**The addresses from before 0.26** (`/admin/agent-setup`, `/admin/sandbox`, `/admin/decision-model`, `/admin/projects/<ID>`) lead to the new ones.
+
+### What needs you
+
+LUMINA looks again each time a page of LUMINA Admin opens (`services/admin_home.py`), and calls nothing outside the server for it. What stops
+work comes first: a connection to Jira or RTC that doesn't work, no model, no address of the LLM proxy, new code graphs that can't come in.
+Then what waits for someone: scripts to approve, a code graph that a check stopped or that isn't live yet, no key for the proxy, a disk that is nearly
+full. Then what is good to know: a project without a code graph or without a connection, and changes of skills that nobody made live.
+
+## A project's page
+
+`/admin/projects/<KEY>`, with a tab and an address for each part. *Go to* changes to another project and stays on the same tab.
+
+| Tab | What for |
+|-----|----------|
+| **Overview** | What the project has and what is still open, each with a button; its use in the last 30 days; the last changes |
+| **Tickets and files** | The Jira or RTC connection, the ticket keys that are its own, and which files of a ticket are ticked for the agent |
+| **Code graph** | Upload, checks, make live, go back ([08](08-graphify.md)) |
+| **Skills and instructions** | What the agent knows only here. [Below](#skills-and-instructions) |
+| **People** | Its Project Admins and Graph Managers |
+| **Settings** | Name, description, the agent and model that investigations start with; lock and delete |
+
+A project's own people have two of these parts at `/manage/<KEY>` (skills and instructions) and `/graphs/<KEY>` (code graph), with a menu of
+their projects. They sign in there with the same ID and password as everywhere; one sign-in opens the pages of all their projects. A LUMINA
+Admin who opens one of these addresses lands on the project's page.
 
 ## People
 
@@ -36,7 +66,7 @@ name and needs no ID.
   them once; it sends nothing itself. With the first password they must choose their own before anything opens, so nobody else
   knows it. Only a LUMINA Admin adds people.
 - **Roles:** LUMINA Admin, and in each project Project Admin or Graph Manager. A change counts at the next click of that
-  person. The page of a project has the same for that project.
+  person. A project's page has the same for that project, on the tab *People*.
 - **Forgot the password:** *Change*, then *New password…*. They choose their own again.
 - **Remove the ID:** it opens nothing any more, at once, and can be given to someone else. What the person did stays.
 - **Block:** the person is signed out at once and can't sign in again; their roles stay for the day you let them in. Everyone
@@ -64,7 +94,7 @@ account:
 
 | Action | What happens |
 |--------|--------------|
-| Create | Key, name, the Jira or RTC connection its tickets come from, default agent and model. The key can't be changed afterwards |
+| Add | Name, key, the Jira or RTC connection its tickets come from, default agent and model. The key can't be changed afterwards. Then the project's page shows what is still open |
 | Lock | No new work; reports stay readable (F-10) |
 | Delete | The project disappears from the lists. LUMINA asks whether its reports stay readable. Files go on the *Storage* page. The key can be used again |
 
@@ -76,12 +106,14 @@ entered once. A project only chooses one, so a new password is typed in one plac
 - **Add a connection**, give it a name that says which server it is, *Save and test*. The test signs in once and says what
   the server answered. The secret is stored encrypted and never shown again; leave the field empty to keep it.
 - **Two logins on the same server** (for example because an account may not see every project) are two connections.
-- **A project** chooses its connection when it is created, under *Edit*, or on its page *Tickets and files*. There a Jira
+- **A project** chooses its connection when it is added, or on its tab *Tickets and files*. A Jira
   project can also say which ticket keys are its own. *Connect later* is possible: people can then only use their own files.
 - **People can post report summaries to tickets** (since 0.27.0, off at first): LUMINA then writes comments with this service
   account, one each time a person presses *Post*. The account needs the right to add comments. *Save and test* asks Jira for it, in
   the ticket prefixes of the projects that use the connection; RTC shows it only with the first comment. What is posted:
   [06](06-ticket-sources.md#comments-that-lumina-writes).
+- **State** says whether the last sign-in worked, of a test or of someone who fetched a ticket or posted a summary, and since when it doesn't.
+  A missing right to add comments doesn't count here, because tickets still come in; the test says it.
 - **Demo** is a connection without a server: made-up tickets with generated logs.
 - **Delete** works only when no project uses the connection. Whether it is Jira or RTC can't be changed afterwards.
 
@@ -89,25 +121,32 @@ Until 0.19 every project had a login of its own. The update makes connections of
 and password share one, so nobody has to type anything again. They are named after the server, such as *RTC rtc.example.com*,
 and can be renamed.
 
-## Agent setup
+## Skills and instructions
 
-What the agent knows about a project, as a **bundle** of text files. There is one global bundle and one
-per project; the agent gets both.
+What the agent knows about a project, as text files. There is one set for all projects and one for each project; the agent gets
+both. In the code and the API this is the **agent setup**, and a set of files is a **bundle**.
 
-| Part | Where | What it does |
+| In the web app | File | What it does |
 |------|-------|--------------|
-| `AGENTS.md` | top of the bundle | Always in the prompt: the system, its components, log formats, known harmless errors |
-| Skills | `skills/<name>/SKILL.md` and files beside it | The agent sees name and description, and opens it when it fits |
-| Sub-agents | `subagents/<name>.md` | An agent with its own context and only the tools it lists |
-| Docs | `docs/…` | Specifications and notes to look things up in |
-| Scripts | `scripts/<name>/` with `manifest.yaml` | A Python script that becomes a tool, once the LUMINA Admin approved exactly that file |
+| **Instructions** | `AGENTS.md` | Always in the prompt: the system, its components, log formats, known harmless errors |
+| **Skills** | `skills/<name>/SKILL.md` and files beside it | The agent sees name and description, and opens it when it fits |
+| **Documents** | `docs/…` | Specifications and notes to look things up in |
+| **Sub-agents** | `subagents/<name>.md` | An agent with its own context and only the tools it lists |
+| **Python scripts** | `scripts/<name>/` with `manifest.yaml` | A Python script that becomes a tool, once a LUMINA Admin approved exactly that file |
 
-- **Draft, publish, versions.** Every change goes into the draft. Publishing makes the next version live, from the
-  next turn of each investigation on. An older version can be made live again, and any two compared.
-- **The project adds to the global bundle.** A skill, sub-agent or script with the same name replaces the global
-  one. LUMINA's own evidence and safety rules are not in a bundle, so no setup can remove them.
-- **Test run.** Runs a past investigation again with the draft, next to the original. Test runs don't appear in lists
+- **Upload.** *Upload skill* takes one file or a zip. LUMINA finds out what it is, a skill, a document, a sub-agent, a script or
+  the instructions, and asks only when the file doesn't say. A LUMINA Admin then picks one project or all of them. LUMINA writes the header of a
+  skill and the `manifest.yaml` of a script itself. *Write one here* needs no file.
+- **Live at once, or not yet.** *Make it live right away* is ticked: investigations that start from then on use it. Only this one
+  goes live; other changes that wait go on waiting. Without the tick it waits, and can be tried first.
+- **What is not live yet** is named above the lists, with *See the changes*, *Throw away*, *Try it first* and *Make live*.
+- **Versions.** Every time something goes live, LUMINA keeps a version. *Go back to it* makes an earlier one live again, and
+  any one can be compared with the live one or downloaded.
+- **A project adds to what all projects have.** A skill, sub-agent or script with the same name takes the place of the shared
+  one. LUMINA's own evidence and safety rules are not in these files, so nothing here can remove them.
+- **Try it.** Runs a past investigation again with the changes that are not live yet, next to the original. Test runs don't appear in lists
   or numbers.
+- **All files** shows the files as they are, to change them by hand, or to download and upload all of them.
 - **Tools** are LUMINA's own code and always there (graph tools when the project has a graph, Python when the
   sandbox is on). A project adds tools only as approved scripts.
 - Limits: 1 MB a file, 20 MB and 1,000 files a bundle, text only.
@@ -121,8 +160,8 @@ See the [sample](samples/project-config/).
 | Read investigations and reports, start and continue them, review | ✔ | ✔ | ✔ | ✔ |
 | Cancel or delete an investigation | ✔ | — | — | who started it |
 | Projects, Jira and RTC connections, file rules, models, LLM proxy, sandbox, report template, MCP keys, *Storage*, company sign-in, people, audit log | ✔ | — | — | — |
-| Global agent setup, approve scripts | ✔ | — | — | — |
-| A project's agent setup, test runs | ✔ | own project | — | — |
+| Skills and instructions for all projects, approve scripts | ✔ | — | — | — |
+| A project's skills and instructions, test runs | ✔ | own project | — | — |
 | Upload a code graph, make it live, roll back | ✔ | own project | own project | — |
 | Switch on that new graphs come in by themselves | ✔ | — | — | — |
 | Stay on a graph, look for a new one now | ✔ | own project | own project | — |

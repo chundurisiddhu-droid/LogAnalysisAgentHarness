@@ -71,6 +71,9 @@ for Siddhu, not a side effect of a feature.
   scroll as a whole; its panels do. Engineer pages use IBM Plex and red `#d1001f`, LUMINA Admin uses
   Inter and indigo `#3451d1`. Use the classes in `styles.css`. An Admin page with a table *and* other
   blocks puts them in one `.adm-scroll`, otherwise the table is squeezed in a low window.
+- **In LUMINA Admin, a thing is where people look for it** (F-42). What belongs to one project is a tab of the project's page
+  (`pages/admin/AdminProject.tsx`), not a page with a list of projects. What counts for all projects is in the menu. Something
+  that somebody has to do is a line on Home. See [a new page or setting in LUMINA Admin](#a-new-page-or-setting-in-lumina-admin).
 - **Try a screen with much data, long names and a low window.** Many projects, models and
   investigations, a project name of 50 characters, a class name in a title, and windows of 1536 x 730 and
   1280 x 580 (a 1920 x 1080 screen at 125 % and 150 %). No list may shrink to nothing, and no name may
@@ -127,11 +130,14 @@ backend/lumina/
   trackers/       Jira, RTC, demo             files/   archives, file rules, lines of a big text file (lines.py)
                   The log view: services/log_view.py
   agentsetup/     AGENTS.md, skills, sub-agents, scripts    builtin/   LUMINA's own ones
+                  items.py finds out what an uploaded file is, and changes one skill without the rest of the draft
   mcp/            the MCP server: thin, over the same services
 frontend/src/
   api.ts          every call and type         trace.ts   events to what the page shows
   useUploads.ts, useAddFiles.tsx   files on their way to LUMINA; files for an investigation that exists
   pages/, components/, styles.css
+  adminPages.ts   the menu of LUMINA Admin and what its search finds; adminNeeds.ts   the words for what needs someone
+                  components/setup/   skills and instructions, for all projects and for one
   logPlace.ts     citations: /inputs/<file>:<line>, and the addresses made from them. components/LogView.tsx shows a log,
                   LogLink.tsx makes links of citations, reportLinks.ts does it inside a report
   components/Redirect.tsx   a message or Stop that waits for the working agent, and the question before a cancel
@@ -167,8 +173,19 @@ What happens to an investigation: route `POST /investigations`, service `create`
   in `home.py` only if people should think about it. An existing `lumina.env` is never rewritten,
   so LUMINA must run without the new line.
 - **Something the LUMINA Admin decides while it runs:** `app_settings`, a dataclass with a `check()`
-  (see `SandboxConfig`), a `GET`/`PUT`, an audit line, a page in LUMINA Admin. New keys need a
+  (see `SandboxConfig`), a `GET`/`PUT`, an audit line, and its place in LUMINA Admin (next recipe). New keys need a
   default when an older row is read.
+
+### A new page or setting in LUMINA Admin
+
+1. **Where does it belong?** To one project: a tab of its page, or a card on the tab that fits. To all: a tab of a page that is
+   there (the models have four), and only else a page of its own.
+2. A page of its own goes into `MENU` in `frontend/src/adminPages.ts`, in the group that fits, and into `App.tsx`.
+3. **The search has to find it:** a line in `PAGES` of the same file, with the words that someone would type who doesn't know what
+   it is called here. A page that moves keeps its old name there, and its old address leads to the new one.
+4. **Does it need someone at times?** A `Need` in `services/admin_home.py`, its words in `adminNeeds.ts`, and its kind at the page in
+   `MENU` for the number in the menu. It is asked for on every page: a quick query, and no call to another server.
+5. Say *not live yet*, *Make live* and *Throw away*; draft and publish are words of the code. Then [07](07-lumina-admin.md).
 
 ### A new API route or MCP tool
 

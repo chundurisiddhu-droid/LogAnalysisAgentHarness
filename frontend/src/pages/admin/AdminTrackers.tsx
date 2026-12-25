@@ -1,8 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { Fragment, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { TRACKER_LABELS, trackersApi, type Tracker, type TrackerType } from "../../api";
 import { Dialog } from "../../components/Dialog";
-import { fmtWhen } from "../../format";
+import { fmtWhen, inText } from "../../format";
 import { useAsync } from "../../useAsync";
+import { useAdminHome } from "./AdminLayout";
 
 const AUTH_LABELS: Record<string, string> = {
   basic: "User name + API token or password",
@@ -247,9 +249,49 @@ function Login({ t }: { t: Tracker }) {
   );
 }
 
+function UsedBy({ t }: { t: Tracker }) {
+  if (t.projects.length === 0) return <span className="muted">No project yet</span>;
+  const some = t.projects.slice(0, 3);
+  const more = t.projects.length - some.length;
+  return (
+    <span title={more ? t.projects.map((p) => p.name).join(", ") : undefined}>
+      {some.map((p, i) => (
+        <Fragment key={p.key}>
+          {i > 0 && ", "}
+          <Link to={`/admin/projects/${p.key}/tickets`}>{p.name}</Link>
+        </Fragment>
+      ))}
+      {more > 0 && ` and ${more} more`}
+    </span>
+  );
+}
+
+/** Whether the login worked when LUMINA used it last, in a test or for a ticket. */
+function State({ t }: { t: Tracker }) {
+  const changed = `Last changed ${fmtWhen(t.updated_at)}${t.updated_by ? ` by ${t.updated_by}` : ""}`;
+  if (t.mode === "demo") return <span className="tag ok" title={changed}>Works</span>;
+  if (!t.state) return <span className="tag old" title={changed}>Not tested yet</span>;
+  return (
+    <>
+      <span className={`tag ${t.state.ok ? "ok" : "fail"}`} title={changed}>
+        {t.state.ok ? "Works" : "Doesn't work"}
+      </span>
+      <div className="sub">
+        Since {inText(t.state.since)}
+        {!t.state.ok && `: ${t.state.message}`}
+      </div>
+    </>
+  );
+}
+
 /** /admin/trackers: the Jira and RTC servers and their logins, kept once for all projects (F-39). */
 export function AdminTrackers() {
   const trackers = useAsync(trackersApi.list);
+  const { reload } = useAdminHome();
+  const changed = () => {
+    trackers.reload();
+    reload();
+  };
   const [open, setOpen] = useState<{ tracker?: Tracker } | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
@@ -265,6 +307,7 @@ export function AdminTrackers() {
       setResult({ ok: false, text: (err as Error).message });
     } finally {
       setTesting(null);
+      changed();
     }
   }
 
@@ -276,7 +319,7 @@ export function AdminTrackers() {
       setResult({ ok: false, text: (err as Error).message });
     }
     setConfirm(null);
-    trackers.reload();
+    changed();
   }
 
   return (
@@ -308,7 +351,7 @@ export function AdminTrackers() {
               <th scope="col">Service account</th>
               <th scope="col">Used by</th>
               <th scope="col">Post summaries</th>
-              <th scope="col">Last changed</th>
+              <th scope="col">State</th>
               <th scope="col">
                 <span className="sr">Actions</span>
               </th>
@@ -328,12 +371,11 @@ export function AdminTrackers() {
                   <Login t={t} />
                 </td>
                 <td className="long">
-                  {t.projects.map((p) => p.name).join(", ") || <span className="muted">No project yet</span>}
+                  <UsedBy t={t} />
                 </td>
                 <td>{t.post_summaries ? "On" : <span className="muted">Off</span>}</td>
-                <td>
-                  {fmtWhen(t.updated_at)}
-                  {t.updated_by && ` by ${t.updated_by}`}
+                <td className="long">
+                  <State t={t} />
                 </td>
                 <td>
                   <div className="row-acts">

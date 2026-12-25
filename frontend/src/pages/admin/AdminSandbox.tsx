@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { sandboxApi, type SandboxSettings } from "../../api";
 import { useAsync } from "../../useAsync";
+import { ScriptTabs } from "./AdminScripts";
 
 const ENGINE_TEXT: Record<string, string> = {
   off: "Off: the agent can't run Python",
@@ -10,7 +11,7 @@ const ENGINE_TEXT: Record<string, string> = {
   process: "Plain process (development only, no isolation)",
 };
 
-/** /admin/sandbox: where the agent's Python scripts run, and the limits per run. */
+/** /admin/scripts/sandbox: where the agent's Python scripts run, and the limits per run. */
 export function AdminSandbox() {
   const saved = useAsync(sandboxApi.get);
   const [form, setForm] = useState<SandboxSettings | null>(null);
@@ -65,10 +66,11 @@ export function AdminSandbox() {
     <>
       <div className="adm-head">
         <div>
-          <h1>Python sandbox</h1>
-          <p>Where the agent runs approved Python scripts, and the limits for each run.</p>
+          <h1>Python scripts</h1>
+          <p>Where the agent runs approved scripts, and the limits for each run.</p>
         </div>
       </div>
+      <ScriptTabs />
       {saved.error && <div className="error">{saved.error}</div>}
       {form && (
         <div className="sb-grid">
@@ -156,7 +158,7 @@ export function AdminSandbox() {
             <h2 id="sb-t">How it runs</h2>
             <p>
               Each run is a new container from the image: no network, the investigation's files,
-              notes and the agent setup mounted read-only, and only <code>/out/&lt;n&gt;</code>{" "}
+              notes and its scripts mounted read-only, and only <code>/out/&lt;n&gt;</code>{" "}
               writable. The agent reads what a script printed and the files it wrote. A run that
               goes over the time limit is stopped.
             </p>
@@ -164,7 +166,7 @@ export function AdminSandbox() {
               The image is built once with the libraries the scripts may use (pandas, numpy,
               python-can and a few more), saved to a file and loaded on the server: see{" "}
               <code>deploy/sandbox/README.md</code> in the release. Only scripts you approved
-              run, under <Link to="/admin/scripts">Script approvals</Link>.
+              run, under <Link to="/admin/scripts">Approvals</Link>.
             </p>
             <h2>Test the sandbox</h2>
             <p>

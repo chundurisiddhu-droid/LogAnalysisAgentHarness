@@ -340,6 +340,22 @@ def test_a_newer_report_replaces_the_older_one(client, case, db):
 # --- When it doesn't work -------------------------------------------------------------------
 
 
+def connection_state(client, admin_headers) -> dict:
+    [connection] = client.get("/api/v1/admin/trackers", headers=admin_headers).json()
+    return connection["state"]
+
+
+def test_a_refused_login_is_told_to_the_admin(client, case, tracker, admin_headers):
+    inv_id = case()
+    tracker.answer = httpx.Response(401)
+    assert "refused the service account" in comment(client, inv_id, expect=502, note="x")["detail"]
+    state = connection_state(client, admin_headers)
+    assert not state["ok"] and "refused the service account" in state["message"]
+    tracker.answer = None
+    assert comment(client, inv_id, note="x")["state"] == "posted"
+    assert connection_state(client, admin_headers)["ok"]
+
+
 def test_a_refusal_posts_nothing_and_says_why(client, case, tracker, db):
     inv_id = case()
     why = "You do not have the permission to comment on this issue."
@@ -367,11 +383,13 @@ def test_no_clear_answer_is_not_a_failure(client, case, tracker, answer):
     assert "gave no clear answer. Look in the ticket" in again
 
 
-def test_rtc_refuses(client, case, tracker):
+def test_rtc_refuses(client, case, tracker, admin_headers):
     inv_id = case("rtc")
     login = {"x-com-ibm-team-repository-web-auth-msg": "authrequired"}
     tracker.answer = httpx.Response(200, headers=login)
     assert "asks for a login" in comment(client, inv_id, expect=502, note="x")["detail"]
+    # It let the account read the comments, so nobody says that the connection doesn't work.
+    assert connection_state(client, admin_headers) is None
     tracker.answer = httpx.Response(403, json={"oslc:message": "CRJAZ1318E Permission denied."})
     detail = comment(client, inv_id, expect=502, note="x")["detail"]
     assert detail == "CRJAZ1318E Permission denied."
@@ -460,6 +478,12 @@ def test_the_test_asks_jira_for_the_right(client, case, admin_headers, tracker):
     answer = test()
     assert not answer["ok"]
     assert answer["message"].startswith("Connected to Jira as LUMINA (REST API v2). It may not")
+    # Tickets still come in, so the connection is not one that doesn't work.
+    assert connection_state(client, admin_headers)["ok"]
+    assert not any(
+        need["kind"] == "tracker"
+        for need in client.get("/api/v1/admin/home", headers=admin_headers).json()["needs"]
+    )
     client.patch(url, json={"post_summaries": False}, headers=admin_headers)
     assert test()["message"] == "Connected to Jira as LUMINA (REST API v2)."
 

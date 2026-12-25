@@ -92,8 +92,9 @@ about a project's code. Since 0.20.0 each Jira or RTC login is entered once, and
 0.20.1 investigations and reports open faster over a slow connection; 0.21.0 an ID and a password for each LUMINA
 Admin, Project Admin and Graph Manager. Since 0.22.0 LUMINA can take new code graphs from a folder by itself, which stays
 switched off for now, since 0.23.0 people can add files to an investigation that exists, since 0.24.0 a click on a
-cited line opens the log at that line, since 0.25.0 people can redirect the agent while it works, or stop it and get a report,
-and since 0.27.0 they can post a report's summary to its Jira or RTC ticket, once the LUMINA Admin has switched that on.
+cited line opens the log at that line, and since 0.25.0 people can redirect the agent while it works, or stop it and get a report. 0.26.0 has a new
+LUMINA Admin: a menu in groups, one page for each project, and one button to upload a skill. Since 0.27.0 people can post a report's
+summary to its Jira or RTC ticket, once a LUMINA Admin has switched that on.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -752,6 +753,33 @@ It is number 11 of the ideas. How it works: [09](09-analysis-engine.md#redirecti
 - Proposed here, not confirmed by Siddhu yet: Stop also works in a locked project, because it only ends something; messages with files
   wait for the next turn; after a Stop the reviewer still looks at a fault tree; a message that a cancelled or failed turn didn't read is for
   the next turn; over MCP nothing can be taken back.
+
+### A new LUMINA Admin (between phases 8 and 9)
+
+**As built (25 Dec 2026, release 0.26.0, no migration).** Siddhu looked for the place where a project's skills go and how to upload one,
+didn't find it, and wrote: "I think you have to redesign ux of LUMINA Admin" (24 Dec). He got a clickable design, and expected it in the
+next version (25 Dec), so it was built. How it works: [07](07-lumina-admin.md).
+
+- **A menu in groups** in place of 15 entries in a row, with a box that finds a page or a setting, also by its old name.
+- **Home** says what needs a LUMINA Admin, has the usual jobs, and shows how much each project is used.
+- **One page for each project** with tabs: overview, tickets and files, code graph, skills and instructions, people, settings. Before, they
+  were in four places. A Project Admin and a Graph Manager see their part of it, in the same look, with a menu of their projects.
+- **Upload a skill** with one button: LUMINA finds out what the file is, asks for one project or all, and it is live at once unless someone
+  unticks that. Only that one goes live, also when other changes wait.
+- **Words:** *not live yet*, *Make live*, *Throw away* in place of draft, publish, discard. *Skills and instructions* in place of agent setup.
+- **Jira and RTC** says whether the last sign-in worked, and since when it doesn't.
+- Where it is: `services/admin_home.py`, `agentsetup/items.py`, `services/trackers.py` (`states`, kept in `app_settings`); `frontend/src/adminPages.ts`,
+  `adminNeeds.ts`, `components/AdminShell.tsx`, `components/setup/`, `pages/admin/`. Tests: `backend/tests/test_admin_home.py`,
+  `test_setup_items.py`, `frontend/src/admin.test.tsx`, `setup.test.tsx`.
+- **Going back to 0.25 works** without a backup: the database is the same.
+- **Tried:** in a browser with eight made-up projects, 700 investigations and long names, as LUMINA Admin with an ID and with the shared
+  one, as Project Admin and as Graph Manager: every page, adding a project and what follows, uploading, making live, going back, locking,
+  deleting; windows of 1536 x 730, 1440 x 900, 1366 x 650 and 1280 x 580.
+- **Not tried:** real skills, a real Jira or RTC that stops working, and the pages with company sign-in on (only in the tests).
+- Not built: an order or folders for many skills, and rights for a Project Admin beyond skills and the code graph.
+- Proposed here, not confirmed by Siddhu yet: the groups and names in the menu; that LUMINA Admin opens with *Home* and not with the list of
+  projects; that an uploaded skill is live at once; the new words; that the models, the proxy, the limits and the decision model are tabs of
+  one page, and script approvals and the sandbox of another.
 
 ### Posting the summary to the ticket (between phases 8 and 9)
 

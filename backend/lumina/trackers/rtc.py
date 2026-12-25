@@ -21,6 +21,7 @@ from lumina.trackers.base import (
     CommentData,
     CommentUnsure,
     ConnectionConfig,
+    LoginRefused,
     PostedComment,
     Progress,
     TicketData,
@@ -171,7 +172,7 @@ class RtcAdapter:
         except httpx.HTTPError as exc:
             raise explain_http(exc, "the RTC login") from exc
         if response.headers.get(AUTH_REQUIRED) == "authfailed" or response.status_code >= 400:
-            raise TrackerError(
+            raise LoginRefused(
                 "RTC refused the service account. Check the user name and password in LUMINA Admin."
             )
         self._logged_in = True
@@ -187,7 +188,7 @@ class RtcAdapter:
 
     def _check(self, response: httpx.Response, what: str) -> None:
         if response.headers.get(AUTH_REQUIRED) == "authrequired" or response.status_code == 401:
-            raise TrackerError(
+            raise LoginRefused(
                 "RTC asks for a login. Check the login type, user name and secret in LUMINA Admin."
             )
         if response.status_code == 403:
@@ -367,8 +368,12 @@ class RtcAdapter:
     def _check_comment(self, response: httpx.Response, key: str) -> None:
         status = response.status_code
         if response.headers.get(AUTH_REQUIRED) or status == 401:
-            self._check(response, "the comment")
-            raise TrackerError("RTC asks for a login again. Try once more.")
+            # Not LoginRefused: it has just let the account read the comments, so tickets still
+            # come in.
+            raise TrackerError(
+                "RTC asks for a login before it takes the comment. Check in LUMINA Admin if the "
+                "service account may write."
+            )
         if status == 412:
             raise TrackerError("Someone else changed the work item at this moment. Try again.")
         if 400 <= status < 500:

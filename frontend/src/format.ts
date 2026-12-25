@@ -33,6 +33,10 @@ export function fmtWhen(iso: string | null | undefined, now = new Date()): strin
   return `${DAY.format(d)} ${time}`;
 }
 
+/** The same in the middle of a sentence: "today 18:02". */
+export const inText = (iso: string | null | undefined): string =>
+  fmtWhen(iso).replace(/^(Today|Yesterday)/, (day) => day.toLowerCase());
+
 export function minutesAgo(iso: string, now = Date.now()): string {
   const m = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000));
   if (m < 1) return "just now";

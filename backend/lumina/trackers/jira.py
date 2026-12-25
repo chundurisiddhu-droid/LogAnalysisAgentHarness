@@ -15,6 +15,7 @@ from lumina.trackers.base import (
     CommentData,
     CommentUnsure,
     ConnectionConfig,
+    LoginRefused,
     PostedComment,
     Progress,
     TicketData,
@@ -144,7 +145,7 @@ class JiraAdapter:
 
     def _check(self, response: httpx.Response, what: str) -> None:
         if response.status_code == 401:
-            raise TrackerError(
+            raise LoginRefused(
                 "Jira refused the service account. Check the user name and token in LUMINA Admin."
             )
         if response.status_code == 403:

@@ -34,7 +34,7 @@ from lumina.reports import render, template
 from lumina.schemas import TicketCommentIn
 from lumina.services import added_files, trackers
 from lumina.services.people import Caller
-from lumina.trackers.base import CommentUnsure, TrackerError
+from lumina.trackers.base import CommentUnsure, LoginRefused, TrackerError
 from lumina.trackers.comments import FOOT, Block, Line, Span, spans, to_text
 
 log = logging.getLogger("lumina.ticket_posts")
@@ -301,6 +301,8 @@ def post(
         log.warning("Could not post %s: %s", where, exc)
         db.delete(row)
         db.commit()
+        if isinstance(exc, LoginRefused):
+            trackers.login_refused(db, inv.project_id, exc)
         raise trackers.TrackerUnavailable(str(exc)) from exc
     except Exception:
         # A fault of LUMINA's own, perhaps after the comment went out.
@@ -309,6 +311,7 @@ def post(
         raise
     else:
         row.state, row.comment_id, row.url = POSTED, comment.id[:64], comment.url
+        trackers.login_worked(db, inv.project)
     finally:
         adapter.close()
     audit.record(

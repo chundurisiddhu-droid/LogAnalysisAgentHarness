@@ -2,9 +2,10 @@
 Each project uses one of them (T-1, F-13, F-14, F-39)."""
 
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -12,9 +13,9 @@ from lumina import audit, secret_box
 from lumina.config import Settings
 from lumina.errors import Conflict, Invalid, LuminaError, NotFound
 from lumina.identity import AdminContext
-from lumina.models import Project, Tracker, TrackerConnection, TrackerMode
+from lumina.models import AppSetting, Project, Tracker, TrackerConnection, TrackerMode
 from lumina.schemas import TrackerCreate, TrackerUpdate
-from lumina.trackers.base import ConnectionConfig, TrackerAdapter, TrackerError
+from lumina.trackers.base import ConnectionConfig, LoginRefused, TrackerAdapter, TrackerError
 from lumina.trackers.registry import make_adapter
 
 AUTH_TYPES = {"jira": ("basic", "bearer"), "rtc": ("form", "basic", "bearer")}
@@ -63,6 +64,50 @@ def projects_by_tracker(db: Session) -> dict[uuid.UUID, list[Project]]:
         assert project.tracker_id is not None
         users.setdefault(project.tracker_id, []).append(project)
     return users
+
+
+# -- does it work: what the last sign-in said ----------------------------------------------
+STATE = "tracker_state:"  # the key in app_settings, with the id of the connection behind it
+
+
+def states(db: Session) -> dict[uuid.UUID, dict[str, Any]]:
+    """Whether each connection worked the last time (ok, message), when that was (at) and since
+    when it is like this (since). A connection nobody used or tested yet is not in it."""
+    rows = db.scalars(select(AppSetting).where(AppSetting.key.startswith(STATE)))
+    return {uuid.UUID(row.key.removeprefix(STATE)): row.value for row in rows}
+
+
+def _remember(db: Session, tracker_id: uuid.UUID, ok: bool, message: str = "") -> None:
+    now = datetime.now(UTC).isoformat()
+    row = db.get(AppSetting, f"{STATE}{tracker_id}")
+    was = row.value if row is not None else None
+    since = was["since"] if was and was["ok"] == ok else now
+    value = {"ok": ok, "message": message[:1000], "at": now, "since": since}
+    if row is None:
+        db.add(AppSetting(key=f"{STATE}{tracker_id}", value=value))
+    else:
+        row.value = value
+
+
+def _forget_state(db: Session, tracker_id: uuid.UUID) -> None:
+    db.execute(delete(AppSetting).where(AppSetting.key == f"{STATE}{tracker_id}"))
+
+
+def login_refused(db: Session, project_id: uuid.UUID, exc: LoginRefused) -> None:
+    """Real work with a project's connection failed at the login. Remembered, so that the LUMINA
+    Admin sees it without testing. Commits, because the caller gives up now."""
+    project = db.get(Project, project_id)
+    if project is not None and project.tracker_id is not None:
+        _remember(db, project.tracker_id, False, str(exc))
+        db.commit()
+
+
+def login_worked(db: Session, project: Project) -> None:
+    if project.tracker_id is None:
+        return
+    row = db.get(AppSetting, f"{STATE}{project.tracker_id}")
+    if row is None or not row.value["ok"]:
+        _remember(db, project.tracker_id, True)
 
 
 def _snapshot(tracker: Tracker) -> dict[str, Any]:
@@ -157,6 +202,7 @@ def update_tracker(
     _save(db, after["name"])
     if new_secret or body.clear_secret or any(before[key] != after[key] for key in LOGIN):
         forget_old_login(db, Project.tracker_id == tracker.id)
+        _forget_state(db, tracker.id)
     if new_secret:
         after["secret_changed"] = True
     _record(db, admin, "update", tracker, f"Changed the connection {tracker.name}", before, after)
@@ -174,6 +220,7 @@ def delete_tracker(db: Session, tracker_id: uuid.UUID, admin: AdminContext) -> N
         names = ", ".join(p.name for p in users)
         raise Conflict(f"{tracker.name} is used by {names}. Choose another connection there first.")
     forget_old_login(db, Project.tracker_id == tracker.id)  # of deleted projects
+    _forget_state(db, tracker.id)
     _record(
         db,
         admin,
@@ -239,7 +286,7 @@ def adapter_for(settings: Settings, project: Project) -> TrackerAdapter:
     if project.tracker is None:
         raise Conflict(
             f"{project.name} has no {LABELS[project.tracker_type]} connection yet. The LUMINA "
-            "Admin chooses one under Projects, Edit. You can still start with your own files."
+            "Admin chooses one on the project's page. You can still start with your own files."
         )
     return _adapter(settings, project.tracker)
 
@@ -256,11 +303,12 @@ def test_tracker(
     """Sign in to the server once, and ask for the right to add comments if people may post
     summaries. Says whether it worked, and what the server said."""
     tracker = get_tracker(db, tracker_id)
-    message = ""
+    message, signed_in = "", False
     try:
         adapter = _adapter(settings, tracker)
         try:
             message = adapter.test_connection()
+            signed_in = True
             if tracker.post_summaries:
                 message += " " + adapter.comment_check(_prefixes(db, tracker))
         finally:
@@ -268,6 +316,8 @@ def test_tracker(
         ok = True
     except (LuminaError, TrackerError) as exc:
         message, ok = f"{message} {exc}".strip(), False
+    # Without the right to add comments, tickets still come in: the connection works.
+    _remember(db, tracker.id, ok or signed_in, message)
     _record(
         db,
         admin,

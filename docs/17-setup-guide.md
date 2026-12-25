@@ -35,7 +35,7 @@ the agent.
 | What | Where it is set | Not in |
 |------|-----------------|--------|
 | Database address, first admin password, ports of call, limits, log | `/srv/lumina/config/lumina.env` ([all settings](#all-settings)) | LUMINA Admin |
-| **LLM proxy address and key**, models | LUMINA Admin, *Models and limits*. Stored encrypted in the database | the env file |
+| **LLM proxy address and key**, models | LUMINA Admin, *Models*, *LLM proxy*. Stored encrypted in the database | the env file |
 | Jira and RTC addresses and secrets | LUMINA Admin, *Jira and RTC*. Stored encrypted | the env file |
 | MCP keys, sandbox, agent setup, decision model | LUMINA Admin | the env file |
 
@@ -505,7 +505,7 @@ key in another header, LUMINA needs a code change: `proxy_model` in
 `backend/lumina/harness/llm.py`. Tell the person; don't put the key into *extra headers*, whose
 values are shown in LUMINA Admin and in the audit log.
 
-**Then tell LUMINA.** In the browser: *Models and limits*, *LLM proxy*. With `curl`, always send
+**Then tell LUMINA.** In the browser: *Models*, *LLM proxy*. With `curl`, always send
 every field, because a field you leave out goes back to its default (only the key is kept):
 
 ```bash
@@ -617,13 +617,13 @@ investigation*, and compare it with the tracker: text, comments, attachments and
 - *RTC answers 400 for every attachment:* the message shows what RTC itself says. *"You have followed
   a direct link to content hosted in a Jazz server"* means RTC saw no `Referer` header it accepts.
   LUMINA sends one since 0.11.4; if the message still comes, a proxy in between may remove it.
-- *The wrong files are ticked:* that is the project's *file rules* in LUMINA Admin. The
+- *The wrong files are ticked:* change the project's file rules in LUMINA Admin, on its tab *Tickets and files*. The
   defaults are a guess (F-16).
 
 ## 11. Code graph (optional)
 
-Per project, **[not tried]** with a real graph. In the browser: the project in LUMINA Admin,
-*Code graph*, or make someone its Graph Manager there and send them to `/graphs/<KEY>`. Upload the
+Per project, **[not tried]** with a real graph. In the browser: LUMINA Admin, *Projects*, the project,
+its tab *Code graph*, or make someone its Graph Manager on the tab *People* and send them to `/graphs/<KEY>`. Upload the
 zip with `graph.json`, enter the date and version of the code, read the checks, make it live.
 Only the pinned Graphify build is accepted ([08](08-graphify.md#as-built-phase-5-21-dec-2026)).
 Real graphs are confidential: they stay on this server.
@@ -686,7 +686,7 @@ cd /srv/lumina && sudo -u lumina XDG_RUNTIME_DIR=/run/user/$ID podman load -i lu
 rm /srv/lumina/lumina-sandbox-1.tar; cd /root/lumina-setup
 ```
 
-Then in LUMINA Admin, *Python sandbox*: engine **Podman**, image `localhost/lumina-sandbox:1`,
+Then in LUMINA Admin, *Python scripts*, *Where scripts run*: engine **Podman**, image `localhost/lumina-sandbox:1`,
 **Test the sandbox**.
 
 **Check:** the test says all libraries are there, `network: none`, `inputs: read-only`. If it says
@@ -713,9 +713,9 @@ Then in LUMINA Admin, *Python sandbox*: engine **Podman**, image `localhost/lumi
 - **The team's report look** (optional): LUMINA Admin, *Report template*. A person gives you the prepared
   HTML file; upload it, look at the preview, make it live ([19](19-report-template.md)). Without it,
   reports have LUMINA's own layout.
-- **Project Admins and Graph Managers** (optional): added on the same page, as many for each project as it needs. The
-  Project Admin writes the project's `AGENTS.md`, skills and scripts at
-  `/manage/<KEY>`. A good `AGENTS.md` helps the agent more than anything else here; see the
+- **Project Admins and Graph Managers** (optional): added on the page *People* too, as many for each project as it needs. The
+  Project Admin writes the project's instructions (`AGENTS.md`), skills and scripts at
+  `/manage/<KEY>`; you have the same on the project's tab *Skills and instructions*. Good instructions help the agent more than anything else here; see the
   [sample](samples/project-config/AGENTS.md).
 
 **Check:** from a normal computer, one person starts an investigation in the browser, and one
@@ -820,7 +820,7 @@ which shows that `secret.key` fits. *`Peer authentication failed`:* the local ru
 |-----------|---------------|
 | The page opens over HTTPS from a normal computer | browser |
 | An investigation with a **real** model on a **real** ticket has a report | the report page |
-| The model test shows tokens and cost | *Models and limits* |
+| The model test shows tokens and cost | *Models*, *LLM proxy* |
 | Last night's backup exists on the other disk, and one was restored | `ls <backup folder>/latest/backups` |
 | It survives a reboot | health address |
 | No secret is left in `/root/lumina-setup`, `lumina.env` has no admin password | `ls`, `grep -c ADMIN_PASSWORD` |

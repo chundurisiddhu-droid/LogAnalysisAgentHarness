@@ -119,9 +119,9 @@ export function AdminGraphUpdates() {
                   {rows.map((p) => {
                     const tag = stateTag(p.state, p.live?.number);
                     return (
-                      <tr key={p.key} onClick={() => go(`/graphs/${p.key}`)}>
+                      <tr key={p.key} onClick={() => go(`/admin/projects/${p.key}/graph`)}>
                         <th scope="row" className="long wide" style={{ whiteSpace: "normal" }}>
-                          <button className="gm-pick" onClick={() => go(`/graphs/${p.key}`)}>
+                          <button className="gm-pick" onClick={() => go(`/admin/projects/${p.key}/graph`)}>
                             {p.name}
                           </button>
                         </th>

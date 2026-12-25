@@ -3,7 +3,7 @@
 import uuid
 from collections.abc import Sequence
 from dataclasses import asdict
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, status
 from sqlalchemy import select
@@ -16,6 +16,7 @@ from lumina.identity import Admin, AppSettings, Db, OpenDb
 from lumina.mcp import keys as mcp_keys
 from lumina.models import AuditEvent, McpKey, Project, Tracker
 from lumina.schemas import (
+    AdminHome,
     AdminSessionOut,
     AdminStatus,
     AuditEventOut,
@@ -48,7 +49,7 @@ from lumina.schemas import (
     TrackerTestOut,
     TrackerUpdate,
 )
-from lumina.services import decisions, llm_models, logins, projects, trackers
+from lumina.services import admin_home, decisions, llm_models, logins, projects, trackers
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 # Not behind identity.caller: the sign-in page asks before anyone has signed in.
@@ -148,22 +149,27 @@ def delete_project(
 # --- Jira and RTC connections -----------------------------------------------------------
 
 
-def _tracker_out(tracker: Tracker, users: Sequence[Project] = ()) -> TrackerOut:
+def _tracker_out(
+    tracker: Tracker, users: Sequence[Project] = (), state: dict[str, Any] | None = None
+) -> TrackerOut:
     return TrackerOut(
         **{
             key: getattr(tracker, key)
             for key in TrackerOut.model_fields
-            if key not in ("has_secret", "projects")
+            if key not in ("has_secret", "projects", "state")
         },
         has_secret=tracker.secret_encrypted is not None,
         projects=[ProjectRef.model_validate(p) for p in users],
+        state=state,
     )
 
 
 @router.get("/trackers", response_model=list[TrackerOut])
 def list_trackers(_: Admin, db: Db) -> list[TrackerOut]:
-    users = trackers.projects_by_tracker(db)
-    return [_tracker_out(t, users.get(t.id, ())) for t in trackers.list_trackers(db)]
+    users, said = trackers.projects_by_tracker(db), trackers.states(db)
+    return [
+        _tracker_out(t, users.get(t.id, ()), said.get(t.id)) for t in trackers.list_trackers(db)
+    ]
 
 
 @router.post("/trackers", response_model=TrackerOut, status_code=status.HTTP_201_CREATED)
@@ -181,7 +187,8 @@ def update_tracker(
     tracker = trackers.update_tracker(db, settings, tracker_id, body, admin)
     db.commit()
     db.refresh(tracker)
-    return _tracker_out(tracker, trackers.projects_by_tracker(db).get(tracker.id, ()))
+    users, said = trackers.projects_by_tracker(db), trackers.states(db)
+    return _tracker_out(tracker, users.get(tracker.id, ()), said.get(tracker.id))
 
 
 @router.delete("/trackers/{tracker_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -447,11 +454,18 @@ def list_decision_checks(
     )
 
 
+@router.get("/home", response_model=AdminHome)
+def get_home(_: Admin, db: Db, settings: AppSettings) -> AdminHome:
+    """What needs a LUMINA Admin now, and what each project has and is used for."""
+    return AdminHome.model_validate(admin_home.home(db, settings))
+
+
 @router.get("/audit", response_model=AuditPage)
 def audit_log(
     _: Admin,
     db: Db,
-    entity: str | None = None,
+    entity: Annotated[str | None, Query(description="One or more kinds, with commas.")] = None,
+    project_id: Annotated[uuid.UUID | None, Query(description="Only of this project.")] = None,
     action: str | None = None,
     actor: str | None = None,
     before_id: int | None = None,
@@ -459,7 +473,9 @@ def audit_log(
 ) -> AuditPage:
     query = select(AuditEvent).order_by(AuditEvent.id.desc()).limit(limit + 1)
     if entity:
-        query = query.where(AuditEvent.entity == entity)
+        query = query.where(AuditEvent.entity.in_(entity.split(",")))
+    if project_id is not None:
+        query = query.where(admin_home.changes_of(projects.get_project(db, project_id)))
     if action:
         query = query.where(AuditEvent.action.startswith(action))
     if actor:

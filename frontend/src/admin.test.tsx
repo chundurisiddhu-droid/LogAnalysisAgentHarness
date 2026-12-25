@@ -1,0 +1,246 @@
+// LUMINA Admin as one place: its menu and search, what needs someone, a project's page, and the
+// addresses from before (F-42).
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "./App";
+import type { AdminHome, AdminNeed, AdminProjectUse } from "./api";
+import { needText } from "./adminNeeds";
+import { badge, find, MENU } from "./adminPages";
+import { setCompany, setLogin, setUserName } from "./identity";
+import { aLogin } from "./testing";
+
+const need = (kind: string, over: Partial<AdminNeed> = {}): AdminNeed => ({
+  kind, level: "info", project_key: "SUZ", project_name: "Suzuka", name: "", count: 0, message: "", by: "",
+  at: "2026-12-24T09:00:00Z", ...over,
+});
+const use = (key: string, name: string, over: Partial<AdminProjectUse> = {}): AdminProjectUse => ({
+  key, name, status: "active", investigations: 0, people: 0, skills: 0, waiting_by: "", waiting_at: null,
+  graph_number: null, graph_code_date: null, graph_live_at: null, ...over,
+});
+const project = (id: string, key: string, name: string) => ({
+  id, key, name, description: "", tracker_type: "rtc", tracker: { id: "t1", name: "Cluster RTC", mode: "live" }, ticket_prefixes: [],
+  default_agent: "rca", default_model: null, status: "active", locked_reason: "", graph: null,
+});
+const setup = (key: string | null) => ({
+  scope: key ? "project" : "global", project_key: key, project_name: key && "Suzuka",
+  access: { role: "lumina_admin", actor: "Bench tester", project_key: key, expires_at: "", can_approve: true, by_password: true },
+  signed_in_as: null, shared_ids: [], live_number: 0, has_draft: false, draft_changed: false, draft_by: "", draft_at: null,
+  contents: null, items: [], global_items: [], versions: [], test_runs: [], tools: [], models: [], global_skills: [], sandbox_on: false,
+});
+
+let home: AdminHome;
+let server: Record<string, unknown>;
+let calls: { what: string; body: unknown }[];
+
+beforeEach(() => {
+  home = {
+    needs: [
+      need("tracker", { level: "fail", project_key: null, project_name: null, name: "Cluster RTC", count: 2, message: "The server refused the login." }),
+      need("scripts", { level: "warn", count: 3, by: "Asha Rao" }),
+      need("no_graph"),
+    ],
+    projects: [use("CLU", "Cluster", { investigations: 4, graph_number: 2 }), use("SUZ", "Suzuka", { investigations: 40 })],
+    this_week: 9,
+    running: 1,
+  };
+  calls = [];
+  server = {
+    "GET /admin/session": { role: "lumina_admin", actor: "Bench tester", expires_at: "", by_password: true, login_id: "bench", shared: false },
+    "GET /admin/company-sign-in": { mode: "off" },
+    "GET /auth/session": { company: false },
+    "GET /admin/projects": [project("x1", "SUZ", "Suzuka"), project("x2", "CLU", "Cluster")],
+    "GET /admin/trackers": [],
+    "GET /admin/people": { people: [], total: 0, typed_names: [], sign_in_on: false },
+    "GET /admin/models": [],
+    "GET /admin/audit": { events: [{ id: "e1", at: "2026-12-24T09:00:00Z", actor: "Asha Rao", summary: "Added the skill gaps" }], total: 1 },
+    "GET /agent-setup/global": setup(null),
+    "GET /agent-setup/SUZ": setup("SUZ"),
+  };
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    const at = new URL(String(url), "http://lumina.test");
+    const what = `${init?.method ?? "GET"} ${at.pathname.replace("/api/v1", "")}`;
+    calls.push({ what: what + at.search, body: init?.body });
+    const said = what === "GET /admin/home" ? home : server[what];
+    return new Response(JSON.stringify(said ?? { detail: `Not in the test: ${what}` }), { status: said ? 200 : 404 });
+  });
+  setUserName("Ana M");
+  setCompany(null);
+  setLogin(aLogin());
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  setLogin(null);
+  setUserName(null);
+  setCompany(undefined);
+});
+
+function open(path: string) {
+  window.history.replaceState(null, "", path);
+  return render(<App />);
+}
+const at = () => window.location.pathname + window.location.search;
+const menu = async () => within(await screen.findByRole("navigation", { name: "Admin" }));
+
+describe("the search box", () => {
+  const names = (text: string) => find(text, home.projects).map((f) => f.name);
+
+  it("finds a page by its name, by what it's for, and by the name it had before", () => {
+    expect(names("sandbox")[0]).toBe("Python sandbox");
+    expect(names("agent setup")).toContain("Skills");
+    expect(names("limits")).toContain("Long investigations");
+    expect(names("jira password")).toContain("Jira and RTC logins");
+    expect(names("disk")).toEqual(["Storage"]);
+    expect(names("post summary")).toContain("Post summaries to tickets");
+    expect(names("   ")).toEqual([]);
+  });
+
+  it("finds the parts of a project, by its name or its key", () => {
+    expect(names("suzuka")[0]).toBe("Suzuka");
+    expect(find("clu skill", home.projects)[0].to).toBe("/admin/projects/CLU/skills");
+    expect(names("suz").length).toBeLessThanOrEqual(8);
+  });
+
+  it("knows every page of the menu, and each of its pages has an address in Admin", () => {
+    const pages = MENU.flatMap((g) => g.pages);
+    const known = new Set(pages.flatMap((p) => find(p.name.split(" ")[0], [])).map((f) => f.to.split("?")[0]));
+    for (const p of pages) expect(known, p.name).toContain(p.to);
+  });
+
+  it("goes there with Enter", async () => {
+    open("/admin");
+    fireEvent.change(await screen.findByLabelText("Find a page or a setting"), { target: { value: "suzuka people" } });
+    expect(screen.getByRole("link", { name: /^Suzuka: people/ })).toBeTruthy();
+    fireEvent.submit(screen.getByLabelText("Find a page or a setting").closest("form")!);
+    await waitFor(() => expect(at()).toBe("/admin/projects/SUZ/people"));
+    expect(screen.getByLabelText("Find a page or a setting")).toHaveProperty("value", "");
+  });
+});
+
+describe("what needs someone", () => {
+  it("is counted in the menu: each script, but a project's own things only on Home", async () => {
+    const page = (to: string) => MENU.flatMap((g) => g.pages).find((p) => p.to === to)!;
+    expect(badge(page("/admin/scripts"), home.needs)).toBe(3);
+    expect(badge(page("/admin/trackers"), home.needs)).toBe(1);
+    expect(badge(page("/admin/projects"), home.needs)).toBe(0);
+    open("/admin");
+    expect((await (await menu()).findByRole("link", { name: /^Python scripts/ })).textContent).toBe("Python scripts3");
+  });
+
+  it("is said in words, with a button that goes to the right place", async () => {
+    open("/admin");
+    expect(await screen.findByText("3 things need you.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Fix it: Cluster RTC doesn't work" }).getAttribute("href")).toBe("/admin/trackers");
+    expect(screen.getByText(/^2 projects can't fetch tickets\. Since .*: The server refused the login\.$/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Read: 3 Python scripts wait for your approval" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^Upload graph/ }).getAttribute("href")).toBe("/admin/projects/SUZ/graph?upload=1");
+    // The projects by how much they are used, and what was changed last.
+    const rows = within(screen.getByRole("region", { name: "Investigations in the last 30 days" })).getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent)).toEqual(["Suzuka40 investigations", "Cluster4 investigations"]);
+    expect(await screen.findByText("Added the skill gaps")).toBeTruthy();
+  });
+
+  it("can be nothing at all", async () => {
+    home.needs = [];
+    open("/admin");
+    expect(await screen.findByText("Nothing needs you right now.")).toBeTruthy();
+  });
+
+  it("has words for every kind, on Home and on the project's page", () => {
+    const kinds = [
+      "tracker", "no_model", "no_proxy", "no_proxy_key", "disk", "scripts", "graph_waiting", "graph_stopped", "graph_problem",
+      "graph_quiet", "graph_checked", "no_graph", "no_tracker", "not_live",
+    ];
+    for (const kind of kinds) {
+      const n = need(kind, { count: 2, name: "Cluster RTC", message: "It said no.", by: "Asha Rao" });
+      for (const t of [needText(n), needText(n, true)]) {
+        expect(t.title, kind).not.toBe(kind);
+        expect(t.title[0], kind).toBe(t.title[0].toUpperCase());
+        expect(t.to, kind).toMatch(/^\/admin\//);
+      }
+    }
+  });
+});
+
+describe("the usual jobs", () => {
+  it("upload a skill for the project that is used most, or another one", async () => {
+    open("/admin");
+    await screen.findByText("3 things need you.");
+    fireEvent.click(screen.getByRole("button", { name: /^Upload a skill/ }));
+    server["POST /agent-setup/SUZ/recognize"] = {
+      kind: "skill", sure: true, name: "gaps", description: "Gaps.", text: "Look.", files: { "SKILL.md": "x" }, args: [], note: "", items: [],
+    };
+    fireEvent.change(document.querySelector("input[type=file]")!, { target: { files: [new File(["x"], "SKILL.md")] } });
+    expect(await screen.findByLabelText("Project")).toHaveProperty("value", "SUZ");
+    fireEvent.click(screen.getByRole("radio", { name: "All projects" }));
+    server["PUT /agent-setup/global/item"] = setup(null);
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(await screen.findByText("gaps is live for all projects. New investigations use it.")).toBeTruthy();
+    expect(at()).toBe("/admin/skills");
+  });
+
+  it("upload a code graph asks for the project first", async () => {
+    open("/admin");
+    await screen.findByText("3 things need you.");
+    fireEvent.click(screen.getByRole("button", { name: /^Upload a code graph/ }));
+    const links = within(screen.getByRole("dialog")).getAllByRole("link");
+    expect(links.map((l) => l.textContent)).toEqual(["ClusterAgents use version 2", "SuzukaIt has none yet"]);
+    expect(links[0].getAttribute("href")).toBe("/admin/projects/CLU/graph?upload=1");
+  });
+});
+
+describe("a project's page", () => {
+  it("says what the project has and what is open, and marks the tab", async () => {
+    server["GET /admin/people"] = {
+      people: [{ id: "p1", name: "Asha Rao", blocked_at: null, roles: [{ project_id: "x1", project_key: "SUZ", project_name: "Suzuka", role: "graph_manager" }] }],
+      total: 1, typed_names: [], sign_in_on: false,
+    };
+    open("/admin/projects/SUZ");
+    expect(await screen.findByText("No code graph yet")).toBeTruthy();
+    expect(await screen.findByText("Asha Rao looks after it")).toBeTruthy();
+    expect(screen.getByText("Tickets come from Cluster RTC")).toBeTruthy();
+    expect(screen.getByText("2 things are open")).toBeTruthy(); // the graph, and scripts that wait
+    const tabs = within(screen.getByRole("navigation", { name: "Parts of the project" }));
+    expect(tabs.getByRole("link", { name: "Code graph, something is open here" })).toBeTruthy();
+    expect(tabs.getByRole("link", { name: "People" })).toBeTruthy();
+    // Another project, and the same tab stays open.
+    fireEvent.click(tabs.getByRole("link", { name: /^People/ }));
+    fireEvent.change(await screen.findByLabelText("Go to another project"), { target: { value: "CLU" } });
+    await waitFor(() => expect(at()).toBe("/admin/projects/CLU/people"));
+  });
+
+  it("asks for the key before a project is deleted", async () => {
+    server["GET /admin/decision-model"] = { model_id: null, projects: [] };
+    open("/admin/projects/SUZ/settings");
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    const dialog = within(screen.getByRole("dialog"));
+    const go = dialog.getByRole("button", { name: "Delete project" });
+    fireEvent.click(dialog.getByRole("radio", { name: /^Keep the reports/ }));
+    expect(go).toHaveProperty("disabled", true);
+    fireEvent.change(dialog.getByRole("textbox"), { target: { value: "SUZ" } });
+    expect(go).toHaveProperty("disabled", false);
+  });
+
+  it("says when there is no such project", async () => {
+    open("/admin/projects/NONE");
+    expect((await screen.findByText(/There is no project NONE/)).textContent).toContain("All projects");
+  });
+});
+
+describe("the addresses from before release 0.26", () => {
+  it.each([
+    ["/admin/agent-setup", "/admin/skills"],
+    ["/admin/sandbox", "/admin/scripts/sandbox"],
+    ["/admin/decision-model", "/admin/models/decision"],
+    ["/admin/projects/x1", "/admin/projects/SUZ"], // the project's ID
+    ["/admin/projects/suz/skills?show=doc", "/admin/projects/SUZ/skills?show=doc"],
+    ["/admin/projects/SUZ/nothing", "/admin/projects/SUZ"],
+    ["/admin/nothing", "/admin"],
+    ["/manage/SUZ", "/admin/projects/SUZ/skills"], // a LUMINA Admin has it on the project's page
+  ])("lead from %s to %s", async (from, to) => {
+    open(from);
+    await waitFor(() => expect(at()).toBe(to));
+  });
+});

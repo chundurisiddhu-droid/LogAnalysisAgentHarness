@@ -1,7 +1,11 @@
 import { useState, type FormEvent } from "react";
+import { Navigate, useParams } from "react-router-dom";
 import { adminApi, type LlmModel, type ModelProvider } from "../../api";
 import { Dialog } from "../../components/Dialog";
+import { Tabs } from "../../components/Tabs";
 import { useAsync } from "../../useAsync";
+import { AdminDecision } from "./AdminDecision";
+import { useAdminHome } from "./AdminLayout";
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 
@@ -120,32 +124,51 @@ function ModelForm({
   );
 }
 
+const PARTS = [
+  { part: "", name: "Models" },
+  { part: "proxy", name: "LLM proxy" },
+  { part: "limits", name: "Long investigations" },
+  { part: "decision", name: "Decision model" },
+];
+
+/** /admin/models and its tabs: the models, how LUMINA reaches them, and how it saves their context. */
 export function AdminModels() {
+  const { part = "" } = useParams();
   const models = useAsync(adminApi.models);
   const [open, setOpen] = useState<{ model?: LlmModel } | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  const done = () => {
-    setOpen(null);
+  const { reload } = useAdminHome();
+  const changed = () => {
     models.reload();
+    reload();
   };
 
+  if (!PARTS.some((p) => p.part === part)) return <Navigate to="/admin/models" replace />;
   return (
     <>
       <div className="adm-head">
         <div>
-          <h1>Models and limits</h1>
+          <h1>Models</h1>
           <p>
-            Models behind the company's LLM proxy. Each project has a default; users can switch to
-            any enabled model.
+            Models behind the company's LLM proxy. Each project has one that it starts with; people can
+            switch to any model that is enabled.
           </p>
         </div>
-        <button className="btn pri" onClick={() => setOpen({})}>
-          Add a model
-        </button>
+        {part === "" && (
+          <button className="btn pri" onClick={() => setOpen({})}>
+            Add a model
+          </button>
+        )}
       </div>
+      <Tabs
+        label="Parts of this page"
+        tabs={PARTS.map((p) => ({ to: `/admin/models${p.part && `/${p.part}`}`, name: p.name }))}
+      />
       {(models.error || error) && <div className="error">{models.error || error}</div>}
-      <div className="adm-scroll">
+      {part === "proxy" && models.data && <ProxyCard models={models.data} onSaved={reload} />}
+      {part === "limits" && <HarnessCard />}
+      {part === "decision" && <AdminDecision />}
+      {part === "" && (
         <section className="card scroll" aria-label="Models">
           <table className="t">
             <thead>
@@ -206,7 +229,7 @@ export function AdminModels() {
                         onClick={() =>
                           adminApi
                             .updateModel(m.id, { enabled: !m.enabled })
-                            .then(models.reload, (e: Error) => setError(e.message))
+                            .then(changed, (e: Error) => setError(e.message))
                         }
                       >
                         {m.enabled ? "Disable" : "Enable"}
@@ -225,18 +248,23 @@ export function AdminModels() {
             </tbody>
           </table>
         </section>
-        <div className="proxy-grid">
-          <ProxyCard models={models.data ?? []} />
-          <HarnessCard />
-        </div>
-      </div>
-      {open && <ModelForm model={open.model} onDone={done} onClose={() => setOpen(null)} />}
+      )}
+      {open && (
+        <ModelForm
+          model={open.model}
+          onDone={() => {
+            setOpen(null);
+            changed();
+          }}
+          onClose={() => setOpen(null)}
+        />
+      )}
     </>
   );
 }
 
 /** How LUMINA reaches the LLM proxy (F-26: confirmed with the sample request). */
-function ProxyCard({ models }: { models: LlmModel[] }) {
+function ProxyCard({ models, onSaved }: { models: LlmModel[]; onSaved: () => void }) {
   const proxy = useAsync(adminApi.proxy);
   const [form, setForm] = useState<Record<string, string | boolean>>({});
   const [key, setKey] = useState("");
@@ -265,6 +293,7 @@ function ProxyCard({ models }: { models: LlmModel[] }) {
       setKey("");
       setForm({});
       proxy.reload();
+      onSaved();
       setMsg({ ok: true, text: "Saved." });
     } catch (err) {
       setMsg({ ok: false, text: (err as Error).message });
@@ -290,7 +319,7 @@ function ProxyCard({ models }: { models: LlmModel[] }) {
 
   return (
     <section className="card proxy-card" aria-labelledby="h-proxy">
-      <h2 id="h-proxy">LLM proxy</h2>
+      <h2 id="h-proxy">How LUMINA reaches the models</h2>
       <form onSubmit={save} className="proxy-form">
         <label className="field">
           API style
@@ -394,7 +423,7 @@ function HarnessCard() {
   }
 
   return (
-    <section className="card" aria-labelledby="h-harness">
+    <section className="card limits-card" aria-labelledby="h-harness">
       <h2 id="h-harness">Tool results and compaction</h2>
       <p className="muted" style={{ margin: 0, fontSize: 13 }}>
         A result over the limit is saved to a file; the agent sees a summary and a preview and
