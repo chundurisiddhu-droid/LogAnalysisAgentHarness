@@ -12,7 +12,7 @@ import { GraphPage } from "./pages/GraphPage";
 import { AdminLayout } from "./pages/admin/AdminLayout";
 import { AdminPassword } from "./pages/admin/AdminPassword";
 import { AdminPeople } from "./pages/admin/AdminPeople";
-import { AdminProjectSetup } from "./pages/admin/AdminProjectSetup";
+import { AdminProject as ProjectPage } from "./pages/admin/AdminProject";
 import { aLogin } from "./testing";
 
 /** What the server answers, by "METHOD path". */
@@ -44,6 +44,7 @@ beforeEach(() => {
     "GET /admin/session": () => session(),
     "GET /auth/session": () => ({ company: false }),
     "GET /admin/company-sign-in": () => ({ mode: "off" }),
+    "GET /admin/home": () => ({ needs: [], projects: [], this_week: 0, running: 0 }),
   };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     const what = `${init?.method} ${String(url).replace("/api/v1", "")}`;
@@ -70,9 +71,9 @@ const open = (path: string) =>
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="admin" element={<AdminLayout />}>
-          <Route index element={<h1>Projects</h1>} />
+          <Route index element={<h1>Home</h1>} />
           <Route path="people" element={<AdminPeople />} />
-          <Route path="projects/:id" element={<AdminProjectSetup />} />
+          <Route path="projects/:key/:part" element={<ProjectPage />} />
           <Route path="password" element={<AdminPassword />} />
         </Route>
         <Route path="graphs/:key" element={<GraphPage />} />
@@ -96,7 +97,7 @@ describe("signing in with an ID and a password", () => {
 
     server["POST /auth/login"] = () => answer;
     press("Open LUMINA Admin");
-    expect(await screen.findByRole("heading", { name: "Projects" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Home" })).toBeTruthy();
     expect(calls.find((c) => c.what === "GET /admin/session")?.token).toBe("new");
     // The request that signs in never carries a token of before.
     expect(calls.filter((c) => c.what === "POST /auth/login").every((c) => c.token === null)).toBe(true);
@@ -119,7 +120,7 @@ describe("signing in with an ID and a password", () => {
     expect(getLogin()).toBeNull();
     await type(/^New password again/, "only I know this");
     fireEvent.click(save);
-    expect(await screen.findByRole("heading", { name: "Projects" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Home" })).toBeTruthy();
     expect(calls.filter((c) => c.what === "POST /auth/login").at(-1)?.body).toEqual({
       login_id: "bench", password: "a-first-password", new_password: "only I know this",
     });
@@ -135,7 +136,7 @@ describe("signing in with an ID and a password", () => {
     await type("Password", "only I know this");
     press("Open the code graph");
     expect(await screen.findByText("Graph Manager")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Change password" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "My password" })).toBeTruthy();
     press("Sign out");
     expect(await screen.findByLabelText("ID")).toBeTruthy();
     expect(getLogin()).toBeNull();
@@ -293,10 +294,8 @@ describe("giving people their ID", () => {
   });
 
   it("gives roles on the project's page too", async () => {
-    vi.spyOn(adminApi, "project").mockResolvedValue(suz);
     vi.spyOn(trackersApi, "list").mockReturnValue(new Promise(() => {}));
-    vi.spyOn(adminApi, "fileRules").mockReturnValue(new Promise(() => {}));
-    open("/admin/projects/x1");
+    open("/admin/projects/SUZ/people");
     expect(await screen.findByRole("button", { name: "Take the role of Asha Rao away" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Take the role of Lena Vogt away" })).toBeTruthy();
     expect(within(screen.getByLabelText("Person")).getByRole("option", { name: "Bench tester (bench)" })).toBeTruthy();

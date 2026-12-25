@@ -232,6 +232,41 @@ class AuditPage(BaseModel):
     next_before_id: int | None
 
 
+class AdminNeed(Orm):
+    """Something a LUMINA Admin should do (:mod:`lumina.services.admin_home`)."""
+
+    kind: str
+    level: str  # fail | warn | info
+    project_key: str | None
+    project_name: str | None
+    name: str
+    count: int
+    message: str
+    by: str
+    at: datetime | None
+
+
+class AdminProjectUse(Orm):
+    key: str
+    name: str
+    status: str
+    investigations: int  # in the last 30 days, without test runs
+    people: int  # who started them
+    skills: int
+    waiting_by: str
+    waiting_at: datetime | None  # changes of its skills and instructions that are not live yet
+    graph_number: int | None
+    graph_code_date: date | None
+    graph_live_at: datetime | None
+
+
+class AdminHome(Orm):
+    needs: list[AdminNeed]
+    projects: list[AdminProjectUse]
+    this_week: int
+    running: int
+
+
 # --- Jira and RTC connections, and file rules (LUMINA Admin) ------------------------------
 
 
@@ -277,6 +312,15 @@ class ProjectRef(Orm):
     name: str
 
 
+class TrackerState(BaseModel):
+    """What the last sign-in to the server said, in a test or in real work."""
+
+    ok: bool
+    message: str
+    at: datetime
+    since: datetime  # when it began to be like this
+
+
 class TrackerOut(Orm):
     id: uuid.UUID
     name: str
@@ -294,6 +338,7 @@ class TrackerOut(Orm):
     updated_by: str
     updated_at: datetime
     projects: list[ProjectRef] = []  # the projects that use it
+    state: TrackerState | None = None  # None: not tested or used since the login changed
 
 
 class TrackerTestOut(BaseModel):
@@ -1181,9 +1226,9 @@ class SetupSubagent(BaseModel):
 
 class SetupScriptArg(BaseModel):
     name: str
-    type: str
-    required: bool
-    description: str
+    type: str = "string"
+    required: bool = False
+    description: str = ""
 
 
 class SetupScript(BaseModel):
@@ -1192,6 +1237,46 @@ class SetupScript(BaseModel):
     script: str
     args: list[SetupScriptArg]
     approval: str
+
+
+class SetupItem(BaseModel):
+    """A skill, document, sub-agent or script of a bundle, or its instructions."""
+
+    kind: str  # instructions | skill | doc | subagent | script
+    name: str
+    description: str
+    state: str  # live | new | changed | removed (what is not live yet is not "live")
+    files: list[str]
+    pinned: bool = False
+    problems: int = 0
+    approval: str | None = None  # of its Python: approved | pending | rejected
+    overrides_global: bool = False
+
+
+class SetupItemIn(BaseModel):
+    """Add or change one of them. What is left out stays as it is."""
+
+    kind: Literal["instructions", "skill", "doc", "subagent", "script", "files"]
+    name: str = Field(default="", max_length=300)
+    description: str | None = Field(default=None, max_length=20_000)
+    text: str | None = Field(default=None, max_length=1_100_000)
+    files: dict[str, str] | None = Field(default=None, max_length=1000)
+    args: list[SetupScriptArg] | None = Field(default=None, max_length=100)
+    live: bool = False  # make this one live now, and only this one
+
+
+class SetupFound(BaseModel):
+    """What LUMINA found in an uploaded file. Nothing is saved yet."""
+
+    kind: str  # or "files": several things
+    sure: bool
+    name: str
+    description: str
+    text: str
+    files: dict[str, str]
+    args: list[SetupScriptArg]
+    note: str
+    items: list[SetupItem] = []  # what is in "files"
 
 
 class SetupContents(BaseModel):
@@ -1262,6 +1347,8 @@ class SetupPage(BaseModel):
     draft_at: datetime | None = None
     draft_changed: bool = False
     contents: SetupContents | None = None  # the draft (or the live files)
+    items: list[SetupItem] = []  # the same, as skills, documents and so on
+    global_items: list[SetupItem] = []  # for a project: what every project has, live
     versions: list[SetupVersionOut] = []
     test_runs: list[SetupTestRunOut] = []
     tools: list[str] = []  # names a sub-agent header may list

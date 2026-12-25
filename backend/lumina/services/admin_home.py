@@ -1,0 +1,328 @@
+"""The first page of LUMINA Admin: what needs someone now, and what each project has and is used
+for. The badges in the menu come from here too, so it is asked for on every page: a few queries,
+and nothing outside the server is called.
+"""
+
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import ColumnElement, Text, and_, case, cast, func, or_, select, text
+from sqlalchemy.orm import Session
+
+from lumina.config import Settings
+from lumina.graphs import service as graphs
+from lumina.harness import config as hconfig
+from lumina.models import (
+    AgentConfig,
+    AgentConfigVersion,
+    AuditEvent,
+    GraphStatus,
+    GraphVersion,
+    Investigation,
+    LlmModel,
+    ModelProvider,
+    Project,
+    ProjectStatus,
+    ScriptApproval,
+)
+from lumina.services import deletion, graph_updates, investigations, trackers
+
+DAYS = 30
+# Something doesn't work, someone waits, or something is not finished. In this order.
+LEVELS = ["fail", "warn", "info"]
+LOW_DISK_SHARE, LOW_DISK_BYTES = 0.05, 5 * 1024**3
+
+
+@dataclass
+class Need:
+    """Something a LUMINA Admin should do. The web app has the words for each ``kind``."""
+
+    kind: str
+    level: str  # one of LEVELS
+    project_key: str | None = None
+    project_name: str | None = None
+    name: str = ""  # of the connection
+    count: int = 0
+    message: str = ""
+    by: str = ""
+    at: datetime | None = None
+
+
+@dataclass
+class InUse:
+    """What a project has, and how much it was used in the last days."""
+
+    key: str
+    name: str
+    status: str
+    investigations: int = 0
+    people: int = 0
+    skills: int = 0  # its own live ones
+    waiting_by: str = ""  # who changed the skills and instructions without making it live
+    waiting_at: datetime | None = None
+    graph_number: int | None = None
+    graph_code_date: date | None = None
+    graph_live_at: datetime | None = None
+
+
+@dataclass
+class Home:
+    needs: list[Need] = field(default_factory=list)
+    projects: list[InUse] = field(default_factory=list)
+    this_week: int = 0
+    running: int = 0
+
+
+def home(db: Session, settings: Settings) -> Home:
+    projects = list(
+        db.scalars(
+            select(Project).where(Project.deleted_at.is_(None)).order_by(func.lower(Project.name))
+        )
+    )
+    live = graphs.live_by_project(db, [p.id for p in projects])
+    used = _used(db)
+    skills = _own_skills(db)
+    waiting = _not_live_yet(db)
+    out = Home()
+    for p in projects:
+        count, people = used.get(p.id, (0, 0))
+        graph = live.get(p.id)
+        by, at = waiting.get(str(p.id), ("", None))
+        out.projects.append(
+            InUse(
+                key=p.key,
+                name=p.name,
+                status=p.status,
+                investigations=count,
+                people=people,
+                skills=skills.get(p.id, 0),
+                waiting_by=by,
+                waiting_at=at,
+                graph_number=graph.number if graph else None,
+                graph_code_date=graph.code_date if graph else None,
+                graph_live_at=graph.live_at if graph else None,
+            )
+        )
+    out.this_week, out.running = _now(db)
+    active = [p for p in projects if p.status == ProjectStatus.active]
+    out.needs = [
+        *_broken_connections(db),
+        *_models(db),
+        *_disk(settings),
+        *_scripts(db, projects),
+        *_graphs(db, settings, active, live),
+        *_changes(projects, waiting),
+        *(
+            Need("no_tracker", "info", project_key=p.key, project_name=p.name)
+            for p in active
+            if p.tracker_id is None
+        ),
+    ]
+    out.needs.sort(key=lambda n: LEVELS.index(n.level))
+    return out
+
+
+# -- the numbers ---------------------------------------------------------------------------
+def _used(db: Session) -> dict[Any, tuple[int, int]]:
+    inv = Investigation
+    who = func.coalesce(cast(inv.started_by_id, Text), func.lower(inv.started_by))
+    rows = db.execute(
+        select(inv.project_id, func.count(inv.id), func.count(func.distinct(who)))
+        .where(inv.test_run.is_(False), inv.created_at >= _ago(DAYS))
+        .group_by(inv.project_id)
+    )
+    return {pid: (count, people) for pid, count, people in rows}
+
+
+def _now(db: Session) -> tuple[int, int]:
+    inv = Investigation
+    week, running = db.execute(
+        select(
+            func.count(case((inv.created_at >= _ago(7), 1))),
+            func.count(case((inv.status.in_(investigations.ACTIVE), 1))),
+        )
+        .join(Project, Project.id == inv.project_id)
+        .where(inv.test_run.is_(False), Project.deleted_at.is_(None))
+    ).one()
+    return week, running
+
+
+def _ago(days: int) -> datetime:
+    return datetime.now(UTC) - timedelta(days=days)
+
+
+def _own_skills(db: Session) -> dict[Any, int]:
+    """Counted in the database: a bundle can have 20 MB."""
+    rows = db.execute(
+        text(
+            "SELECT c.project_id, count(*) FROM agent_configs c "
+            "JOIN agent_config_versions v ON v.config_id = c.id AND v.number = c.live_number "
+            "CROSS JOIN LATERAL jsonb_object_keys(v.files) AS f(path) "
+            "WHERE c.project_id IS NOT NULL AND f.path ~ '^skills/[^/]+/SKILL\\.md$' "
+            "GROUP BY c.project_id"
+        )
+    )
+    return {pid: count for pid, count in rows}
+
+
+def _not_live_yet(db: Session) -> dict[str, tuple[str, datetime | None]]:
+    """The setups with changes that are not live, by their scope: who changed them last, and
+    when. The files are not loaded."""
+    cfg, version = AgentConfig, AgentConfigVersion
+    rows = db.execute(
+        select(cfg.scope, cfg.draft_by, cfg.draft_at)
+        .outerjoin(version, and_(version.config_id == cfg.id, version.number == cfg.live_number))
+        .where(
+            func.jsonb_typeof(cfg.draft) == "object",
+            cfg.draft.is_distinct_from(func.coalesce(version.files, text("'{}'::jsonb"))),
+        )
+    )
+    return {scope: (by, at) for scope, by, at in rows}
+
+
+# -- what needs someone --------------------------------------------------------------------
+def _broken_connections(db: Session) -> list[Need]:
+    said = trackers.states(db)
+    used = trackers.projects_by_tracker(db)
+    return [
+        Need(
+            "tracker",
+            "fail",
+            name=t.name,
+            count=len(used.get(t.id, [])),
+            message=said[t.id]["message"],
+            at=datetime.fromisoformat(said[t.id]["since"]),
+        )
+        for t in trackers.list_trackers(db)
+        if t.id in said and not said[t.id]["ok"]
+    ]
+
+
+def _models(db: Session) -> list[Need]:
+    providers = set(db.scalars(select(LlmModel.provider).where(LlmModel.enabled.is_(True))))
+    if not providers:
+        return [Need("no_model", "fail")]
+    if ModelProvider.proxy in providers:
+        proxy = hconfig.get_proxy(db)
+        if not proxy.base_url:
+            return [Need("no_proxy", "fail")]
+        if proxy.key_encrypted is None:
+            return [Need("no_proxy_key", "warn")]
+    return []
+
+
+def _disk(settings: Settings) -> list[Need]:
+    disk = deletion.disk(settings)
+    if disk.free >= max(disk.total * LOW_DISK_SHARE, LOW_DISK_BYTES):
+        return []
+    return [Need("disk", "warn", count=disk.free)]
+
+
+def _scripts(db: Session, projects: list[Project]) -> list[Need]:
+    rows = db.execute(
+        select(AgentConfig.project_id, func.count(), func.max(ScriptApproval.requested_by))
+        .join(AgentConfig, AgentConfig.id == ScriptApproval.config_id)
+        .add_columns(func.min(ScriptApproval.requested_at))
+        .where(ScriptApproval.status == "pending")
+        .group_by(AgentConfig.project_id)
+    )
+    known = {p.id: p for p in projects}
+    return [
+        Need(
+            "scripts",
+            "warn",
+            project_key=known[pid].key if pid else None,
+            project_name=known[pid].name if pid else None,
+            count=count,
+            by=by,
+            at=at,
+        )
+        for pid, count, by, at in rows
+        if pid is None or pid in known
+    ]
+
+
+def _graphs(
+    db: Session, settings: Settings, active: list[Project], live: dict[Any, GraphVersion]
+) -> list[Need]:
+    out: list[Need] = []
+    told: set[Any] = set()
+    if graph_updates.is_on(db):
+        for project, now in graph_updates.everything(db, settings):
+            if now.state not in ("waiting", "stopped", "problem", "quiet"):
+                continue
+            told.add(project.id)
+            out.append(
+                Need(
+                    f"graph_{now.state}",
+                    "fail" if now.state == "problem" else "warn",
+                    project_key=project.key,
+                    project_name=project.name,
+                    count=now.version.number if now.version else now.inbox.quiet_days,
+                    message=now.problem,
+                    at=now.arrivals[0].arrived_at if now.arrivals else None,
+                )
+            )
+    without = [p for p in active if p.id not in live and p.id not in told]
+    checked = {
+        pid: number
+        for pid, number in db.execute(
+            select(GraphVersion.project_id, func.max(GraphVersion.number))
+            .where(GraphVersion.status == GraphStatus.checked)
+            .group_by(GraphVersion.project_id)
+        )
+    }
+    for p in without:
+        kind = "graph_checked" if p.id in checked else "no_graph"
+        out.append(
+            Need(
+                kind,
+                "warn" if p.id in checked else "info",
+                project_key=p.key,
+                project_name=p.name,
+                count=checked.get(p.id, 0),
+            )
+        )
+    return out
+
+
+def _changes(
+    projects: list[Project], waiting: dict[str, tuple[str, datetime | None]]
+) -> list[Need]:
+    places: list[tuple[str, Project | None]] = [("global", None)]
+    places += [(str(p.id), p) for p in projects]
+    return [
+        Need(
+            "not_live",
+            "info",
+            project_key=p.key if p else None,
+            project_name=p.name if p else None,
+            by=waiting[scope][0],
+            at=waiting[scope][1],
+        )
+        for scope, p in places
+        if scope in waiting
+    ]
+
+
+# -- the audit log of one project ----------------------------------------------------------
+def changes_of(project: Project) -> ColumnElement[bool]:
+    """What was changed in or for one project."""
+    e = AuditEvent
+    versions = select(cast(GraphVersion.id, Text)).where(GraphVersion.project_id == project.id)
+    scripts = (
+        select(cast(ScriptApproval.id, Text))
+        .join(AgentConfig, AgentConfig.id == ScriptApproval.config_id)
+        .where(AgentConfig.project_id == project.id)
+    )
+    return or_(
+        and_(e.entity.in_(["project", "agent_setup"]), e.entity_id == str(project.id)),
+        and_(e.entity == "graph_version", e.entity_id.in_(versions)),
+        and_(e.entity == "script", e.entity_id.in_(scripts)),
+        and_(
+            e.entity == "person",
+            e.at >= project.created_at,
+            e.after["project"].as_string() == project.key,
+        ),
+    )

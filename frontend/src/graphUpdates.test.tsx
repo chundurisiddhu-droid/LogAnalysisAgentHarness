@@ -81,7 +81,7 @@ describe("a project's graph page", () => {
   it("is as before while this is switched off", async () => {
     page.updates = null;
     show();
-    expect(await screen.findByRole("button", { name: "Upload a new graph" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Upload new graph" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "New graphs arrive by themselves" })).toBeNull();
     expect(screen.queryByRole("tab", { name: "What came in" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "v1" }));

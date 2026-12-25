@@ -3,14 +3,14 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminApi, trackersApi, type AdminProject, type FileRulesState, type Tracker } from "./api";
 import { setCompany } from "./identity";
-import { AdminProjects } from "./pages/admin/AdminProjects";
-import { AdminProjectSetup } from "./pages/admin/AdminProjectSetup";
+import { AdminNewProject, keyFor } from "./pages/admin/AdminNewProject";
+import { AdminProject as ProjectPage } from "./pages/admin/AdminProject";
 import { AdminTrackers } from "./pages/admin/AdminTrackers";
 
 const tracker = (id: string, name: string, over: Partial<Tracker> = {}): Tracker => ({
   id, name, tracker_type: "rtc", mode: "live", base_url: "https://rtc.example.com/ccm", auth_type: "form",
   username: "bot", has_secret: true, api_version: "", verify_tls: true, ca_bundle: "", timeout_seconds: 60,
-  updated_by: "Ana", updated_at: "2026-12-24T09:00:00Z", projects: [], ...over,
+  updated_by: "Ana", updated_at: "2026-12-24T09:00:00Z", projects: [], state: null, ...over,
 });
 const rtc = tracker("t1", "Cluster RTC", { projects: [{ id: "x1", key: "SUZ", name: "Suzuka" }] });
 const jira = tracker("t2", "Company Jira", {
@@ -30,7 +30,6 @@ beforeEach(() => {
   vi.spyOn(trackersApi, "list").mockImplementation(() => Promise.resolve(trackers));
   vi.spyOn(trackersApi, "test").mockResolvedValue({ ok: true, message: "Connected to RTC as bot." });
   vi.spyOn(adminApi, "projects").mockResolvedValue([suz]);
-  vi.spyOn(adminApi, "project").mockResolvedValue(suz);
   vi.spyOn(adminApi, "models").mockResolvedValue([]);
   const rules = { include: [], exclude: [], log_patterns: [], peek: true };
   vi.spyOn(adminApi, "fileRules").mockResolvedValue({ ...rules, is_default: true, defaults: rules } as FileRulesState);
@@ -46,9 +45,10 @@ const show = (path: string) =>
   render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/admin" element={<AdminProjects />} />
         <Route path="/admin/trackers" element={<AdminTrackers />} />
-        <Route path="/admin/projects/:id" element={<AdminProjectSetup />} />
+        <Route path="/admin/projects/new" element={<AdminNewProject />} />
+        <Route path="/admin/projects/:key" element={<p>The project's page</p>} />
+        <Route path="/admin/projects/:key/:part" element={<ProjectPage />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -108,21 +108,18 @@ describe("the page Jira and RTC", () => {
 
 describe("a project's connection", () => {
   async function newProject() {
-    show("/admin");
-    await screen.findByText("Cluster RTC");
-    fireEvent.click(screen.getByRole("button", { name: "New project" }));
-    const dialog = within(screen.getByRole("dialog"));
-    fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "Cluster" } });
-    fireEvent.change(dialog.getByLabelText(/^Key/), { target: { value: "CLU" } });
-    return dialog;
+    show("/admin/projects/new");
+    if (trackers.length) await screen.findByRole("option", { name: trackers[0].name });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Instrument cluster" } });
+    fireEvent.change(screen.getByLabelText(/^Key/), { target: { value: "clu" } });
   }
 
   it("is chosen when the project is added, without a login", async () => {
     const create = vi.spyOn(adminApi, "createProject").mockResolvedValue(suz);
-    const dialog = await newProject();
-    const add = dialog.getByRole("button", { name: "Create project" });
+    await newProject();
+    const add = screen.getByRole("button", { name: "Add the project" });
     expect(add).toHaveProperty("disabled", true); // with two connections, the admin chooses
-    fireEvent.change(dialog.getByLabelText(/^Tickets from/), { target: { value: "t1" } });
+    fireEvent.change(screen.getByLabelText(/^Connection/), { target: { value: "t1" } });
     fireEvent.click(add);
     await waitFor(() => expect(create).toHaveBeenCalled());
     expect(create.mock.calls[0][0]).toMatchObject({ key: "CLU", tracker_id: "t1" });
@@ -130,16 +127,28 @@ describe("a project's connection", () => {
 
   it("is already filled in when there is only one", async () => {
     trackers = [rtc];
-    const dialog = await newProject();
-    expect(dialog.getByLabelText(/^Tickets from/)).toHaveProperty("value", "t1");
+    await newProject();
+    expect(screen.getByLabelText(/^Connection/)).toHaveProperty("value", "t1");
+  });
+
+  it("has a key made of its name until someone types one", async () => {
+    expect([keyFor("Seat control"), keyFor("Gateway"), keyFor("  "), keyFor("3D view"), keyFor("Türmodul")]).toEqual([
+      "SC", "GAT", "", "DVI", "TUR",
+    ]);
+    show("/admin/projects/new");
+    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Seat control" } });
+    expect(screen.getByLabelText(/^Key/)).toHaveProperty("value", "SC");
+    fireEvent.change(screen.getByLabelText(/^Key/), { target: { value: "seat" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Seat control 2" } });
+    expect(screen.getByLabelText(/^Key/)).toHaveProperty("value", "SEAT");
   });
 
   it("can be left for later", async () => {
     trackers = [];
     const create = vi.spyOn(adminApi, "createProject").mockResolvedValue(suz);
-    const dialog = await newProject();
-    fireEvent.change(dialog.getByLabelText(/^Tickets from/), { target: { value: "rtc" } });
-    fireEvent.click(dialog.getByRole("button", { name: "Create project" }));
+    await newProject();
+    fireEvent.change(screen.getByLabelText(/^Connection/), { target: { value: "rtc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add the project" }));
     await waitFor(() => expect(create).toHaveBeenCalled());
     expect(create.mock.calls[0][0]).toMatchObject({ tracker_type: "rtc" });
     expect(create.mock.calls[0][0].tracker_id).toBeUndefined();
@@ -147,12 +156,34 @@ describe("a project's connection", () => {
 
   it("is changed on the project's page, with the ticket keys that are its own", async () => {
     const update = vi.spyOn(adminApi, "updateProject").mockResolvedValue(suz);
-    show("/admin/projects/x1");
+    show("/admin/projects/SUZ/tickets");
     expect(await screen.findByText("https://rtc.example.com/ccm, as bot")).toBeTruthy();
-    expect(screen.queryByLabelText(/^Ticket keys/)).toBeNull(); // RTC has numbers
+    expect(screen.queryByLabelText(/^Only tickets/)).toBeNull(); // RTC has numbers
     fireEvent.change(screen.getByLabelText(/^Connection/), { target: { value: "t2" } });
-    fireEvent.change(screen.getByLabelText(/^Ticket keys/), { target: { value: "suz, tcu" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.change(screen.getByLabelText(/^Only tickets/), { target: { value: "suz, tcu" } });
+    fireEvent.click(within(screen.getByRole("form", { name: "Where tickets come from" })).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(update).toHaveBeenCalledWith("x1", { tracker_id: "t2", ticket_prefixes: ["SUZ", "TCU"] }));
+  });
+
+  it("has rules for files that one adds to by typing or pasting", async () => {
+    const saved = vi.spyOn(adminApi, "saveFileRules").mockImplementation((_id, body) =>
+      Promise.resolve({ ...body, is_default: false, defaults: body } as FileRulesState),
+    );
+    show("/admin/projects/SUZ/tickets");
+    const add = await screen.findByLabelText("Add a file name to tick");
+    fireEvent.change(add, { target: { value: "*.log" } });
+    fireEvent.keyDown(add, { key: "Enter" });
+    fireEvent.paste(add, { clipboardData: { getData: () => "*.dlt\n*.log\n\n*.asc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Remove *.dlt" }));
+    // What is still in the field counts too: it is added when someone goes on to Save.
+    const never = screen.getByLabelText("Add a file name never to tick");
+    fireEvent.change(never, { target: { value: "core" } });
+    fireEvent.blur(never);
+    const rules = within(screen.getByRole("form", { name: /^Which files go to the agent/ }));
+    fireEvent.click(rules.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(saved).toHaveBeenCalledWith("x1", { include: ["*.log", "*.asc"], exclude: ["core"], log_patterns: [], peek: true }),
+    );
+    expect(await rules.findByText(/^Saved\./)).toBeTruthy();
   });
 });

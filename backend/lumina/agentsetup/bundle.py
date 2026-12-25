@@ -206,9 +206,9 @@ def check_sizes(files: dict[str, str]) -> None:
         raise Invalid(f"The bundle would be {total / 1024**2:.1f} MB; the limit is 20 MB.")
 
 
-def read_zip(data: bytes, prefix: str = "") -> dict[str, str]:
-    """The text files of a zip, as bundle paths (under ``prefix`` when given). A single top
-    folder that isn't a bundle folder (``my-setup/AGENTS.md``) is dropped."""
+def zip_texts(data: bytes) -> tuple[dict[str, str], str]:
+    """The text files of a zip by their path in it, and the single top folder that was dropped
+    from the paths (``my-setup/AGENTS.md``), unless it is a bundle's own folder."""
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile:
@@ -231,20 +231,24 @@ def read_zip(data: bytes, prefix: str = "") -> dict[str, str]:
     if not entries:
         raise Invalid("The zip has no files.")
     tops = {parts[0] for parts, _ in entries}
-    strip = (
-        not prefix
-        and len(tops) == 1
-        and all(len(parts) > 1 for parts, _ in entries)
-        and next(iter(tops)) not in TOP_LEVEL
-    )
+    top = next(iter(tops))
+    strip = len(tops) == 1 and all(len(p) > 1 for p, _ in entries) and top not in TOP_LEVEL
     out: dict[str, str] = {}
     for parts, info in entries:
-        rel = "/".join(parts[1:] if strip else parts)
-        path = clean_path(f"{prefix.strip('/')}/{rel}" if prefix.strip("/") else rel)
+        path = "/".join(parts[1:] if strip else parts)
         with archive.open(info) as fh:
             raw = fh.read(MAX_FILE_BYTES + 1)
         out[path] = decode_text(raw, path)
-    return out
+    return out, top if strip else ""
+
+
+def read_zip(data: bytes, prefix: str = "") -> dict[str, str]:
+    """The text files of a zip, as bundle paths (under ``prefix`` when given)."""
+    texts, dropped = zip_texts(data)
+    prefix = prefix.strip("/")
+    if prefix and dropped:
+        prefix = f"{prefix}/{dropped}"
+    return {clean_path(f"{prefix}/{p}" if prefix else p): t for p, t in texts.items()}
 
 
 # -- headers -------------------------------------------------------------------------------
@@ -307,7 +311,7 @@ def parse(files: dict[str, str], ctx: CheckContext | None = None) -> Bundle:
 
     script_folders = sorted({"/".join(p.split("/")[:2]) for p in files if p.startswith("scripts/")})
     for folder in script_folders:
-        script = _parse_script(files, folder, problems)
+        script = parse_script(files, folder, problems)
         if script is not None:
             b.scripts[script.name] = script
 
@@ -335,7 +339,7 @@ def parse(files: dict[str, str], ctx: CheckContext | None = None) -> Bundle:
             problems.append(
                 Problem(
                     sub.path,
-                    f"there is no enabled model '{sub.model}' (see Models and limits); "
+                    f"there is no enabled model '{sub.model}' (see the page Models); "
                     "until there is, it runs with the investigation's model",
                     "warning",
                 )
@@ -448,7 +452,7 @@ def _parse_subagent(text: str, path: str, problems: list[Problem]) -> Subagent |
     )
 
 
-def _parse_script(files: dict[str, str], folder: str, problems: list[Problem]) -> Script | None:
+def parse_script(files: dict[str, str], folder: str, problems: list[Problem]) -> Script | None:
     path = f"{folder}/manifest.yaml"
     dirname = folder.split("/")[1]
     if path not in files:

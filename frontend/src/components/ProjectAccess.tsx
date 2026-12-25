@@ -1,14 +1,15 @@
-// What a project's code graph page and its agent setup page have in common: who may open them.
+// What the two pages for whoever looks after a project have in common: who may open them, and their menu.
 
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { loginApi, ROLE_LABELS, type GraphAccess } from "../api";
 import { useCompany, useLogin } from "../identity";
+import { AdminShell, MenuLink } from "./AdminShell";
 import { Dialog } from "./Dialog";
 import { Gate, YourPages } from "./Gate";
 import { LoginForm } from "./LoginForm";
-import { Logo } from "./Logo";
 import { PasswordForm } from "./PasswordForm";
+import { Tabs } from "./Tabs";
 
 /** The page for someone who may not open it, or hasn't signed in yet. */
 export function ProjectGate({
@@ -59,59 +60,79 @@ export function ProjectGate({
   );
 }
 
-/** The top bar of the page, in LUMINA Admin's look. */
+const pageOf = (key: string, role: GraphAccess["role"]) => `/${role === "graph_manager" ? "graphs" : "manage"}/${key}`;
+
+/** The pages of whoever looks after a project, in LUMINA Admin's look: the menu has their projects. */
 export function ProjectFrame({
-  what,
   projectKey,
+  name,
   access,
+  error,
   children,
 }: {
-  what: "Code graph" | "Agent setup";
   projectKey: string;
+  /** Of the project, once it is known. */
+  name?: string;
   access: Pick<GraphAccess, "role" | "actor" | "by_password"> | null;
+  error: string | null;
   children: ReactNode;
 }) {
   const login = useLogin();
   const [changing, setChanging] = useState(false);
-  const admin = access?.role === "lumina_admin";
+  if (!access) return error ? <p className="error adm-err">{error}</p> : null;
+
+  // Someone with a company account can have other projects too. LUMINA tells only about this one.
+  const projects = [...(login?.roles ?? [])];
+  if (!projects.some((p) => p.project_key === projectKey) && access.role !== "lumina_admin")
+    projects.push({ project_key: projectKey, project_name: name ?? projectKey, role: access.role });
   return (
-    <div className="adm">
-      <header className="adm-top">
-        <div className="adm-top-in">
-          {/* A LUMINA Admin comes here from LUMINA Admin, so the logo leads back there. */}
-          <Link to={admin ? "/admin" : `/projects/${projectKey}`} className="adm-brand">
-            <Logo size={30} />
-            LUMINA <span>{what}</span>
-          </Link>
-          <div className="adm-top-r">
-            {access && (
-              <span className="adm-who">
-                Signed in as{" "}
-                <strong>{access.role === "lumina_admin" ? "LUMINA Admin" : ROLE_LABELS[access.role]}</strong> (
-                {access.actor})
-              </span>
-            )}
-            {access?.by_password && !admin && (
-              <>
-                {login && !login.shared && <button onClick={() => setChanging(true)}>Change password</button>}
-                <button onClick={() => void loginApi.signOut()}>Sign out</button>
-              </>
-            )}
-            {what === "Code graph" && access?.role === "project_admin" && (
-              <Link to={`/manage/${projectKey}`}>Agent setup</Link>
-            )}
-            {what === "Agent setup" && access && <Link to={`/graphs/${projectKey}`}>Code graph</Link>}
-            {admin && <Link to="/admin">LUMINA Admin</Link>}
-            <Link to={`/projects/${projectKey}`}>Back to the project</Link>
-          </div>
+    <AdminShell
+      home={`/projects/${projectKey}`}
+      title="Projects"
+      who={access.actor}
+      role={access.role === "lumina_admin" ? "LUMINA Admin" : ROLE_LABELS[access.role]}
+      byPassword={access.by_password}
+      password={
+        access.by_password &&
+        login &&
+        !login.shared && (
+          <button className="lk" onClick={() => setChanging(true)}>
+            My password
+          </button>
+        )
+      }
+      back={{ to: `/projects/${projectKey}`, text: "Back to LUMINA" }}
+      menu={
+        <>
+          <span className="adm-lbl">{projects.length === 1 ? "Your project" : "Your projects"}</span>
+          {projects.map((p) => (
+            <MenuLink key={p.project_key} to={pageOf(p.project_key, p.role)} on={p.project_key === projectKey}>
+              {p.project_name}
+            </MenuLink>
+          ))}
+        </>
+      }
+    >
+      <div className="adm-head">
+        <div className="pr-title">
+          <h1>{name}</h1>
+          <span className="mono">{projectKey}</span>
         </div>
-      </header>
+      </div>
+      <Tabs
+        label="Parts of the project"
+        tabs={[
+          ...(access.role === "graph_manager" ? [] : [{ to: `/manage/${projectKey}`, name: "Skills and instructions" }]),
+          { to: `/graphs/${projectKey}`, name: "Code graph" },
+        ]}
+      />
+      {error && <div className="error">{error}</div>}
       {children}
       {changing && (
         <Dialog title="Change your password" onClose={() => setChanging(false)}>
           <PasswordForm className="ppl-dlg" />
         </Dialog>
       )}
-    </div>
+    </AdminShell>
   );
 }
