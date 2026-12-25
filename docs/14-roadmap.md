@@ -845,8 +845,8 @@ and [10](10-reports-and-sharing.md#compared-with-the-good-run).
   `investigation_files`; `frontend/src/components/GoodRun.tsx`, `pages/GoodRunPage.tsx`, `goodRunRows.ts`. Tests: `backend/tests/test_compare.py`,
   `test_good_run.py`, `frontend/src/goodRun.test.tsx`.
 - **Going back to 0.28 works:** the migration only adds two columns. There a good run is an ordinary log again, and the agent takes its lines for lines of the
-  failure. Don't go on with such an investigation there. Its reports open, without the new section.
-- **Tried:** an update from 0.25.0 with a finished investigation, which then got a good run; the whole way in a browser with the demo model and two made-up logs of 19,000
+  failure. Don't go on with such an investigation there. Its reports open as they were made.
+- **Tried:** an update from 0.25.0 with a finished investigation, which then got a good run and was run again; going back to 0.28.0 with it; the whole way in a browser with the demo model and two made-up logs of 19,000
   and 36,000 lines, with a log that doesn't fit, long file names, all three window sizes 1536 x 960, 1536 x 730 and 1280 x 580.
 - **Not tried:** a real model and real logs. How many differences are left in real logs, and whether the model finds the right one among them, matters most and is the
   first thing to look at. Also not: logs of gigabytes, Firefox and Safari, and the section in the team's own template, which needs a few lines for it
