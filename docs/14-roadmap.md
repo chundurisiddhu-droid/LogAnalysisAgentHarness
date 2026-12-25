@@ -93,7 +93,8 @@ about a project's code. Since 0.20.0 each Jira or RTC login is entered once, and
 Admin, Project Admin and Graph Manager. Since 0.22.0 LUMINA can take new code graphs from a folder by itself, which stays
 switched off for now, since 0.23.0 people can add files to an investigation that exists, since 0.24.0 a click on a
 cited line opens the log at that line, and since 0.25.0 people can redirect the agent while it works, or stop it and get a report. 0.26.0 has a new
-LUMINA Admin: a menu in groups, one page for each project, and one button to upload a skill.
+LUMINA Admin: a menu in groups, one page for each project, and one button to upload a skill. Since 0.27.0 people can post a report's
+summary to its Jira or RTC ticket, once a LUMINA Admin has switched that on.
 Since 0.28.0 an investigation can be run again with another model, and the two reports compared.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
@@ -122,7 +123,7 @@ setup comes phase 9 (golden set, hardening, go-live).
 | **8** | **MCP server** | MCP server at `/mcp` (official SDK, Streamable HTTP) with 14 tools over the same services: projects, ticket, files and uploads, start (with the duplicate check), status, report, message, review, cancel, Add FTA, search, and the details of a past investigation (added in 0.9.2). One key per person (made and revoked by the LUMINA Admin), no `ask_user` on MCP turns, no admin tools. *Via MCP* on the investigation page. | The whole flow from Claude Code through MCP. | — |
 | **9** | **Golden set, hardening, go-live** (H10) | Golden set of 3–5 solved bugs per agent type; test runs before a config or model change goes live. Admin overview analytics and cost per project. Windows install (service, PostgreSQL, sandbox), TLS, health page, nightly backup of the central folder and a restore test, load check with 6 investigations at once. All 8 projects onboarded. | Go-live. | Server answers SV-1..SV-9 |
 
-**Later (v2):** post to ticket, restricted tickets, linked tickets, images, PDF
+**Later (v2):** restricted tickets, linked tickets, images, PDF
 and video as inputs, past investigations as knowledge, notifications.
 
 **Order can change.** If code correlation matters more than the report early
@@ -780,6 +781,26 @@ next version (25 Dec), so it was built. How it works: [07](07-lumina-admin.md).
 - Proposed here, not confirmed by Siddhu yet: the groups and names in the menu; that LUMINA Admin opens with *Home* and not with the list of
   projects; that an uploaded skill is live at once; the new words; that the models, the proxy, the limits and the decision model are tabs of
   one page, and script approvals and the sandbox of another.
+
+### Posting the summary to the ticket (between phases 8 and 9)
+
+**As built (25 Dec 2026, release 0.27.0, migration `0022`).** Siddhu: "Post the summary to the Jira or RTC ticket with one click", and "first show in UI". He
+saw two ways as a clickable design, and chose to see the comment first and then post it: two clicks. How it works:
+[06](06-ticket-sources.md#comments-that-lumina-writes), [10](10-reports-and-sharing.md#posting-the-summary-to-the-ticket).
+
+- **Post to Jira** and **Post to RTC** on the card of the latest report and next to *Review*. The dialog shows the comment as the ticket will
+  have it; a note, the next steps and the question for missing logs are the person's choice.
+- **LUMINA Admin**, *Jira and RTC*: a switch for each connection, off after the update. The test asks Jira for the right to add comments.
+- **Going back to 0.26 works:** the migration only adds a column and a table.
+- Where it is: `services/ticket_posts.py`, `trackers/comments.py`, `trackers/jira.py`, `trackers/rtc.py`, `links.py`;
+  `frontend/src/components/PostToTicket.tsx`. Tests: `backend/tests/test_ticket_posts.py`, `frontend/src/postToTicket.test.tsx`.
+- **Tried** in a browser with a made-up Jira and a made-up RTC: posting, a note with markup in it, a refusal and *Try again*, a server that
+  answers too late, a second report that replaces the first, a long name; windows of 1536 x 730 and 1280 x 580. A
+  database of the schema before with data in it, and release 0.25.0 on the new one.
+- **Not tried:** a real Jira or RTC. For RTC the way comes from the library `rtcclient`; whether the server shows bold text and links in
+  a comment that comes in this way is the first thing to look at.
+- Proposed here, not confirmed by Siddhu yet: anyone who can open the investigation can post; once per report version, and *Post again* only
+  from the dialog; LUMINA never changes or deletes a comment; not over MCP; not in a locked project.
 
 ### Run again with another model, and compare (between phases 8 and 9)
 

@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 
-from lumina import __version__, jobs
+from lumina import __version__, jobs, links
 from lumina import db as dbmod
 from lumina.config import Settings
 from lumina.errors import Invalid, LuminaError
@@ -65,6 +65,7 @@ from lumina.services import (
 )
 from lumina.services.file_tree import build_tree
 from lumina.services.people import Caller
+from lumina.trackers.comments import by_lumina
 
 log = logging.getLogger(__name__)
 
@@ -136,12 +137,7 @@ def _session(ctx: Context) -> Iterator[tuple[Session, Caller]]:
 
 
 def _base_url(settings: Settings, ctx: Context) -> str:
-    if settings.public_url:
-        return settings.public_url.rstrip("/")
-    headers = ctx.headers or {}
-    host = headers.get("x-forwarded-host") or headers.get("host") or "localhost"
-    proto = headers.get("x-forwarded-proto") or "http"
-    return f"{proto.split(',')[0].strip()}://{host.split(',')[0].strip()}"
+    return links.base_url(settings, ctx.headers or {})
 
 
 def _uuid(value: str, what: str) -> uuid.UUID:
@@ -668,6 +664,8 @@ def build(settings: Settings) -> MCPServer:
                         "id": str(c.get("id")),
                         "author": c.get("author", ""),
                         "text": _short(c.get("body") or "", 1500),
+                        # The summary of an earlier report, not something a person saw.
+                        **({"by_lumina": True} if by_lumina(c.get("body") or "") else {}),
                     }
                     for c in (t.comments or [])
                 ],

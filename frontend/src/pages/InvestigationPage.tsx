@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { CAUSE_LABELS, api, type Investigation, type TraceEvent } from "../api";
+import { CAUSE_LABELS, api, type Investigation, type ReportBrief, type TraceEvent } from "../api";
 import {
   AddButton,
   CameWithFiles,
@@ -15,6 +15,7 @@ import { InvestigationHeader } from "../components/InvestigationHeader";
 import { LabelChip } from "../components/LabelChip";
 import { LogText } from "../components/LogLink";
 import { Md } from "../components/Md";
+import { PostToTicket } from "../components/PostToTicket";
 import { QuestionForm } from "../components/QuestionForm";
 import { Clock, RedirectHint, RedirectMessage, Since, StopIcon, useMayRedirect } from "../components/Redirect";
 import { ReportLink } from "../components/ReportLink";
@@ -353,6 +354,8 @@ function Conversation({
             inv={inv}
             known={known}
             openAdded={inv.files_deleted_at ? undefined : showFile}
+            report={it.type === "report" ? inv.reports.find((r) => r.version === it.version) : undefined}
+            onPosted={reload}
             missing={
               it.type === "report" && it.version === inv.report_version && !inv.files_deleted_at ? (
                 <MissingList missing={inv.missing} inv={inv} add={add} limit={MISSING_SHOWN} showAll={showMissing} />
@@ -492,6 +495,8 @@ function FeedRow({
   known,
   openAdded,
   missing,
+  report,
+  onPosted,
 }: {
   item: FeedItem;
   run: Run;
@@ -506,6 +511,9 @@ function FeedRow({
   openAdded?: (path: string) => void;
   /** For the card of the latest report: what it says is missing. */
   missing: ReactNode;
+  /** For the card of a report: can it go to the ticket, or is it there? */
+  report: ReportBrief | undefined;
+  onPosted: () => void;
 }) {
   const { id = "" } = useParams();
   switch (item.type) {
@@ -589,7 +597,7 @@ function FeedRow({
     case "run":
       return <RunNote inv={inv} item={item} />;
     case "report":
-      return <ReportCard inv={inv} item={item} missing={missing} />;
+      return <ReportCard inv={inv} item={item} missing={missing} report={report} onPosted={onPosted} />;
   }
 }
 
@@ -597,10 +605,14 @@ function ReportCard({
   inv,
   item,
   missing,
+  report,
+  onPosted,
 }: {
   inv: Investigation;
   item: Extract<FeedItem, { type: "report" }>;
   missing: ReactNode;
+  report: ReportBrief | undefined;
+  onPosted: () => void;
 }) {
   const { id, run_number: run = 1 } = inv;
   const earlier = reported(inv.runs ?? []).find((r) => r.number < run);
@@ -617,7 +629,7 @@ function ReportCard({
       <div className="rcard-sum">
         <Md text={item.summary} log={id} />
       </div>
-      <div className="rcard-b">
+      <PostToTicket id={id} report={report} onPosted={onPosted}>
         <ReportLink className="ebtn sm" id={id} version={item.version}>
           Open report v{item.version}
         </ReportLink>
@@ -626,7 +638,7 @@ function ReportCard({
             Compare with run {earlier.number}
           </Link>
         )}
-      </div>
+      </PostToTicket>
       {item.stoppedBy && item.notChecked.length > 0 && (
         <section className="miss rd-left" aria-label="Not checked">
           <h3>Not checked, because {item.stoppedBy} stopped the search</h3>

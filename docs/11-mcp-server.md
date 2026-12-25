@@ -207,3 +207,5 @@ ticks the web app sets.
 
 Admin functions (projects, configs, graphs, keys) stay in the web app (M-2).
 Answering a question the agent asked in a web app turn stays in the web app.
+Posting a report's summary to the ticket too: a person looks at the comment first ([06](06-ticket-sources.md#comments-that-lumina-writes)).
+In `fetch_ticket`, a comment that LUMINA posted has `by_lumina: true`.

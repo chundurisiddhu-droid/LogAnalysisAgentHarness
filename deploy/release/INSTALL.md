@@ -203,6 +203,9 @@ the LUMINA Admin and of the projects count again. Whoever you blocked can get in
 **From 0.28 or newer back to an older one:** it starts on the newer database with `LUMINA_ALLOW_NEWER_SCHEMA=true` in the config
 file. An investigation that was run again shows there as several, one for each run, and the dashboard counts each.
 
+**From 0.27 or newer back to an older one:** it starts on the newer database with `LUMINA_ALLOW_NEWER_SCHEMA=true` in the config
+file. Comments that LUMINA posted stay in the tickets; the older release doesn't show who posted them.
+
 **From 0.23 or newer back to 0.22:** it starts on the newer database with `LUMINA_ALLOW_NEWER_SCHEMA=true` in the config file, and
 files that were added to an investigation stay there. Let the running investigations finish first: a file that the agent hasn't
 read yet stays unread in 0.22.
