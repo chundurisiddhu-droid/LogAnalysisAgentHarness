@@ -93,7 +93,7 @@ and its callers:
 
 1. **Split** merged log nodes (` | `) into one row per log statement, with its own line number from `metadata.lines`.
 2. **Parse** each statement into level (`w`, `error`…), tag/logger, and the
-   **literal text fragments** (`"token check skipped (wake source="`), dropping variables, `+`, `%s`, `{}`.
+   **literal text fragments** (`"token check skipped (wake source="`), dropping variables, `+`, `%s`, `{}`, `$name`, `${…}`.
 3. **Index** the fragments (full-text + trigram) so `graph_locate` can match a
    runtime line by its fixed text, even though variables differ.
 4. Return matches with a score. Several functions can print the same text,
