@@ -1312,14 +1312,14 @@ export interface GoodRunFound {
   not_looked_at: FoundDifference[];
 }
 
-export interface CompareLine {
+export interface TwoLogsLine {
   line: number;
   at: number | null;
   level: string;
   text: string;
 }
 
-export interface CompareSide {
+export interface TwoLogsSide {
   path: string;
   /** The line where the logs are lined up, and its time as the log has it. */
   line: number;
@@ -1330,12 +1330,12 @@ export interface CompareSide {
   last: number;
 }
 
-export interface CompareRow {
+export interface TwoLogsRow {
   what: "same" | "good" | "problem" | "gap";
-  good: CompareLine | null;
-  problem: CompareLine | null;
+  good: TwoLogsLine | null;
+  problem: TwoLogsLine | null;
   /** Where the other log has this line. */
-  other: CompareLine | null;
+  other: TwoLogsLine | null;
   /** Lines that were left out here: the first and the last. */
   good_gap: [number, number] | null;
   problem_gap: [number, number] | null;
@@ -1344,19 +1344,19 @@ export interface CompareRow {
   difference: string;
 }
 
-export interface Compared {
-  good: CompareSide;
-  problem: CompareSide;
+export interface TwoLogs {
+  good: TwoLogsSide;
+  problem: TwoLogsSide;
   /** Seconds after the lined-up line where the comparison ends; null when a log has no times. */
   until: number | null;
   often: number;
   notes: string[];
-  rows: CompareRow[];
+  rows: TwoLogsRow[];
   differences: { id: string; kind: DifferenceKind; note: string; good: number[]; problem: number[]; title: string }[];
 }
 
 /** How much is compared around the line where the logs are lined up. */
-export interface CompareAround {
+export interface TwoLogsAround {
   before?: number;
   after?: number;
   only?: string;
@@ -1369,16 +1369,16 @@ export const goodRunApi = {
   /** What the agent said, the latest last. */
   found: (id: string) => request<{ comparisons: GoodRunFound[] }>("GET", `/investigations/${id}/good-run`),
   /** Both logs side by side; `good` and `problem` are the same step in both: /inputs/<file>:<line>. */
-  compare: (id: string, good: string, problem: string, around: CompareAround = {}) => {
+  compare: (id: string, good: string, problem: string, around: TwoLogsAround = {}) => {
     const q = new URLSearchParams({ good, problem });
     for (const [key, value] of Object.entries(around)) if (value !== undefined && value !== "") q.set(key, String(value));
-    return request<Compared>("GET", `/investigations/${id}/compare?${q}`);
+    return request<TwoLogs>("GET", `/investigations/${id}/good-run/compare?${q}`);
   },
   /** Lines that the comparison left out, with their times from line `zero`. */
   lines: (id: string, zero: string, first: number, count: number) =>
-    request<CompareLine[]>(
+    request<TwoLogsLine[]>(
       "GET",
-      `/investigations/${id}/compare/lines?${new URLSearchParams({ zero, first: String(first), count: String(count) })}`,
+      `/investigations/${id}/good-run/lines?${new URLSearchParams({ zero, first: String(first), count: String(count) })}`,
     ),
 };
 

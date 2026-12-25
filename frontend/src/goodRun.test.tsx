@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   api,
   goodRunApi,
-  type Compared,
-  type CompareLine,
+  type TwoLogs,
+  type TwoLogsLine,
   type FileTree,
   type GoodRunFound,
   type Investigation,
@@ -14,12 +14,12 @@ import {
   type TraceEvent,
   type Upload,
 } from "./api";
-import { beginAt, foundFor, gapText, itemsOf, rowOf, viewsOf } from "./compareRows";
+import { beginAt, foundFor, gapText, itemsOf, rowOf, viewsOf } from "./goodRunRows";
 import { AppShell, type ShellContext } from "./components/AppShell";
 import { clock } from "./components/GoodRun";
 import { setUserName } from "./identity";
-import { comparePage } from "./logPlace";
-import { ComparePage } from "./pages/ComparePage";
+import { goodRunPage } from "./logPlace";
+import { GoodRunPage } from "./pages/GoodRunPage";
 import { InvestigationPage } from "./pages/InvestigationPage";
 import { NewInvestigation } from "./pages/NewInvestigation";
 import { inFrame } from "./reportLinks";
@@ -62,11 +62,11 @@ const FOUND: GoodRunFound = {
   not_looked_at: [{ title: "Fan: speed 3", kind: "often", good: [at(GOOD, 13, 0.3)], problem: [] }],
 };
 
-const line = (n: number, seconds: number, text: string, level = "I"): CompareLine => ({ line: n, at: seconds, level, text });
-const row = (over: Partial<Compared["rows"][number]>): Compared["rows"][number] => ({
+const line = (n: number, seconds: number, text: string, level = "I"): TwoLogsLine => ({ line: n, at: seconds, level, text });
+const row = (over: Partial<TwoLogs["rows"][number]>): TwoLogs["rows"][number] => ({
   what: "same", good: null, problem: null, other: null, good_gap: null, problem_gap: null, often: false, difference: "", ...over,
 });
-const COMPARED: Compared = {
+const COMPARED: TwoLogs = {
   good: { path: GOOD, line: 10, lines: 500, first: 8, last: 14, starts: "12-01 08:00:10.000" },
   problem: { path: BAD, line: 20, lines: 900, first: 20, last: 24, starts: "12-02 09:00:20.000" },
   until: 60,
@@ -198,8 +198,8 @@ describe("the page of an investigation", () => {
     expect(good).toEqual(["+0.100The valve is open", "+0.200The pump starts", "+0.500Pressure is there"]);
     expect(bad).toEqual(["+0.150The pump starts too early First difference", "+0.400The valve is open"]);
     expect(card.getByText("5 more differences: 1 follows from it, 1 set aside, 3 not looked at")).toBeTruthy();
-    const link = comparePage("i1", `${GOOD}:10`, `${BAD}:20`, `${BAD}:22`);
-    expect(link).toBe("/investigations/i1/compare?good=/inputs/good.log:10&problem=/inputs/bad.log:20&at=/inputs/bad.log:22");
+    const link = goodRunPage("i1", `${GOOD}:10`, `${BAD}:20`, `${BAD}:22`);
+    expect(link).toBe("/investigations/i1/good-run?good=/inputs/good.log:10&problem=/inputs/bad.log:20&at=/inputs/bad.log:22");
     expect(card.getByRole("link").getAttribute("href")).toBe(link);
     expect(screen.getByText(/^1 input file/).textContent).toBe("1 input file (2.0 KB) · Good run good.log");
     expect(button("1 file + 1 good run")).toBeTruthy();
@@ -315,9 +315,9 @@ describe("both logs side by side", () => {
     vi.spyOn(api, "investigation").mockResolvedValue(investigation());
     const compare = vi.spyOn(goodRunApi, "compare").mockResolvedValue(COMPARED);
     render(
-      <MemoryRouter initialEntries={[`/investigations/i1/compare${search}`]}>
+      <MemoryRouter initialEntries={[`/investigations/i1/good-run${search}`]}>
         <Routes>
-          <Route path="/investigations/:id/compare" element={<ComparePage />} />
+          <Route path="/investigations/:id/good-run" element={<GoodRunPage />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -404,9 +404,9 @@ describe("both logs side by side", () => {
     cleanup();
     vi.spyOn(goodRunApi, "compare").mockRejectedValue(new Error("bad.log has 900 lines."));
     render(
-      <MemoryRouter initialEntries={[`/investigations/i1/compare?good=${GOOD}:10&problem=${BAD}:9999`]}>
+      <MemoryRouter initialEntries={[`/investigations/i1/good-run?good=${GOOD}:10&problem=${BAD}:9999`]}>
         <Routes>
-          <Route path="/investigations/:id/compare" element={<ComparePage />} />
+          <Route path="/investigations/:id/good-run" element={<GoodRunPage />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -416,7 +416,7 @@ describe("both logs side by side", () => {
 
 it("puts a link to both logs into the report, unless the logs are deleted", () => {
   const html = `<p data-good="${GOOD}:10" data-problem="${BAD}:20"></p><p data-good="javascript:1" data-problem="x"></p>`;
-  const links = { page: "https://lumina.example/log?at=", compare: "https://lumina.example/investigations/i1/compare" };
+  const links = { page: "https://lumina.example/log?at=", compare: "https://lumina.example/investigations/i1/good-run" };
   document.body.innerHTML = html;
   inFrame({ ...links, gone: false });
   const made = [...document.querySelectorAll("a")];

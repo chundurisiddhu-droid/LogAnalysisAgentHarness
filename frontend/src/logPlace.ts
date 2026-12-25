@@ -44,9 +44,9 @@ export function askPage(id: string, ...places: LogPlace[]): string {
 
 /** A log and the good run side by side, lined up at these two lines. ``at``: the difference with this
  * line is shown. */
-export function comparePage(id: string, good: string, problem: string, at = ""): string {
+export function goodRunPage(id: string, good: string, problem: string, at = ""): string {
   const show = at && `&at=${inAddress(at)}`;
-  return `/investigations/${id}/compare?good=${inAddress(good)}&problem=${inAddress(problem)}${show}`;
+  return `/investigations/${id}/good-run?good=${inAddress(good)}&problem=${inAddress(problem)}${show}`;
 }
 
 // A file name may have a colon with digits (tombstone_10:14.txt), and a line number may be followed by one

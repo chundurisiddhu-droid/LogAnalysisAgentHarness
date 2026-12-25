@@ -9,8 +9,8 @@ import {
   type ReactNode,
 } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { api, goodRunApi, type Compared, type CompareLine, type GoodRunFound } from "../api";
-import { beginAt, foundFor, gapText, itemsOf, laterBy, rowOf, viewsOf, type Item, type View } from "../compareRows";
+import { api, goodRunApi, type TwoLogs, type TwoLogsLine, type GoodRunFound } from "../api";
+import { beginAt, foundFor, gapText, itemsOf, laterBy, rowOf, viewsOf, type Item, type View } from "../goodRunRows";
 import { clock, GoodRunChip, KindChip, nameOf } from "../components/GoodRun";
 import { LogView } from "../components/LogView";
 import { count, shorten } from "../format";
@@ -24,7 +24,7 @@ const LONGEST = 3600; // seconds that can be compared
 
 /** A log and the good run side by side, in a browser tab of its own. The address says where both are
  * lined up; without that, it shows what the agent compared last. No model is needed for it. */
-export function ComparePage() {
+export function GoodRunPage() {
   const { id = "" } = useParams();
   const [params, setParams] = useSearchParams();
   const inv = useAsync(() => api.investigation(id), [id]);
@@ -151,7 +151,7 @@ export function ComparePage() {
   );
 }
 
-const refsOf = (data: Compared, it: Item) => [
+const refsOf = (data: TwoLogs, it: Item) => [
   ...it.problem.slice(0, 1).map((n) => `${data.problem.path}:${n}`),
   ...it.good.slice(0, 1).map((n) => `${data.good.path}:${n}`),
 ];
@@ -170,7 +170,7 @@ function SideBySide({
   back,
 }: {
   id: string;
-  data: Compared;
+  data: TwoLogs;
   agent: GoodRunFound | undefined;
   /** A line of the difference that is shown. */
   at: string;
@@ -221,7 +221,7 @@ function SideBySide({
   const extra = useLines(id, data, drawn);
 
   const next = Math.min(LONGEST, after * 5);
-  const cell = (side: "good" | "problem", line: CompareLine | null | undefined, look: string, note = "") => {
+  const cell = (side: "good" | "problem", line: TwoLogsLine | null | undefined, look: string, note = "") => {
     const level = line?.level === "E" || line?.level === "F" ? " E" : line?.level === "W" ? " W" : "";
     return (
       <div className={`gr-c ${line ? look : "none"}${level}`} title={line?.text}>
@@ -398,9 +398,9 @@ function SideBySide({
   );
 }
 
-const dots = (line: number): CompareLine => ({ line, at: null, level: "", text: "…" });
+const dots = (line: number): TwoLogsLine => ({ line, at: null, level: "", text: "…" });
 
-function Head({ side, chip }: { side: Compared["good"]; chip: ReactNode }) {
+function Head({ side, chip }: { side: TwoLogs["good"]; chip: ReactNode }) {
   return (
     <div>
       {chip}
@@ -416,8 +416,8 @@ function Head({ side, chip }: { side: Compared["good"]; chip: ReactNode }) {
 }
 
 /** Lines of the opened gaps: loaded when they come into view. */
-function useLines(id: string, data: Compared, drawn: View[]) {
-  const chunks = useRef(new Map<string, CompareLine[] | null>()); // null: asked for
+function useLines(id: string, data: TwoLogs, drawn: View[]) {
+  const chunks = useRef(new Map<string, TwoLogsLine[] | null>()); // null: asked for
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const live = useRef(true);
   useEffect(() => {

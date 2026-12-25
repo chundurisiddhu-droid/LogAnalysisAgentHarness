@@ -207,6 +207,9 @@ def test_log_lines_of_statements(tmp_path):
     counted, found = codelines.write(logs, STATEMENTS, target)
     assert [c.count for c in counted] == [1, 2, None, 3, 0]
     assert counted == codelines.count(logs, STATEMENTS)
+    # A log of a run that worked says nothing about the failure, so its lines count apart.
+    apart = codelines.count(logs, STATEMENTS, ["/inputs/a.log"])
+    assert [(c.count, c.good) for c in apart] == [(0, 1), (1, 1), (None, 0), (3, 0), (0, 0)]
     assert found == 5  # one line fits two statements
     assert counted[3].spans == [("12-18 09:00:02.000",) * 2, ("1.500s", "0.500s")]
     lines, total = codelines.read(target)
@@ -722,6 +725,19 @@ def test_the_agent_explores_with_log_counts(client, run_jobs, ready, model, sett
     assert "No way from 1 to 2, or back, within 10 steps." in two
     assert "Nothing in the graph fits" in three
     assert "Error: follow is one of" in four
+
+
+def test_a_good_run_counts_apart(client, run_jobs, ready, model, settings):
+    explored = call("graph_explore", {"find": ["wake received"]}, 1)
+    model.script = [AIMessage(content="", tool_calls=[explored]), AIMessage(content="Done.")]
+    good = upload(client, "good.log", LOG.replace(b"12-18", b"12-11"))
+    picks = [{"source": "upload", "id": good["id"], "good_run": True}]
+    picks.append({"source": "upload", "id": upload(client, "logcat.txt", LOG)["id"]})
+    start(client, run_jobs, files=picks)
+    run_turns(settings)
+    seen = str(model.seen[-1][-1].content)
+    spans = "12-18 08:03:03.020 to 12-18 09:41:07.112"
+    assert f"in the logs: 2 lines, {spans}; in the good run: 2 lines" in seen
 
 
 def test_the_demo_model_answers(client, admin_headers, run_jobs, project):

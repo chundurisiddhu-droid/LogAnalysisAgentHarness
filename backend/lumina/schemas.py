@@ -561,7 +561,7 @@ class GoodRunOut(BaseModel):
     comparisons: list[dict[str, Any]]
 
 
-class CompareStep(BaseModel):
+class TwoLogsStep(BaseModel):
     """A line of a log; ``at``: seconds from the line where both logs are lined up."""
 
     line: int
@@ -570,7 +570,7 @@ class CompareStep(BaseModel):
     text: str
 
 
-class CompareSide(BaseModel):
+class TwoLogsSide(BaseModel):
     path: str
     line: int  # where it is lined up
     lines: int  # of the whole file
@@ -579,20 +579,20 @@ class CompareSide(BaseModel):
     starts: str  # the time of ``line``, as the log has it
 
 
-class CompareRow(BaseModel):
+class TwoLogsRow(BaseModel):
     """``same``, ``good``, ``problem`` or ``gap`` (lines that were left out)."""
 
     what: str
-    good: CompareStep | None = None
-    problem: CompareStep | None = None
-    other: CompareStep | None = None  # where the other log has this line
+    good: TwoLogsStep | None = None
+    problem: TwoLogsStep | None = None
+    other: TwoLogsStep | None = None  # where the other log has this line
     good_gap: tuple[int, int] | None = None
     problem_gap: tuple[int, int] | None = None
     often: bool = False  # only lines that come all the time in both logs
     difference: str = ""
 
 
-class CompareDifference(BaseModel):
+class TwoLogsDifference(BaseModel):
     id: str
     kind: str  # order, good, problem, time, often
     note: str
@@ -601,14 +601,14 @@ class CompareDifference(BaseModel):
     title: str
 
 
-class CompareOut(BaseModel):
-    good: CompareSide
-    problem: CompareSide
+class TwoLogsOut(BaseModel):
+    good: TwoLogsSide
+    problem: TwoLogsSide
     until: float | None
     often: int
     notes: list[str]
-    rows: list[CompareRow]
-    differences: list[CompareDifference]
+    rows: list[TwoLogsRow]
+    differences: list[TwoLogsDifference]
 
 
 class TurnOut(Orm):

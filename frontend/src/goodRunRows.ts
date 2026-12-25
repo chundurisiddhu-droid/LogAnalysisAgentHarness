@@ -1,6 +1,6 @@
-// What the page with both logs side by side shows (pages/ComparePage.tsx): the numbered differences, and
+// What the page with both logs side by side shows (pages/GoodRunPage.tsx): the numbered differences, and
 // one entry for each row on the screen.
-import type { Compared, CompareLine, CompareRow, FoundDifference, GoodRunFound } from "./api";
+import type { TwoLogs, TwoLogsLine, TwoLogsRow, FoundDifference, GoodRunFound } from "./api";
 
 /** One of the numbered differences: as the agent sees it, or as LUMINA found it. */
 export interface Item {
@@ -15,9 +15,9 @@ export interface Item {
 
 /** One row on the screen. All have the same height, so only those in view are drawn. */
 export type View =
-  | { what: "row"; row: CompareRow; item: number }
+  | { what: "row"; row: TwoLogsRow; item: number }
   /** Lines that were left out; `gap` is its number, to open it. */
-  | { what: "gap"; row: CompareRow; gap: number }
+  | { what: "gap"; row: TwoLogsRow; gap: number }
   /** One line of each log in an opened gap. */
   | { what: "extra"; good: number | null; problem: number | null; gap: number }
   | { what: "zero" }
@@ -33,7 +33,7 @@ export function foundFor(found: GoodRunFound[], good: string, problem: string): 
   return found.findLast((f) => at(f.good) === good && at(f.problem) === problem);
 }
 
-export function itemsOf(c: Compared, found: GoodRunFound | undefined): Item[] {
+export function itemsOf(c: TwoLogs, found: GoodRunFound | undefined): Item[] {
   if (!found || !same(found.good, c.good) || !same(found.problem, c.problem)) {
     return c.differences.map((d) => ({ ...d, why: d.note, group: "" }));
   }
@@ -56,7 +56,7 @@ export function itemsOf(c: Compared, found: GoodRunFound | undefined): Item[] {
 const size = (gap: [number, number] | null) => (gap ? gap[1] - gap[0] + 1 : 0);
 
 /** All rows. `opened`: the gaps whose lines are shown, or "all". */
-export function viewsOf(c: Compared, items: Item[], opened: "all" | Set<number>): View[] {
+export function viewsOf(c: TwoLogs, items: Item[], opened: "all" | Set<number>): View[] {
   const goodItem = new Map<number, number>();
   const problemItem = new Map<number, number>();
   items.forEach((it, i) => {
@@ -112,7 +112,7 @@ export function gapText(gap: [number, number] | null, often: boolean): string {
 }
 
 /** Seconds that a step came later (or sooner) than in the good run, when that is worth a look. */
-export function laterBy(good: CompareLine | null, problem: CompareLine | null): number | null {
+export function laterBy(good: TwoLogsLine | null, problem: TwoLogsLine | null): number | null {
   if (good?.at == null || problem?.at == null) return null;
   const by = problem.at - good.at;
   return Math.abs(by) >= 0.1 ? by : null;

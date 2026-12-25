@@ -94,6 +94,7 @@ Admin, Project Admin and Graph Manager. Since 0.22.0 LUMINA can take new code gr
 switched off for now, since 0.23.0 people can add files to an investigation that exists, since 0.24.0 a click on a
 cited line opens the log at that line, and since 0.25.0 people can redirect the agent while it works, or stop it and get a report. 0.26.0 has a new
 LUMINA Admin: a menu in groups, one page for each project, and one button to upload a skill.
+Since 0.29.0 people can mark a log as a good run, and LUMINA compares the log with the problem with it.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -288,8 +289,7 @@ later; source snapshots for code deep dive (H-7) are still open.
   demo) and submits; after Add FTA it does the same on the next turn.
 
 Not in phase 7: `code-deep-dive` (needs a source snapshot per graph version, H-7);
-marking good-run logs at intake (the agent can still compare with one the engineer
-names); admin-editable analysis types; HTML report templates (built later, [19](19-report-template.md)); the rubric (with the
+marking good-run logs at intake (built later, [0.29.0](#compare-with-a-good-run-between-phases-8-and-9)); admin-editable analysis types; HTML report templates (built later, [19](19-report-template.md)); the rubric (with the
 golden set, phase 9).
 
 ### Phase 8 in detail: MCP server
@@ -704,7 +704,8 @@ session. Until now a missing log meant starting again. Siddhu chose it from the 
 - **Not tried:** a real model, whose use of the new files matters most; real Jira and RTC; files of gigabytes.
 - Proposed here, not confirmed by Siddhu yet: everyone may add files; the agent gets them after the turn it is working on, not in the
   middle; a file can't be taken out again; a damaged file stops the turn, and *Try again* goes on without it; the list of what is
-  missing comes from the latest report only. Marking a file as the good run (idea 12) isn't built: until then, say it in the message.
+  missing comes from the latest report only. Marking a file as the good run (idea 12) came with
+  [0.29.0](#compare-with-a-good-run-between-phases-8-and-9).
 
 ### From a cited line to the log (between phases 8 and 9)
 
@@ -779,3 +780,31 @@ next version (25 Dec), so it was built. How it works: [07](07-lumina-admin.md).
 - Proposed here, not confirmed by Siddhu yet: the groups and names in the menu; that LUMINA Admin opens with *Home* and not with the list of
   projects; that an uploaded skill is live at once; the new words; that the models, the proxy, the limits and the decision model are tabs of
   one page, and script approvals and the sandbox of another.
+
+### Compare with a good run (between phases 8 and 9)
+
+**As built (25 Dec 2026, release 0.29.0, migration `0024`).** Siddhu asked for it ("Compare with a good run"), wanted to see it first, and then said
+"Yes do it". It is number 12 of the ideas. How it works: [06](06-ticket-sources.md#good-runs), [09](09-analysis-engine.md#comparing-with-a-good-run)
+and [10](10-reports-and-sharing.md#compared-with-the-good-run).
+
+- **Mark a log as the good run** when an investigation starts, or later from the message box, the *Files* panel or the list of what is missing.
+- **LUMINA compares without a model**, the agent says what it means: the first difference, what follows from it, what has nothing to do with it. What it
+  didn't look at is listed too.
+- **In the web app:** a card in the conversation, a panel with all differences, and both logs side by side, which people can also line up by hand.
+- **In the report:** a section of its own in all three kinds.
+- **When the logs don't fit together** LUMINA says why, goes on without the good run, and offers to add another one.
+- **Over MCP** `start_investigation` and `send_message` take `good_runs` ([11](11-mcp-server.md#a-good-run)).
+- Where it is: `harness/compare.py`, `harness/good_run.py`, `services/good_runs.py`, `services/two_logs.py`, `reports/good_run.py`, two columns in
+  `investigation_files`; `frontend/src/components/GoodRun.tsx`, `pages/GoodRunPage.tsx`, `goodRunRows.ts`. Tests: `backend/tests/test_compare.py`,
+  `test_good_run.py`, `frontend/src/goodRun.test.tsx`.
+- **Going back to 0.28 works:** the migration only adds two columns. There a good run is an ordinary log again, and the agent takes its lines for lines of the
+  failure. Don't go on with such an investigation there. Its reports open, without the new section.
+- **Tried:** an update from 0.25.0 with a finished investigation, which then got a good run; the whole way in a browser with the demo model and two made-up logs of 19,000
+  and 36,000 lines, with a log that doesn't fit, long file names, all three window sizes 1536 x 960, 1536 x 730 and 1280 x 580.
+- **Not tried:** a real model and real logs. How many differences are left in real logs, and whether the model finds the right one among them, matters most and is the
+  first thing to look at. Also not: logs of gigabytes, Firefox and Safari, and the section in the team's own template, which needs a few lines for it
+  ([19](19-report-template.md#the-good-run)).
+- Not built: good runs that a project keeps for all its investigations.
+- Proposed here, not confirmed by Siddhu yet: everyone may set and take away the mark; a difference to the good run can make a cause Confirmed, a line that only one
+  log has never does; the agent has to compare, or say why not, before its report; its searches leave a good run out unless it names the file; 60 seconds after the step
+  are compared at first.

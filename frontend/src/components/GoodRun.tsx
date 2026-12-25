@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { goodRunApi, type FoundDifference, type GoodRunFound, type Investigation, type PlacedLine } from "../api";
 import { count, fmtBytes, fmtWhen } from "../format";
-import { comparePage } from "../logPlace";
+import { goodRunPage } from "../logPlace";
 import type { FeedItem } from "../trace";
 
 // A good run is a log of the same steps from a run that worked. People mark it, the agent compares the
-// other logs with it, and both are shown side by side (pages/ComparePage.tsx).
+// other logs with it, and both are shown side by side (pages/GoodRunPage.tsx).
 
 const Check = ({ size = 14 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
@@ -82,7 +82,7 @@ const refOf = (side: { path: string; line: number }) => `${side.path}:${side.lin
 /** Both logs side by side, at this difference. */
 function sideBySide(id: string, found: GoodRunFound, item?: FoundDifference | null) {
   const at = item?.problem[0] ?? item?.good[0];
-  return comparePage(id, refOf(found.good), refOf(found.problem), at?.ref);
+  return goodRunPage(id, refOf(found.good), refOf(found.problem), at?.ref);
 }
 
 /** "5 follow from it, 3 set aside, 2 not looked at". */

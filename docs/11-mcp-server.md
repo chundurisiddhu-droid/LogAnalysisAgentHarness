@@ -84,10 +84,10 @@ Behind a reverse proxy, pass `/mcp` through without buffering, keep the
 | `list_files` | project, ticket, attachments (ids or names; default the suggested ones), uploads, filter, wait_seconds | downloads what is missing, then every file inside the attachments and uploads, archives opened, each with a `pick`, size, suggested, why |
 | `upload_text` | project, filename, text (up to 2 MB) | upload id |
 | `create_upload` | project, filename, size | upload id and the two `curl` commands that send the file (any size, resumable). With company sign-in on, they carry a key that works for 24 hours and only for this upload |
-| `start_investigation` | project, ticket, description, attachments, uploads, files (picks; default the suggested files), comments (`none`, `all` or ids), request, agent (`rca` / `rca_fta` / `fta`; only `fta` can start without files: `attachments=[]`), model, mode (`ask` / `new`), wait_seconds | `started` with the id and link, or `already_investigated` with the earlier ones, or `files_not_ready` |
+| `start_investigation` | project, ticket, description, attachments, uploads, files (picks; default the suggested files), good_runs, comments (`none`, `all` or ids), request, agent (`rca` / `rca_fta` / `fta`; only `fta` can start without files: `attachments=[]`), model, mode (`ask` / `new`), wait_seconds | `started` with the id and link, or `already_investigated` with the earlier ones, or `files_not_ready` |
 | `get_status` | investigation id, after, wait_seconds (up to 60) | status, turns (with who and via), the agent's messages, plan, reports, compactions and errors since `after`, the last reply when done, the next call to make |
 | `get_report` | investigation id, version (0 = latest), full | root cause and label, summary, next steps, what is missing (`gaps`), the items a review can relabel, the fault tree's size and JSON link, the report link; `full` adds the whole content |
-| `send_message` | investigation id, text, uploads, attachments, files (picks; default the suggested files), gap, model, now, wait_seconds | the new turn; the agent works on it and updates the report. With files: which ones were added, or `files_not_ready` ([below](#adding-files-to-an-investigation)). With `now` the working agent reads it after its current step ([below](#redirecting-the-working-agent)) |
+| `send_message` | investigation id, text, uploads, attachments, files (picks; default the suggested files), good_runs, gap, model, now, wait_seconds | the new turn; the agent works on it and updates the report. With files: which ones were added, or `files_not_ready` ([below](#adding-files-to-an-investigation)). With `now` the working agent reads it after its current step ([below](#redirecting-the-working-agent)) |
 | `stop_and_report` | investigation id | `stopping`: the agent stops searching after its current step and writes the report with what it has (only the person who started it) |
 | `review_report` | investigation id, version, changes (`item`, `label`, `why`; for fault-tree events also `disposition`, `notes`), comment | the new turn; the agent checks the review against the evidence and writes the next version |
 | `cancel_investigation` | investigation id | turns cancelled, without a report (only the person who started it) |
@@ -126,7 +126,7 @@ cause, and `available`, which counts what there is of each part. The parts:
 | `report` | every section of the report, in the template's order | yes |
 | `evidence` | the log lines, tool results, code nodes and engineers' statements the report cites, each with what cites it; the root cause's come first | yes |
 | `fault_tree` | RCA + FTA and FTA: every event with its label, reasoning and references, the minimal cut sets, the suspect path, the reviewer's points | if there is one |
-| `files` | the input files, with size and where each came from | yes |
+| `files` | the input files, with size, where each came from, and which one is a good run | yes |
 | `conversation` | the chat, questions with their answers, report versions, and turns that failed or were cancelled | only if there is no report |
 | `steps` | every tool call of the agent and its sub-agents: tool, arguments, start of the result | no |
 | `notes` | the agent's own notes | no |
@@ -174,6 +174,16 @@ those of the web app ([06](06-ticket-sources.md#adding-files-later)).
 
 If the files aren't ready within `wait_seconds`, the answer is `files_not_ready` and nothing was sent: call it again with the same
 arguments. `get_status` tells when the agent got the files, and `get_investigation` shows for each file which turn it came with.
+
+### A good run
+
+*Added in release 0.29.0.* `start_investigation` and `send_message` take `good_runs`: logs of the same steps from a run that worked, to compare the
+others with ([06](06-ticket-sources.md#good-runs)). It takes upload ids, attachments (id or name) and picks from `list_files`; they needn't be
+in `uploads`, `attachments` or `files` too. `send_message` also takes the `/inputs/…` path of a file that the investigation has already, together with a
+`text`. The server's instructions tell the assistant to ask the person whether there is such a log.
+
+`get_status` says what the comparison showed, or why there was none. `get_report` and `get_investigation` have it as `good_run`. A mark is taken
+away in the web app only.
 
 ### Long runs
 

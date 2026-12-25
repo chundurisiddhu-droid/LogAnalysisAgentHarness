@@ -30,8 +30,8 @@ the report, the banner about earlier investigations, the dashboard or MCP result
 
 ## Report sections
 
-The templates are in `backend/lumina/reports/template.py`: `lumina-rca` (version 3), `lumina-rca-fta` (version 2) and
-`lumina-fta` (version 1, [below](#fta-reports)). They decide what a report says, not how it looks. For RCA and RCA + FTA:
+The templates are in `backend/lumina/reports/template.py`: `lumina-rca` (version 4), `lumina-rca-fta` (version 3) and
+`lumina-fta` (version 2, [below](#fta-reports)). They decide what a report says, not how it looks. For RCA and RCA + FTA:
 
 | Section | Content | Required |
 |---------|---------|:--------:|
@@ -56,6 +56,19 @@ The templates are in `backend/lumina/reports/template.py`: `lumina-rca` (version
 LUMINA adds the header and the **appendix**: inputs, agent setup versions, template, graph version, model, tokens and
 cost. For RCA + FTA and FTA it also adds the expected path, the fault tree, its events and cut sets
 ([16](16-analysis-types.md#reports)).
+
+### Compared with the good run
+
+*Since release 0.29.0.* When a log was compared with a [good run](09-analysis-engine.md#comparing-with-a-good-run), the report has this section after the
+root cause, in all three kinds of reports. The agent doesn't write it: LUMINA copies what the agent found. It has
+
+- one or two sentences on the first difference and what it leads to;
+- a table of the steps, with the time in each log from the step where both are lined up, and the first difference marked;
+- what follows from it, what was set aside and why, and how many differences nobody looked at.
+
+Every line of it is cited and copied like other evidence, so the section stays readable after the logs are deleted. In LUMINA, *Open both logs side by
+side* leads to the page that shows them; a downloaded report doesn't have this link. If a mark is taken away, the next version of the report no longer has the comparison.
+A template of yours needs a few lines for it ([19](19-report-template.md)).
 
 ### FTA reports
 

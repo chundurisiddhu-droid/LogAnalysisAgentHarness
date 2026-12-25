@@ -575,7 +575,11 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             + ([good_run.make_compare_runs(tools_ctx)] if has_good_run else [])
             + (
                 make_graph_tools(
-                    graph, tools_ctx.fit, graph_label, (lambda: tools_ctx.index) if logs else None
+                    graph,
+                    tools_ctx.fit,
+                    graph_label,
+                    (lambda: tools_ctx.index) if logs else None,
+                    lambda: tools_ctx.good_runs,
                 )
                 if graph
                 else []

@@ -459,7 +459,7 @@ def test_the_agent_cannot_write_the_file_itself(client, inv, model, settings):
 # -- the page with both logs side by side ------------------------------------------------------
 def test_side_by_side(client, inv, model, settings):
     params = {"good": f"{GOOD}:{ZERO[0]}", "problem": f"{BAD}:{ZERO[1]}"}
-    url = f"{API}/{inv['id']}/compare"
+    url = f"{API}/{inv['id']}/good-run/compare"
     r = client.get(url, params=params)
     assert r.status_code == 422 and "Try again when the agent has started" in r.json()["detail"]
     model.script = [AIMessage(content="Done.")]
@@ -477,7 +477,8 @@ def test_side_by_side(client, inv, model, settings):
     assert client.get(url, params={**params, "after": 9999}).status_code == 422
 
     lines = client.get(
-        f"{url}/lines", params={"zero": params["good"], "first": ZERO[0], "count": 3}
+        f"{API}/{inv['id']}/good-run/lines",
+        params={"zero": params["good"], "first": ZERO[0], "count": 3},
     ).json()
     assert [ln["line"] for ln in lines] == [ZERO[0], ZERO[0] + 1, ZERO[0] + 2]
     assert lines[0]["at"] == 0.0 and lines[0]["text"] == "Telephony: call 17 ended"
@@ -490,7 +491,7 @@ def test_side_by_side_without_a_mark_and_without_logs(client, inv, model, settin
     db.execute(update(InvestigationFile).values(good_run=False))
     db.commit()
     params = {"good": f"{GOOD}:{ZERO[0]}", "problem": f"{BAD}:{ZERO[1]}"}
-    url = f"{API}/{inv['id']}/compare"
+    url = f"{API}/{inv['id']}/good-run/compare"
     assert client.get(url, params=params).status_code == 200
     # When the log files were deleted, it says so.
     db.execute(update(Investigation).values(files_deleted_at=datetime.now(UTC)))
