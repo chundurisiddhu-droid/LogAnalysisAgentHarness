@@ -581,6 +581,7 @@ def test_filtered_log_lines(client, with_logs, settings):
     assert client.get(f"{url}?limit=2&offset=3").json()["lines"][0]["line_no"] == 5
     r = client.get(f"{url}/download?texts={skipped}")
     assert "code-lines-suz-" in r.headers["content-disposition"]
+    assert "content-encoding" not in r.headers  # a file to save is sent as it is
     assert r.text == "uploads/logcat.txt:5: " + LOG.splitlines()[4].decode() + "\n"
 
 

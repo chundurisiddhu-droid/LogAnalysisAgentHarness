@@ -174,6 +174,9 @@ export function AdminLayout() {
           <NavLink className="side" to="/admin" end>
             Projects
           </NavLink>
+          <NavLink className="side" to="/admin/trackers">
+            Jira and RTC
+          </NavLink>
           <NavLink className="side" to="/admin/models">
             Models and limits
           </NavLink>

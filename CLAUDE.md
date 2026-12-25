@@ -17,7 +17,7 @@ next.
 | Find out why something failed | `docs/13-security-and-operations.md`, "Finding out what went wrong" |
 | Know why something is the way it is | `docs/15-open-questions.md` (Siddhu's answers), `docs/14-roadmap.md` (what was built) |
 
-The docs describe release 0.19.1. 06, 08 and 09 began as designs and say where the build differs. When a doc and
+The docs describe release 0.20.1. 06, 08 and 09 began as designs and say where the build differs. When a doc and
 the code differ, the code is right: fix the doc. Words used everywhere are explained in `docs/04-architecture.md`.
 
 ## Rules
@@ -51,7 +51,7 @@ npm run typecheck && npm test && npm run build
 python deploy/release/build.py                    # dist/lumina-<version>-linux-x86_64.zip
 ```
 
-Run it for development: `README.md`, "Run it". Without Jira or an LLM, use the tracker mode *Demo* and a
+Run it for development: `README.md`, "Run it". Without Jira or an LLM, use a *Demo* connection (LUMINA Admin, *Jira and RTC*) and a
 model with the provider *Demo*.
 
 ## Working here

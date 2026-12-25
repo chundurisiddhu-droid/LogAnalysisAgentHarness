@@ -1,27 +1,21 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   ROLE_LABELS,
-  TRACKER_LABELS,
   adminApi,
   graphApi,
   peopleApi,
   setupApi,
+  trackersApi,
   type AdminProject,
   type FileRules,
   type FileRulesState,
   type ProjectRoleName,
-  type TrackerConnection,
 } from "../../api";
 import { PersonSelect } from "../../components/PersonSelect";
+import { TrackerSelect, trackerChange, trackerValue } from "../../components/TrackerSelect";
 import { useCompany } from "../../identity";
 import { useAsync } from "../../useAsync";
-
-const AUTH_LABELS: Record<string, string> = {
-  basic: "User name + API token or password",
-  bearer: "Personal access token (Bearer)",
-  form: "Jazz form login (j_security_check)",
-};
 
 function lines(text: string) {
   return text
@@ -30,192 +24,91 @@ function lines(text: string) {
     .filter(Boolean);
 }
 
-function TrackerCard({ projectId, conn, onSaved }: { projectId: string; conn: TrackerConnection; onSaved: () => void }) {
-  const [mode, setMode] = useState(conn.mode);
-  const [baseUrl, setBaseUrl] = useState(conn.base_url);
-  const [authType, setAuthType] = useState(conn.auth_type);
-  const [username, setUsername] = useState(conn.username);
-  const [secret, setSecret] = useState("");
-  const [clearSecret, setClearSecret] = useState(false);
-  const [apiVersion, setApiVersion] = useState(conn.api_version);
-  const [prefixes, setPrefixes] = useState(conn.ticket_prefixes.join(", "));
-  const [verifyTls, setVerifyTls] = useState(conn.verify_tls);
-  const [caBundle, setCaBundle] = useState(conn.ca_bundle);
-  const [timeout, setTimeoutS] = useState(conn.timeout_seconds);
+/** Which Jira or RTC connection the project uses, and which tickets there are its own. */
+function TicketsCard({ project, onSaved }: { project: AdminProject; onSaved: () => void }) {
+  const trackers = useAsync(trackersApi.list);
+  const [value, setValue] = useState(trackerValue(project));
+  const [prefixes, setPrefixes] = useState(project.ticket_prefixes.join(", "));
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const jira = conn.tracker_type === "jira";
+  const chosen = trackers.data?.find((t) => t.id === value);
+  const jira = (chosen?.tracker_type ?? value) === "jira";
 
-  async function save(e: FormEvent) {
-    e.preventDefault();
+  async function run(action: () => Promise<{ ok: boolean; text: string }>) {
     setBusy(true);
     setMsg(null);
     try {
-      await adminApi.saveTracker(projectId, {
-        mode,
-        base_url: baseUrl,
-        auth_type: authType,
-        username,
-        secret: secret || null,
-        clear_secret: clearSecret,
-        api_version: apiVersion,
+      setMsg(await action());
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const save = () =>
+    run(async () => {
+      await adminApi.updateProject(project.id, {
+        ...trackerChange(value),
         ticket_prefixes: prefixes.split(/[,\s]+/).filter(Boolean),
-        verify_tls: verifyTls,
-        ca_bundle: caBundle,
-        timeout_seconds: timeout,
       });
-      setSecret("");
-      setClearSecret(false);
-      setMsg({ ok: true, text: "Saved." });
       onSaved();
-    } catch (err) {
-      setMsg({ ok: false, text: (err as Error).message });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function test() {
-    setBusy(true);
-    setMsg(null);
-    try {
-      const r = await adminApi.testTracker(projectId);
-      setMsg({ ok: r.ok, text: r.message });
-    } catch (err) {
-      setMsg({ ok: false, text: (err as Error).message });
-    } finally {
-      setBusy(false);
-    }
-  }
+      return { ok: true, text: "Saved." };
+    });
+  const test = (id: string) =>
+    run(async () => {
+      const r = await trackersApi.test(id);
+      return { ok: r.ok, text: r.message };
+    });
 
   return (
-    <form className="card setup-card" onSubmit={save} aria-labelledby="trk-h">
+    <form
+      className="card setup-card"
+      aria-labelledby="trk-h"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
       <div>
-        <h2 id="trk-h">Tracker connection</h2>
+        <h2 id="trk-h">Tickets</h2>
         <p className="muted" style={{ margin: "2px 0 0", fontSize: 13.5 }}>
-          {TRACKER_LABELS[conn.tracker_type]} · one service account for this project (T-5).
-          {conn.updated_by && ` Last changed by ${conn.updated_by}.`}
+          Where this project's tickets come from. The address and the login are kept once for all
+          projects, on the page <Link to="/admin/trackers">Jira and RTC</Link>.
         </p>
       </div>
       <div className="setup-scroll">
-        <div className="field">
-          Mode
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-            <label className={`choice${mode === "live" ? " on" : ""}`}>
-              <input type="radio" name="mode" checked={mode === "live"} onChange={() => setMode("live")} />
-              <span>
-                Live
-                <small>The company's {TRACKER_LABELS[conn.tracker_type]} server</small>
-              </span>
-            </label>
-            <label className={`choice${mode === "demo" ? " on" : ""}`}>
-              <input type="radio" name="mode" checked={mode === "demo"} onChange={() => setMode("demo")} />
-              <span>
-                Demo
-                <small>Made-up tickets with generated logs, to try LUMINA</small>
-              </span>
-            </label>
-          </div>
-        </div>
-        {mode === "live" && (
-          <>
-            <label className="field">
-              Address
-              <input
-                value={baseUrl}
-                onChange={(e) => setBaseUrl(e.target.value)}
-                placeholder={jira ? "https://your-site.atlassian.net" : "https://rtc.example.com/ccm"}
-              />
-              <span className="hint">
-                {jira ? "The Jira site address." : "The EWM/RTC address, usually ending in /ccm."}
-              </span>
-            </label>
-            <div className="row">
-              <label className="field">
-                Login
-                <select value={authType} onChange={(e) => setAuthType(e.target.value)}>
-                  {conn.auth_types.map((a) => (
-                    <option key={a} value={a}>
-                      {AUTH_LABELS[a] ?? a}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {jira && (
-                <label className="field">
-                  REST API version
-                  <select value={apiVersion} onChange={(e) => setApiVersion(e.target.value)}>
-                    <option value="3">3 (Jira Cloud)</option>
-                    <option value="2">2 (Data Center)</option>
-                  </select>
-                </label>
-              )}
-            </div>
-            {authType !== "bearer" && (
-              <label className="field">
-                Service account {jira ? "e-mail" : "user name"}
-                <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" />
-              </label>
-            )}
-            <label className="field">
-              {authType === "bearer" ? "Token" : jira ? "API token" : "Password"}
-              <input
-                type="password"
-                value={secret}
-                onChange={(e) => setSecret(e.target.value)}
-                placeholder={conn.has_secret ? "Stored. Type a new one to replace it." : "Not set"}
-                autoComplete="new-password"
-              />
-              <span className="hint">
-                Stored encrypted with the key in the central folder (config/secret.key). Never shown
-                again.
-              </span>
-            </label>
-            {conn.has_secret && (
-              <label className="toggle">
-                <input type="checkbox" checked={clearSecret} onChange={(e) => setClearSecret(e.target.checked)} />
-                Remove the stored secret
-              </label>
-            )}
-            <div className="row">
-              <label className="field">
-                Ticket keys {jira ? "(prefixes)" : ""}
-                <input
-                  value={prefixes}
-                  onChange={(e) => setPrefixes(e.target.value.toUpperCase())}
-                  placeholder={jira ? "e.g. SUZ, TCU (empty = any)" : "not used for RTC"}
-                  disabled={!jira}
-                />
-              </label>
-              <label className="field">
-                Timeout (seconds)
-                <input
-                  type="number"
-                  min={5}
-                  max={600}
-                  value={timeout}
-                  onChange={(e) => setTimeoutS(Number(e.target.value))}
-                />
-              </label>
-            </div>
-            <label className="field">
-              Company CA bundle <span className="hint">optional: path on the server</span>
-              <input value={caBundle} onChange={(e) => setCaBundle(e.target.value)} placeholder="/etc/pki/tls/certs/company-ca.pem" />
-            </label>
-            <label className="toggle">
-              <input type="checkbox" checked={verifyTls} onChange={(e) => setVerifyTls(e.target.checked)} />
-              Check the server's certificate (keep this on)
-            </label>
-          </>
+        <label className="field">
+          Connection
+          <TrackerSelect trackers={trackers.data ?? []} value={value} onChange={setValue} />
+          {chosen && (
+            <span className="hint trk-at">
+              {chosen.mode === "demo" ? "Made-up tickets, no server" : chosen.base_url}
+              {chosen.mode === "live" && chosen.username && `, as ${chosen.username}`}
+            </span>
+          )}
+        </label>
+        {jira && (
+          <label className="field">
+            Ticket keys
+            <input
+              value={prefixes}
+              onChange={(e) => setPrefixes(e.target.value.toUpperCase())}
+              placeholder="e.g. SUZ, TCU"
+            />
+            <span className="hint">
+              Only tickets that start with one of these can be fetched here. Empty: any ticket.
+            </span>
+          </label>
         )}
       </div>
-      {msg && (
-        <div className={msg.ok ? "tag ok" : "error"} role="status" style={{ whiteSpace: "normal" }}>
-          {msg.text}
+      {(msg || trackers.error) && (
+        <div className={msg?.ok ? "tag ok" : "error"} role="status" style={{ whiteSpace: "normal" }}>
+          {msg?.text ?? trackers.error}
         </div>
       )}
       <div className="dlg-actions">
-        <button type="button" className="btn" onClick={test} disabled={busy || !conn.configured}>
+        <button type="button" className="btn" onClick={() => chosen && test(chosen.id)} disabled={busy || !chosen}>
           Test connection
         </button>
         <button type="submit" className="btn pri" disabled={busy}>
@@ -579,12 +472,11 @@ function RolesCard({ project }: { project: AdminProject }) {
   );
 }
 
-/** A project's tracker connection and file rules (LUMINA Admin). */
+/** Where a project's tickets come from, and its file rules (LUMINA Admin). */
 export function AdminProjectSetup() {
   const { id = "" } = useParams();
   const byName = Boolean(useCompany());
   const project = useAsync(() => adminApi.project(id), [id]);
-  const tracker = useAsync(() => adminApi.tracker(id), [id]);
   const rules = useAsync(() => adminApi.fileRules(id), [id]);
   const [rulesState, setRulesState] = useState<FileRulesState | null>(null);
 
@@ -596,14 +488,12 @@ export function AdminProjectSetup() {
             <Link to="/admin">Projects</Link> / {project.data?.name ?? "…"}
           </h1>
           <p>
-            Where LUMINA fetches this project's tickets, which of their files go to the agent, and
-            who manages its code graph and its agent setup.
+            Where this project's tickets come from, which of their files go to the agent, and who
+            manages its code graph and its agent setup.
           </p>
         </div>
       </div>
-      {(project.error || tracker.error || rules.error) && (
-        <div className="error">{project.error || tracker.error || rules.error}</div>
-      )}
+      {(project.error || rules.error) && <div className="error">{project.error || rules.error}</div>}
       {project.data && (
         <div className="gcards">
           <GraphCard project={project.data} onSaved={project.reload} />
@@ -612,7 +502,7 @@ export function AdminProjectSetup() {
       )}
       {project.data && byName && <RolesCard project={project.data} />}
       <div className="setup-grid">
-        {tracker.data && <TrackerCard projectId={id} conn={tracker.data} onSaved={tracker.reload} />}
+        {project.data && <TicketsCard project={project.data} onSaved={project.reload} />}
         {(rulesState ?? rules.data) && (
           <RulesCard projectId={id} rules={(rulesState ?? rules.data)!} onSaved={setRulesState} />
         )}

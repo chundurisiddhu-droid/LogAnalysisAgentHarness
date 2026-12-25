@@ -11,13 +11,21 @@ from conftest import TEST_DB
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 
-from lumina import __version__, cli, migrate
+from lumina import __version__, cli, migrate, secret_box
 from lumina.config import load_settings
-from lumina.db import get_engine
+from lumina.db import get_engine, get_sessionmaker
 from lumina.home import LAYOUT, ensure_layout, write_config_template
 from lumina.main import create_app
-from lumina.models import AuditEvent, Release, ReleaseHeartbeat
+from lumina.models import (
+    AuditEvent,
+    Project,
+    Release,
+    ReleaseHeartbeat,
+    Tracker,
+    TrackerConnection,
+)
 from lumina.releases import OtherReleaseRunning
+from lumina.services import trackers
 
 
 def _set_db_revision(revision: str) -> None:
@@ -167,7 +175,7 @@ def test_migrating_makes_a_backup_first(settings, restore_schema):
     # Go back to the schema of the first release, as an older release would have left it.
     _downgrade_to("0001")
 
-    saved = migrate.bring_up_to_date(TEST_DB, settings.backups_dir, allow_newer=False)
+    saved = migrate.bring_up_to_date(TEST_DB, settings.home, allow_newer=False)
     assert saved is not None and saved.parent == settings.backups_dir
     assert saved.name.endswith(f"before-{__version__}.sql.gz")
     with gzip.open(saved, "rt") as dump:
@@ -177,7 +185,97 @@ def test_migrating_makes_a_backup_first(settings, restore_schema):
     state = migrate.status(TEST_DB)
     assert state.up_to_date
     # Nothing to do the second time, so no second backup.
-    assert migrate.bring_up_to_date(TEST_DB, settings.backups_dir, allow_newer=False) is None
+    assert migrate.bring_up_to_date(TEST_DB, settings.home, allow_newer=False) is None
+
+
+def test_projects_with_the_same_login_share_one_connection_after_the_upgrade(
+    settings, restore_schema
+):
+    """0017: nobody types a login again, and one login is kept once."""
+    home = settings.home
+    _downgrade_to("0016")
+
+    def project(key: str, kind: str, secret: str | None = None, deleted=False, **values) -> None:
+        old = {"mode": "live", "base_url": "", "auth_type": "form", "username": "", **values}
+        if secret is not None:
+            secret = secret_box.encrypt(home, secret)  # another text every time
+        with get_engine().begin() as conn:
+            made = conn.execute(
+                text(
+                    "INSERT INTO projects (id, key, name, description, tracker_type, default_agent,"
+                    " status, locked_reason, created_by, deleted_at) VALUES (gen_random_uuid(),"
+                    " :key, :key, '', :kind, 'rca', 'active', '', 't',"
+                    " CASE WHEN :deleted THEN now() END) RETURNING id"
+                ),
+                {"key": key, "kind": kind, "deleted": deleted},
+            ).scalar_one()
+            conn.execute(
+                text(
+                    "INSERT INTO tracker_connections (project_id, mode, base_url, auth_type,"
+                    " username, secret_encrypted, api_version, ticket_prefixes, verify_tls,"
+                    " ca_bundle, timeout_seconds, extra, updated_by) VALUES (:id, :mode, :base_url,"
+                    " :auth_type, :username, :secret, '', :prefixes, true, '', 60, '{}', 'Asha')"
+                ),
+                {"prefixes": f'["{key}"]', "secret": secret, "id": made, **old},
+            )
+
+    rtc = {"base_url": "https://rtc.example.com/ccm", "username": "bot"}
+    project("AAA", "rtc", "one", **rtc)
+    project("BBB", "rtc", "one", **{**rtc, "base_url": "https://rtc.example.com/ccm/"})
+    project("CCC", "rtc", "another", **rtc)
+    project("DDD", "jira", "one", base_url="https://jira.example.com", auth_type="bearer")
+    project("EEE", "jira", mode="demo", auth_type="basic")
+    project("FFF", "jira", mode="demo", auth_type="bearer")
+    project("GGG", "rtc", "gone", deleted=True, **rtc)
+
+    migrate.upgrade(TEST_DB, home=home)
+
+    with get_sessionmaker()() as db:
+        rows = db.scalars(select(Project).order_by(Project.key)).all()
+        assert [(p.key, p.tracker.name if p.tracker else None) for p in rows] == [
+            ("AAA", "RTC rtc.example.com"),
+            ("BBB", "RTC rtc.example.com"),
+            ("CCC", "RTC rtc.example.com (CCC)"),
+            ("DDD", "Jira jira.example.com"),
+            ("EEE", "Jira demo"),
+            ("FFF", "Jira demo"),
+            ("GGG", None),
+        ]
+        assert [p.ticket_prefixes for p in rows[:2]] == [["AAA"], ["BBB"]]
+        configs = [trackers.config_for(settings, p.tracker) for p in rows[:4]]
+        assert [c.secret for c in configs] == ["one", "one", "another", "one"]
+        assert (configs[0].kind, configs[0].username, configs[0].auth_type) == (
+            "rtc",
+            "bot",
+            "form",
+        )
+        assert rows[0].tracker.updated_by == "Asha"
+        # What 0.19 reads is still there, for a rollback.
+        assert len(db.scalars(select(TrackerConnection)).all()) == 7
+
+
+def test_a_login_that_cannot_be_read_is_carried_over_too(settings, restore_schema):
+    _downgrade_to("0016")
+    with get_engine().begin() as conn:
+        for key in ("AAA", "BBB"):
+            conn.execute(
+                text(
+                    "WITH p AS (INSERT INTO projects (id, key, name, description, tracker_type,"
+                    " default_agent, status, locked_reason, created_by) VALUES (gen_random_uuid(),"
+                    " :key, :key, '', 'rtc', 'rca', 'active', '', 't') RETURNING id)"
+                    " INSERT INTO tracker_connections (project_id, mode, base_url, auth_type,"
+                    " username, secret_encrypted, api_version, ticket_prefixes, verify_tls,"
+                    " ca_bundle, timeout_seconds, extra, updated_by) SELECT id, 'live',"
+                    " 'https://rtc.example.com/ccm', 'form', '', :secret, '', '[]', true, '', 60,"
+                    " '{}', '' FROM p"
+                ),
+                {"key": key, "secret": f"made with another key {key}"},
+            )
+    migrate.upgrade(TEST_DB, home=settings.home)
+    with get_sessionmaker()() as db:
+        found = db.scalars(select(Tracker).order_by(Tracker.name)).all()
+        assert [t.name for t in found] == ["RTC rtc.example.com", "RTC rtc.example.com (BBB)"]
+        assert all(t.secret_encrypted.startswith("made with another key") for t in found)
 
 
 def test_migrate_command_refuses_while_another_release_runs(settings, db, capsys, monkeypatch):

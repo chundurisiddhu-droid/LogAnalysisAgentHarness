@@ -131,7 +131,8 @@ def download_lines(
     name = f"code-lines-{q.project.key.lower()}-{str(q.id)[:8]}.log"
     return StreamingResponse(
         code_questions.download(settings, q, _texts(texts)),
-        media_type="text/plain; charset=utf-8",
+        # Sent as it is (main.py): it comes line by line, and each would be compressed alone.
+        media_type="application/octet-stream",
         headers={"Content-Disposition": f'attachment; filename="{name}"'},
     )
 

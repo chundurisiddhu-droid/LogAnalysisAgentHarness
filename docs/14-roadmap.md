@@ -88,7 +88,8 @@ switched off. Since 0.14.0 LUMINA has an opening animation, and since 0.15.0 a g
 using it over MCP and its release number in the web app. 0.16.0 is the second step to company sign-in: it
 can be switched on. 0.17.0 is the third: people have roles by name then, instead of shared passwords. Since 0.18.0 a
 start screen shows what LUMINA does until the agent works, and since 0.19.0 people can ask questions in plain English
-about a project's code.
+about a project's code. Since 0.20.0 each Jira or RTC login is entered once, and projects choose from them, and since
+0.20.1 investigations and reports open faster over a slow connection.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -146,7 +147,7 @@ the Project Admin follows the same pattern in phase 6 unless F-33 says otherwise
 | Step | Scope |
 |------|-------|
 | 2.1 | **Tracker adapters** behind one interface (`fetch`, `download`, `test`): **Jira** (Cloud REST API v3 with e-mail + API token, or Data Center v2 with a bearer token), **RTC / EWM** (OSLC JSON; form login, basic or bearer; property names configurable because EWM setups differ) and a **demo tracker** (made-up tickets with generated logs and archives, so the whole flow can be tried before real details arrive). Ticket IDs and links are both accepted |
-| 2.2 | **Tracker connection per project** in Admin (Projects, Tracker and files): live or demo, address, login type, user, secret, API version, ticket prefixes, TLS (company CA bundle), timeout, and a **Test connection** button. The secret is write-only: encrypted with a key in the central folder (`config/secret.key`), never sent back, never in the audit log |
+| 2.2 | **Tracker connection per project** in Admin (since 0.20.0 [kept once for all projects](#jira-and-rtc-connections-kept-once-between-phases-8-and-9)): live or demo, address, login type, user, secret, API version, ticket prefixes, TLS (company CA bundle), timeout, and a **Test connection** button. The secret is write-only: encrypted with a key in the central folder (`config/secret.key`), never sent back, never in the audit log |
 | 2.3 | **Fetch details** pop-up, step 1: summary, description, status, comments (none ticked by default; tick all, none or some), attachments with a tag that says why they are suggested. "Investigated before" banner with the last result and anything still running. Ticket details are cached for 5 minutes; Refresh fetches again |
 | 2.4 | **Download and unpack** in the background (job table in PostgreSQL, 3 worker threads, interrupted jobs resume after a restart). Files are stored once by SHA-256 in `data/files/`, so the same attachment in two tickets or a re-upload costs nothing. Archives: zip, tar, tar.gz/bz2/xz, gz, 7z, nested up to 5 levels; RAR is reported as not supported yet. Safe unpacking: no paths outside the folder, no links, size and file-count limits |
 | 2.5 | **File rules per project** (step 2 of the pop-up ticks files for you): include and exclude patterns (name, folder or path), extra log-line patterns, and "looks like a log" from the first lines (logcat, syslog, kernel, DLT, CAN and more). Exclude wins. Images, video and PDFs are shown but locked ("later"). The defaults are a first guess until F-16 is answered; the Admin can change or reset them |
@@ -596,3 +597,37 @@ LUMINA, saw the input and output first, and added: filter the log files by the l
   investigation, not from a file picked for the question; every line that fits is kept until that investigation's log files are
   deleted; only who asked or the LUMINA Admin deletes a question; the cost of questions counts in the project's cost on the
   dashboard; at most 20 look-ups per question, as a guard against a model that never stops.
+
+### Jira and RTC connections, kept once (between phases 8 and 9)
+
+**As built (24 Dec 2026, release 0.20.0, migration `0017`).** Siddhu: LUMINA asks for ID, password and key in every project;
+keep them in one place, and let the admin choose from them when adding a project. How it works: [07](07-lumina-admin.md#jira-and-rtc).
+
+- **Page** *Jira and RTC* in LUMINA Admin: name, address, login, secret, a test, and which projects use it. A **project** chooses
+  one when it is created, and on its page *Tickets and files*, where its ticket keys (Jira) stay its own.
+- **The update carries the logins over.** Projects with the same settings and the same password get one connection together;
+  passwords are compared decrypted, because each is stored as another text. One that can't be read is carried over as it is.
+- **Going back to 0.19 works:** the old table `tracker_connections` stays, with what each project had. When a login changes or is
+  removed, its old copies go, so that a removed password is gone and an old one can't lock the service account.
+- **The API changed:** `/admin/trackers` is new, `/admin/projects/{id}/tracker` is gone ([12](12-api.md#lumina-admin)).
+- Where it is: `services/trackers.py`, table `trackers`, `projects.tracker_id` and `ticket_prefixes`,
+  `frontend/src/pages/admin/AdminTrackers.tsx`, `components/TrackerSelect.tsx`. Tests: `backend/tests/test_tracker_connections.py`,
+  `test_releases.py` (the update), `frontend/src/trackers.test.tsx`.
+- **Tried:** an update from 0.19.1 with seven projects, against a made-up RTC with the Jazz login.
+- **Not tried:** a real Jira or RTC, and the update on Siddhu's server.
+- Proposed here, not confirmed by Siddhu yet: only the LUMINA Admin adds connections and chooses them, not a Project Admin; the names
+  that the update gives; a connection that is in use can't be deleted; saving a connection tests it at once.
+
+### Opening investigations and reports faster (between phases 8 and 9)
+
+**As built (24 Dec 2026, release 0.20.1).** Siddhu reported that an investigation needs 5 to 8 seconds to open: the first
+message shows at once, everything else later. All the steps come in one answer (`GET /investigations/{id}/events`), which
+was sent uncompressed: 0.9 MB for 300 tool calls, 5.9 MB for 2,000. LUMINA itself needs 0.04 to 0.2 seconds for it.
+
+- **Text is sent compressed** (gzip, `main.py`): answers of the API, reports and the web app's own files. Not the live steps,
+  which must come at once, and not files that someone saves.
+- **A tab in the background holds no live connection** (`frontend/src/useTrace.ts`). A browser keeps six connections to
+  LUMINA for all its tabs, and every open investigation held one, finished or not. With six of them open, nothing more
+  loaded. A tab now catches up when someone looks at it.
+- Tests: `backend/tests/test_compression.py`, `frontend/src/useTrace.test.tsx`.
+- Not measured yet: Siddhu's server, and how much of the time there is the connection.

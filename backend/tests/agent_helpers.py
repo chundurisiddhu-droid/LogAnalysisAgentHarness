@@ -100,6 +100,20 @@ def project(client, admin_headers):
     return {**r.json(), "model": m}
 
 
+def connect(client, headers, project: dict, **values) -> dict:
+    """Give the project a new Jira or RTC connection (a demo one by default). Returns it."""
+    body = {"name": "Tracker", "tracker_type": "jira", **(values or {"mode": "demo"})}
+    made = client.post("/api/v1/admin/trackers", json=body, headers=headers)
+    assert made.status_code == 201, made.text
+    r = client.patch(
+        f"/api/v1/admin/projects/{project['id']}",
+        json={"tracker_id": made.json()["id"]},
+        headers=headers,
+    )
+    assert r.status_code == 200, r.text
+    return made.json()
+
+
 def upload(client, name: str, data: bytes) -> dict:
     r = client.post(
         "/api/v1/uploads",

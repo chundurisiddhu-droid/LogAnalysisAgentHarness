@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 from starlette.routing import Route
 
 from lumina import __version__, admin_auth, db, jobs, logs, migrate, releases
@@ -37,6 +38,8 @@ from lumina.services import deletion
 
 log = logging.getLogger("lumina")
 
+DOWNLOAD = "application/octet-stream"  # a file to save, sent as it is
+
 
 class _Running:
     """What the app starts and must stop again."""
@@ -63,7 +66,7 @@ def _start_up(settings: Settings) -> _Running:
     # 2. Bring the schema up to date (backup first), or refuse if a newer release changed it.
     if settings.migrate_on_start:
         saved = migrate.bring_up_to_date(
-            settings.database_url, settings.backups_dir, allow_newer=settings.allow_newer_schema
+            settings.database_url, settings.home, allow_newer=settings.allow_newer_schema
         )
         if saved:
             log.info("Database schema updated. Backup from before the change: %s", saved)
@@ -166,6 +169,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             headers={logs.REQUEST_HEADER: request_id},
         )
 
+    # The steps of an investigation and the web app's own files are megabytes of text. Compressed
+    # they are a fraction of that, which decides how fast a page opens over a slow connection.
+    # Left alone: the live steps, and files to save, which can be gigabytes.
+    app.add_middleware(
+        GZipMiddleware,
+        minimum_size=1000,
+        compresslevel=5,
+        exclude_content_types=(*DEFAULT_EXCLUDED_CONTENT_TYPES, DOWNLOAD),
+    )
     app.add_middleware(logs.RequestLog)
 
     app.router.routes.append(

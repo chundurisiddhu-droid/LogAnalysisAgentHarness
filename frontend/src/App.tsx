@@ -33,6 +33,7 @@ import { AdminSandbox } from "./pages/admin/AdminSandbox";
 import { AdminScripts } from "./pages/admin/AdminScripts";
 import { AdminSignIn } from "./pages/admin/AdminSignIn";
 import { AdminStorage } from "./pages/admin/AdminStorage";
+import { AdminTrackers } from "./pages/admin/AdminTrackers";
 
 export function App() {
   return (
@@ -89,6 +90,7 @@ function Pages() {
       <Route path="admin" element={<AdminLayout />}>
         <Route index element={<AdminProjects />} />
         <Route path="projects/:id" element={<AdminProjectSetup />} />
+        <Route path="trackers" element={<AdminTrackers />} />
         <Route path="models" element={<AdminModels />} />
         <Route path="agent-setup" element={<AdminAgentSetup />} />
         <Route path="scripts" element={<AdminScripts />} />
