@@ -4,12 +4,15 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 export function Menu({
   label,
   className,
+  list = "",
   button,
   children,
 }: {
   /** What the button is called: it shows only an icon or a letter. */
   label: string;
   className: string;
+  /** A class for the list. */
+  list?: string;
   button: ReactNode;
   children: ReactNode;
 }) {
@@ -46,7 +49,7 @@ export function Menu({
         {button}
       </button>
       {open && (
-        <div className="mn-p" onClick={(e) => (e.target as Element).closest("a, button") && setOpen(false)}>
+        <div className={`mn-p ${list}`.trim()} onClick={(e) => (e.target as Element).closest("a, button") && setOpen(false)}>
           {children}
         </div>
       )}

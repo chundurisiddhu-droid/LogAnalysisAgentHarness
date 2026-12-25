@@ -120,7 +120,9 @@ export type FeedItem =
       notChecked: string[];
       at: string;
     }
-  | { type: "note"; key: string; text: string; at: string };
+  | { type: "note"; key: string; text: string; at: string }
+  /** Someone ran the investigation again: another run, on a page of its own. */
+  | { type: "run"; key: string; id: string; number: number; by: string; model: string; at: string };
 
 export interface PlanItem {
   content: string;
@@ -517,6 +519,25 @@ export function buildFeed(events: TraceEvent[]): Feed {
           type: "note",
           key: `a${e.id}`,
           text: `${d.by} added a fault tree (FTA): the investigation is RCA + FTA from now on.`,
+          at: e.created_at,
+        });
+        break;
+      case "run_started":
+        items.push({
+          type: "run",
+          key: `n${e.id}`,
+          id: d.id,
+          number: d.number,
+          by: d.by,
+          model: d.model,
+          at: e.created_at,
+        });
+        break;
+      case "run_used":
+        items.push({
+          type: "note",
+          key: `n${e.id}`,
+          text: `${d.by} chose the report of this run: the lists and the dashboard show its root cause.`,
           at: e.created_at,
         });
         break;

@@ -99,6 +99,7 @@ function Row({
         <a className="sto-link" href={`/investigations/${r.id}`} target="_blank" rel="noreferrer">
           <span className="mono">{r.ticket_key ?? "Local"}</span> {r.title}
         </a>
+        {(r.runs ?? 1) > 1 && <div className="muted sto-sub">{count(r.runs ?? 1, "run")}</div>}
         {r.test_runs > 0 && <div className="muted sto-sub">with {count(r.test_runs, "test run")}</div>}
       </th>
       <td className="long">
