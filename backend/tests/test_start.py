@@ -145,7 +145,7 @@ def test_cancel_before_a_worker_looks_at_it_and_try_again(
     got = get(client, inv["id"])
     assert got["status"] == "completed" and [t["kind"] for t in got["turns"]] == ["start"]
     assert any(
-        f"Indexed {LINES} lines in 1 files" in str(e["data"]) for e in events(client, inv["id"])
+        f"Indexed {LINES} lines in 1 file " in str(e["data"]) for e in events(client, inv["id"])
     )
 
 

@@ -277,9 +277,16 @@ def _file_items(db: Session, inv: Investigation) -> list[dict[str, Any]]:
         .where(InvestigationFile.investigation_id == inv.id)
         .order_by(InvestigationFile.position)
     )
-    return [
-        {"path": f"/inputs/{f.input_path}", "size": f.size, "from": f.source_name} for f in rows
-    ]
+    numbers = _turn_numbers(db, inv)
+    out = []
+    for f in rows:
+        item = {"path": f"/inputs/{f.input_path}", "size": f.size, "from": f.source_name}
+        if f.turn_id is not None:
+            item |= {"added_by": f.added_by, "added_in_turn": numbers.get(f.turn_id)}
+            if f.gap:
+                item["for_gap"] = f.gap
+        out.append(item)
+    return out
 
 
 def _turn_numbers(db: Session, inv: Investigation) -> dict[int, int]:
@@ -310,6 +317,8 @@ def _chat_items(db: Session, inv: Investigation) -> list[dict[str, Any]]:
         if e.kind == "message":
             item["from"] = "LUMINA" if d.get("role") == "agent" else d.get("author", "")
             item["text"] = _short(d.get("text"), MAX_MESSAGE)
+            if d.get("files"):
+                item["files"] = [f["path"] for f in d["files"] if "path" in f]
         elif e.kind == "question":
             items = d.get("questions") or []
             asked[str(d.get("id"))] = items

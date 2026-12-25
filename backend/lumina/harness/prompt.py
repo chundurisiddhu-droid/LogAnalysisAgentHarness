@@ -503,4 +503,50 @@ def start_message(root: Path, started_by: str) -> str:
 
 
 def chat_message(author: str, text: str) -> str:
-    return f"{author} wrote:\n\n{text}"
+    return f"{author} wrote:\n\n{text}" if text else f"{author} added files, without a message."
+
+
+CONTINUE = "Continue the investigation where it stopped."
+SHOWN_NEW = 60  # files named in the note
+
+NEW_FILES_RULES = """
+What was there before is unchanged, with the same paths and line numbers.
+- Look into the new files before anything else (log_inventory lists all files).
+- Hold your findings and hypotheses against them: evidence against counts as much as evidence for.
+- A search that found nothing before this turn didn't see the new files. Repeat it where the \
+answer matters.
+- Say in your reply what each of them showed, also when it showed nothing useful."""
+
+NEW_FILES_REPORT = """
+- When something changed, update those sections of the report, gaps among them (take out what \
+is settled, add what is still missing), and submit the next version."""
+
+FIRST_LOGS = """
+- This investigation had no log files until now. From this turn on you have the log tools, and \
+the evidence rules for logs count. Place the failure fence (fault_tree_set_path), then check \
+every event of the fault tree against the logs: many Hypothesis and No data events can be \
+decided now."""
+
+
+def new_files(files: list[tuple[str, str, str | None]], *, first_logs: bool, report: bool) -> str:
+    """LUMINA's note on files that were added to the investigation. ``files``: for each its
+    description, who added it and the gap of the report it is for. ``report``: there is a version
+    already."""
+    count = f"{len(files)} new files" if len(files) != 1 else "A new file"
+    lines = [f"[LUMINA] {count} in this investigation, read-only like the others."]
+    said = None
+    for described, by, gap in files[:SHOWN_NEW]:
+        if (by, gap) != said:
+            said = (by, gap)
+            lines.append(
+                f"Added by {by}" + (f' for this gap of the report: "{gap}"' if gap else "") + ":"
+            )
+        lines.append(f"- {described}")
+    if len(files) > SHOWN_NEW:
+        lines.append(f"- … {len(files) - SHOWN_NEW} more: see log_inventory")
+    return (
+        "\n".join(lines)
+        + NEW_FILES_RULES
+        + (FIRST_LOGS if first_logs else "")
+        + (NEW_FILES_REPORT if report else "")
+    )

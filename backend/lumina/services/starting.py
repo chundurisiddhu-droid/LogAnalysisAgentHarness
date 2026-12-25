@@ -152,7 +152,10 @@ def view(db: Session, settings: Settings, inv: Investigation) -> View | None:
         )
         if turn is not None:
             queue = turns.queue(db, turn, settings.agent_workers)
-    named = select(InvestigationFile.input_path).where(InvestigationFile.investigation_id == inv.id)
+    named = select(InvestigationFile.input_path).where(
+        InvestigationFile.investigation_id == inv.id,
+        InvestigationFile.turn_id.is_(None),  # those that were added later aren't of the start
+    )
     names = (
         db.scalars(named.order_by(InvestigationFile.position).limit(SHOWN_FILES)).all()
         if step != DONE

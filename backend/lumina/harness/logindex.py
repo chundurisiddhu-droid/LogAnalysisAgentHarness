@@ -13,10 +13,13 @@ what both sides know. Kernel logs count seconds since boot (``uptime``), a separ
 clock: a window of plain numbers (``12.5`` to ``30``) selects on that clock.
 
 The index lives at ``.lumina/logs.sqlite`` in the investigation's folder, which the
-agent's file tools can't read. It is built once, before the first turn, and again
-when the inputs change.
+agent's file tools can't read. It is built once, before the first turn. Files that are added
+later are read into a copy of it, which then takes its place: whoever has the old one open
+goes on reading it, and a stop in between leaves it as it was. Only when a file that is in
+it changed or went, everything is read again.
 """
 
+import errno
 import fnmatch
 import hashlib
 import json
@@ -26,6 +29,7 @@ import sqlite3
 import threading
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -33,7 +37,7 @@ from typing import Any
 
 INDEX_VERSION = 1
 MAX_TEXT = 4000  # characters of one line kept in the index
-SKIP_NAMES = {"manifest.json", "ticket.md", "ticket.md.tmp"}
+SKIP_NAMES = {"manifest.json", "manifest.json.tmp", "ticket.md", "ticket.md.tmp"}
 BATCH = 20_000
 
 LEVEL_ORDER = {"V": 0, "D": 1, "I": 2, "W": 3, "E": 4, "F": 5}
@@ -526,8 +530,15 @@ CREATE INDEX ix_lines_file ON lines (file_id, line_no);
 CREATE INDEX ix_lines_ts ON lines (ts);
 CREATE INDEX ix_lines_level ON lines (level);
 """
+NO_INDEXES = """
+DROP INDEX IF EXISTS ix_lines_file;
+DROP INDEX IF EXISTS ix_lines_ts;
+DROP INDEX IF EXISTS ix_lines_level;
+"""
 
 CHECK_STEPS = 200_000  # SQLite steps between two looks at the clock while it sorts
+COPY_CHUNK = 64 * 1024 * 1024
+CACHE_KB = 256 * 1024  # memory for the sorted parts while lines are added to them
 
 
 @dataclass
@@ -546,14 +557,22 @@ class Progress:
 ProgressFn = Callable[[Progress], None]
 
 
-def fingerprint(inputs: Path) -> str:
-    """Changes when an input file is added, removed or changed."""
+def fingerprint(inputs: Path, only: set[str] | None = None) -> str:
+    """Changes when an input file is added, removed or changed. ``only``: as if there were no
+    other files than these (paths as in the index, ``/inputs/...``)."""
     parts = []
     for path in sorted(_input_files(inputs)):
+        if only is not None and _shown(inputs, path) not in only:
+            continue
         st = path.stat()
         parts.append(f"{path.relative_to(inputs)}|{st.st_size}|{int(st.st_mtime)}")
     digest = hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16]
     return f"v{INDEX_VERSION}:{digest}"
+
+
+def _shown(inputs: Path, path: Path) -> str:
+    """The path of an input file as the agent sees it."""
+    return "/inputs/" + str(path.relative_to(inputs)).replace(os.sep, "/")
 
 
 def _input_files(inputs: Path) -> list[Path]:
@@ -568,46 +587,146 @@ def _input_files(inputs: Path) -> list[Path]:
 
 def build(inputs: Path, index_path: Path, progress: ProgressFn | None = None) -> None:
     """(Re)build the index of every file under ``inputs``, atomically."""
-    tell = progress or (lambda _: None)
-    index_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = index_path.with_suffix(".building")
-    if tmp.exists():
-        tmp.unlink()
-    conn = sqlite3.connect(tmp)
-    try:
-        conn.execute("PRAGMA journal_mode = OFF")
-        conn.execute("PRAGMA synchronous = OFF")
+    with _new_index(index_path) as conn:
         conn.executescript(SCHEMA)
         files = sorted(_input_files(inputs), key=lambda p: str(p.relative_to(inputs)))
-        at = Progress("", 0, len(files), 0, sum(p.stat().st_size for p in files), 0)
-        before = total_lines = 0
-        for file_id, path in enumerate(files, start=1):
-            rel = "/inputs/" + str(path.relative_to(inputs)).replace(os.sep, "/")
-            at.file, at.number, at.done, at.lines = rel, file_id, before, total_lines
-            tell(at)
-
-            def read(
-                offset: int, lines: int, start: tuple[int, int] = (before, total_lines)
-            ) -> None:
-                at.done, at.lines = start[0] + offset, start[1] + lines
-                tell(at)
-
-            total_lines += _index_file(conn, file_id, path, rel, read)
-            before += path.stat().st_size
-        at.done, at.lines = at.total, total_lines
-        tell(at)
+        tell, at = _add_files(conn, inputs, files, 1, progress)
         _sort(conn, lambda: tell(at))
-        conn.execute("INSERT INTO meta VALUES ('version', ?)", (str(INDEX_VERSION),))
-        conn.execute("INSERT INTO meta VALUES ('fingerprint', ?)", (fingerprint(inputs),))
-        conn.execute("INSERT INTO meta VALUES ('built_at', ?)", (datetime.now(UTC).isoformat(),))
-        conn.execute("INSERT INTO meta VALUES ('lines', ?)", (str(total_lines),))
+        _sign(conn, inputs)
+
+
+def grow(inputs: Path, index_path: Path, progress: ProgressFn | None = None) -> bool:
+    """Read the files that were added since the index was built into it. False, and nothing is
+    changed, when that isn't enough: there is no index, or a file that is in it changed."""
+    known = _known_files(index_path)
+    if known is None:
+        return False
+    paths, was = known
+    if fingerprint(inputs, only=paths) != was:
+        return False
+    new = [p for p in _input_files(inputs) if _shown(inputs, p) not in paths]
+    new.sort(key=lambda p: str(p.relative_to(inputs)))
+    tell = progress or (lambda _: None)
+    at = Progress("", 0, len(new), 0, sum(p.stat().st_size for p in new), 0)
+    with _new_index(index_path, copy=lambda: tell(at)) as conn:
+        conn.execute(f"PRAGMA cache_size = -{CACHE_KB}")
+        first = conn.execute("SELECT coalesce(max(id), 0) + 1 FROM files").fetchone()[0]
+        size = conn.execute("SELECT coalesce(sum(size), 0) FROM files").fetchone()[0]
+        # Lines go one by one into the sorted parts. With many of them, sorting all lines once at
+        # the end is quicker.
+        many = at.total > size
+        if many:
+            conn.executescript(NO_INDEXES)
+        tell, at = _add_files(conn, inputs, new, first, progress)
+        if many:
+            _sort(conn, lambda: tell(at))
+        _sign(conn, inputs)
+    return True
+
+
+def _known_files(index_path: Path) -> tuple[set[str], str] | None:
+    """The files in an index, and its fingerprint."""
+    if not index_path.is_file():
+        return None
+    try:
+        conn = sqlite3.connect(f"file:{index_path}?mode=ro", uri=True)
+        try:
+            row = conn.execute("SELECT value FROM meta WHERE key = 'fingerprint'").fetchone()
+            paths = {r[0] for r in conn.execute("SELECT path FROM files")}
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return None
+    return (paths, row[0]) if row else None
+
+
+@contextmanager
+def _new_index(
+    index_path: Path, copy: Callable[[], None] | None = None
+) -> Iterator[sqlite3.Connection]:
+    """A new index that takes the place of the old one when all went well. ``copy``: it starts as
+    a copy of the old one; called now and then on the way, and may raise."""
+    index_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = index_path.with_suffix(".building")
+    tmp.unlink(missing_ok=True)
+    conn: sqlite3.Connection | None = None
+    try:
+        if copy is not None:
+            _copy(index_path, tmp, copy)
+        conn = sqlite3.connect(tmp)
+        conn.execute("PRAGMA journal_mode = OFF")
+        conn.execute("PRAGMA synchronous = OFF")
+        yield conn
         conn.commit()
     except BaseException:
-        conn.close()
+        if conn is not None:
+            conn.close()
         tmp.unlink(missing_ok=True)
         raise
     conn.close()
     os.replace(tmp, index_path)
+
+
+def _copy(src: Path, dest: Path, tell: Callable[[], None]) -> None:
+    """Copy a big file in pieces. The kernel does it, on XFS without writing the bytes again."""
+    with src.open("rb") as a, dest.open("wb") as b:
+        in_kernel = hasattr(os, "copy_file_range")
+        while True:
+            tell()
+            if in_kernel:
+                try:
+                    if not os.copy_file_range(a.fileno(), b.fileno(), COPY_CHUNK):
+                        return
+                    continue
+                except OSError as exc:
+                    if exc.errno == errno.ENOSPC or os.fstat(b.fileno()).st_size:
+                        raise
+                    in_kernel = False  # not on this file system
+            piece = a.read(COPY_CHUNK)
+            if not piece:
+                return
+            b.write(piece)
+
+
+def _add_files(
+    conn: sqlite3.Connection,
+    inputs: Path,
+    files: list[Path],
+    first_id: int,
+    progress: ProgressFn | None,
+) -> tuple[ProgressFn, Progress]:
+    """Read every line of these files into the index. Returns whom to tell about the rest."""
+    tell = progress or (lambda _: None)
+    at = Progress("", 0, len(files), 0, sum(p.stat().st_size for p in files), 0)
+    before = total_lines = 0
+    for number, path in enumerate(files, start=1):
+        rel = _shown(inputs, path)
+        at.file, at.number, at.done, at.lines = rel, number, before, total_lines
+        tell(at)
+
+        def read(offset: int, lines: int, start: tuple[int, int] = (before, total_lines)) -> None:
+            at.done, at.lines = start[0] + offset, start[1] + lines
+            tell(at)
+
+        total_lines += _index_file(conn, first_id + number - 1, path, rel, read)
+        before += path.stat().st_size
+    at.done, at.lines = at.total, total_lines
+    tell(at)
+    return tell, at
+
+
+def _sign(conn: sqlite3.Connection, inputs: Path) -> None:
+    """Write down what is in the index."""
+    lines = conn.execute("SELECT coalesce(sum(lines), 0) FROM files").fetchone()[0]
+    conn.executemany(
+        "INSERT OR REPLACE INTO meta VALUES (?, ?)",
+        [
+            ("version", str(INDEX_VERSION)),
+            ("fingerprint", fingerprint(inputs)),
+            ("built_at", datetime.now(UTC).isoformat()),
+            ("lines", str(lines)),
+        ],
+    )
 
 
 _building: dict[str, threading.Lock] = {}
@@ -620,7 +739,8 @@ def ensure(
     progress: ProgressFn | None = None,
     waiting: Callable[[], None] = lambda: None,
 ) -> bool:
-    """Build the index if there is none or the inputs changed. True when it was built now.
+    """Build the index if there is none or the inputs changed; when files were only added, read
+    just those. True when it had to be done now.
     A turn and a question about the code can need the same one at the same time: the second one
     waits, and ``waiting``, which may raise like ``progress``, is called while it does."""
     with _guard:
@@ -630,7 +750,8 @@ def ensure(
     try:
         if is_current(inputs, index_path):
             return False
-        build(inputs, index_path, progress)
+        if not grow(inputs, index_path, progress):
+            build(inputs, index_path, progress)
         return True
     finally:
         lock.release()
@@ -1171,15 +1292,12 @@ class LogIndex:
             self._local.conn = None
 
 
+def paths(index_path: Path) -> set[str]:
+    """The files that are in the index, as the agent sees them (``/inputs/...``)."""
+    known = _known_files(index_path)
+    return known[0] if known else set()
+
+
 def is_current(inputs: Path, index_path: Path) -> bool:
-    if not index_path.is_file():
-        return False
-    try:
-        conn = sqlite3.connect(f"file:{index_path}?mode=ro", uri=True)
-        try:
-            row = conn.execute("SELECT value FROM meta WHERE key = 'fingerprint'").fetchone()
-        finally:
-            conn.close()
-    except sqlite3.Error:
-        return False
-    return bool(row) and row[0] == fingerprint(inputs)
+    known = _known_files(index_path)
+    return known is not None and known[1] == fingerprint(inputs)

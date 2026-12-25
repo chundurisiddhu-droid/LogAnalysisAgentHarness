@@ -24,6 +24,7 @@ from lumina.harness import trace, turns
 from lumina.identity import AppSettings, Db, OptionalAdmin, User
 from lumina.models import Investigation, ModelCall, Turn
 from lumina.schemas import (
+    AddedFileIn,
     AnswerIn,
     EventOut,
     EventsOut,
@@ -37,7 +38,7 @@ from lumina.schemas import (
     WorkspaceEntry,
     WorkspaceFile,
 )
-from lumina.services import investigations, starting
+from lumina.services import added_files, investigations, starting
 
 router = APIRouter(prefix="/api/v1/investigations", tags=["investigations"])
 
@@ -52,9 +53,16 @@ def _inv(db: Db, investigation_id: uuid.UUID) -> Investigation:
 
 
 @router.post("/{investigation_id}/messages", response_model=TurnOut, status_code=201)
-def post_message(investigation_id: uuid.UUID, body: MessageIn, user: User, db: Db) -> TurnOut:
-    turn = turns.post_message(db, _inv(db, investigation_id), user, body.text, body.model_id)
+def post_message(
+    investigation_id: uuid.UUID, body: MessageIn, user: User, db: Db, settings: AppSettings
+) -> TurnOut:
+    inv = _inv(db, investigation_id)
+    turn = added_files.send(db, settings, inv, user, body.text, _picks(body.files), body.model_id)
     return TurnOut.model_validate(turn)
+
+
+def _picks(files: list[AddedFileIn]) -> list[investigations.FilePick]:
+    return [investigations.FilePick(f.source, f.id, f.member, f.gap) for f in files]
 
 
 @router.post("/{investigation_id}/retry", response_model=TurnOut | None, status_code=201)
@@ -87,15 +95,22 @@ def start_status(investigation_id: uuid.UUID, db: Db, settings: AppSettings) -> 
 
 @router.post("/{investigation_id}/questions/{question_id}/answer")
 def answer(
-    investigation_id: uuid.UUID, question_id: uuid.UUID, body: AnswerIn, user: User, db: Db
+    investigation_id: uuid.UUID,
+    question_id: uuid.UUID,
+    body: AnswerIn,
+    user: User,
+    db: Db,
+    settings: AppSettings,
 ) -> dict[str, str]:
-    q = turns.answer(
+    q = added_files.answer(
         db,
+        settings,
         _inv(db, investigation_id),
         question_id,
         user,
         [a.model_dump() for a in body.answers],
         body.skipped,
+        _picks(body.files),
     )
     return {"status": q.status}
 
