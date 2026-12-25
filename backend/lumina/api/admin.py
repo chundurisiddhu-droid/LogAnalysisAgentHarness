@@ -1,27 +1,22 @@
-"""LUMINA Admin routes. All but status and sign-in need an admin token."""
+"""LUMINA Admin routes. All but status need a LUMINA Admin."""
 
-import threading
-import time
 import uuid
-from collections import deque
 from collections.abc import Sequence
 from dataclasses import asdict
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Query, status
 from sqlalchemy import select
 
-from lumina import admin_auth, audit
+from lumina import audit
 from lumina.files.rules import FileRules
 from lumina.harness import config as hconfig
 from lumina.harness import decision, llm
-from lumina.identity import Admin, AppSettings, Db, OpenDb, PasswordCaller
+from lumina.identity import Admin, AppSettings, Db, OpenDb
 from lumina.mcp import keys as mcp_keys
-from lumina.models import AdminRole, AuditEvent, McpKey, Project, Tracker
+from lumina.models import AuditEvent, McpKey, Project, Tracker
 from lumina.schemas import (
-    AdminPasswordChange,
     AdminSessionOut,
-    AdminSignIn,
     AdminStatus,
     AuditEventOut,
     AuditPage,
@@ -53,122 +48,33 @@ from lumina.schemas import (
     TrackerTestOut,
     TrackerUpdate,
 )
-from lumina.services import decisions, llm_models, people, projects, trackers
+from lumina.services import decisions, llm_models, logins, projects, trackers
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
-# Not behind identity.caller: the LUMINA Admin password must work without a company sign-in.
+# Not behind identity.caller: the sign-in page asks before anyone has signed in.
 open_router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 
 
-class _SignInThrottle:
-    """Slows down password guessing: at most 10 failed sign-ins in 15 minutes."""
-
-    def __init__(self, limit: int = 10, window_s: float = 900) -> None:
-        self.limit, self.window_s = limit, window_s
-        self._failures: deque[float] = deque()
-        self._lock = threading.Lock()
-
-    def _trim(self, now: float) -> None:
-        while self._failures and now - self._failures[0] > self.window_s:
-            self._failures.popleft()
-
-    def retry_after(self) -> int:
-        with self._lock:
-            now = time.monotonic()
-            self._trim(now)
-            if len(self._failures) < self.limit:
-                return 0
-            return int(self.window_s - (now - self._failures[0])) + 1
-
-    def failed(self) -> None:
-        with self._lock:
-            self._failures.append(time.monotonic())
-
-    def reset(self) -> None:
-        with self._lock:
-            self._failures.clear()
-
-
-sign_in_throttle = _SignInThrottle()
-
-
-# --- Sign-in --------------------------------------------------------------------------
+# --- Who is here ----------------------------------------------------------------------
+# Signing in and out is in logins.py.
 
 
 @open_router.get("/status", response_model=AdminStatus)
 def admin_status(db: OpenDb) -> AdminStatus:
-    return AdminStatus(password_set=admin_auth.password_is_set(db))
-
-
-@open_router.post("/sign-in", response_model=AdminSessionOut)
-def password_sign_in(
-    body: AdminSignIn, who: PasswordCaller, db: OpenDb, settings: AppSettings
-) -> AdminSessionOut:
-    people.set_caller(db, who)
-    user = who.name
-    wait = sign_in_throttle.retry_after()
-    if wait:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            f"Too many wrong passwords. Try again in {max(1, wait // 60)} minutes.",
-            headers={"Retry-After": str(wait)},
-        )
-    if not admin_auth.password_is_set(db):
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "No LUMINA Admin password is set yet. Set one on the server with "
-            "`lumina set-admin-password`.",
-        )
-    if not admin_auth.check_password(db, body.password):
-        sign_in_throttle.failed()
-        audit.record(
-            db,
-            actor=user,
-            actor_role="user",
-            action="admin.sign_in_failed",
-            entity="admin",
-            entity_id=AdminRole.lumina_admin,
-            summary="Wrong LUMINA Admin password",
-        )
-        db.commit()
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "That password is not right.")
-    token, session = admin_auth.sign_in(
-        db, body.password, actor=user, hours=settings.admin_session_hours
-    )
-    db.commit()
-    return AdminSessionOut(
-        token=token, role=session.role, actor=session.actor_name, expires_at=session.expires_at
-    )
+    return AdminStatus(has_login=logins.an_admin_exists(db), shared_ids=logins.shared_ids(db))
 
 
 @router.get("/session", response_model=AdminSessionOut)
 def current_session(admin: Admin) -> AdminSessionOut:
+    login = admin.here.login if admin.here else None
     return AdminSessionOut(
         role=admin.role,
         actor=admin.actor,
         expires_at=admin.expires_at,
         by_password=admin.by_password,
+        login_id=login.login_id if login else "",
+        shared=bool(login and login.shared),
     )
-
-
-@router.post("/sign-out", status_code=status.HTTP_204_NO_CONTENT)
-def sign_out(admin: Admin, db: Db) -> None:
-    if admin.by_password:
-        admin_auth.sign_out(db, admin.session_id, actor=admin.actor)
-        db.commit()
-
-
-@router.post("/password", status_code=status.HTTP_204_NO_CONTENT)
-def change_password(body: AdminPasswordChange, admin: Admin, db: Db) -> None:
-    """Change the password. Every admin sign-in ends, this one too."""
-    if not admin_auth.check_password(db, body.current_password):
-        # 403, not 401: the admin stays signed in after mistyping the current password.
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "The current password is not right.")
-    try:
-        admin_auth.set_password(db, body.new_password, actor=admin.actor)
-    except admin_auth.PasswordTooShort as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
-    db.commit()
 
 
 # --- Projects -------------------------------------------------------------------------
@@ -176,8 +82,6 @@ def change_password(body: AdminPasswordChange, admin: Admin, db: Db) -> None:
 
 def _project_out(db: Db, project: Project) -> ProjectAdminOut:
     out = ProjectAdminOut.model_validate(project)
-    out.graph_password_set = project.graph_password_hash is not None
-    out.admin_password_set = project.admin_password_hash is not None
     from lumina.api.public import graph_brief  # noqa: PLC0415
     from lumina.graphs import service as graphs  # noqa: PLC0415
 

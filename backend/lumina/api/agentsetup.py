@@ -1,6 +1,6 @@
 """Agent setup routes (phase 6): the global bundle (LUMINA Admin) and each project's
-(Project Admin or LUMINA Admin), the Project Admin sign-in, script approvals and the
-Python sandbox settings (LUMINA Admin).
+(Project Admin or LUMINA Admin), script approvals and the Python sandbox settings
+(LUMINA Admin).
 
 ``{scope}`` is ``global`` or a project key.
 """
@@ -14,10 +14,8 @@ from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import Response
 from sqlalchemy import select
 
-from lumina.agentsetup import access
 from lumina.agentsetup import bundle as bb
 from lumina.agentsetup import service as setup
-from lumina.api.admin import sign_in_throttle
 from lumina.api.intake import _brief
 from lumina.harness import agent_setup, sandbox
 from lumina.identity import (
@@ -26,7 +24,6 @@ from lumina.identity import (
     AppSettings,
     Db,
     OptionalSignIn,
-    UserName,
     not_allowed,
 )
 from lumina.models import (
@@ -39,9 +36,7 @@ from lumina.models import (
     ScriptApproval,
 )
 from lumina.schemas import (
-    GraphPasswordIn,
     InvestigationBrief,
-    ProjectAdminSignIn,
     SandboxOut,
     SandboxSettings,
     SandboxTestOut,
@@ -65,7 +60,7 @@ from lumina.schemas import (
     SetupTestRunOut,
     SetupVersionOut,
 )
-from lumina.services import investigations, projects
+from lumina.services import investigations, logins, projects
 
 router = APIRouter(prefix="/api/v1", tags=["agent setup"])
 
@@ -93,8 +88,9 @@ def _require(db: Db, ctx: AdminContext | None, project: Project | None) -> Admin
     if ctx is None:
         raise not_allowed(
             db,
-            "Sign in as LUMINA Admin"
-            + (", or with the project's Project Admin password." if project else "."),
+            "Sign in as "
+            + ("Project Admin of this project, or as " if project else "")
+            + "LUMINA Admin first.",
         )
     if not _allowed(ctx, project):
         raise HTTPException(
@@ -106,7 +102,7 @@ def _require(db: Db, ctx: AdminContext | None, project: Project | None) -> Admin
     return ctx
 
 
-def _access_out(ctx: AdminContext, project: Project | None, token: str | None = None):
+def _access_out(ctx: AdminContext, project: Project | None) -> SetupAccess:
     return SetupAccess(
         role=ctx.role,
         actor=ctx.actor,
@@ -114,7 +110,6 @@ def _access_out(ctx: AdminContext, project: Project | None, token: str | None = 
         expires_at=ctx.expires_at,
         by_password=ctx.by_password,
         can_approve=ctx.role == AdminRole.lumina_admin,
-        token=token,
     )
 
 
@@ -225,28 +220,25 @@ def _test_run_out(db: Db, inv: Investigation) -> SetupTestRunOut:
     )
 
 
-def _page(
-    db: Db,
-    project: Project | None,
-    ctx: AdminContext | None,
-    token: str | None = None,
-) -> SetupPage:
+def _page(db: Db, project: Project | None, ctx: AdminContext | None) -> SetupPage:
     base = SetupPage(
         scope="global" if project is None else "project",
         project_key=project.key if project else None,
         project_name=project.name if project else None,
-        password_set=bool(project and project.admin_password_hash),
         max_file_bytes=bb.MAX_FILE_BYTES,
         max_bundle_bytes=bb.MAX_BUNDLE_BYTES,
     )
     if not _allowed(ctx, project):
+        base.signed_in_as = ctx.actor if ctx else None
+        if project is not None:
+            base.shared_ids = logins.shared_ids(db, project.id, (AdminRole.project_admin,))
         return base
     assert ctx is not None
     cfg = setup.get_config(db, project)
     draft = setup.draft_files(db, cfg)
     live = setup.live_files(db, cfg)
     glob = setup.find_config(db, None) if project is not None else None
-    base.access = _access_out(ctx, project, token)
+    base.access = _access_out(ctx, project)
     base.live_number = cfg.live_number
     base.has_draft = cfg.draft is not None
     base.draft_base = cfg.draft_base
@@ -277,8 +269,7 @@ def _open(
 
 @router.get("/agent-setup/{scope}", response_model=SetupPage)
 def get_page(scope: str, db: Db, ctx: OptionalSignIn) -> SetupPage:
-    """The bundle's draft, versions and test runs; without a sign-in, whether one is
-    possible (a project's Project Admin password is set)."""
+    """The bundle's draft, versions and test runs; without the role, how to sign in."""
     project = _target(db, scope)
     if project is None and not _allowed(ctx, None):
         _require(db, ctx, None)
@@ -443,54 +434,6 @@ def start_test_run(
     db.commit()
     turns.wake()
     return _test_run_out(db, inv)
-
-
-# -- the Project Admin's sign-in -----------------------------------------------------------
-@router.post("/projects/{key}/manage/sign-in", response_model=SetupPage)
-def manage_sign_in(
-    key: str, body: ProjectAdminSignIn, user: UserName, db: Db, settings: AppSettings
-) -> SetupPage:
-    wait = sign_in_throttle.retry_after()
-    if wait:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            f"Too many wrong passwords. Try again in {wait // 60 + 1} minutes.",
-        )
-    project = projects.get_live_project_by_key(db, key)
-    result = access.sign_in(
-        db, project, body.password, actor=user, hours=settings.admin_session_hours
-    )
-    if result is None:
-        sign_in_throttle.failed()
-        db.rollback()
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "That password isn't right.")
-    token, session = result
-    db.commit()
-    ctx = AdminContext(
-        session_id=str(session.id),
-        role=session.role,
-        actor=session.actor_name,
-        expires_at=session.expires_at,
-        project_id=str(project.id),
-    )
-    page = _page(db, project, ctx, token)
-    db.commit()
-    return page
-
-
-@router.post("/projects/{key}/manage/sign-out", status_code=status.HTTP_204_NO_CONTENT)
-def manage_sign_out(key: str, db: Db, ctx: OptionalSignIn) -> None:
-    if ctx is not None and ctx.by_password and ctx.role == AdminRole.project_admin:
-        access.sign_out(db, ctx.session_id, actor=ctx.actor)
-        db.commit()
-
-
-@router.put("/admin/projects/{project_id}/admin-password", status_code=status.HTTP_204_NO_CONTENT)
-def set_admin_password(project_id: uuid.UUID, body: GraphPasswordIn, db: Db, admin: Admin) -> None:
-    """Set the project's Project Admin password, or turn it off with null."""
-    project = projects.get_project(db, project_id)
-    access.set_password(db, project, body.password or None, actor=admin.actor)
-    db.commit()
 
 
 # -- script approvals (LUMINA Admin) -------------------------------------------------------

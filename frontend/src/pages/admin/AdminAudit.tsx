@@ -8,7 +8,8 @@ const ENTITIES = [
   { value: "model", label: "Models" },
   { value: "investigation", label: "Deleted investigations" },
   { value: "person", label: "People and their roles" },
-  { value: "admin", label: "Admin sign-in and password" },
+  { value: "login", label: "Signing in and passwords" },
+  { value: "admin", label: "The one admin password (before 0.21)" },
 ];
 
 function when(iso: string) {

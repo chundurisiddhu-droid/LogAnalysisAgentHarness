@@ -1,17 +1,18 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { setAdminToken, setUserName } from "./identity";
+import { setLogin, setUserName } from "./identity";
 import { GraphPage } from "./pages/GraphPage";
 import { ManagePage } from "./pages/ManagePage";
 import { AdminLayout } from "./pages/admin/AdminLayout";
+import { aLogin } from "./testing";
 
 type Role = "lumina_admin" | "project_admin";
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  setAdminToken(null);
+  setLogin(null);
   setUserName(null);
 });
 
@@ -22,14 +23,15 @@ function server(role: Role | null) {
     const u = String(url);
     let body: unknown = {};
     if (u.endsWith("/admin/session")) body = { actor: "Bench tester" };
-    else if (u.endsWith("/admin/status")) body = { password_set: true };
+    else if (u.endsWith("/admin/status")) body = { has_login: true, shared_ids: [] };
     else if (u.endsWith("/agent-setup/SUZ") || u.endsWith("/projects/SUZ/graphs"))
       body = {
         scope: "project",
         project_key: "SUZ",
         project_name: "Suzuka",
-        password_set: true,
         access,
+        signed_in_as: null,
+        shared_ids: [],
         versions: [],
         test_runs: [],
         tools: [],
@@ -58,7 +60,7 @@ function open(path: string) {
 const logoLink = () => document.querySelector("a.adm-brand")?.getAttribute("href");
 
 describe("the logo in LUMINA Admin", () => {
-  it("stays in Admin on the password page", async () => {
+  it("stays in Admin on the sign-in page", async () => {
     server(null);
     open("/admin/models");
     expect(await screen.findByLabelText("Password")).toBeTruthy();
@@ -66,7 +68,7 @@ describe("the logo in LUMINA Admin", () => {
   });
 
   it("stays in Admin once signed in", async () => {
-    setAdminToken("t");
+    setLogin(aLogin());
     server("lumina_admin");
     open("/admin/models");
     expect(await screen.findByText("Models")).toBeTruthy();
@@ -74,7 +76,7 @@ describe("the logo in LUMINA Admin", () => {
   });
 
   it.each(["/graphs/SUZ", "/manage/SUZ"])("leads the LUMINA Admin from %s back to Admin", async (path) => {
-    setAdminToken("t");
+    setLogin(aLogin());
     server("lumina_admin");
     open(path);
     expect(await screen.findByText("Bench tester", { exact: false })).toBeTruthy();

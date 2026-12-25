@@ -89,7 +89,8 @@ using it over MCP and its release number in the web app. 0.16.0 is the second st
 can be switched on. 0.17.0 is the third: people have roles by name then, instead of shared passwords. Since 0.18.0 a
 start screen shows what LUMINA does until the agent works, and since 0.19.0 people can ask questions in plain English
 about a project's code. Since 0.20.0 each Jira or RTC login is entered once, and projects choose from them, and since
-0.20.1 investigations and reports open faster over a slow connection.
+0.20.1 investigations and reports open faster over a slow connection; 0.21.0 an ID and a password for each LUMINA
+Admin, Project Admin and Graph Manager.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -141,6 +142,7 @@ come as soon as Phase 4 is done.
 Project Admin and Graph Manager sign-in comes with the phases that need them
 (5 and 6). The Graph Manager now signs in with a password per project (5.5);
 the Project Admin follows the same pattern in phase 6 unless F-33 says otherwise.
+Since 0.21.0 each of them has an ID and a password of their own (F-40).
 
 ## Phase 2 in detail
 
@@ -631,3 +633,28 @@ was sent uncompressed: 0.9 MB for 300 tool calls, 5.9 MB for 2,000. LUMINA itsel
   loaded. A tab now catches up when someone looks at it.
 - Tests: `backend/tests/test_compression.py`, `frontend/src/useTrace.test.tsx`.
 - Not measured yet: Siddhu's server, and how much of the time there is the connection.
+
+### An ID and a password for each admin (between phases 8 and 9)
+
+**As built (25 Dec 2026, release 0.21.0, migration `0018`).** Siddhu: create an ID and a password for all roles, because there can be
+several people per project and several admins (F-40). Before, there was one password for all LUMINA Admins and two for each project. How it
+works: [07](07-lumina-admin.md#people); how it is protected: [13](13-security-and-operations.md#who-can-do-what).
+
+- **Page *People*:** a LUMINA Admin adds someone with an ID, a first password and what they look after. The same roles are on the
+  page of each project. **One sign-in** opens everything that the person's roles allow, in all their projects.
+- **People who only run investigations** still type a name and need no ID.
+- **The update locks nobody out.** The passwords that existed go on working, now with the IDs `admin`, `<key>-admin` and
+  `<key>-graph`, which the sign-in pages name. They are marked *Shared* until a LUMINA Admin removes them. Everyone signs in once more.
+- **For the day company sign-in is switched on:** logins and company accounts are the same kind of person with the same roles
+  (`people`, `person_roles`), so nothing has to be built again. Then only the IDs of LUMINA Admins still open something.
+- **The API changed:** `/auth/login`, `/auth/logout` and `/auth/password` take the place of the three sign-in routes and
+  their passwords ([12](12-api.md#signing-in-with-an-id-and-a-password)).
+- Where it is: `services/logins.py`, `api/logins.py`, table `logins`, `admin_sessions.person_id`, `services/people_admin.py`;
+  `frontend/src/components/LoginForm.tsx`, `AddPerson.tsx`, `ProjectAccess.tsx`. Tests: `backend/tests/test_logins.py`, `test_people.py`,
+  `test_releases.py` (the update), `frontend/src/login.test.tsx`.
+- **Tried:** an update from 0.20.1 with five projects and their passwords, then the whole way in a browser: the shared ID, IDs for
+  ten people, their first sign-in, removing the shared one. Going back to 0.20.1 afterwards, where the passwords from before count.
+- **Not tried:** the update on Siddhu's server, and an ID and password together with a company's real sign-in service.
+- Proposed here, not confirmed by Siddhu yet: only a LUMINA Admin adds people, not a Project Admin; the first password, which the person has to
+  replace; 10 characters at least and no other rules; the names of the shared IDs; people who only run investigations have no ID;
+  with company sign-in on, only LUMINA Admins keep a working ID.

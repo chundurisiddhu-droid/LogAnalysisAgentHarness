@@ -224,11 +224,9 @@ Where the build differs from, or settles, the proposals above:
   A failed check blocks going live; only the LUMINA Admin can override it, with a
   reason in the audit log. Warnings need a confirmation. "Make it live if every
   check passes" does it without a click when nothing warns.
-- **Who.** The LUMINA Admin sets a Graph Manager password per project (Admin,
-  Projects, the project). It opens only that project's graph page
-  (`/graphs/<key>`): upload, checks, notes, make live, roll back. Delete and
-  override stay with the LUMINA Admin. A new password ends the old sign-ins.
-  With company sign-in on, it is a person with that role instead ([07](07-lumina-admin.md#people)).
+- **Who.** The project's Graph Managers and Project Admins, as many as it needs
+  ([07](07-lumina-admin.md#people)). The page is `/graphs/<key>`: upload, checks,
+  notes, make live, roll back. Delete and override stay with the LUMINA Admin.
 - **Versions.** Make live, roll back (make an older one live), delete (never the
   live one; the files go, the row stays). An investigation keeps the version that
   was live when it started; if that version is deleted, its next turn uses the

@@ -65,7 +65,7 @@ export function Welcome() {
           <div>
             <h2>What's your name?</h2>
             <p>
-              There's no login. Your name is shown on the investigations you start and the messages
+              You don't need a login. Your name is shown on the investigations you start and the messages
               you send. This browser remembers it.
             </p>
           </div>
@@ -85,8 +85,8 @@ export function Welcome() {
             Continue to LUMINA
           </button>
           <p style={{ margin: 0, fontSize: 13 }}>
-            You can change your name any time from the header. LUMINA Admin is separate and needs a
-            password.
+            You can change your name any time from the header. Only people who look after LUMINA or
+            a project sign in, with an ID and a password.
           </p>
           <Release />
         </form>

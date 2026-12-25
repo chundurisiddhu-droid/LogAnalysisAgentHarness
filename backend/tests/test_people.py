@@ -1,4 +1,5 @@
-"""People instead of shared passwords (F-37): roles by name, blocking, old names, MCP keys."""
+"""People with a company account (F-37): roles by name, blocking, old names, MCP keys. Those with an
+ID and a password are in test_logins.py."""
 
 import threading
 import uuid
@@ -6,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from agent_helpers import start
-from conftest import USER
+from conftest import add_person
 from oidc_service import ASHA, AUTH, RAVI, SETTINGS, WEB, go_in, switch_on
 from sqlalchemy import select, update
 from test_mcp import call, rpc
@@ -73,9 +74,6 @@ def test_a_lumina_admin_by_name(signed_in, admin, db):
     line = db.scalar(select(AuditEvent).where(AuditEvent.action == "project.create"))
     assert (line.actor, line.actor_role) == ("Asha Rao", "lumina_admin")
     assert str(line.actor_id) == someone(admin, "Asha Rao")["id"]
-    # Leaving LUMINA Admin is no sign-out for someone who is it by name.
-    assert asha.post("/api/v1/admin/sign-out").status_code == 204
-    assert asha.get("/api/v1/admin/session").status_code == 200
 
     give(admin, "Asha Rao", None)
     assert asha.get("/api/v1/admin/projects").status_code == 401  # at once
@@ -130,27 +128,34 @@ def test_only_a_lumina_admin_gives_roles(signed_in, admin, project):
     assert someone(admin, "Asha Rao")["admin"] is False
 
 
-def test_project_passwords_open_nothing_while_people_sign_in(
+def test_only_admins_logins_open_something_while_people_sign_in(
     client, admin_headers, project, browser, admin, company
 ):
-    password = {"password": "graph manager 1"}
-    path = f"/api/v1/admin/projects/{project['id']}/graph-password"
-    assert client.put(path, json=password, headers=admin_headers).status_code == 204
-    page, door = "/api/v1/projects/SUZ/graphs", "/api/v1/projects/SUZ/graphs/sign-in"
-    token = client.post(door, json=password, headers=USER).json()["token"]
-    with_token = {**USER, "Authorization": f"Bearer {token}"}
-    assert client.get(page, headers=with_token).json()["access"]["by_password"] is True
+    """The others have their role with their company account then."""
+    gustav = add_person(client, admin_headers, "Gustav", "gustav", (project, "graph_manager"))
+    lena = add_person(client, admin_headers, "Lena", "lena", admin=True)
+    page = "/api/v1/projects/SUZ/graphs"
+    assert client.get(page, headers=gustav["headers"]).json()["access"]["by_password"] is True
 
     switch_on(admin, company)
     asha = browser()
     go_in(asha, company)
-    refused = asha.post(door, json=password, headers=WEB)
+    body = {"login_id": "gustav", "password": gustav["password"]}
+    refused = asha.post("/api/v1/auth/login", json=body, headers=WEB)
     assert refused.status_code == 403 and "on the page People" in refused.json()["detail"]
-    again = asha.get(page, headers={"Authorization": f"Bearer {token}"})
+    again = asha.get(page, headers={"Authorization": gustav["headers"]["Authorization"]})
     assert again.json()["access"] is None
+    assert client.get(page, headers=gustav["headers"]).status_code == 401
+    # Lena gets in without a company sign-in, and LUMINA knows who it was.
+    body = {"login_id": "lena", "password": lena["password"]}
+    token = client.post("/api/v1/auth/login", json=body).json()["token"]
+    session = client.get("/api/v1/admin/session", headers={"Authorization": f"Bearer {token}"})
+    assert (session.json()["actor"], session.json()["login_id"]) == ("Lena", "lena")
+    key = client.post(KEYS, json={"person_id": lena["id"]}, headers=lena["headers"])
+    assert key.status_code == 422 and "no company account" in key.json()["detail"]
 
     admin.post(f"{SETTINGS}/mode", json={"mode": "off"})
-    assert client.get(page, headers=with_token).json()["access"]["role"] == "graph_manager"
+    assert client.get(page, headers=gustav["headers"]).json()["access"]["role"] == "graph_manager"
 
 
 def test_someone_stays_lumina_admin(signed_in, admin):
@@ -161,7 +166,7 @@ def test_someone_stays_lumina_admin(signed_in, admin):
     assert admin.post(f"{PEOPLE}/{meera}/block").status_code == 409
     give(admin, "Asha Rao", "lumina_admin")
     assert give(admin, "Meera Iyer", None).status_code == 200
-    # While it is off, the password does, so nobody has to be left.
+    # While it is off, the logins do, so nobody with a company account has to be left.
     admin.post(f"{SETTINGS}/mode", json={"mode": "off"})
     assert give(admin, "Asha Rao", None).status_code == 200
 
@@ -208,12 +213,12 @@ def test_blocking_works_at_once(signed_in, admin, client, browser, company, db):
     assert rpc(client, key, "tools/list").status_code == 200
 
 
-def test_blocking_ends_what_the_password_opened(signed_in, admin, admin_password):
+def test_blocking_ends_what_a_shared_login_opened(signed_in, admin, admin_password):
     """That sign-in knows only a name, so it can't be told whose it is."""
     asha = signed_in(ASHA)
-    r = asha.post("/api/v1/admin/sign-in", json={"password": admin_password})
-    assert r.json()["actor"] == "Asha Rao"
+    r = asha.post("/api/v1/auth/login", json={"login_id": "admin", "password": admin_password})
     token = {"Authorization": f"Bearer {r.json()['token']}"}
+    assert asha.get("/api/v1/admin/session", headers=token).json()["actor"] == "Asha Rao"
     assert asha.get("/api/v1/admin/projects", headers=token).status_code == 200
     admin.post(f"{PEOPLE}/{someone(admin, 'Asha Rao')['id']}/block")
     assert asha.get("/api/v1/admin/projects", headers=token).status_code == 401
@@ -319,14 +324,15 @@ def test_finding_people(signed_in, admin):
     def names(q):
         return [p["name"] for p in admin.get(PEOPLE, params={"q": q}).json()["people"]]
 
-    assert names("") == ["Meera Iyer", "Asha Rao", "Ravi K"]  # those with a role first
+    # Those with a role first. LUMINA Admin is the shared login.
+    assert names("") == ["LUMINA Admin", "Meera Iyer", "Asha Rao", "Ravi K"]
     assert names("ASHA@") == ["Asha Rao"]
     assert names("%") == []
     ravi = someone(admin, "Ravi K")["id"]
     admin.post(f"{PEOPLE}/{ravi}/typed-names", json={"name": "Kay"})
     assert names("kay") == ["Ravi K"]
     page = admin.get(PEOPLE, params={"limit": 1}).json()
-    assert (len(page["people"]), page["total"], page["sign_in_on"]) == (1, 3, True)
+    assert (len(page["people"]), page["total"], page["sign_in_on"]) == (1, 4, True)
 
 
 # --- MCP keys ------------------------------------------------------------------------------------

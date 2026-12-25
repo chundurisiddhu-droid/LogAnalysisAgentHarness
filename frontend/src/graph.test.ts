@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { graphApi, graphSignIn, type GraphBrief, type GraphVersion } from "./api";
+import { graphApi, type GraphBrief, type GraphVersion } from "./api";
 import { graphText } from "./components/GraphLine";
 import { fmtDay } from "./format";
-import { getGraphToken, setAdminToken, setGraphToken } from "./identity";
 import { uploadGraph } from "./uploader";
 
 const brief: GraphBrief = {
@@ -18,31 +17,6 @@ describe("code graph labels", () => {
   it("names the live graph, or says there is none", () => {
     expect(graphText(brief)).toBe("Code graph v2 · code date 12 Dec 2026 · software 24.12.1");
     expect(graphText(null)).toBe("No code graph yet");
-  });
-});
-
-describe("graph sign-in", () => {
-  afterEach(() => {
-    setAdminToken(null);
-    setGraphToken("SUZ", null);
-    vi.restoreAllMocks();
-  });
-
-  it("uses the LUMINA Admin's sign-in first, else the project's Graph Manager's", () => {
-    setGraphToken("SUZ", "gm-token");
-    expect(graphSignIn("SUZ")).toMatchObject({ token: "gm-token", admin: false });
-    expect(graphSignIn("CLU").token).toBeNull();
-    setAdminToken("admin-token");
-    expect(graphSignIn("SUZ")).toMatchObject({ token: "admin-token", admin: true });
-  });
-
-  it("forgets a Graph Manager token the server no longer accepts", async () => {
-    setGraphToken("SUZ", "old");
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ detail: "Sign in" }), { status: 401 }),
-    );
-    await expect(graphApi.version("SUZ", "v1")).rejects.toThrow("Sign in");
-    expect(getGraphToken("SUZ")).toBeNull();
   });
 });
 

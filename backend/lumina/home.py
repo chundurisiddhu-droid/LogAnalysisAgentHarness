@@ -27,8 +27,8 @@ CONFIG_TEMPLATE = """\
 # PostgreSQL. Its data folder can live in this central folder too.
 LUMINA_DATABASE_URL={database_url}
 
-# Only used on the very first start, when no LUMINA Admin password is stored yet
-# (at least 10 characters). Remove it afterwards; change the password in LUMINA Admin.
+# Only used on the very first start, when nobody can sign in to LUMINA Admin yet: the password
+# (at least 10 characters) of the first login, which has the ID admin. Remove it afterwards.
 LUMINA_ADMIN_PASSWORD=
 
 # Bring the database up to date when LUMINA starts (a backup is made first).

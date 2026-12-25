@@ -1,25 +1,22 @@
-// A project's code graph page (phase 5): its Graph Manager or the LUMINA Admin uploads a
+// A project's code graph page (phase 5): its Graph Manager or a LUMINA Admin uploads a
 // Graphify graph, reads the checks and the changes against the live version, edits the notes
 // for the agent, makes a version live or rolls back. Only the LUMINA Admin deletes a version
 // or makes one live after a failed check.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useParams } from "react-router-dom";
 import {
   api,
   graphApi,
-  graphSignIn,
   type CheckResult,
   type DiffCount,
-  type GraphAccess,
   type GraphPage as Page,
   type GraphVersion,
 } from "../api";
 import { Dialog } from "../components/Dialog";
-import { Logo } from "../components/Logo";
-import { NoRole } from "../components/NoRole";
+import { ProjectFrame, ProjectGate } from "../components/ProjectAccess";
 import { fmtBytes, fmtCount, fmtDate, fmtDay, fmtWhen } from "../format";
-import { useAdminToken, useCompany, useGraphToken, useUserName } from "../identity";
+import { setLogin, useLogin } from "../identity";
 import { uploadGraph, type UploadProgress } from "../uploader";
 
 const RESULT_TEXT: Record<CheckResult, string> = {
@@ -76,134 +73,6 @@ function ResultTag({ v }: { v: GraphVersion }) {
       </span>
     );
   return <span className="tag ok">All pass</span>;
-}
-
-/** Top bar of the graph page, in LUMINA Admin's look. */
-const ROLE_TEXT: Record<GraphAccess["role"], string> = {
-  lumina_admin: "LUMINA Admin",
-  graph_manager: "Graph Manager",
-  project_admin: "Project Admin",
-};
-
-function Frame({
-  projectKey,
-  access,
-  onSignOut,
-  children,
-}: {
-  projectKey: string;
-  access: GraphAccess | null;
-  onSignOut?: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <div className="adm">
-      <header className="adm-top">
-        <div className="adm-top-in">
-          {/* The LUMINA Admin comes here from LUMINA Admin, so the logo leads back there. */}
-          <Link
-            to={access?.role === "lumina_admin" ? "/admin" : `/projects/${projectKey}`}
-            className="adm-brand"
-          >
-            <Logo size={30} />
-            LUMINA <span>Code graph</span>
-          </Link>
-          <div className="adm-top-r">
-            {access && (
-              <span>
-                Signed in as <strong>{ROLE_TEXT[access.role]}</strong> ({access.actor})
-              </span>
-            )}
-            {access?.by_password && access.role !== "lumina_admin" && onSignOut && (
-              <button onClick={onSignOut}>Sign out</button>
-            )}
-            {access?.role === "project_admin" && (
-              <Link to={`/manage/${projectKey}`}>Agent setup</Link>
-            )}
-            {access?.role === "lumina_admin" && <Link to="/admin">LUMINA Admin</Link>}
-            <Link to={`/projects/${projectKey}`}>Back to the project</Link>
-          </div>
-        </div>
-      </header>
-      {children}
-    </div>
-  );
-}
-
-function SignIn({ page, onDone }: { page: Page; onDone: () => void }) {
-  const name = useUserName();
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      await graphApi.signIn(page.project_key, password);
-      onDone();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="adm-login">
-      <header>
-        <Link to="/" className="adm-brand">
-          <Logo size={30} />
-          LUMINA
-        </Link>
-        <Link to={`/projects/${page.project_key}`}>Back to the project</Link>
-      </header>
-      <div className="wrap">
-        <form onSubmit={submit}>
-          <Logo size={72} />
-          <div>
-            <h1>Code graph of {page.project_name}</h1>
-            <p>Upload this project's Graphify graph, check it and make it live.</p>
-          </div>
-          {page.password_set ? (
-            <>
-              <label className="field">
-                Graph Manager password
-                <input
-                  type="password"
-                  autoFocus
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="current-password"
-                />
-              </label>
-              {error && <div className="error">{error}</div>}
-              <button className="go" type="submit" disabled={!password || busy}>
-                Open the code graph
-              </button>
-              <p className="note">
-                You sign in as <strong>{name}</strong>; uploads and changes are recorded under that
-                name. A Graph Manager uploads graphs, reads the checks and makes a version live.
-                Deleting a version, or using one whose checks failed, is for the LUMINA Admin. The
-                Project Admin signs in on the <Link to={`/manage/${page.project_key}`}>agent setup
-                page</Link>; that sign-in opens this page too.
-              </p>
-            </>
-          ) : (
-            <p className="note">
-              This project has no Graph Manager password yet. The LUMINA Admin sets one in LUMINA
-              Admin, under Projects, then {page.project_name}.
-            </p>
-          )}
-          <p className="note">
-            LUMINA Admin? <Link to="/admin">Sign in to LUMINA Admin</Link>, then open this page
-            again.
-          </p>
-        </form>
-      </div>
-    </div>
-  );
 }
 
 interface Sending {
@@ -994,18 +863,15 @@ function Manager({ page, reload }: { page: Page; reload: () => void }) {
 /** /graphs/:key */
 export function GraphPage() {
   const { key = "" } = useParams();
-  const adminToken = useAdminToken();
-  const company = useCompany();
-  const graphToken = useGraphToken(key);
+  const login = useLogin();
   const [page, setPage] = useState<Page | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     graphApi.page(key).then(
       (p) => {
-        // A sign-in the server no longer knows (expired, or the password changed): forget it.
-        const who = graphSignIn(key);
-        if (!p.access && who.token) who.forget();
+        // A sign-in the server no longer knows (it ended, or the password changed): forget it.
+        if (!p.access && !p.signed_in_as) setLogin(null);
         setPage(p);
         setError(null);
       },
@@ -1015,33 +881,26 @@ export function GraphPage() {
 
   useEffect(() => {
     load();
-  }, [load, adminToken, graphToken]);
+  }, [load, login]);
 
-  async function signOut() {
-    await graphApi.signOut(key);
-    load();
-  }
-
-  if (!page)
+  if (page && !page.access) {
     return (
-      <Frame projectKey={key} access={null}>
-        <main className="gm-main">{error ? <p className="error">{error}</p> : <p className="muted">Loading…</p>}</main>
-      </Frame>
-    );
-  if (!page.access && company?.name) {
-    return (
-      <NoRole
-        projectKey={key}
+      <ProjectGate
+        page={page}
         title={`Code graph of ${page.project_name}`}
         about="Upload this project's Graphify graph, check it and make it live."
-        roles="the project's Graph Manager or Project Admin"
+        go="Open the code graph"
+        roles="the project's Graph Managers and Project Admins"
       />
     );
   }
-  if (!page.access) return <SignIn page={page} onDone={load} />;
   return (
-    <Frame projectKey={key} access={page.access} onSignOut={signOut}>
-      <Manager page={page} reload={load} />
-    </Frame>
+    <ProjectFrame what="Code graph" projectKey={key} access={page?.access ?? null}>
+      {page ? (
+        <Manager page={page} reload={load} />
+      ) : (
+        <main className="gm-main">{error ? <p className="error">{error}</p> : <p className="muted">Loading…</p>}</main>
+      )}
+    </ProjectFrame>
   );
 }

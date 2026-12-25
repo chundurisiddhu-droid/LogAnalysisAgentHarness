@@ -805,7 +805,7 @@ these sections in the design; [10](10-reports-and-sharing.md#report-sections) ha
   `/notes/` and `/scripts/session/`.
 - Scripts run only in the sandbox (no network, read-only inputs, limits).
 - Project scripts need LUMINA Admin approval; agent-written scripts stay in their session.
-- LUMINA Admin is protected by a password (F-33).
+- LUMINA Admin opens only for its LUMINA Admins, each with an ID and a password (F-40).
 
 ## Testing
 

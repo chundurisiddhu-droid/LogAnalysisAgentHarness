@@ -11,7 +11,7 @@ import {
 } from "./api";
 import { DeleteInvestigation, whyNotDelete } from "./components/DeleteInvestigation";
 import { InvestigationsTable } from "./components/InvestigationsTable";
-import { setAdminToken, setUserName } from "./identity";
+import { setLogin, setUserName } from "./identity";
 import { AdminStorage } from "./pages/admin/AdminStorage";
 import { buildFeed } from "./trace";
 
@@ -20,7 +20,7 @@ const MB = 1024 ** 2;
 beforeEach(() => setUserName("Asha Rao"));
 afterEach(() => {
   cleanup();
-  setAdminToken(null);
+  setLogin(null);
   vi.restoreAllMocks();
 });
 
