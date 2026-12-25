@@ -12,6 +12,7 @@ import {
   type FeedbackQuestion,
   type FeedbackResults as Results,
 } from "./api";
+import { find } from "./adminPages";
 import { AskFeedback, ReportFeedback } from "./components/Feedback";
 import { FeedbackResults } from "./components/FeedbackResults";
 import { agoText, longMonthText, monthText } from "./feedback";
@@ -208,7 +209,7 @@ describe("The results", () => {
       );
     render(
       <MemoryRouter>
-        <FeedbackResults title="Root cause feedback" about="" project={project} />
+        <FeedbackResults project={project} />
       </MemoryRouter>,
     );
     return { load, answers };
@@ -291,6 +292,14 @@ describe("The results", () => {
   });
 });
 
+describe("In LUMINA Admin", () => {
+  it("is found by what people would type", () => {
+    const projects = [{ key: "GW", name: "Gateway" }] as never;
+    expect(find("feedback", projects).map((f) => f.to)).toEqual(["/admin/feedback", "/admin/projects/GW/feedback"]);
+    expect(find("wrong", []).map((f) => f.to)).toEqual(["/admin/feedback"]);
+  });
+});
+
 describe("A project's own page", () => {
   const show = (p: Page) => {
     vi.spyOn(feedbackApi, "results").mockResolvedValue(p);
@@ -299,6 +308,7 @@ describe("A project's own page", () => {
       <MemoryRouter initialEntries={["/feedback/GW"]}>
         <Routes>
           <Route path="feedback/:key" element={<FeedbackPage />} />
+          <Route path="admin/projects/:key/feedback" element={<p>The tab in LUMINA Admin</p>} />
         </Routes>
       </MemoryRouter>,
     );
@@ -309,9 +319,16 @@ describe("A project's own page", () => {
     show(
       page({ project_key: "GW", project_name: "Gateway", access: { role: "project_admin", actor: "Pia", by_password: true } }),
     );
-    await screen.findByRole("heading", { name: "Root cause feedback for Gateway" });
-    expect(screen.getByRole("link", { name: "Agent setup" }).getAttribute("href")).toBe("/manage/GW");
-    expect(screen.getByRole("link", { name: "Code graph" }).getAttribute("href")).toBe("/graphs/GW");
+    const tabs = await screen.findByRole("navigation", { name: "Parts of the project" });
+    expect(await screen.findByText("2 of 63", { selector: "b" })).toBeTruthy();
+    const tab = (name: string) => within(tabs).getByRole("link", { name }).getAttribute("href");
+    expect([tab("Skills and instructions"), tab("Code graph")]).toEqual(["/manage/GW", "/graphs/GW"]);
+  });
+
+  it("sends a LUMINA Admin to the project's page", async () => {
+    setLogin(aLogin());
+    show(page({ project_key: "GW", project_name: "Gateway" }));
+    await screen.findByText("The tab in LUMINA Admin");
   });
 
   it("asks everyone else to sign in", async () => {

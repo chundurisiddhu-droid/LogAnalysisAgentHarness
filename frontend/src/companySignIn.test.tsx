@@ -199,7 +199,7 @@ describe("LUMINA Admin by name", () => {
     server.admin = true;
     open("/admin/people");
     expect(await screen.findByRole("heading", { name: "People" })).toBeTruthy();
-    expect(screen.getByText(/\(Meera Iyer\)/)).toBeTruthy();
+    expect(screen.getByText("Meera Iyer", { selector: ".adm-me strong" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
     expect(calls.every((c) => !c.headers.Authorization)).toBe(true);
 

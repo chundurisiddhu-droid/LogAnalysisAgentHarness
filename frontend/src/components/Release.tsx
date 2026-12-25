@@ -13,12 +13,12 @@ function health() {
 }
 
 /** Which release this LUMINA server runs. People name it when they report a problem. */
-export function Release() {
+export function Release({ short = false }: { short?: boolean }) {
   const { data } = useAsync(health);
   if (!data?.version) return null;
   return (
     <span className="rel" title="Name this release when you report a problem">
-      LUMINA release {data.version}
+      {short ? "Release" : "LUMINA release"} {data.version}
     </span>
   );
 }

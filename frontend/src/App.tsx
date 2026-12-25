@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { askCompany, companyExpected, SIGNED_IN, SIGNED_OUT } from "./companySignIn";
 import { AppShell } from "./components/AppShell";
+import { FeedbackResults } from "./components/FeedbackResults";
 import { SignInAgain } from "./components/SignInAgain";
 import { useCompany, useUserName } from "./identity";
 import { SignedInPage, SignedOutPage, SignInPage } from "./pages/CompanySignIn";
@@ -20,22 +21,22 @@ import { NewInvestigation } from "./pages/NewInvestigation";
 import { ProjectPage } from "./pages/ProjectPage";
 import { ReportPage } from "./pages/ReportPage";
 import { Welcome } from "./pages/Welcome";
-import { AdminAgentSetup } from "./pages/admin/AdminAgentSetup";
 import { AdminAudit } from "./pages/admin/AdminAudit";
-import { AdminFeedback } from "./pages/admin/AdminFeedback";
 import { AdminGraphUpdates } from "./pages/admin/AdminGraphUpdates";
+import { AdminHome } from "./pages/admin/AdminHome";
 import { AdminLayout } from "./pages/admin/AdminLayout";
 import { AdminMcpKeys } from "./pages/admin/AdminMcpKeys";
 import { AdminModels } from "./pages/admin/AdminModels";
+import { AdminNewProject } from "./pages/admin/AdminNewProject";
 import { AdminPassword } from "./pages/admin/AdminPassword";
 import { AdminPeople } from "./pages/admin/AdminPeople";
-import { AdminProjectSetup } from "./pages/admin/AdminProjectSetup";
+import { AdminProject } from "./pages/admin/AdminProject";
 import { AdminProjects } from "./pages/admin/AdminProjects";
-import { AdminDecision } from "./pages/admin/AdminDecision";
 import { AdminReportTemplate } from "./pages/admin/AdminReportTemplate";
 import { AdminSandbox } from "./pages/admin/AdminSandbox";
 import { AdminScripts } from "./pages/admin/AdminScripts";
 import { AdminSignIn } from "./pages/admin/AdminSignIn";
+import { AdminSkills } from "./pages/admin/AdminSkills";
 import { AdminStorage } from "./pages/admin/AdminStorage";
 import { AdminTrackers } from "./pages/admin/AdminTrackers";
 
@@ -94,23 +95,31 @@ function Pages() {
       <Route path="manage/:key" element={<ManagePage />} />
       <Route path="feedback/:key" element={<FeedbackPage />} />
       <Route path="admin" element={<AdminLayout />}>
-        <Route index element={<AdminProjects />} />
-        <Route path="projects/:id" element={<AdminProjectSetup />} />
-        <Route path="feedback" element={<AdminFeedback />} />
+        <Route index element={<AdminHome />} />
+        <Route path="projects" element={<AdminProjects />} />
+        <Route path="projects/new" element={<AdminNewProject />} />
+        <Route path="projects/:key" element={<AdminProject />} />
+        <Route path="projects/:key/:part" element={<AdminProject />} />
+        <Route path="skills" element={<AdminSkills />} />
+        <Route path="scripts" element={<AdminScripts />} />
+        <Route path="scripts/sandbox" element={<AdminSandbox />} />
+        <Route path="report-template" element={<AdminReportTemplate />} />
+        <Route path="feedback" element={<FeedbackResults />} />
         <Route path="trackers" element={<AdminTrackers />} />
         <Route path="graph-updates" element={<AdminGraphUpdates />} />
         <Route path="models" element={<AdminModels />} />
-        <Route path="agent-setup" element={<AdminAgentSetup />} />
-        <Route path="scripts" element={<AdminScripts />} />
-        <Route path="decision-model" element={<AdminDecision />} />
-        <Route path="sandbox" element={<AdminSandbox />} />
-        <Route path="report-template" element={<AdminReportTemplate />} />
+        <Route path="models/:part" element={<AdminModels />} />
         <Route path="people" element={<AdminPeople />} />
         <Route path="mcp-keys" element={<AdminMcpKeys />} />
         <Route path="storage" element={<AdminStorage />} />
         <Route path="audit" element={<AdminAudit />} />
         <Route path="sign-in" element={<AdminSignIn />} />
         <Route path="password" element={<AdminPassword />} />
+        {/* The addresses that these pages had before release 0.26. */}
+        <Route path="agent-setup" element={<Navigate to="/admin/skills" replace />} />
+        <Route path="sandbox" element={<Navigate to="/admin/scripts/sandbox" replace />} />
+        <Route path="decision-model" element={<Navigate to="/admin/models/decision" replace />} />
+        <Route path="*" element={<Navigate to="/admin" replace />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

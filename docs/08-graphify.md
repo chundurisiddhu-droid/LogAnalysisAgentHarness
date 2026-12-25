@@ -227,8 +227,8 @@ Where the build differs from, or settles, the proposals above:
   reason in the audit log. Warnings need a confirmation. "Make it live if every
   check passes" does it without a click when nothing warns.
 - **Who.** The project's Graph Managers and Project Admins, as many as it needs
-  ([07](07-lumina-admin.md#people)). The page is `/graphs/<key>`: upload, checks,
-  notes, make live, roll back. Delete and override stay with the LUMINA Admin.
+  ([07](07-lumina-admin.md#people)). The page is `/graphs/<key>`, and for a
+  LUMINA Admin the tab *Code graph* of the project: upload, checks, notes, make live, roll back. Delete and override stay with the LUMINA Admin.
 - **Versions.** Make live, roll back (make an older one live), delete (never the
   live one; the files go, the row stays). An investigation keeps the version that
   was live when it started; if that version is deleted, its next turn uses the

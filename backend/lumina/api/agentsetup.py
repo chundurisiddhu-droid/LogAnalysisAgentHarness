@@ -15,6 +15,7 @@ from fastapi.responses import Response
 from sqlalchemy import select
 
 from lumina.agentsetup import bundle as bb
+from lumina.agentsetup import items
 from lumina.agentsetup import service as setup
 from lumina.api.intake import _brief
 from lumina.harness import agent_setup, sandbox
@@ -49,6 +50,9 @@ from lumina.schemas import (
     SetupFile,
     SetupFileIn,
     SetupFileText,
+    SetupFound,
+    SetupItem,
+    SetupItemIn,
     SetupPage,
     SetupProblem,
     SetupPublishIn,
@@ -176,6 +180,17 @@ def _contents(db: Db, cfg: AgentConfig, files: dict[str, str]) -> SetupContents:
     )
 
 
+def _items(db: Db, cfg: AgentConfig, contents: SetupContents, now: dict, live: dict):
+    """The bundle as the things in it, with what is not live yet."""
+    problems = [bb.Problem(p.path, p.message, p.level) for p in contents.problems]
+    shadowed = {s.name for s in contents.skills if s.overrides_global}
+    approvals = {f.path: f.approval for f in contents.files if f.approval}
+    return [
+        SetupItem(**i.__dict__, overrides_global=i.kind == items.SKILL and i.name in shadowed)
+        for i in items.list_items(now, live, problems, approvals)
+    ]
+
+
 def _versions(db: Db, cfg: AgentConfig) -> list[SetupVersionOut]:
     rows = setup.versions(db, cfg)[: MAX_VERSIONS_SHOWN + 1]
     out = []
@@ -246,6 +261,10 @@ def _page(db: Db, project: Project | None, ctx: AdminContext | None) -> SetupPag
     base.draft_at = cfg.draft_at
     base.draft_changed = cfg.draft is not None and (draft != live or cfg.live_number is None)
     base.contents = _contents(db, cfg, draft)
+    base.items = _items(db, cfg, base.contents, draft, live)
+    if glob is not None:
+        shared = setup.live_files(db, glob)
+        base.global_items = _items(db, glob, _contents(db, glob, shared), shared, shared)
     base.versions = _versions(db, cfg)
     base.test_runs = [_test_run_out(db, i) for i in setup.test_runs(db, cfg)]
     base.tools = sorted(agent_setup.SUBAGENT_TOOLS)
@@ -286,7 +305,11 @@ def get_file(
     path: Annotated[str, Query(max_length=bb.MAX_PATH)],
     which: str = "draft",
 ) -> SetupFileText:
+    """A file of the draft, the live version, or a version by its number. ``global`` is the live
+    file that every project has: a Project Admin may read it, as the project's agent does."""
     cfg, _, _ = _open(db, scope, ctx)
+    if which == "global":
+        cfg, which = setup.get_config(db, None), "live"
     files = setup.files_of(db, cfg, which)
     if path not in files:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"There is no {path} in {which}.")
@@ -295,6 +318,78 @@ def get_file(
     return SetupFileText(path=path, content=text, sha256=bb.sha256(text), approval=approval)
 
 
+async def _body(request: Request) -> bytes:
+    data = bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data) > bb.MAX_BUNDLE_BYTES:
+            raise HTTPException(
+                status.HTTP_413_CONTENT_TOO_LARGE, "The upload is over the 20 MB bundle limit."
+            )
+    return bytes(data)
+
+
+# -- one skill, document, sub-agent or script ----------------------------------------------
+@router.post("/agent-setup/{scope}/recognize", response_model=SetupFound)
+async def recognize(
+    scope: str,
+    request: Request,
+    db: Db,
+    ctx: OptionalSignIn,
+    filename: Annotated[str, Query(min_length=1, max_length=300)],
+    hint: Annotated[str, Query(max_length=20)] = "",
+) -> SetupFound:
+    """What is this file (raw bytes)? A skill, a document, a sub-agent, a script, or a zip with
+    one or several of them. Saves nothing; ``PUT .../item`` does."""
+    _open(db, scope, ctx)
+    found = items.recognize(filename, await _body(request), hint)
+    inside = items.list_items(found.files, {}) if found.kind == items.SEVERAL else []
+    return SetupFound(
+        **{k: v for k, v in found.__dict__.items() if k != "args"},
+        args=[SetupScriptArg(**a.__dict__) for a in found.args],
+        items=[SetupItem(**i.__dict__) for i in inside],
+    )
+
+
+@router.put("/agent-setup/{scope}/item", response_model=SetupPage)
+def put_item(scope: str, body: SetupItemIn, db: Db, ctx: OptionalSignIn) -> SetupPage:
+    """Add or change one of them. With ``live`` it counts for new investigations at once, and
+    other changes that are not live yet go on waiting."""
+    cfg, project, who = _open(db, scope, ctx)
+    how = {"live": body.live, "actor": who.actor, "role": who.role}
+    if body.kind == items.SEVERAL:
+        setup.save_files(db, cfg, project, body.files or {}, _check_ctx(db, cfg), **how)
+    else:
+        spec = items.Spec(
+            kind=body.kind,
+            name=body.name,
+            description=body.description,
+            text=body.text,
+            files=body.files,
+            args=None if body.args is None else [bb.ScriptArg(**a.model_dump()) for a in body.args],
+        )
+        setup.save_item(db, cfg, project, spec, _check_ctx(db, cfg), **how)
+    db.commit()
+    return _page(db, project, who)
+
+
+@router.delete("/agent-setup/{scope}/item", response_model=SetupPage)
+def delete_item(
+    scope: str,
+    db: Db,
+    ctx: OptionalSignIn,
+    kind: Annotated[str, Query(max_length=20)],
+    name: Annotated[str, Query(max_length=300)] = "",
+    live: bool = False,
+) -> SetupPage:
+    cfg, project, who = _open(db, scope, ctx)
+    how = {"live": live, "actor": who.actor, "role": who.role}
+    setup.delete_item(db, cfg, project, kind, name, _check_ctx(db, cfg), **how)
+    db.commit()
+    return _page(db, project, who)
+
+
+# -- the files behind them -----------------------------------------------------------------
 @router.put("/agent-setup/{scope}/draft/file", response_model=SetupPage)
 def put_file(
     scope: str,
@@ -334,18 +429,12 @@ async def upload(
 ) -> SetupPage:
     """Upload one text file (``?path=``, raw bytes) or a zip of files (into ``prefix``)."""
     cfg, project, who = _open(db, scope, ctx)
-    data = bytearray()
-    async for chunk in request.stream():
-        data.extend(chunk)
-        if len(data) > bb.MAX_BUNDLE_BYTES:
-            raise HTTPException(
-                status.HTTP_413_CONTENT_TOO_LARGE, "The upload is over the 20 MB bundle limit."
-            )
+    data = await _body(request)
     if path:
         clean = bb.clean_path(path)
-        new = {clean: bb.decode_text(bytes(data), clean)}
+        new = {clean: bb.decode_text(data, clean)}
     else:
-        new = bb.read_zip(bytes(data), prefix)
+        new = bb.read_zip(data, prefix)
     setup.put_files(db, cfg, project, new, actor=who.actor, role=who.role)
     db.commit()
     return _page(db, project, who)

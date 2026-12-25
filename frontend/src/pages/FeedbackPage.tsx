@@ -1,13 +1,12 @@
-// What people said about the root causes in one project, for its Project Admins and LUMINA Admins.
-
 import { useCallback, useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Navigate, useParams } from "react-router-dom";
 import { feedbackApi, type FeedbackPage as Page } from "../api";
 import { FeedbackResults } from "../components/FeedbackResults";
 import { ProjectFrame, ProjectGate } from "../components/ProjectAccess";
 import { setLogin, useLogin } from "../identity";
 
-/** /feedback/:key */
+/** /feedback/:key: what people said about the root causes in one project, for its Project Admins. A
+ * LUMINA Admin has the same on the project's page. */
 export function FeedbackPage() {
   const { key = "" } = useParams();
   const login = useLogin();
@@ -29,6 +28,7 @@ export function FeedbackPage() {
     load();
   }, [load, login]);
 
+  if (page?.access?.role === "lumina_admin") return <Navigate to={`/admin/projects/${key}/feedback`} replace />;
   if (page && !page.access) {
     return (
       <ProjectGate
@@ -41,20 +41,8 @@ export function FeedbackPage() {
     );
   }
   return (
-    <ProjectFrame what="Root cause feedback" projectKey={key} access={page?.access ?? null}>
-      <main className="ms-main">
-        {page ? (
-          <FeedbackResults
-            project={key}
-            title={`Root cause feedback for ${page.project_name}`}
-            about={`What people say once they know the real cause. Only the Project Admins of ${page.project_name} and LUMINA Admins see this page.`}
-          />
-        ) : error ? (
-          <p className="error">{error}</p>
-        ) : (
-          <p className="muted">Loading…</p>
-        )}
-      </main>
+    <ProjectFrame projectKey={key} name={page?.project_name ?? undefined} access={page?.access ?? null} error={error}>
+      {page && <FeedbackResults key={key} project={key} />}
     </ProjectFrame>
   );
 }

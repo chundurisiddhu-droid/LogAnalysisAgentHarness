@@ -45,32 +45,42 @@ interface Chosen {
 const groupName = (by: FeedbackSplit, g: FeedbackGroup) =>
   by === "label" ? LABEL_TEXT[g.value as EvidenceLabel] : by === "agent" ? AGENT_LABELS[g.value as AgentType] : g.name;
 
-/** The results of one project (its key). Without one, of all, with a choice of the project. */
-export function FeedbackResults({ project: only, title, about }: { project?: string; title: string; about: string }) {
+/** The results of one project (its key), as a tab of its page. Without one, of all projects, as a page. */
+export function FeedbackResults({ project: only }: { project?: string }) {
   const [chosen, setChosen] = useState("");
   const [days, setDays] = useState<number | null>(null);
   const project = only ?? chosen;
   const page = useAsync(() => feedbackApi.results(project, days), [project, days]);
   const results = page.data?.results;
+  const period = (
+    <label className="field">
+      Reports from
+      <select value={days ?? ""} onChange={(e) => setDays(Number(e.target.value) || null)}>
+        <option value="">Any time</option>
+        <option value="90">Last 90 days</option>
+        <option value="30">Last 30 days</option>
+      </select>
+    </label>
+  );
   return (
     <>
-      <div className="adm-head">
-        <div>
-          <h1>{title}</h1>
-          <p>{about}</p>
+      {only === undefined ? (
+        <div className="adm-head">
+          <div>
+            <h1>Root cause feedback</h1>
+            <p>What people say once they know the real cause. Only admins see this page.</p>
+          </div>
+          <div className="filters">
+            <ProjectFilter value={chosen} onChange={setChosen} />
+            {period}
+          </div>
         </div>
-        <div className="filters">
-          {only === undefined && <ProjectFilter value={chosen} onChange={setChosen} />}
-          <label className="field">
-            Reports from
-            <select value={days ?? ""} onChange={(e) => setDays(Number(e.target.value) || null)}>
-              <option value="">Any time</option>
-              <option value="90">Last 90 days</option>
-              <option value="30">Last 30 days</option>
-            </select>
-          </label>
+      ) : (
+        <div className="gm-line">
+          <p>What people say once they know the real cause. Only the Project Admins and LUMINA Admins see it.</p>
+          <div className="filters fb-one">{period}</div>
         </div>
-      </div>
+      )}
       {page.error ? (
         <p className="error">{page.error}</p>
       ) : !results ? (
@@ -467,7 +477,7 @@ function Detail({ item, project, onClose }: { item: FeedbackItem; project: strin
         </Fact>
         {more.data && (
           <>
-            <Fact name="Agent setup">{setupText(more.data)}</Fact>
+            <Fact name="Skills and instructions">{setupText(more.data)}</Fact>
             <Fact name="Code graph">{more.data.graph_label || "None"}</Fact>
           </>
         )}
@@ -477,7 +487,7 @@ function Detail({ item, project, onClose }: { item: FeedbackItem; project: strin
           Close
         </button>
         <Link className="btn" to={`/manage/${a.project_key}`}>
-          Open the agent setup
+          Open the skills
         </Link>
         <ReportLink id={a.investigation_id} version={a.version} className="btn pri">
           Open the report

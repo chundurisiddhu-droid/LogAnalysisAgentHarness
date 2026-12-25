@@ -53,7 +53,7 @@ export function YourPages({ login }: { login: Login }) {
             {r.project_name}: <Link to={`/graphs/${r.project_key}`}>Code graph</Link>
             {r.role === "project_admin" && (
               <>
-                , <Link to={`/manage/${r.project_key}`}>Agent setup</Link>,{" "}
+                , <Link to={`/manage/${r.project_key}`}>Skills and instructions</Link>,{" "}
                 <Link to={`/feedback/${r.project_key}`}>Root cause feedback</Link>
               </>
             )}

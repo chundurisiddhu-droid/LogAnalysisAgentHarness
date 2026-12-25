@@ -75,6 +75,42 @@ export interface AuditPage {
   next_before_id: number | null;
 }
 
+/** Something a LUMINA Admin should do. adminNeeds.ts has the words. */
+export interface AdminNeed {
+  kind: string;
+  level: "fail" | "warn" | "info";
+  project_key: string | null;
+  project_name: string | null;
+  name: string;
+  count: number;
+  message: string;
+  by: string;
+  at: string | null;
+}
+
+/** What a project has, and how much it was used in the last 30 days. */
+export interface AdminProjectUse {
+  key: string;
+  name: string;
+  status: string;
+  investigations: number;
+  people: number;
+  skills: number;
+  /** Changes of its skills and instructions that are not live yet. */
+  waiting_by: string;
+  waiting_at: string | null;
+  graph_number: number | null;
+  graph_code_date: string | null;
+  graph_live_at: string | null;
+}
+
+export interface AdminHome {
+  needs: AdminNeed[];
+  projects: AdminProjectUse[];
+  this_week: number;
+  running: number;
+}
+
 export interface AdminSession {
   role: string;
   actor: string;
@@ -613,11 +649,13 @@ export interface Tracker {
   updated_by: string;
   updated_at: string;
   projects: { id: string; key: string; name: string }[];
+  /** What the last sign-in to the server said. null: not tested or used since the login changed. */
+  state: { ok: boolean; message: string; at: string; since: string } | null;
 }
 
 /** What can be changed. The secret only goes in; what is left out stays as it is. */
 export type TrackerChange = Partial<
-  Omit<Tracker, "id" | "tracker_type" | "has_secret" | "updated_by" | "updated_at" | "projects">
+  Omit<Tracker, "id" | "tracker_type" | "has_secret" | "updated_by" | "updated_at" | "projects" | "state">
 > & { secret?: string | null; clear_secret?: boolean };
 
 export interface FileRules {
@@ -1277,6 +1315,7 @@ export const adminApi = {
     /** A connection, or only its type while there is none yet. */
     tracker_id?: string;
     tracker_type?: TrackerType;
+    ticket_prefixes?: string[];
     default_agent: AgentType;
     default_model_id: string | null;
   }) => request<AdminProject>("POST", "/admin/projects", body, true),
@@ -1343,8 +1382,11 @@ export const adminApi = {
   saveHarness: (body: HarnessSettings) =>
     request<HarnessSettings>("PUT", "/admin/harness", body, true),
 
-  audit: (params: { entity?: string; actor?: string; before_id?: number }) => {
+  home: () => request<AdminHome>("GET", "/admin/home", undefined, true),
+  audit: (params: { entity?: string; actor?: string; before_id?: number; project_id?: string; limit?: number }) => {
     const q = new URLSearchParams();
+    if (params.project_id) q.set("project_id", params.project_id);
+    if (params.limit) q.set("limit", String(params.limit));
     if (params.entity) q.set("entity", params.entity);
     if (params.actor) q.set("actor", params.actor);
     if (params.before_id) q.set("before_id", String(params.before_id));
@@ -1442,6 +1484,49 @@ export interface SetupScript {
   approval: ApprovalStatus;
 }
 
+export type ItemKind = "instructions" | "skill" | "doc" | "subagent" | "script";
+export type SetupArg = SetupScript["args"][number];
+
+/** A skill, document, sub-agent or script of an agent setup, or its instructions. */
+export interface SetupItem {
+  kind: ItemKind;
+  name: string;
+  description: string;
+  /** What is not "live" goes live with the next version. */
+  state: "live" | "new" | "changed" | "removed";
+  files: string[];
+  pinned: boolean;
+  /** How many errors keep it from going live. */
+  problems: number;
+  approval: ApprovalStatus | null;
+  overrides_global: boolean;
+}
+
+/** What LUMINA found in an uploaded file. "files": several things. */
+export interface SetupFound {
+  kind: ItemKind | "files";
+  sure: boolean;
+  name: string;
+  description: string;
+  text: string;
+  files: Record<string, string>;
+  args: SetupArg[];
+  note: string;
+  items: SetupItem[];
+}
+
+/** Add or change one of them. What is left out stays as it is. */
+export interface SetupItemChange {
+  kind: ItemKind | "files";
+  name?: string;
+  description?: string;
+  text?: string;
+  files?: Record<string, string>;
+  args?: SetupArg[];
+  /** Make this one live now, and only this one. */
+  live: boolean;
+}
+
 export interface SetupContents {
   files: SetupFile[];
   problems: SetupProblem[];
@@ -1510,6 +1595,10 @@ export interface SetupPage {
   draft_at: string | null;
   draft_changed: boolean;
   contents: SetupContents | null;
+  /** The same as contents, as skills, documents and so on. */
+  items: SetupItem[];
+  /** For a project: what every project has. */
+  global_items: SetupItem[];
   versions: SetupVersion[];
   test_runs: SetupTestRun[];
   tools: string[];
@@ -1591,6 +1680,22 @@ export const setupApi = {
     request<SetupPage>(
       "DELETE",
       `${sp(scope)}/draft/file?${new URLSearchParams({ path })}`,
+      undefined,
+      true,
+    ),
+  recognize: (scope: SetupScope, file: File, hint = "") =>
+    sendBytes<SetupFound>(
+      "POST",
+      `${sp(scope)}/recognize?${new URLSearchParams({ filename: file.name, hint })}`,
+      file,
+      true,
+    ),
+  saveItem: (scope: SetupScope, change: SetupItemChange) =>
+    request<SetupPage>("PUT", `${sp(scope)}/item`, change, true),
+  removeItem: (scope: SetupScope, kind: ItemKind, name: string, live: boolean) =>
+    request<SetupPage>(
+      "DELETE",
+      `${sp(scope)}/item?${new URLSearchParams({ kind, name, live: String(live) })}`,
       undefined,
       true,
     ),

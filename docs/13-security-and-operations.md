@@ -37,7 +37,7 @@ How LUMINA protects data and how to run it, as built in release 0.30.0. Setting 
 | Passwords of people, MCP keys, sign-ins | In the database, hashed | nobody |
 | TLS key | nginx, `/etc/pki/tls/private` | root |
 
-- To replace the LLM key or a tracker secret, enter the new one in LUMINA Admin (*Models and limits*, *Jira and RTC*). A
+- To replace the LLM key or a tracker secret, enter the new one in LUMINA Admin (*Models*, *LLM proxy*, and *Jira and RTC*). A
   Jira or RTC login is there once and counts for all projects that use it. No restart.
 - **Keep `config/secret.key` with every database backup, and protect both.** A backup with the key can be read; a
   backup without it needs all secrets entered again.
