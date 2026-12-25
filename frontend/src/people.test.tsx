@@ -2,14 +2,14 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  adminApi, graphApi, peopleApi, setupApi, trackersApi,
+  adminApi, graphApi, peopleApi, setupApi,
   type AdminProject, type GraphPage as GraphPageData, type People, type Person, type SetupPage,
 } from "./api";
 import { setCompany } from "./identity";
 import { GraphPage } from "./pages/GraphPage";
 import { ManagePage } from "./pages/ManagePage";
 import { AdminPeople } from "./pages/admin/AdminPeople";
-import { AdminProjectSetup } from "./pages/admin/AdminProjectSetup";
+import { People as ProjectPeople } from "./pages/admin/project/People";
 
 const person = (id: string, name: string, over: Partial<Person> = {}): Person => ({
   id, name, email: `${id}@example.com`, created_at: "2026-12-24T09:00:00Z", last_sign_in_at: "2026-12-24T09:00:00Z",
@@ -47,7 +47,7 @@ const show = (path: string) =>
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/admin/people" element={<AdminPeople />} />
-        <Route path="/admin/projects/:id" element={<AdminProjectSetup />} />
+        <Route path="/admin/projects/SUZ/people" element={<ProjectPeople project={suz} />} />
         <Route path="/graphs/:key" element={<GraphPage />} />
         <Route path="/manage/:key" element={<ManagePage />} />
       </Routes>
@@ -120,16 +120,10 @@ describe("the page People", () => {
 });
 
 describe("a project with company sign-in on", () => {
-  beforeEach(() => {
-    vi.spyOn(adminApi, "project").mockResolvedValue(suz);
-    vi.spyOn(trackersApi, "list").mockReturnValue(new Promise(() => {}));
-    vi.spyOn(adminApi, "fileRules").mockReturnValue(new Promise(() => {}));
-  });
-
   it("offers people with a company account", async () => {
     setCompany({ name: "Meera Iyer", email: "", admin: true, address: "", ended: false });
     const setRole = vi.spyOn(peopleApi, "setRole").mockResolvedValue(person("p0", "Meera Iyer"));
-    show("/admin/projects/x1");
+    show("/admin/projects/SUZ/people");
     expect(await screen.findByRole("button", { name: "Take the role of Asha Rao away" })).toBeTruthy();
     expect(screen.queryByLabelText(/password/i)).toBeNull();
     const pick = screen.getByLabelText("Person");

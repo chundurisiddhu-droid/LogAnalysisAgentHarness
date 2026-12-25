@@ -87,7 +87,7 @@ export function ProjectFrame({
     projects.push({ project_key: projectKey, project_name: name ?? projectKey, role: access.role });
   return (
     <AdminShell
-      home={pageOf(projectKey, access.role)}
+      home={`/projects/${projectKey}`}
       title="Projects"
       who={access.actor}
       role={access.role === "lumina_admin" ? "LUMINA Admin" : ROLE_LABELS[access.role]}

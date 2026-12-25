@@ -15,8 +15,9 @@ export function keyFor(name: string): string {
     .toUpperCase()
     .split(/\s+/)
     .filter(Boolean);
-  const key = words.length > 1 ? words.map((w) => w[0]).join("") : (words[0] ?? "").slice(0, 3);
-  return key.replace(/^[0-9]+/, "").slice(0, 16);
+  // A key starts with a letter, and has at least two.
+  const initials = words.map((w) => w[0]).join("").replace(/^[0-9]+/, "");
+  return initials.length > 1 ? initials.slice(0, 16) : words.join("").replace(/^[0-9]+/, "").slice(0, 3);
 }
 
 /** /admin/projects/new: what a project needs at first. Its page then says what is still open. */

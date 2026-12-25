@@ -522,8 +522,8 @@ method skill, `fta-from-code`, and its own `branch-checker` and `reviewer` (0.12
 - **Versioned with the agent config** (AD-4). Each turn records which skill
   versions it used, and the trace shows when the agent opened a skill, so admins
   can see whether a skill helps.
-- **Edited in LUMINA Admin:** upload a folder or zip, edit `SKILL.md` in the
-  browser, and try it with a test run before publishing.
+- **Edited in LUMINA Admin:** upload a file or zip, or write the skill in the
+  browser, and try it with a test run before it goes live ([07](07-lumina-admin.md#skills-and-instructions)).
 
 ## Python scripts
 

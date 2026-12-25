@@ -61,6 +61,10 @@ def test_what_a_project_has_and_is_used_for(
     [graph] = [n for n in page["needs"] if n["kind"] == "graph_checked"]
     assert (graph["project_key"], graph["count"]) == ("SUZ", 1)
     assert suz["graph_number"] is None
+    # What stops work comes first, what can wait comes last.
+    order = [("fail", "warn", "info").index(n["level"]) for n in page["needs"]]
+    assert order == sorted(order)
+    assert len(set(order)) > 1
 
 
 def test_a_draft_like_the_live_version_is_nothing_to_do(

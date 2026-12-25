@@ -14,7 +14,7 @@ export function Tabs({ label, tabs }: { label: string; tabs: Tab[] }) {
       {tabs.map((t, i) => (
         <NavLink key={t.to} to={t.to} end={i === 0} className="tab">
           {t.name}
-          {t.dot && <span className="tab-dot" role="img" aria-label="Something is open here" title="Something is open here" />}
+          {t.dot && <span className="tab-dot" role="img" aria-label=", something is open here" title="Something is open here" />}
         </NavLink>
       ))}
     </nav>
