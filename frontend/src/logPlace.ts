@@ -41,7 +41,10 @@ export function askPage(id: string, place: LogPlace): string {
   return logPage(id, placeText(place)).replace("/log?at=", "?ask=");
 }
 
-const IN_TEXT = /\/inputs\/[^\s`]+?:\d+(?:-\d+)?(?![\w:]|\.\w)/g;
+// A file name may have a colon with digits (tombstone_10:14.txt), and a line number may be followed by one
+// (app.log:303:12-10 08:00): what comes after an extension is the line.
+const IN_TEXT =
+  /\/inputs\/(?:[^\s`"]*?\.[A-Za-z]\w*:\d+(?:-\d+)?(?!\w|-\d|\.\w)|[^\s`"]+?:\d+(?:-\d+)?(?!\w|-\d|[:.]\w))/g;
 // Log lines as the agent's tools print them: the file on a line of its own, then "  303: text".
 const FILE_LINE = /^(\/inputs\/.+):$/;
 const LOG_LINE = /^( +)(\d+)[:-] /;

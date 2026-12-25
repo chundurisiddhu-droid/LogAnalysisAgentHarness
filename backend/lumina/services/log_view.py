@@ -21,6 +21,10 @@ from lumina.models import Investigation
 from lumina.services import investigations
 
 NO_TEXT = "This file isn't text, so it has no lines to show."
+NOT_YET = (
+    "This file was added later, and the agent hasn't got it yet. You can open it as soon as the "
+    "turn it came with starts."
+)
 NO_INDEX = "LUMINA doesn't know the times in this file. Type a line number instead."
 
 
@@ -49,10 +53,18 @@ def _file(db: Session, settings: Settings, inv_id: uuid.UUID, path: str) -> _Fil
     root = investigations.workspace(settings, inv.id)
     target = investigations.inside(root, path)
     if not target.is_file():
-        raise NotFound(investigations.no_log_text(inv) or "No such file.")
+        why = investigations.no_log_text(inv)
+        if not why and target.relative_to(root).as_posix() in _waiting(inv):
+            why = NOT_YET
+        raise NotFound(why or "No such file.")
     if not lines.is_text(target):
         raise Invalid(NO_TEXT)
     return _File("/" + target.relative_to(root).as_posix(), target, root)
+
+
+def _waiting(inv: Investigation) -> set[str]:
+    """Added files that aren't in the folder yet (``services/added_files.py``)."""
+    return {f"inputs/{f.input_path}" for f in inv.files if f.added_at and f.told_turn_id is None}
 
 
 def _index(root: Path) -> LogIndex | None:

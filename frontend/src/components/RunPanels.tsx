@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
   api,
   EVENT_LABEL_TEXT,
@@ -37,6 +37,8 @@ export function RunPanels({
   setOpenFile,
   fta = false,
   treeVersion = 0,
+  filesVersion = 0,
+  filesTop,
   hidden = false,
 }: {
   id: string;
@@ -50,6 +52,10 @@ export function RunPanels({
   /** RCA + FTA: show the fault tree tab. */
   fta?: boolean;
   treeVersion?: number;
+  /** Counts up when the agent's folder got new files. */
+  filesVersion?: number;
+  /** What stands above the list of files. */
+  filesTop?: ReactNode;
   /** Hidden by the button in the header; what is open in it stays. */
   hidden?: boolean;
 }) {
@@ -78,7 +84,9 @@ export function RunPanels({
         {tab === "plan" && <PlanTab plan={feed.plan} />}
         {tab === "tree" && fta && <TreeTab id={id} version={treeVersion} setOpenFile={setOpenFile} setTab={setTab} />}
         {tab === "notes" && <NotesTab id={id} version={notesVersion} />}
-        {tab === "files" && <FilesTab id={id} openFile={openFile} setOpenFile={setOpenFile} />}
+        {tab === "files" && (
+          <FilesTab id={id} openFile={openFile} setOpenFile={setOpenFile} version={filesVersion} top={filesTop} />
+        )}
         {tab === "cost" && <CostTab id={id} version={usageVersion} />}
       </div>
     </section>
@@ -301,13 +309,17 @@ function FilesTab({
   id,
   openFile,
   setOpenFile,
+  version,
+  top,
 }: {
   id: string;
   openFile: string | null;
   setOpenFile: (p: string | null) => void;
+  version: number;
+  top?: ReactNode;
 }) {
   const [dir, setDir] = useState("/");
-  const listing = useAsync(() => api.workspace(id, dir), [id, dir]);
+  const listing = useAsync(() => api.workspace(id, dir), [id, dir, version]);
   const [file, setFile] = useState<WorkspaceFile | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -350,6 +362,7 @@ function FilesTab({
   const parts = dir.split("/").filter(Boolean);
   return (
     <div className="files">
+      {top}
       <nav className="crumbs" aria-label="Folder">
         <button className="lkr" onClick={() => setDir("/")}>
           investigation

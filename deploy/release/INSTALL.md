@@ -196,6 +196,10 @@ and would let nobody in.
 **From 0.17 or newer back to 0.16, with company sign-in on:** people keep signing in, but roles by name don't exist there, so the passwords of
 the LUMINA Admin and of the projects count again. Whoever you blocked can get in again if the backup below is older than that.
 
+**From 0.23 or newer back to 0.22:** it starts on the newer database with `LUMINA_ALLOW_NEWER_SCHEMA=true` in the config file, and
+files that were added to an investigation stay there. Let the running investigations finish first: a file that the agent hasn't
+read yet stays unread in 0.22.
+
 **From 0.20 or newer back to 0.19 or older:** the older release reads the Jira and RTC login that each project had before the
 upgrade to 0.20. Where a login was changed since, or a project was added, enter it there again under *Tracker and files*.
 

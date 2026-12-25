@@ -65,7 +65,10 @@ export const TOOL_GROUPS: { title: string; note: string; tools: GuideTool[] }[] 
     title: "Continue an investigation",
     note: "The agent works again and updates the report, except after a cancel.",
     tools: [
-      { name: "send_message", does: "Asks a follow-up question, or tells the agent something it didn't know." },
+      {
+        name: "send_message",
+        does: "Asks a follow-up question, tells the agent something it didn't know, or adds log files that were missing.",
+      },
       { name: "review_report", does: "Corrects labels in the report, each with your reason. The agent checks them against the evidence." },
       { name: "add_fta", does: "Turns an RCA into RCA + FTA, with a fault tree. This can't be undone." },
       { name: "cancel_investigation", does: "Stops it. Only the person who started it can do this." },

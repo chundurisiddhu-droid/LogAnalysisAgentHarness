@@ -1,7 +1,7 @@
 """Reading a log from a cited line on: any line of a big file, a search, a jump to a time."""
 
 import pytest
-from agent_helpers import LOG, run_turns, start
+from agent_helpers import LOG, run_turns, start, upload
 from conftest import USER
 from langchain_core.messages import AIMessage
 
@@ -181,3 +181,28 @@ def test_deleted_log_files(client, inv):
     assert gone.status_code == 404
     assert "deleted on" in gone.json()["detail"] and "keeps a copy" in gone.json()["detail"]
     assert log(client, inv, path="/inputs/ticket.md").status_code == 200
+
+
+def test_a_file_that_was_added_later_opens_once_its_turn_has_started(
+    client, project, model, run_jobs, settings
+):
+    inv = start(client, run_jobs)
+    model.script = [AIMessage(content="Done.")] * 2
+    run_turns(settings)
+    up = upload(client, "good_run.log", b"12-11 09:00:00.000  1  2 I UPLINK  : renewed\nlast\n")
+    run_jobs()
+    sent = client.post(
+        f"/api/v1/investigations/{inv['id']}/messages",
+        json={"text": "A good run", "files": [{"source": "upload", "id": up["id"], "member": ""}]},
+        headers=USER,
+    )
+    assert sent.status_code == 201, sent.text
+    added = "/inputs/uploads/good_run.log"
+    early = log(client, inv, path=added)
+    assert early.status_code == 404 and "the agent hasn't got it yet" in early.json()["detail"]
+    assert log(client, inv, path="/inputs/uploads/other.log").json()["detail"] == "No such file."
+    run_turns(settings)
+    got = log(client, inv, path=added).json()
+    assert got["total"] == 2 and got["starts"] == "12-11 09:00:00.000"
+    assert log(client, inv, "time", path=added, at="09:00").json() == {"line": 1}
+    assert log(client, inv).json()["starts"]  # the first file is still known too

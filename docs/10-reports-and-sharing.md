@@ -97,6 +97,7 @@ In the log, people can:
 | Case | What happens |
 |------|--------------|
 | **The log files are deleted** | A click goes to the copy of the lines in the report, and the page says who deleted the files and when. The ticket text stays readable |
+| **A file that was added later** | It opens once the turn it came with has started. Until then LUMINA says so |
 | A report someone downloaded | As before: its links go to the copied lines. It has nothing from LUMINA in it |
 | Reports from earlier releases, and reports in a template of yours | They work too, without making them again ([how](19-report-template.md#links-to-the-log)) |
 | A file that isn't text (DLT, pictures) | It has no lines, and LUMINA says so |

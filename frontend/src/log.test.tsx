@@ -44,9 +44,11 @@ describe("A citation", () => {
         .map((p) => p.text)
         .join(""),
     ).toBe(text);
-    expect(cited("/inputs/tombstone_10:14.txt:5 crashed")).toEqual([
-      ["/inputs/tombstone_10:14.txt:5", "/inputs/tombstone_10:14.txt", 5, 5],
-    ]);
+    const only = (sentence: string) => cited(sentence).map((c) => c[0]);
+    expect(only("/inputs/tombstone_10:14.txt:5 crashed")).toEqual(["/inputs/tombstone_10:14.txt:5"]);
+    expect(only("About /inputs/up/app.log:10-12: why?")).toEqual(["/inputs/up/app.log:10-12"]);
+    expect(only("/inputs/up/app.log:303:12-10 08:00:00 E")).toEqual(["/inputs/up/app.log:303"]);
+    expect(only('["/inputs/kmsg:7","/inputs/up/app.log:8"]')).toEqual(["/inputs/kmsg:7", "/inputs/up/app.log:8"]);
   });
 
   it("is also a line number below the name of its file, as the tools print log lines", () => {
@@ -140,7 +142,7 @@ describe("A report with links to the log", () => {
 describe("The script in a report", () => {
   const ref = "/inputs/up/app.log";
   const body = `
-    <p>Stops at ${ref}:303. <a id="cite" href="#ev-1" data-ref="${ref}:303">app.log:303</a></p>
+    <p>Stops at ${ref}:303: why? <a id="cite" href="#ev-1" data-ref="${ref}:303">app.log:303</a></p>
     <svg><a id="drawn" href="#ev-2"><text>event</text></a></svg>
     <a id="node" href="#ev-3" data-ref="graph:n1">node</a>
     <details id="ev-1" data-ref="${ref}:303"><summary>[1] ${ref}:303</summary>

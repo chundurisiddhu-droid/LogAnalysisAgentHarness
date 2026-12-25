@@ -12,6 +12,7 @@ from lumina.fta import export
 from lumina.fta import tree as ft
 from lumina.harness import trace, turns
 from lumina.models import AgentType, Investigation, Report, Turn
+from lumina.services import added_files
 from lumina.services.people import Caller
 
 ADD_FTA_MESSAGE = (
@@ -62,7 +63,7 @@ def add_fta(
     return turns.post_message(db, inv, by, ADD_FTA_MESSAGE, model_id, channel)
 
 
-def team_format(inv: Investigation, report: Report) -> dict[str, Any]:
+def team_format(db: Session, inv: Investigation, report: Report) -> dict[str, Any]:
     ft_content = (report.content or {}).get("fault_tree")
     if not ft_content:
         raise Invalid(f"Report v{report.version} has no fault tree.")
@@ -82,5 +83,5 @@ def team_format(inv: Investigation, report: Report) -> dict[str, Any]:
         repo_ref=report.graph_label or "",
         graph_id=str(report.graph_version_id or ""),
         reviews=tree.get("reviews") or {},
-        logs=bool(inv.files),
+        logs=added_files.has_logs(db, inv.id, report.turn_number),
     )

@@ -43,6 +43,7 @@ from lumina.schemas import (
     InvestigationList,
     InvestigationOut,
     Limits,
+    MissingOut,
     ProjectStats,
     QuestionItem,
     QuestionOut,
@@ -54,6 +55,7 @@ from lumina.schemas import (
     UploadOut,
 )
 from lumina.services import (
+    added_files,
     file_tree,
     investigations,
     people,
@@ -330,9 +332,19 @@ def upload_tree(upload_id: uuid.UUID, db: Db, settings: AppSettings) -> FileTree
 # --- Investigations -----------------------------------------------------------------------
 
 
+def _file_out(f: InvestigationFile, numbers: dict[int, int]) -> InvestigationFileOut:
+    out = InvestigationFileOut.model_validate(f)
+    if f.turn_id is not None:
+        out.turn_number, out.waiting = numbers.get(f.turn_id), f.told_turn_id is None
+    return out
+
+
 def _investigation_out(db: Db, settings: AppSettings, inv: Investigation) -> InvestigationOut:
     brief = _brief(db, inv)
     ticket = db.get(Ticket, inv.ticket_id) if inv.ticket_id else None
+    rows = db.scalars(select(Turn).where(Turn.investigation_id == inv.id).order_by(Turn.number))
+    all_turns = [TurnOut.model_validate(t) for t in rows]
+    numbers = {t.id: t.number for t in all_turns}
     return InvestigationOut(
         **brief.model_dump(),
         ticket_url=ticket.url if ticket else None,
@@ -340,14 +352,17 @@ def _investigation_out(db: Db, settings: AppSettings, inv: Investigation) -> Inv
         additional_request=inv.additional_request,
         comment_ids=list(inv.comment_ids or []),
         updated_at=inv.updated_at,
-        files=[InvestigationFileOut.model_validate(f) for f in inv.files],
-        model_id=inv.model_id,
-        turns=[
-            TurnOut.model_validate(t)
-            for t in db.scalars(
-                select(Turn).where(Turn.investigation_id == inv.id).order_by(Turn.number)
+        files=[_file_out(f, numbers) for f in inv.files],
+        missing=[
+            MissingOut(
+                missing=m.missing,
+                would_decide=m.would_decide,
+                files=[f.input_path for f in m.files],
             )
+            for m in added_files.missing(db, inv)
         ],
+        model_id=inv.model_id,
+        turns=all_turns,
         question=_question_out(turns.open_question(db, inv)),
         reports=report_briefs(db, inv),
         graph=graph_brief(db.get(GraphVersion, inv.graph_version_id))

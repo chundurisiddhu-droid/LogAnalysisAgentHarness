@@ -29,7 +29,7 @@ from langchain.agents.middleware import TodoListMiddleware
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.sqlite import SqliteSaver
-from langgraph.types import Command
+from langgraph.types import Command, StateSnapshot
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -46,7 +46,7 @@ from lumina.harness.fta_tools import make_fta_tools
 from lumina.harness.graph_tools import make_graph_tools
 from lumina.harness.middleware import LuminaTrace, TurnCancelled, TurnState, _text, record_call
 from lumina.harness.report_tools import make_report_tools
-from lumina.harness.tools import ToolContext, make_ask_user, make_log_tools
+from lumina.harness.tools import ToolContext, describe, make_ask_user, make_log_tools
 from lumina.models import (
     WITH_FAULT_TREE,
     AgentType,
@@ -62,7 +62,7 @@ from lumina.models import (
 from lumina.reports import service as reports
 from lumina.reports import template
 from lumina.reports.checks import EvidenceReader
-from lumina.services import starting
+from lumina.services import added_files, starting
 from lumina.services.investigations import size_text, workspace
 
 log = logging.getLogger("lumina.harness")
@@ -129,7 +129,8 @@ def _index_logs(
     already. Cancel is heard on the way (``start`` checks it about once a second)."""
     if logindex.is_current(inputs, index_path):
         return None
-    st.event("status", {"text": "Indexing the logs…"})
+    before = logindex.paths(index_path)
+    st.event("status", {"text": "Indexing the new files…" if before else "Indexing the logs…"})
     start.step("index", "Indexing the logs.")
     started = time.monotonic()
     told = [started]
@@ -153,23 +154,129 @@ def _index_logs(
             inputs, index_path, progress, waiting=lambda: start.tick("Indexing the logs.")
         )
     except (OSError, sqlite3.OperationalError) as exc:
-        if getattr(exc, "errno", None) == errno.ENOSPC or "disk is full" in str(exc):
-            raise DiskFull from exc
+        _raise_disk_full(exc)
         raise
     files = logindex.LogIndex(index_path)
     try:
         info = files.files()
     finally:
         files.close()
-    lines = sum(f.lines for f in info)
-    st.event(
-        "status",
-        {
-            "text": f"Indexed {lines:,} lines in {len(info)} files "
-            f"({time.monotonic() - started:.1f} s)."
-        },
-    )
+    new = [f for f in info if f.path not in before]
+    lines, seconds = sum(f.lines for f in new), time.monotonic() - started
+    text = f"Indexed {lines:,} lines in {_files(len(new), 'new ' if before else '')}"
+    text += f" ({seconds:.1f} s)."
+    if before:
+        text += f" The {_files(len(info) - len(new))} from before stay as they are."
+    st.event("status", {"text": text})
     return lines
+
+
+def _files(count: int, kind: str = "") -> str:
+    return f"{count:,} {kind}{'file' if count == 1 else 'files'}"
+
+
+def _raise_disk_full(exc: Exception) -> None:
+    if getattr(exc, "errno", None) == errno.ENOSPC or "disk is full" in str(exc):
+        raise DiskFull from exc
+
+
+def _place_files(st: TurnState, settings: Settings, since: datetime | None) -> added_files.New:
+    """Files that were added to the investigation: put them under inputs/ and say so in the
+    trace. Cancel is heard on the way."""
+    told = [0.0, time.monotonic()]  # the last look at Cancel, the last line in the trace
+
+    def unpacking(count: int, done: int, total: int) -> None:
+        now = time.monotonic()
+        if now - told[0] < starting.EVERY:
+            return
+        told[0] = now
+        st.check_cancel()
+        if now - told[1] > STATUS_SECONDS:
+            told[1] = now
+            text = f"Unpacking the new files: {size_text(done)} of {size_text(total)}"
+            st.event("status", {"text": text})
+
+    try:
+        new = added_files.place(st.sessions, settings, st.turn_id, since, unpacking)
+    except OSError as exc:
+        _raise_disk_full(exc)
+        raise
+    if new.placed:
+        size = size_text(sum(f.size for f in new.files))
+        st.event(
+            "files_added",
+            {
+                "text": f"The agent gets {_files(len(new.files), 'new ')} ({size}).",
+                "files": [added_files.as_event(f) for f in new.files[: added_files.SHOWN]],
+                "count": len(new.files),
+            },
+        )
+    return new
+
+
+def _news(new: added_files.New, index_path: Path, report: bool) -> str:
+    """What the agent hears of the new files."""
+    if not new.files:
+        return ""
+    index = logindex.LogIndex(index_path)
+    try:
+        info = {f.path: f for f in index.files()}
+    finally:
+        index.close()
+    return prompt.new_files(
+        [
+            (
+                describe(info[path]) if path in info else f"{path} · {f.size:,} bytes",
+                f.added_by or "someone",
+                f.gap,
+            )
+            for f in new.files
+            for path in [f"/inputs/{f.input_path}"]
+        ],
+        first_logs=new.first_logs,
+        report=report,
+    )
+
+
+def _missed(sessions: sessionmaker[Session], turn_id: int, messages: list[Any]) -> list[str]:
+    """Try again after turns that ended before the agent heard of them (cancelled in the queue, or
+    their files couldn't be read): what people wrote there."""
+    heard = {str(getattr(m, "id", "")) for m in messages}
+    out: list[str] = []
+    with sessions() as db:
+        turn = db.get_one(Turn, turn_id)
+        if turn.kind != TurnKind.retry:
+            return []
+        for t in db.scalars(
+            select(Turn)
+            .where(Turn.investigation_id == turn.investigation_id, Turn.number < turn.number)
+            .order_by(Turn.number.desc())
+        ):
+            stopped = t.status in (TurnStatus.failed, TurnStatus.cancelled)
+            if not stopped or f"turn-{t.id}" in heard:
+                break
+            if t.kind == TurnKind.message:
+                out.insert(0, prompt.chat_message(t.requested_by, t.message))
+    return out
+
+
+def _answer_not_heard(
+    sessions: sessionmaker[Session], turn_id: int, snapshot: StateSnapshot
+) -> Question | None:
+    """Try again after a question was answered, but the turn ended before the agent read the
+    answer: it still waits for it."""
+    if not snapshot.interrupts:
+        return None
+    with sessions() as db:
+        turn = db.get_one(Turn, turn_id)
+        q = db.scalar(
+            select(Question)
+            .where(Question.investigation_id == turn.investigation_id)
+            .order_by(Question.created_at.desc())
+            .limit(1)
+        )
+        db.expunge_all()
+    return q if turn.kind == TurnKind.retry and q is not None and q.answer else None
 
 
 def _finish(
@@ -251,7 +358,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         inv_id: uuid.UUID = inv.id
         agent_type, started_by = inv.agent, inv.started_by
         start_progress = inv.start_progress
-        logs = bool(inv.files)  # only FTA can start without
+        logs = added_files.has_logs(db, inv.id, turn.number)  # only FTA can start without
         number, kind, channel = turn.number, turn.kind, turn.channel
         requested_by, text, resume = turn.requested_by, turn.message, turn.resume
         model_name = turn.model_name
@@ -264,7 +371,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         graph_map = graphs.graph_md(settings, graph_version) if graph_version else ""
         # The agent setup this turn runs with (phase 6): the live global and project
         # versions, or the copy a test run was started with. The turn records which.
-        setup = agentsetup.for_turn(db, inv)
+        setup = agentsetup.for_turn(db, inv, logs)
         turn.config_versions = setup.record
         sandbox_cfg = sandbox.get_sandbox(db)
         # The decision model: its settings, and what this project does with it.
@@ -277,14 +384,8 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             m.name: m for m in db.scalars(select(LlmModel).where(LlmModel.enabled.is_(True)))
         }
         db.commit()
-        resumed_question = None
-        if resume is not None:
-            q = db.get(Question, uuid.UUID(resume["question_id"]))
-            if q is not None:
-                resumed_question = (
-                    q.questions.get("tool_call_id", ""),
-                    int(q.questions.get("n") or 0),
-                )
+        asked = db.get(Question, uuid.UUID(resume["question_id"])) if resume is not None else None
+        db.expunge_all()
 
     soft_limit = model.soft_limit_tokens if model else 0
     hard_limit = model.hard_limit_tokens if model else 0
@@ -311,13 +412,14 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         root=root,
         harness=harness,
         tools=tools_ctx,
-        resumed_call=resumed_question,
+        resumed_call=_call_of(asked),
     )
     st.event("turn_started", {"number": number, "model": model_name, "kind": kind})
 
     conn: sqlite3.Connection | None = None
     graph: GraphIndex | None = None
     try:
+        new = _place_files(st, settings, asked.created_at if asked else None)
         start = starting.Progress(sessions, inv_id, start_progress, st.check_cancel)
         lines = _index_logs(st, inputs, index_path, start) if logs else None
         found = {} if lines is None else {"lines": lines}
@@ -477,9 +579,18 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         messages = (snapshot.values or {}).get("messages", [])
         marker = f"turn-{turn_id}"
         has_message = any(getattr(m, "id", None) == marker for m in messages)
+        missed = _missed(sessions, turn_id, messages)
+        news = _news(new, index_path, _has_report(sessions, inv_id))
+        # The first message of the investigation, if no turn has got as far as the agent yet.
+        first = [] if messages else [prompt.start_message(root, started_by)]
+        if resume is None and (q := _answer_not_heard(sessions, turn_id, snapshot)) is not None:
+            resume, st.resumed_call = {"answer": q.answer}, _call_of(q)
         agent_input: Any
         if resume is not None:
-            agent_input = Command(resume=resume["answer"])
+            note = "\n\n".join([*missed, news]).strip()
+            agent_input = Command(
+                resume={**resume["answer"], "files": bool(new.files), "note": note}
+            )
         elif has_message and not snapshot.next:
             # LUMINA stopped after the agent finished but before the turn was closed.
             last = next(
@@ -493,42 +604,33 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             _measure_checks(sessions, inv_id, root, harness)
             _finish(sessions, turn_id, TurnStatus.done, reply=last or "(No reply.)")
             return
-        elif has_message or (kind == TurnKind.retry and snapshot.next):
+        elif has_message or (
+            kind == TurnKind.retry and snapshot.next and not missed and not new.files
+        ):
             agent_input = None  # continue from the last step (restart or failure)
-        elif kind == TurnKind.retry:
-            agent_input = {
-                "messages": [
-                    HumanMessage(
-                        content=prompt.with_note(
-                            "Continue the investigation where it stopped.", graph_note
-                        ),
-                        id=marker,
-                    )
-                ]
-            }
-        elif kind == TurnKind.start:
-            agent_input = {
-                "messages": [
-                    HumanMessage(content=prompt.start_message(root, started_by), id=marker)
-                ]
-            }
         else:
+            said = [prompt.chat_message(requested_by, text)] if kind == TurnKind.message else missed
+            if not said and not first:
+                said = [prompt.CONTINUE]
+            elif missed and snapshot.next:
+                said = [prompt.CONTINUE, *said]
+            if said and graph_note:
+                said[0] = prompt.with_note(said[0], graph_note)
+            if news:
+                said.append(news)
+            # The start is a message of its own: compaction keeps the others word for word.
+            texts = first + (["\n\n".join(said)] if said else [])
+            ids = [f"{marker}-start", marker][-len(texts) :]
             agent_input = {
-                "messages": [
-                    HumanMessage(
-                        content=prompt.with_note(
-                            prompt.chat_message(requested_by, text), graph_note
-                        ),
-                        id=marker,
-                    )
-                ]
+                "messages": [HumanMessage(content=t, id=i) for t, i in zip(texts, ids, strict=True)]
             }
+        added_files.told(sessions, turn_id, new.files)
         start.step(starting.DONE, "The agent is working.")
         result = agent.invoke(agent_input, cfg)
         if (
             remind_report
             and not result.get("__interrupt__")
-            and kind in (TurnKind.start, TurnKind.retry)
+            and (first or kind in (TurnKind.start, TurnKind.retry))
             and not _has_report(sessions, inv_id)
         ):
             # The first turn always ends with a report: remind the agent once.
@@ -561,7 +663,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         )
     except TurnCancelled as exc:
         _finish(sessions, turn_id, TurnStatus.cancelled, error=f"Cancelled by {exc.by}.")
-    except (llm.ProxyNotConfigured, DiskFull) as exc:
+    except (llm.ProxyNotConfigured, DiskFull, added_files.CantAdd) as exc:
         _finish(sessions, turn_id, TurnStatus.failed, error=str(exc))
     except Exception as exc:
         log.exception("Turn %s failed", number)
@@ -573,6 +675,11 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             graph.close()
         if conn is not None:
             conn.close()
+
+
+def _call_of(q: Question | None) -> tuple[str, int] | None:
+    """The call of ask_user that a question came from, and its number."""
+    return (q.questions.get("tool_call_id", ""), int(q.questions.get("n") or 0)) if q else None
 
 
 def _measure_checks(

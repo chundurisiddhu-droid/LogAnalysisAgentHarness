@@ -24,7 +24,7 @@ const investigation = (over: Partial<Investigation> = {}) =>
     status_detail: "", agent: "rca", model_id: "m1", model_name: "Demo", started_by: "Asha Rao", mine: true,
     created_at: "2026-09-01T10:00:00Z", updated_at: "2026-09-01T10:00:00Z", input_bytes: 2048, file_count: 3,
     cost: 1.5, cost_missing: false, input_tokens: 45_000, output_tokens: 2_500, report_version: 2,
-    root_cause_label: "confirmed", root_cause: "Air in the line", files: [], turns: [], question: null, reports: [],
+    root_cause_label: "confirmed", root_cause: "Air in the line", files: [], missing: [], turns: [], question: null, reports: [],
     graph: null, files_deleted_at: null, files_deleted_by: null, ...over,
   }) as unknown as Investigation;
 
@@ -141,7 +141,7 @@ describe("Under the conversation", () => {
     fireEvent.change(box, { target: { value: " Look at bench 3 " } });
     fireEvent.click(button("Send"));
     expect(await screen.findByText("Brakes is locked.")).toBeTruthy();
-    expect(send).toHaveBeenCalledWith("i1", "Look at bench 3", "m1");
+    expect(send).toHaveBeenCalledWith("i1", "Look at bench 3", "m1", []);
     expect(box.value).toBe(" Look at bench 3 ");
   });
 

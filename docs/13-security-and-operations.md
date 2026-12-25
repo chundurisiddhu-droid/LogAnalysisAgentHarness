@@ -113,7 +113,7 @@ Admin and a Delete button for users).
 
 | Data | Stored | Kept until |
 |------|--------|------------|
-| Attachments and uploads | `data/files`, each different file once (by SHA-256) | the last investigation that uses it is deleted |
+| Attachments and uploads, also those added to an investigation later | `data/files`, each different file once (by SHA-256) | the last investigation that uses it is deleted |
 | Extracted files, log index, agent state, log lines found for questions about the code | `data/investigations/<id>` | someone deletes the investigation's log files, or the investigation |
 | Reports, conversation, steps, notes | database and `data/investigations/<id>` | someone deletes the investigation |
 | Code graphs | `data/graphs` and the database | the LUMINA Admin deletes the version |

@@ -115,6 +115,7 @@ backend/lumina/
   services/       the rules: projects, tickets, uploads, investigations, deletion, ...
   models.py       all tables          schemas.py   all request and answer bodies
   jobs.py         background jobs     harness/turns.py   the queue of agent turns
+                  Files added to an investigation: services/added_files.py puts them in place as a turn begins
   harness/        the agent: runner, prompt, tools, middleware (trace, sizes), compaction, sandbox
   reports/        sections, checks, own layout, uploaded templates      fta/     fault tree
   graphs/         code graph: checks, index, queries
@@ -128,6 +129,7 @@ backend/lumina/
   mcp/            the MCP server: thin, over the same services
 frontend/src/
   api.ts          every call and type         trace.ts   events to what the page shows
+  useUploads.ts, useAddFiles.tsx   files on their way to LUMINA; files for an investigation that exists
   pages/, components/, styles.css
   logPlace.ts     citations: /inputs/<file>:<line>, and the addresses made from them. components/LogView.tsx shows a log,
                   LogLink.tsx makes links of citations, reportLinks.ts does it inside a report
@@ -148,7 +150,7 @@ What happens to an investigation: route `POST /investigations`, service `create`
 
 1. Change `models.py`. New columns are nullable or have a `server_default`.
 2. `cd backend && alembic revision --autogenerate -m "..."`, then edit it: the next number
-   (`0019`), a name like the others, a text on top that says what it is for and whether the
+   (`0020`), a name like the others, a text on top that says what it is for and whether the
    release before can still run on it. Index each foreign key that a delete follows.
 3. `alembic check` must find nothing more.
 4. Try it on a database from the release before, with data in it, not only on an empty one.
@@ -265,6 +267,9 @@ existing kind; old investigations have it.
 - Attachments and uploads are stored once by their SHA-256 and shared by investigations. Take
   `stored_files.hold()` before you start to use one, so a delete at the same moment can't remove it.
 - Anything that starts a turn takes the lock `turns._hold()` first, like the others in that file.
+- **An investigation can get more files at any time** ([06](06-ticket-sources.md#adding-files-later)). Don't keep a list of them, or
+  "it has no logs", from one turn to the next. `inv.files` also has files that wait for their turn and aren't in the
+  folder yet (`added_files.in_place`). A report belongs to the files up to its turn.
 - New files in an investigation's folder: decide if they stay when someone deletes only the log files.
   `KEEP` in `services/deletion.py` lists what stays; everything else goes.
 - Files are written to a temporary name and then renamed, so that a crash leaves no half file.
@@ -303,7 +308,7 @@ change, or old measurements count for the new ones.
 | **Test run** (`test_of_id`) | Not in lists, search or numbers; is deleted with the investigation it copies |
 | **Started over MCP** | `ask_user` doesn't exist in that turn |
 | **RCA, RCA + FTA, and FTA** | All agents need it, or say why not. RCA can become RCA + FTA, never back. FTA stays FTA. A new agent type touches `AgentType`, the prompt, `builtin/`, the report template, the sample report, both layouts, MCP and the web app: see the pull request that added FTA (0.12.0) |
-| **No log files** (FTA only) | `/inputs/` holds only `ticket.md`, and the agent has no log tools and no log skill. Don't assume that an investigation has files: pass `logs=bool(inv.files)` on, and don't name a tool in a prompt that the agent doesn't have |
+| **No log files** (FTA only) | `/inputs/` holds only `ticket.md`, and the agent has no log tools and no log skill. Don't assume that an investigation has files: pass `logs=added_files.has_logs(db, inv.id, turn.number)` on, and don't name a tool in a prompt that the agent doesn't have. Someone can add a log later, and then it has them |
 | **A turn that waits for an answer** | Holds no thread, and can wait for days, over a restart and an upgrade |
 | **No code graph, no sandbox, no decision model** | The normal state of a new install. The agent isn't told about what it doesn't have |
 

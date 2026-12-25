@@ -55,7 +55,9 @@ export function withLogLinks(html: string, scripts: boolean, links: LogLinks): s
 /** Runs inside the report. It is sent there as text, so it may use nothing from outside itself. */
 export function inFrame(links: LogLinks): void {
   const LINES = /^\/inputs\/.+:\d+(-\d+)?$/;
-  const IN_TEXT = /\/inputs\/[^\s`]+?:\d+(?:-\d+)?(?![\w:]|\.\w)/g; // as in logPlace.ts
+  // As in logPlace.ts.
+  const IN_TEXT =
+    /\/inputs\/(?:[^\s`"]*?\.[A-Za-z]\w*:\d+(?:-\d+)?(?!\w|-\d|\.\w)|[^\s`"]+?:\d+(?:-\d+)?(?!\w|-\d|[:.]\w))/g;
   const refs = new Map<Element, string>();
   let clicked: Element | null = null;
   let clickedAt = 0;

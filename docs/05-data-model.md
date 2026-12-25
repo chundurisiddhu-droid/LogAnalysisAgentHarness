@@ -1,6 +1,6 @@
 # 05 – Data model
 
-**As built, release 0.24.0** (migration `0019`). The tables are in
+**As built, release 0.24.0** (migration `0020`). The tables are in
 `backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
 table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
 
@@ -54,7 +54,7 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 | `uploads` | Files from someone's PC, sent in pieces |
 | `stored_files` | One row per different file in `data/files`, and whether LUMINA has looked inside |
 | `investigations` | Ticket or description, extra request, agent (`rca`, `rca_fta`, `fta`), model, status, who started it and how (web or MCP), totals of cost and tokens, last root cause and label, graph version, how far its start is (`start_progress`, null before 0.18.0 and for test runs), who deleted its log files and when |
-| `investigation_files` | Each input: where it came from, the path inside its archive, the path the agent sees, why it was suggested |
+| `investigation_files` | Each input: where it came from, the path inside its archive, the path the agent sees, why it was suggested. For a file that was added later also: the turn it came with (`turn_id`), who added it and when, the missing item it is for (`gap`), and the turn in which the agent heard of it (`told_turn_id`; empty: the next turn takes care of it). All of this is empty for the files of the start |
 | `turns` | One run of the agent, from a message to its reply: number, kind (`start`, `message`, `retry`), channel (web or MCP), status, setup versions, error. This table is also the agent's queue |
 | `events` | The trace: every message, model call, tool call, result, plan and question in order |
 | `questions` | What the agent asked, and the answer |
@@ -75,9 +75,9 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 
 ## Names and people
 
-Who did something is kept as the name they typed. Six tables also have a link to `people` beside that name, empty as
+Who did something is kept as the name they typed. Seven tables also have a link to `people` beside that name, empty as
 long as nobody signs in: `investigations.started_by_id`, `turns.requested_by_id`, `questions.answered_by_id`,
-`report_views.viewer_id`,
+`report_views.viewer_id`, `investigation_files.added_by_id`,
 `code_questions.asked_by_id` and `audit_events.actor_id`. An old row keeps only its typed name, because nobody checked it. A LUMINA Admin
 can say whose it is (`typed_names`); that changes who may cancel and delete, not the row.
 The other names (who uploaded, who deleted the files) are only shown; for deletes, the audit log has the person.
