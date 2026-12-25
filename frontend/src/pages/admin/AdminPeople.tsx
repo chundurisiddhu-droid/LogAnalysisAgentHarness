@@ -402,6 +402,9 @@ function TypedNames({ names, onDone }: { names: TypedName[]; onDone: () => void 
               Investigations
             </th>
             <th scope="col" className="num">
+              Questions
+            </th>
+            <th scope="col" className="num">
               MCP keys
             </th>
             <th scope="col">Last used</th>
@@ -415,6 +418,7 @@ function TypedNames({ names, onDone }: { names: TypedName[]; onDone: () => void 
                 {n.name}
               </th>
               <td className="num">{n.investigations}</td>
+              <td className="num">{n.questions}</td>
               <td className="num">{n.mcp_keys}</td>
               <td>{n.last_at ? fmtWhen(n.last_at) : <span className="muted">Never</span>}</td>
               <td>

@@ -24,6 +24,7 @@ from lumina.harness.tools import ToolContext
 
 LOG_TOOLS = ("log_inventory", "log_search", "log_slice", "error_groups", "stacktraces", "log_lines")
 GRAPH_TOOLS = (
+    "graph_explore",
     "graph_locate",
     "graph_search",
     "graph_node",

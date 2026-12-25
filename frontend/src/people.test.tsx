@@ -29,7 +29,7 @@ beforeEach(() => {
       person("p2", "Ravi K", { blocked_at: "2026-12-24T10:00:00Z", blocked_by: "Meera Iyer" }),
     ],
     total: 3,
-    typed_names: [{ name: "ravi", investigations: 4, mcp_keys: 1, last_at: null }],
+    typed_names: [{ name: "ravi", investigations: 4, questions: 2, mcp_keys: 1, last_at: null }],
     sign_in_on: true,
   };
   vi.spyOn(peopleApi, "list").mockImplementation(() => Promise.resolve(people));

@@ -111,6 +111,11 @@ export function argSummary(name: string, args: Record<string, unknown>): string 
   } else if (name === "run_python") {
     parts.push(s(a.script));
     if (Array.isArray(a.arguments) && a.arguments.length) parts.push(a.arguments.map(s).join(" "));
+  } else if (name === "graph_explore") {
+    const list = (v: unknown) => (Array.isArray(v) ? v.map(s).join(", ") : s(v));
+    parts.push(list(a.find));
+    if (Array.isArray(a.to) && a.to.length) parts.push(`to ${list(a.to)}`);
+    if (a.follow) parts.push(`· ${s(a.follow)}${a.steps ? `, ${s(a.steps)} steps` : ""}`);
   } else if (name === "compact_context") {
     parts.push(s(a.handoff));
   } else {

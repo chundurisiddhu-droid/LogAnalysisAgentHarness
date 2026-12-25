@@ -87,7 +87,8 @@ investigation page. 0.13.0 is the first of three steps to company sign-in, which
 switched off. Since 0.14.0 LUMINA has an opening animation, and since 0.15.0 a guide for
 using it over MCP and its release number in the web app. 0.16.0 is the second step to company sign-in: it
 can be switched on. 0.17.0 is the third: people have roles by name then, instead of shared passwords. Since 0.18.0 a
-start screen shows what LUMINA does until the agent works.
+start screen shows what LUMINA does until the agent works, and since 0.19.0 people can ask questions in plain English
+about a project's code.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -574,3 +575,22 @@ server. Tests: `backend/tests/test_start.py`, `frontend/src/starting.test.tsx`.
 - Proposed here, not confirmed by Siddhu yet: that everyone sees the start screen and not only who started it, the small card
   below the page, the 8 seconds, and *Show the investigation*.
 - Not tried: a real model, more than 240 MB of logs, a slow office computer or a remote desktop.
+
+### Ask the code (between phases 8 and 9)
+
+**As built (24 Dec 2026, release 0.19.0, migration `0016`).** Siddhu saw Graphify's `graphify query` and asked for the same in
+LUMINA, saw the input and output first, and added: filter the log files by the log texts of the code that was found. How it works:
+[08](08-graphify.md#ask-the-code).
+
+- **Page** *Ask the code* per project, from the project's page and from the "…" menu of an investigation (then with that
+  investigation's log files). **MCP:** `ask_code`, `get_code_answer`. **Agent:** `graph_explore`, for the main agent and the
+  sub-agent that checks branches.
+- **Tried:** the whole way in a browser with a made-up graph of 424,000 nodes and 1.6 million links, 900,000 made-up log
+  lines, and a stand-in for the LLM proxy that answers from a script. A look-up takes 0.15 to 1.1 seconds, filtering 500,000 lines 3 to 10.
+- **Not tried:** a real model, a real code graph, real logs. How good the answers are depends on the model, so the first questions
+  on a real graph are the test.
+- Proposed here, not confirmed by Siddhu yet: questions and answers are kept, and everyone can open them; each question
+  stands alone, there is no conversation; the project's live graph and default model answer; logs come only from an
+  investigation, not from a file picked for the question; every line that fits is kept until that investigation's log files are
+  deleted; only who asked or the LUMINA Admin deletes a question; the cost of questions counts in the project's cost on the
+  dashboard; at most 20 look-ups per question, as a guard against a model that never stops.

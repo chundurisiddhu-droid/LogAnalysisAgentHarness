@@ -77,6 +77,10 @@ describe("argSummary", () => {
       "/FATAL/ in a.log ≥E",
     );
     expect(argSummary("log_lines", { file: "a.log", first_line: 10, last_line: 20 })).toBe("a.log:10–20");
+    expect(argSummary("graph_explore", { find: ["wake", "on wake"], follow: "calls", steps: 2 })).toBe(
+      "wake, on wake · calls, 2 steps",
+    );
+    expect(argSummary("graph_explore", { find: ["rx"], to: ["onWake"] })).toBe("rx to onWake");
     expect(argSummary("write_file", { file_path: "/notes/x.md" })).toBe("/notes/x.md");
     expect(argSummary("other", { q: "x".repeat(200) }).length).toBe(141);
   });

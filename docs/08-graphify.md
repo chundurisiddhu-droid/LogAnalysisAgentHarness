@@ -244,6 +244,47 @@ Where the build differs from, or settles, the proposals above:
   for made-up code and PR #1875's log nodes as described above. Run the checks on
   a real graph before relying on it; graphs stay on the company server.
 
+## Ask the code
+
+*Added in release 0.19.0 (Siddhu, 24 Dec 2026).* A question in plain English about a project's code, on the page *Ask the
+code* of the project, over MCP (`ask_code`), or by the agent with its own tool (`graph_explore`).
+
+**Why not Graphify's own `query`:** it compares the words of the question with names. "Which code handles login?" finds nothing
+when the code says `authenticate`. It follows 2 steps and cuts its answer at about 2,000 tokens.
+
+| Step | Who | What |
+|------|-----|------|
+| 1. Words | the project's default model | turns the question into words the code would use, and looks them up. It sees `graph.md` and the results of its look-ups: names, files, links, log texts, comments. No source text (LUMINA has none) and no logs |
+| 2. Look up | `graphs/explore.py` | finds names, log texts and `WHY`/`NOTE` comments, follows the links, and numbers every place. The model can look again, from any number |
+| 3. Answer | the model | one to six sentences, each with the numbers of its code |
+| 4. Check | `harness/codeask.py` | a sentence without a number, with a number no look-up gave, or that names a function it doesn't point at goes back to the model; what still fails after 4 tries is left out, and the page says so. Confidence words are refused |
+| 5. Page | LUMINA | adds the code, links, files, lines and log texts from the graph. Only the sentences are the model's |
+
+**How far it goes**
+
+| | |
+|--|--|
+| Follow calls, callers, both, or what a change can affect | 1 to 6 steps for each look-up, and it can go on from any function found |
+| The way from one place to another | up to 10 steps; also tried the other way round. "No way" is said, with why that proves nothing |
+| Code in an answer | up to 100: what the sentences name, what lies between, then what is nearest. The page says how many more were found |
+| Drawing | what the sentences name first, up to 30 with a click. A click on a box adds its next 12 callers or calls, as deep as someone wants, without a model |
+
+**Links that LUMINA adds.** For Java and C++ Graphify stops at the interface: `Uplink` calls `Sender.send()`, and nothing leads on to
+`LteSender.send()`. `explore` adds that step (`dispatches_to`) when a class implements or extends the other and has a method of the same
+name. It is drawn dashed and marked as inferred, as are the links Graphify guessed. Callbacks (C function pointers, Java
+`this::onWake`) are still missing: Graphify has no link for them.
+
+**The log lines.** With an investigation, each log text of the answer's code is searched in all its text log files, in one pass over
+the log index (`harness/codelines.py`). A line fits when it has all fixed parts of the text in their order. A text with fewer than 4 fixed
+characters can't be searched, and the page says so. All lines that fit are kept, in `data/investigations/<id>/.lumina/code-lines/`.
+A text without a line proves nothing: the log level can be off, or the files can miss that time. The page says that too.
+
+**Outcomes:** *answered*, *no connection found*, *several meanings* (with more exact questions to choose from), *nothing
+found*, *not in the code graph* (a reason, a value, or what happened in the car).
+
+**In the code:** jobs `ask_code` and `filter_code_logs` (one filter at a time, so that investigations keep their speed),
+`services/code_questions.py`, table `code_questions`. With the *Demo* model it looks up the words of the question as they are.
+
 ## Open points
 
 Q G-1 … G-8 in [15-open-questions.md](15-open-questions.md): which Graphify,

@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.18.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.19.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -82,6 +82,20 @@ For the web app. `callback` is the address that the company's sign-in service se
 | POST | `/investigations/{id}/reports/{v}/review` | Send a review; the agent's next turn works on it |
 
 People share the page `/investigations/<id>/report/<v>`.
+
+## Ask the code
+
+What it does: [08](08-graphify.md#ask-the-code).
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| POST | `/projects/{key}/questions` | Ask: `{question, investigation_id}`. The investigation is optional; its log files are filtered |
+| GET | `/projects/{key}/questions` | Earlier questions: `q`, `limit`, `offset` |
+| GET | `/code-questions/{id}` | One, with `status` (`queued`, `running`, `done`, `failed`), the `answer`, and `logs`: how many lines fit each log text. Ask again until both are done |
+| DELETE | `/code-questions/{id}` | For who asked, or the LUMINA Admin |
+| POST | `/code-questions/{id}/logs` | `{investigation_id}`: filter the log files of this investigation instead |
+| GET | `/code-questions/{id}/log-lines?texts=0,3` | The lines, in the order of their time; `limit`, `offset`. `texts` are places in the list of log texts, all without it. `…/log-lines/download` gives them as a file |
+| POST | `/code-questions/{id}/around` | `{ref, follow, steps, shown}`: the next 12 `callers`, `calls` or `affected` places of one function that aren't in `shown`, without a model |
 
 ## Deleting investigations
 

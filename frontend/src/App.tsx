@@ -6,6 +6,8 @@ import { SignInAgain } from "./components/SignInAgain";
 import { useCompany, useUserName } from "./identity";
 import { SignedInPage, SignedOutPage, SignInPage } from "./pages/CompanySignIn";
 import { Opening } from "./opening/Opening";
+import { AskPage } from "./pages/AskPage";
+import { CodeAnswerPage } from "./pages/CodeAnswerPage";
 import { Dashboard } from "./pages/Dashboard";
 import { GraphPage } from "./pages/GraphPage";
 import { InvestigationPage } from "./pages/InvestigationPage";
@@ -71,6 +73,8 @@ function Pages() {
       <Route element={<AppShell />}>
         <Route index element={<Dashboard />} />
         <Route path="projects/:key" element={<ProjectPage />} />
+        <Route path="projects/:key/ask" element={<AskPage />} />
+        <Route path="projects/:key/ask/:id" element={<CodeAnswerPage />} />
         <Route path="new" element={<NewInvestigation />} />
         <Route path="investigations" element={<InvestigationsPage active={false} />} />
         <Route path="investigations/:id" element={<InvestigationPage />} />
