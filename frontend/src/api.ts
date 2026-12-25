@@ -164,9 +164,32 @@ export interface InvestigationFile {
   input_path: string;
   size: number;
   source: "attachment" | "upload";
+  source_id: string;
   source_name: string;
   member: string;
   why: string;
+  /** Only for files that were added later: the turn they came with, by whom, and what for. */
+  turn_number: number | null;
+  added_by: string | null;
+  added_at: string | null;
+  gap: string | null;
+  /** Added, but the agent hasn't got it yet: it works, or its turn was cancelled. */
+  waiting: boolean;
+}
+
+/** Something the latest report says is missing, and the paths of what was added for it. */
+export interface Missing {
+  missing: string;
+  would_decide: string;
+  files: string[];
+}
+
+/** A file to add: one from the ticket or an upload; `gap` is the missing item it is for. */
+export interface FilePick {
+  source: "attachment" | "upload";
+  id: string;
+  member: string;
+  gap?: string;
 }
 
 export interface Investigation extends InvestigationBrief {
@@ -176,6 +199,7 @@ export interface Investigation extends InvestigationBrief {
   comment_ids: string[];
   updated_at: string;
   files: InvestigationFile[];
+  missing: Missing[];
   model_id: string | null;
   turns: Turn[];
   question: QuestionCard | null;
@@ -1095,15 +1119,16 @@ export const api = {
       "GET",
       `/investigations/${id}/events?after=${after}`,
     ),
-  sendMessage: (id: string, text: string, modelId: string | null) =>
-    request<Turn>("POST", `/investigations/${id}/messages`, { text, model_id: modelId }),
+  sendMessage: (id: string, text: string, modelId: string | null, files: FilePick[] = []) =>
+    request<Turn>("POST", `/investigations/${id}/messages`, { text, model_id: modelId, files }),
   /** The new turn, or null: then the files are prepared again first. */
   retry: (id: string, modelId: string | null) =>
     request<Turn | null>("POST", `/investigations/${id}/retry`, { model_id: modelId }),
-  answer: (id: string, questionId: string, answers: Answer[], skipped: boolean) =>
+  answer: (id: string, questionId: string, answers: Answer[], skipped: boolean, files: FilePick[] = []) =>
     request<{ status: string }>("POST", `/investigations/${id}/questions/${questionId}/answer`, {
       answers,
       skipped,
+      files,
     }),
   // Sends the admin token too when signed in to LUMINA Admin (admins may cancel any run).
   cancel: (id: string) =>

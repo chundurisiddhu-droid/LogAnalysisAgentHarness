@@ -1,15 +1,20 @@
 import { useState } from "react";
 import { api, type Answer, type QuestionCard } from "../api";
+import type { AddFiles } from "../useAddFiles";
+import { AddButton, FilesToSend } from "./AddedFiles";
 
 /** The agent's questions (ask_user): choices, a text box, Send, or Skip to use the
  * agent's assumptions. Anyone who can see the investigation may answer (H-1). */
 export function QuestionForm({
   investigationId,
   card,
+  add,
   onDone,
 }: {
   investigationId: string;
   card: QuestionCard;
+  /** Files can be the answer too. */
+  add: AddFiles;
   onDone: () => void;
 }) {
   const [answers, setAnswers] = useState<Answer[]>(card.questions.map(() => ({ choices: [], text: "" })));
@@ -36,7 +41,8 @@ export function QuestionForm({
     setBusy(true);
     setError(null);
     try {
-      await api.answer(investigationId, card.id, skipped ? [] : answers, skipped);
+      await api.answer(investigationId, card.id, skipped ? [] : answers, skipped, skipped ? [] : add.files);
+      if (!skipped) add.clear();
       onDone();
     } catch (e) {
       setError((e as Error).message);
@@ -44,7 +50,7 @@ export function QuestionForm({
     }
   }
 
-  const anything = answers.some((a) => a.choices.length || a.text.trim());
+  const anything = answers.some((a) => a.choices.length || a.text.trim()) || add.files.length > 0;
   return (
     <section className="qcard" aria-labelledby="h-q">
       <div className="qcard-h">
@@ -92,12 +98,17 @@ export function QuestionForm({
           </fieldset>
         ))}
       </div>
+      <FilesToSend add={add} />
       <div className="qcard-f">
+        <span className="qcard-add">
+          <AddButton add={add} />
+          {add.possible && <span className="muted">Add files, if they answer it</span>}
+        </span>
         {error && <span className="error">{error}</span>}
         <button type="button" className="ebtn" onClick={() => send(true)} disabled={busy}>
           Skip (use the assumptions)
         </button>
-        <button type="button" className="btn-red" onClick={() => send(false)} disabled={busy || !anything}>
+        <button type="button" className="btn-red" onClick={() => send(false)} disabled={busy || !anything || !!add.wait} title={add.wait || undefined}>
           Send answer
         </button>
       </div>
