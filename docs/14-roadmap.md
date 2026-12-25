@@ -91,7 +91,7 @@ start screen shows what LUMINA does until the agent works, and since 0.19.0 peop
 about a project's code. Since 0.20.0 each Jira or RTC login is entered once, and projects choose from them, and since
 0.20.1 investigations and reports open faster over a slow connection; 0.21.0 an ID and a password for each LUMINA
 Admin, Project Admin and Graph Manager. Since 0.22.0 LUMINA can take new code graphs from a folder by itself, which stays
-switched off for now.
+switched off for now, and since 0.23.0 people can add files to an investigation that exists.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -680,3 +680,26 @@ His answers: F-41 in [15](15-open-questions.md).
 - Proposed here, not confirmed by Siddhu yet: every graph with other code is kept until the LUMINA Admin deletes it, and the same
   code is skipped; LUMINA looks every 10 minutes; it says so after 3 days without a graph; going back to an older graph suggests staying
   on it; the folder is `new-graphs` in the central folder.
+
+### Adding files to an investigation (between phases 8 and 9)
+
+**As built (25 Dec 2026, release 0.23.0, migration `0020`).** Siddhu's answer C-1 of 17 December: people can upload new data in the
+session. Until now a missing log meant starting again. Siddhu chose it from the list of ideas (numbers 10 and 27). How it works:
+[06](06-ticket-sources.md#adding-files-later).
+
+- **"+" in the message box**, dropping files on the conversation, the ticket's attachments since the start, and files as the
+  answer to a question. The latest report's list of **what is missing** has a button for each item.
+- **Only the new files are indexed.** Everything from before stays where it is, so that old reports still open their lines.
+- **Over MCP** `send_message` takes files too ([11](11-mcp-server.md#adding-files-to-an-investigation)).
+- **A turn that is tried again** now also gets the messages of the turns that were cancelled or failed before the agent read them. Before,
+  such a message was lost for the agent.
+- Where it is: `services/added_files.py`, `harness/logindex.py` (`grow`), `harness/runner.py`, six columns in
+  `investigation_files`; `frontend/src/useAddFiles.tsx`, `useUploads.ts`, `components/AddedFiles.tsx`, `ChooseFiles.tsx`. Tests:
+  `backend/tests/test_added_files.py`, `test_logindex.py`, `test_mcp.py`, `frontend/src/addFiles.test.tsx`.
+- **Going back to 0.22 works:** the migration only adds empty columns, and files that were added are ordinary ones there.
+- **Tried:** an update from 0.22.0 with a finished investigation, then the whole way in a browser with a demo ticket and the demo
+  model: a file for a missing item, archives, attachments, an answer with files, an FTA that started without logs.
+- **Not tried:** a real model, whose use of the new files matters most; real Jira and RTC; files of gigabytes.
+- Proposed here, not confirmed by Siddhu yet: everyone may add files; the agent gets them after the turn it is working on, not in the
+  middle; a file can't be taken out again; a damaged file stops the turn, and *Try again* goes on without it; the list of what is
+  missing comes from the latest report only. Marking a file as the good run (idea 12) isn't built: until then, say it in the message.

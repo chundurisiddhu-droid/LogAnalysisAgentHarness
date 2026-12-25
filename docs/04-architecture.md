@@ -94,7 +94,8 @@ Code is never in the central folder, and data never in a release folder. See
 5. **Question.** When the agent asks something, the turn waits without holding a thread: status `waiting`.
 6. **Report.** `submit_report` checks the draft: every cited line and tool result exists, labels, no scores.
    Then it is saved as v1, with a copy of the evidence, and rendered to one HTML file: status `completed`.
-7. **Go on.** A chat message or a review of the report is the next turn, and may make v2.
+7. **Go on.** A chat message or a review of the report is the next turn, and may make v2. Files can come with a message or an
+   answer: that turn puts them into `inputs/` first, and indexes only them ([06](06-ticket-sources.md#adding-files-later)).
 
 `failed` and `cancelled` are the other two ends; both can be continued. A restart in the middle continues
 from the last saved step.

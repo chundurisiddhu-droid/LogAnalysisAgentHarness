@@ -162,6 +162,20 @@ it("shows a file that was added, and what it was for", async () => {
   await waitFor(() => expect(content).toHaveBeenCalledWith("i1", "/inputs/uploads/good.log"));
 });
 
+it("says which of the files are for a missing item, and shows many files only when asked", async () => {
+  const names = ["good.log", "a.log", "b.log", "c.log", "d.log", "e.log", "f.log"];
+  const came = event(7, "message", {
+    role: "user", author: "Ravi K", text: "Seven files", turn: 2,
+    files: names.map((n, i) => ({ path: `/inputs/uploads/${n}`, size: 10, ...(i === 0 && { gap: GAP }) })),
+  });
+  await open({ files: names.map((n) => file(n, { turn_number: 2 })), missing: [] }, [REPORT, came]);
+  const list = within(await screen.findByRole("list", { name: "Added files" }));
+  expect(screen.getByText(`good.log for: ${GAP}`)).toBeTruthy();
+  expect(list.queryByText("f.log")).toBeNull();
+  fireEvent.click(list.getByRole("button", { name: "Show all 7" }));
+  expect(list.getByText("f.log")).toBeTruthy();
+});
+
 it("takes files as the answer to a question", async () => {
   uploads();
   const answer = vi.spyOn(api, "answer").mockResolvedValue({ status: "answered" });

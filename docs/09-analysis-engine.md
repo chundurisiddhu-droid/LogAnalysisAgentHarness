@@ -58,9 +58,8 @@
 > - A **Demo** model provider runs scripted steps with the real tools (and one
 >   question in UI turns), so the whole flow can be tried without the proxy.
 > - Compaction (H3), sandbox and scripts (H5), agent files, skills and
->   sub-agents (H6) came with phase 6 (note below). Adding files to an
->   investigation after it has started comes later; for now a new investigation
->   takes new files.
+>   sub-agents (H6) came with phase 6 (note below). Files can be added to an
+>   investigation after it has started since 0.23.0 ([06](06-ticket-sources.md#adding-files-later)).
 
 > **As built in phase 4 (20 Dec 2026): H8.** The RCA template is defined in code
 > (`backend/lumina/reports/template.py`); the team's
@@ -203,7 +202,7 @@ The built-in `execute` (shell) tool stays **off**. Code runs only through
 /inputs/ticket.md             summary, description, selected comments (T-3, T-4), user's extra info (A-12)
 /inputs/attachments/…         downloaded attachments (read-only, cached per ticket)
 /inputs/extracted/…           files the user ticked inside archives (read-only)
-/inputs/uploads/turn-N/…      files uploaded in a turn (read-only)
+/inputs/uploads/…             files from someone's PC, also those added later (as built: no folder per turn; the trace says when)
 /inputs/reference/…           good-run (ideal) logs the user marked as reference (read-only)
 /inputs/logs.sqlite           log index: records, boot sessions, clock domains, signatures, full-text search
 /config/…                     AGENTS.md files (read-only)
@@ -700,7 +699,8 @@ reason, options as buttons or checkboxes, a text box, **Send** and **Skip (use
 your assumption)**. The session's status becomes **Waiting for answer** on the
 dashboard. Anyone who can see the session can answer (H-1), and their name is
 recorded. The answer resumes the turn with `Command(resume=answer)`. There is
-no timeout; the session waits.
+no timeout; the session waits. Since 0.23.0 files can come with the answer, or be the answer: they are put in place and indexed
+before the turn goes on, and the answer names them.
 
 **On MCP turns** (Siddhu, 17 Dec): the agent is never given `ask_user`.
 Its prompt says that nobody can answer during this turn, so it picks the most

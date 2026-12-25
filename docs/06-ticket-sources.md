@@ -86,6 +86,46 @@ class TrackerAdapter(Protocol):
 - Stored with SHA-256. The same file is stored once.
 - Allowed types: logs, text, JSON, archives, and optionally images/PDF.
 
+## Adding files later
+
+*As built in release 0.23.0.* An investigation can get more files at any time after it started. Nobody has to start again
+because a log was missing.
+
+**In the web app**, on the investigation's page:
+
+- **"+" in the message box**, or drop the files on the conversation. They wait above the message until someone sends it. The
+  message may be empty, but it is the place to say what the files are ("a good run from bench 3").
+- **Attachments of the ticket**, from the same "+". LUMINA asks Jira or RTC again, ticks the logs that were attached since the
+  investigation started, and shows which files the investigation has already.
+- **What's missing:** the latest report names the information that would decide an open point. Its card shows them with a button
+  for each, so the agent hears which file is for which item. With "N missing" under the message box the list opens again.
+- **The agent's question** can be answered with files, with or without words.
+- Archives open in the same file picker as at the start, with the same rules for what is ticked.
+
+**What happens then:**
+
+1. The message is queued like any other. If the agent is working, it gets the files after that turn; its inputs never change
+   under it.
+2. The first step of the turn puts the files into `inputs/`, next to the ones that are there. No file moves or changes its name,
+   because notes and reports cite them by path and line. A second `main.log` becomes `main (2).log`.
+3. Only the new files are read into the log index. What was indexed stays.
+4. The agent gets the message with a list of the new files: path, size, time range, and the missing item they are for. It holds
+   its findings against them and writes the next version of the report.
+
+**Rules:**
+
+- Everyone may add files, as everyone may send a message. The message shows the files and who added them.
+- The limits of the start hold for all files together: 2 GB per file and 5 GB per investigation, unpacked.
+- Not in a locked project, and not after the investigation's log files were deleted. Images and PDFs can't be added, as at the start.
+- The same file can't be added twice, and there is no taking out: the agent may have used it.
+- If a file turns out to be damaged when it is unpacked, or is more than the limit allows, it is taken out again. The turn stops and
+  says why, and *Try again* goes on without it. The other files of the message stay.
+- If the turn is cancelled or fails before the agent read the files, the next turn takes them.
+- An FTA that started without logs gets the log tools with its first log file.
+
+Over MCP: `send_message` with `uploads` or `attachments` ([11](11-mcp-server.md#adding-files-to-an-investigation)). Where it is:
+`services/added_files.py`, `harness/logindex.py` (`grow`), `frontend/src/useAddFiles.tsx`, `components/AddedFiles.tsx`.
+
 ## Safe extraction (all sources)
 
 `zip`, `tar`, `tar.gz/tgz`, `gz` and `7z` (Q T-6). Recursive up to
