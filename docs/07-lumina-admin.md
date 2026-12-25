@@ -1,6 +1,6 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.25.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.30.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages
@@ -8,6 +8,7 @@
 | Page | What for |
 |------|----------|
 | **Projects** | Create, change, lock, delete. Each project has the Jira or RTC connection it uses, its file rules, who looks after it, and links to its code graph and agent setup |
+| **Root cause feedback** | If the agent's root causes were right, as people say once they know the real one. [Below](#root-cause-feedback) |
 | **Jira and RTC** | The servers that tickets come from, each with its login, kept once for all projects. [Below](#jira-and-rtc) |
 | **New code graphs** | Lets the job that builds the code graphs hand them to LUMINA: the switch, how every project stands, and the text for the team that builds them ([08](08-graphify.md#new-graphs-by-themselves)). Off at first |
 | **Models and limits** | The LLM proxy and its key, the models with their context window and limits, sizes of tool results, calls before compaction |
@@ -23,7 +24,8 @@
 | **Company sign-in** | Single sign-on (SSO) with the company's own accounts: off, test or on, the values from the IT team, and a try ([13](13-security-and-operations.md#company-sign-in-sso)). Off at first |
 | **My password** | Change your own. You stay signed in; every other sign-in with your ID ends |
 
-Two pages are for one project's own people: `/graphs/<KEY>` (code graphs) and `/manage/<KEY>` (agent setup). They sign in
+Three pages are for one project's own people: `/graphs/<KEY>` (code graphs), `/manage/<KEY>` (agent setup) and
+`/feedback/<KEY>` (root cause feedback, only for Project Admins). They sign in
 there with the same ID and password as everywhere; one sign-in opens the pages of all their projects.
 
 ## People
@@ -110,11 +112,41 @@ per project; the agent gets both.
 
 See the [sample](samples/project-config/).
 
+## Root cause feedback
+
+*Added in release 0.30.0* (F-46). Nobody knows if a root cause is right when the report is new. So LUMINA asks later.
+
+**The question.** When someone opens *New investigation*, LUMINA asks about the last one they started: *Was the root cause right?* Yes,
+Partly, No, Don't know yet, or Skip. For an FTA it asks if the real cause was in the fault tree. *Yes* is saved with one click; *Partly* and *No* ask what it
+really was, which people can leave empty. It asks:
+
+- when the newest report is at least 3 days old, and nobody has answered yet for that investigation;
+- one person at most once a day;
+- after *Skip* never again about that investigation, after *Don't know yet* again in a week, and about one investigation at most three times
+  in all. Closing the question or the page counts as asked, without a reply;
+- not about test runs, investigations that are running, and deleted projects, and not when someone has started to fill in the form already.
+
+**In the report.** *Was this right?* next to *Review* is there at any time and for everyone, not only for who started it. Afterwards it shows
+that person's own answer, which they can change. Nobody sees there what others said.
+
+**The results** count each investigation once: the last answer counts, for the report version it was given for. They are numbers ("28 of 41 were right"),
+never percentages: by month of the report, project, model, label of the root cause (is *Confirmed* really right?), and agent. The list below starts with what was wrong or partly
+right, and what it really was. One of them opens with every answer, and with the versions of the agent setup and the code graph it ran with, so
+that a Project Admin can see what the setup has to learn. LUMINA itself changes nothing because of an answer, and the agent never sees them.
+
+Good to know:
+
+- While company sign-in is off, *who started it* is a typed name. Two people who type the same name are one person here.
+- Deleting an investigation with everything deletes its answers too, so the numbers go down. Deleting only its log files keeps them.
+- Nothing of it is in the audit log or available over MCP.
+
 ## Permissions
 
 | Action | LUMINA Admin | Project Admin | Graph Manager | Everyone |
 |--------|:-:|:-:|:-:|:-:|
 | Read investigations and reports, start and continue them, review | ✔ | ✔ | ✔ | ✔ |
+| Say if a root cause was right | ✔ | ✔ | ✔ | ✔ |
+| See what people said about root causes | ✔ | own project | — | own answer |
 | Cancel or delete an investigation | ✔ | — | — | who started it |
 | Projects, Jira and RTC connections, file rules, models, LLM proxy, sandbox, report template, MCP keys, *Storage*, company sign-in, people, audit log | ✔ | — | — | — |
 | Global agent setup, approve scripts | ✔ | — | — | — |

@@ -921,6 +921,117 @@ class Limits(BaseModel):
     upload_chunk_bytes: int
 
 
+# --- Root cause feedback --------------------------------------------------------------
+
+VerdictText = Literal["right", "partly", "wrong"]
+
+
+class FeedbackQuestionOut(BaseModel):
+    """One question about the person's last investigation, before they start a new one."""
+
+    investigation_id: uuid.UUID
+    ticket_key: str | None
+    title: str
+    started_at: datetime
+    version: int
+    agent: str
+    label: str
+    root_cause: str
+
+
+class FeedbackReplyIn(BaseModel):
+    """shown: the question is on the screen. later: "Don't know yet"."""
+
+    reply: Literal["shown", "later", "skip"]
+
+
+class FeedbackAnswerIn(BaseModel):
+    version: int = Field(ge=1)
+    verdict: VerdictText
+    comment: str = Field(default="", max_length=5000)
+    place: Literal["question", "report"] = "report"
+
+
+class FeedbackAnswerOut(BaseModel):
+    """What the person who asks answered. Others' answers are for admins only."""
+
+    version: int
+    verdict: str
+    comment: str
+    answered_at: datetime
+
+
+class FeedbackGroup(Orm):
+    value: str
+    name: str
+    right: int
+    partly: int
+    wrong: int
+
+
+class FeedbackResults(Orm):
+    reports: int
+    right: int
+    partly: int
+    wrong: int
+    later: int
+    skipped: int
+    no_reply: int
+    not_asked: int
+    months: list[FeedbackGroup]
+    months_before: bool
+    by: dict[str, list[FeedbackGroup]]
+
+
+class FeedbackAccess(BaseModel):
+    role: str
+    actor: str
+    by_password: bool
+
+
+class FeedbackPage(BaseModel):
+    project_key: str | None = None  # empty: all projects
+    project_name: str | None = None
+    access: FeedbackAccess | None = None
+    signed_in_as: str | None = None  # someone without this role in this project
+    shared_ids: list[str] = []
+    results: FeedbackResults | None = None
+
+
+class FeedbackItem(BaseModel):
+    """An investigation, what its report said, and the answer that counts."""
+
+    investigation_id: uuid.UUID
+    ticket_key: str | None
+    title: str
+    project_key: str
+    project_name: str
+    agent: str
+    model_name: str
+    version: int
+    reported_at: datetime
+    label: str
+    root_cause: str
+    verdict: str
+    comment: str
+    answered_by: str
+    answered_at: datetime
+
+
+class FeedbackSaid(BaseModel):
+    verdict: str
+    comment: str
+    answered_by: str
+    answered_at: datetime
+    version: int
+
+
+class FeedbackDetail(FeedbackItem):
+    answers: list[FeedbackSaid]  # all of them, the last one first
+    setup: dict[str, Any]  # the agent setup's versions: {"global": 3, "project": 5}
+    graph_label: str
+
+
 # --- Misc -----------------------------------------------------------------------------
 
 

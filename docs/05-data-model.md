@@ -1,6 +1,6 @@
 # 05 – Data model
 
-**As built, release 0.25.0** (migration `0021`). The tables are in
+**As built, release 0.30.0** (migration `0025`). The tables are in
 `backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
 table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
 
@@ -17,7 +17,8 @@ Project 1─0..1 AgentConfig 1─* AgentConfigVersion      (+ one global AgentCo
 Project 1─* Investigation *─0..1 Ticket
 Investigation 1─* InvestigationFile ─▶ StoredFile
 Investigation 1─* Turn 1─* Event, ModelCall, Question, OutputCheck
-Investigation 1─* Report 1─* ReportView      (v1, v2, …)
+Investigation 1─* Report 1─* ReportView, FeedbackAnswer      (v1, v2, …)
+Investigation 1─0..1 FeedbackQuestion        (was the root cause right?)
 Investigation 0..1─* Investigation           (test runs, test_of_id)
 Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 ```
@@ -64,6 +65,8 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 | `reports` | One version of a report: the checked sections, a copy of the cited evidence, label, root cause, template version, which HTML template drew it. Never changed afterwards |
 | `report_layouts` | HTML templates for reports, uploaded by the LUMINA Admin ([19](19-report-template.md)). Which one is live is in `app_settings` |
 | `report_views` | Who opened or downloaded which version |
+| `feedback_answers` | Was the root cause right ([07](07-lumina-admin.md#root-cause-feedback))? `verdict` is `right`, `partly` or `wrong`, with what it really was, by whom, when, for which report version, and if it was the question or the button in the report (`place`). One row per person and report version, changed when they change their mind. The newest one of an investigation counts |
+| `feedback_questions` | How often LUMINA asked the starter about an investigation, when last, and the reply when it wasn't an answer: `later` (*Don't know yet*), `skip`, or empty (closed without a reply) |
 | `code_questions` | *Ask the code* ([08](08-graphify.md#ask-the-code)): the question, who asked, the graph version and model, the answer (sentences, code, links), cost and tokens, and how many log lines of an investigation fit it. The lines themselves are in that investigation's folder |
 | `jobs` | Background work and its state |
 

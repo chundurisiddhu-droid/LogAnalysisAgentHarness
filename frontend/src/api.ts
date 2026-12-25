@@ -1874,6 +1874,129 @@ export const storageApi = {
     request<DeleteResult>("POST", "/admin/storage/investigations/delete", { ids, mode }, true),
 };
 
+// --- Root cause feedback: was the root cause right? -----------------------------------------------
+
+export type Verdict = "right" | "partly" | "wrong";
+
+/** What LUMINA asks before a new investigation, about the person's last one. */
+export interface FeedbackQuestion {
+  investigation_id: string;
+  ticket_key: string | null;
+  title: string;
+  started_at: string;
+  version: number;
+  agent: AgentType;
+  label: EvidenceLabel;
+  root_cause: string;
+}
+
+/** What the person who asks answered, for one report version. */
+export interface FeedbackAnswer {
+  version: number;
+  verdict: Verdict;
+  comment: string;
+  answered_at: string;
+}
+
+export interface VerdictCounts {
+  right: number;
+  partly: number;
+  wrong: number;
+}
+
+export interface FeedbackGroup extends VerdictCounts {
+  value: string;
+  name: string;
+}
+
+export type FeedbackSplit = "project" | "model" | "label" | "agent";
+
+export interface FeedbackResults extends VerdictCounts {
+  /** Investigations with a report. */
+  reports: number;
+  later: number;
+  skipped: number;
+  no_reply: number;
+  not_asked: number;
+  /** By the month of the report ("2026-12"), oldest first. */
+  months: FeedbackGroup[];
+  /** There are answers for older reports than these months. */
+  months_before: boolean;
+  by: Record<FeedbackSplit, FeedbackGroup[]>;
+}
+
+export interface FeedbackPage {
+  /** Empty: all projects. */
+  project_key: string | null;
+  project_name: string | null;
+  access: Pick<GraphAccess, "role" | "actor" | "by_password"> | null;
+  signed_in_as: string | null;
+  shared_ids: string[];
+  results: FeedbackResults | null;
+}
+
+/** An investigation, what its report said, and the answer that counts. */
+export interface FeedbackItem {
+  investigation_id: string;
+  ticket_key: string | null;
+  title: string;
+  project_key: string;
+  project_name: string;
+  agent: AgentType;
+  model_name: string;
+  version: number;
+  reported_at: string;
+  label: EvidenceLabel;
+  root_cause: string;
+  verdict: Verdict;
+  comment: string;
+  answered_by: string;
+  answered_at: string;
+}
+
+export interface FeedbackDetail extends FeedbackItem {
+  /** All of them, the last one first. */
+  answers: Pick<FeedbackItem, "verdict" | "comment" | "answered_by" | "answered_at" | "version">[];
+  /** Versions of the agent setup it was made with. */
+  setup: { global?: number | null; project?: number | null };
+  graph_label: string;
+}
+
+const ALL_PROJECTS = "all";
+const results = (project: string) => `/feedback/results/${encodeURIComponent(project || ALL_PROJECTS)}`;
+
+export const feedbackApi = {
+  /** null: nothing to ask. */
+  question: () => request<FeedbackQuestion | null>("GET", "/feedback/question"),
+  reply: (id: string, reply: "shown" | "later" | "skip") =>
+    request<void>("POST", `/investigations/${id}/feedback/question`, { reply }),
+  own: (id: string) => request<FeedbackAnswer[]>("GET", `/investigations/${id}/feedback`),
+  answer: (id: string, version: number, verdict: Verdict, comment: string, place: "question" | "report") =>
+    request<FeedbackAnswer>("PUT", `/investigations/${id}/feedback`, { version, verdict, comment, place }),
+  /** For admins. ``project`` is a key, or "" for all projects. */
+  results: (project: string, days: number | null) =>
+    request<FeedbackPage>("GET", `${results(project)}${days ? `?days=${days}` : ""}`, undefined, true),
+  answers: (
+    project: string,
+    days: number | null,
+    verdicts: Verdict[],
+    only: { by: FeedbackSplit; value: string } | null,
+    limit: number,
+    offset: number,
+  ) => {
+    const q = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    for (const v of verdicts) q.append("verdict", v);
+    if (days) q.set("days", String(days));
+    if (only) {
+      q.set("by", only.by);
+      q.set("value", only.value);
+    }
+    return request<FeedbackItem[]>("GET", `${results(project)}/answers?${q}`, undefined, true);
+  },
+  one: (project: string, id: string) =>
+    request<FeedbackDetail>("GET", `${results(project)}/answers/${id}`, undefined, true),
+};
+
 // --- report templates (docs/19) --------------------------------------------------------
 
 export interface ReportLayout {

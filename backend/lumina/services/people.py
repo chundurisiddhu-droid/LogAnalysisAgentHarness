@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from lumina.models import (
@@ -121,6 +121,15 @@ def same(recorded: Caller, who: Caller | None) -> bool:
 def started(inv: Investigation, who: Caller | None) -> bool:
     """Did this caller start it?"""
     return same(starter(inv), who)
+
+
+def started_by(who: Caller) -> ColumnElement[bool]:
+    """:func:`started` for a query: the investigations that this caller started."""
+    typed = Investigation.started_by_id.is_(None)
+    name = func.lower(Investigation.started_by)
+    if who.person_id is None:
+        return and_(typed, name == who.name.lower())
+    return or_(Investigation.started_by_id == who.person_id, and_(typed, name.in_(list(who.names))))
 
 
 def starter(inv: Investigation) -> Caller:

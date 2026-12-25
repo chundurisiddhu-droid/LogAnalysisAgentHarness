@@ -1,4 +1,5 @@
-// What a project's code graph page and its agent setup page have in common: who may open them.
+// What a project's pages for its admins have in common (code graph, agent setup, root cause
+// feedback): who may open them.
 
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -66,7 +67,7 @@ export function ProjectFrame({
   access,
   children,
 }: {
-  what: "Code graph" | "Agent setup";
+  what: "Code graph" | "Agent setup" | "Root cause feedback";
   projectKey: string;
   access: Pick<GraphAccess, "role" | "actor" | "by_password"> | null;
   children: ReactNode;
@@ -97,10 +98,13 @@ export function ProjectFrame({
                 <button onClick={() => void loginApi.signOut()}>Sign out</button>
               </>
             )}
-            {what === "Code graph" && access?.role === "project_admin" && (
+            {what !== "Agent setup" && access?.role === "project_admin" && (
               <Link to={`/manage/${projectKey}`}>Agent setup</Link>
             )}
-            {what === "Agent setup" && access && <Link to={`/graphs/${projectKey}`}>Code graph</Link>}
+            {what !== "Code graph" && access && <Link to={`/graphs/${projectKey}`}>Code graph</Link>}
+            {what !== "Root cause feedback" && access?.role === "project_admin" && (
+              <Link to={`/feedback/${projectKey}`}>Root cause feedback</Link>
+            )}
             {admin && <Link to="/admin">LUMINA Admin</Link>}
             <Link to={`/projects/${projectKey}`}>Back to the project</Link>
           </div>

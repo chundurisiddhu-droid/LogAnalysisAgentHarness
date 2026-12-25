@@ -9,6 +9,7 @@ import { Opening } from "./opening/Opening";
 import { AskPage } from "./pages/AskPage";
 import { CodeAnswerPage } from "./pages/CodeAnswerPage";
 import { Dashboard } from "./pages/Dashboard";
+import { FeedbackPage } from "./pages/FeedbackPage";
 import { GraphPage } from "./pages/GraphPage";
 import { InvestigationPage } from "./pages/InvestigationPage";
 import { InvestigationsPage } from "./pages/InvestigationsPage";
@@ -21,6 +22,7 @@ import { ReportPage } from "./pages/ReportPage";
 import { Welcome } from "./pages/Welcome";
 import { AdminAgentSetup } from "./pages/admin/AdminAgentSetup";
 import { AdminAudit } from "./pages/admin/AdminAudit";
+import { AdminFeedback } from "./pages/admin/AdminFeedback";
 import { AdminGraphUpdates } from "./pages/admin/AdminGraphUpdates";
 import { AdminLayout } from "./pages/admin/AdminLayout";
 import { AdminMcpKeys } from "./pages/admin/AdminMcpKeys";
@@ -90,9 +92,11 @@ function Pages() {
       <Route path="investigations/:id/log" element={<LogPage />} />
       <Route path="graphs/:key" element={<GraphPage />} />
       <Route path="manage/:key" element={<ManagePage />} />
+      <Route path="feedback/:key" element={<FeedbackPage />} />
       <Route path="admin" element={<AdminLayout />}>
         <Route index element={<AdminProjects />} />
         <Route path="projects/:id" element={<AdminProjectSetup />} />
+        <Route path="feedback" element={<AdminFeedback />} />
         <Route path="trackers" element={<AdminTrackers />} />
         <Route path="graph-updates" element={<AdminGraphUpdates />} />
         <Route path="models" element={<AdminModels />} />

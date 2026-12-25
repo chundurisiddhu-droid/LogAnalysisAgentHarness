@@ -1,6 +1,6 @@
 # 10 – Reports & sharing
 
-**As built, release 0.25.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
+**As built, release 0.30.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
 layout; your own HTML template can replace it ([19](19-report-template.md)).
 
 The agent fills a fixed set of sections with checked data; LUMINA makes the HTML from it. An investigation
@@ -119,6 +119,8 @@ team's format.
 - Whoever can reach LUMINA can open it; there is no login (F-33). It doesn't expire, and works until someone deletes
   the investigation.
 - LUMINA records who opened or downloaded a version, by typed name.
+- *Was this right?*, left of *Review*, asks if the root cause was right, for when the real one is known. Only admins see the answers
+  ([07](07-lumina-admin.md#root-cause-feedback)). It changes nothing in the report; to have the agent correct it, use *Review*.
 
 ## Review
 

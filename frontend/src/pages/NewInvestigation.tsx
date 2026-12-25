@@ -12,6 +12,7 @@ import {
 } from "../api";
 import { useShell } from "../components/AppShell";
 import { ChooseFiles } from "../components/ChooseFiles";
+import { AskFeedback } from "../components/Feedback";
 import { KindIcon, leaves, parsePickKey, pickKey } from "../components/FileTree";
 import { graphText } from "../components/GraphLine";
 import { InvestigatedBefore, TicketDialog, type TicketSelection } from "../components/TicketDialog";
@@ -525,6 +526,7 @@ export function NewInvestigation() {
           }}
         />
       )}
+      <AskFeedback busy={!!(bugRef || ticket || uploads.length || description || request)} />
       {chosen?.tree && (
         <ChooseFiles
           tree={chosen.tree}

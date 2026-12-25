@@ -93,6 +93,7 @@ about a project's code. Since 0.20.0 each Jira or RTC login is entered once, and
 Admin, Project Admin and Graph Manager. Since 0.22.0 LUMINA can take new code graphs from a folder by itself, which stays
 switched off for now, since 0.23.0 people can add files to an investigation that exists, since 0.24.0 a click on a
 cited line opens the log at that line, and since 0.25.0 people can redirect the agent while it works, or stop it and get a report.
+Since 0.30.0 LUMINA asks people if the root cause was right, once they can know it.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -751,3 +752,25 @@ It is number 11 of the ideas. How it works: [09](09-analysis-engine.md#redirecti
 - Proposed here, not confirmed by Siddhu yet: Stop also works in a locked project, because it only ends something; messages with files
   wait for the next turn; after a Stop the reviewer still looks at a fault tree; a message that a cancelled or failed turn didn't read is for
   the next turn; over MCP nothing can be taken back.
+
+### Was the root cause right? (between phases 8 and 9)
+
+**As built (25 Dec 2026, release 0.30.0, migration `0025`).** Siddhu: "We have to ask users for feedback but not immediately, we can ask before the
+start a new investigation. We will show the results only to the admins in the admin dashboard and the cumulative results." First as a clickable
+design, then built as shown. How it works: [07](07-lumina-admin.md#root-cause-feedback).
+
+- **A question over *New investigation*** about the person's last one, answered with one click, or two and a sentence.
+- ***Was this right?* in the report,** next to *Review*, for everyone at any time.
+- **Results** for LUMINA Admins, and for Project Admins about their own project: numbers, months, a comparison by project, model, label and agent, and
+  the list of what was wrong with what it really was. No percentages.
+- Where it is: `services/feedback.py`, `api/feedback.py`, tables `feedback_questions` and `feedback_answers`; `frontend/src/feedback.ts`,
+  `components/Feedback.tsx`, `components/FeedbackResults.tsx`, `pages/admin/AdminFeedback.tsx`, `pages/FeedbackPage.tsx`. Tests:
+  `backend/tests/test_feedback.py`, `frontend/src/feedback.test.tsx`.
+- **Going back to 0.25 works:** the migration only adds two tables.
+- **Tried:** an update from 0.25.0 with finished investigations, then the whole way in a browser: the question, both ways to answer, the button in the
+  report, the results of 182 reports as LUMINA Admin and as Project Admin; long names and texts; windows of 1536 x 730 and 1280 x 580.
+- **Not tried:** with real people, which matters most here: if they answer, and if 3 days is the right time. Company sign-in only in the tests.
+- **For phase 9:** an investigation with the real cause written down is a known bug to measure a setup with.
+- Proposed here, not confirmed by Siddhu one by one: at the earliest 3 days after the report, once a day, a week after *Don't know yet*, at most three times;
+  everyone can answer in the report, and the last answer counts; nobody is asked again once someone has answered; results without percentages;
+  Graph Managers don't see them.

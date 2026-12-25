@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.25.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.30.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -90,6 +90,20 @@ For the web app. `callback` is the address that the company's sign-in service se
 
 People share the page `/investigations/<id>/report/<v>`, or a place in a log: `/investigations/<id>/log?at=/inputs/<file>:<line>`
 (or `:<first>-<last>`). `/investigations/<id>?ask=/inputs/<file>:<line>` opens the investigation with these lines in the message box.
+
+## Root cause feedback
+
+What it does: [07](07-lumina-admin.md#root-cause-feedback). `scope` is `all` or a project's key. `verdict` is `right`, `partly` or `wrong`.
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/feedback/question` | What to ask this person before they start a new investigation; `null` when there is nothing to ask. Changes nothing |
+| POST | `/investigations/{id}/feedback/question` | `{reply}`: `shown` when the question appears, then `later` or `skip`. Only for who started the investigation |
+| GET | `/investigations/{id}/feedback` | The caller's own answers, one per report version |
+| PUT | `/investigations/{id}/feedback` | Answer, or change the answer: `{version, verdict, comment, place}`; `place` is `question` or `report` |
+| GET | `/feedback/results/{scope}?days=` | The numbers, for LUMINA Admins and the project's Project Admins. For others `results` is null, and `access` says why |
+| GET | `/feedback/results/{scope}/answers` | The answers that count, newest first: `verdict` (several), `days`, `by` (`project`, `model`, `label`, `agent`) with `value`, `limit`, `offset` |
+| GET | `/feedback/results/{scope}/answers/{id}` | One investigation: every answer, the agent setup and the code graph it ran with |
 
 ## Ask the code
 

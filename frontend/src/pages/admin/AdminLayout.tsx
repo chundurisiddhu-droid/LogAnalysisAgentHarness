@@ -168,6 +168,9 @@ export function AdminLayout() {
           <NavLink className="side" to="/admin" end>
             Projects
           </NavLink>
+          <NavLink className="side" to="/admin/feedback">
+            Root cause feedback
+          </NavLink>
           <NavLink className="side" to="/admin/trackers">
             Jira and RTC
           </NavLink>
