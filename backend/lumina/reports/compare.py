@@ -273,10 +273,11 @@ def _root_cause(r: _Report, value: Item) -> Cell:
 
 def _root_cause_tag(x: Item, y: Item) -> tuple[str, bool]:
     """The wording can't be compared, so a root cause is never "the same" unless it is word for
-    word."""
+    word. A line that speaks for one and against the other is nothing in common."""
     if x["statement"].casefold() == y["statement"].casefold() and x["label"] == y["label"]:
         return "The same", True
-    label, lines = x["label"] != y["label"], not _cited_lines(x) & _cited_lines(y)
+    a, b = (lines_of(walk_refs(c["evidence_for"])) for c in (x, y))
+    label, lines = x["label"] != y["label"], not a & b
     if label and lines:
         return "Label and log lines differ", False
     if label:
@@ -374,8 +375,9 @@ def compare(
     findings = pair(a.content.get("findings") or [], b.content.get("findings") or [], _cited_lines)
     others = pair(_alternatives(a), _alternatives(b), _cited_lines)
     causes = pair(_causes(a), _causes(b), _cited_lines_or_code)
-    top = [t and _event(r, t) for r, t in ((a, _top(a)), (b, _top(b)))]
-    tree = [_row(*top)] if any(top) else []
+    top = [_top(a), _top(b)]
+    cells = [t and _event(r, t) for r, t in zip((a, b), top, strict=True)]
+    tree = [_row(*cells, same=all(top) and _same(*top))] if any(top) else []
     titles = {render.CAUSE_TEXT.get(r.agent, "Root cause") for r in (a, b)}
     sections = [
         Section(

@@ -121,8 +121,8 @@ export function AppShell() {
                 <span className={`st ${statusOf(i)}`}>{STATUS_LABELS[statusOf(i)].toLowerCase()}</span>
               </span>
               <span className="ps-rec-s" title={i.project_name}>
-                {fmtWhen(startOf(i).at)} · {i.project_name}
-                {i.run_group && ` · ${runsText(i)}`}
+                {fmtWhen(startOf(i).at)} · {i.run_group && `${runsText(i)} · `}
+                {i.project_name}
               </span>
             </Link>
           ))}

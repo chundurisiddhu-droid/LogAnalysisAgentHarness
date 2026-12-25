@@ -96,7 +96,7 @@ export function RunMenu({ inv, again }: { inv: Investigation; again: () => void 
 export function RunAgainDialog({ inv, onClose }: { inv: Investigation; onClose: () => void }) {
   const plan = useAsync(() => api.runPlan(inv.id), [inv.id]);
   const models = useAsync(api.models);
-  const { reloadInvestigations } = useShell();
+  const { projects, reloadInvestigations } = useShell();
   const navigate = useNavigate();
   const runs = inv.runs ?? [];
   const usedIn = (name: string) => runs.filter((r) => r.model_name === name).map((r) => String(r.number));
@@ -105,8 +105,10 @@ export function RunAgainDialog({ inv, onClose }: { inv: Investigation; onClose: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const all = models.data ?? [];
-  // One that didn't look at it yet is what people want here.
-  const model = picked ?? (all.find((m) => !usedIn(m.name).length) ?? all[0])?.id ?? "";
+  // People want one that didn't look at it yet, and best the one that the project uses.
+  const fresh = all.filter((m) => !usedIn(m.name).length);
+  const usual = projects.data?.find((p) => p.key === inv.project_key)?.default_model?.id;
+  const model = picked ?? (fresh.find((m) => m.id === usual) ?? fresh[0] ?? all[0])?.id ?? "";
   const said = plan.data?.said ?? [];
   const files = inv.files.length;
   const comments = inv.comment_ids.length;
