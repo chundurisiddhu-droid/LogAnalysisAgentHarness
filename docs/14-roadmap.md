@@ -93,6 +93,7 @@ about a project's code. Since 0.20.0 each Jira or RTC login is entered once, and
 Admin, Project Admin and Graph Manager. Since 0.22.0 LUMINA can take new code graphs from a folder by itself, which stays
 switched off for now, since 0.23.0 people can add files to an investigation that exists, since 0.24.0 a click on a
 cited line opens the log at that line, and since 0.25.0 people can redirect the agent while it works, or stop it and get a report.
+Since 0.28.0 an investigation can be run again with another model, and the two reports compared.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -751,3 +752,28 @@ It is number 11 of the ideas. How it works: [09](09-analysis-engine.md#redirecti
 - Proposed here, not confirmed by Siddhu yet: Stop also works in a locked project, because it only ends something; messages with files
   wait for the next turn; after a Stop the reviewer still looks at a fault tree; a message that a cancelled or failed turn didn't read is for
   the next turn; over MCP nothing can be taken back.
+
+### Run again with another model, and compare (between phases 8 and 9)
+
+**As built (25 Dec 2026, release 0.28.0, migration `0023`).** Siddhu asked for it ("Run again with another model"), wanted to see it first, and then chose
+"Build it as shown". It is number 13 of the ideas. How it works: [09](09-analysis-engine.md#run-again) and
+[10](10-reports-and-sharing.md#comparing-two-reports).
+
+- **Run again** in the top row of an investigation: choose a model, see what the new run gets, start. It begins from zero with the same ticket, files,
+  agent and code graph, and doesn't see what the earlier run found. What people wrote in the chat goes along, unless someone unticks it.
+- **Run 2 of 2** is a menu with all runs, *Compare runs* and *Run again*.
+- **Compare runs:** point by point, with *Only differences*, or both whole reports. What belongs together is found by the log lines and the code that the reports
+  cite, without a model. LUMINA doesn't say which one is right.
+- **Use this report** chooses the run that lists and the dashboard show. One row per investigation, counted once, the cost of all runs added up.
+- Where it is: `services/runs.py`, `services/comparison.py`, `reports/compare.py`, `api/runs.py`; `frontend/src/runs.ts`, `components/Runs.tsx`,
+  `pages/ComparePage.tsx`. Tests: `backend/tests/test_runs.py`, `frontend/src/runs.test.tsx`.
+- **Going back to 0.25 works:** the migration only adds columns. There every run is an investigation of its own, in a row of its own.
+- **Tried:** an update from 0.25.0 with investigations that were done (RCA, and RCA + FTA), then a second run of each; the whole way in a browser with the
+  demo model, also while a run works; made-up reports that differ; windows of 1536 x 730, 1280 x 580 and 1100 x 700.
+- **Not tried:** two real models on a real bug. How many findings are paired depends on whether both cite the same lines, so that is the first thing to look at. Also
+  not: logs of gigabytes (a new run builds its own search index), and a report template of the team next to it (whole reports use LUMINA's own layout).
+- **Left out:** comparing three runs at once; starting a run with another agent (RCA or FTA) or changed files; starting runs over MCP; a summary of the differences
+  written by a model.
+- Proposed here, not confirmed by Siddhu yet: everyone may start a run and choose the one that is used, not only who started the investigation;
+  reviews of the earlier report don't go along; rows are sorted by the newest run but show who started the first one; deleting asks *Only run 2* or *All 2 runs*, and all of them
+  only when one person started them all, or the LUMINA Admin deletes; a ticket named over MCP means the run that is used; whole reports side by side use LUMINA's own layout.

@@ -110,6 +110,7 @@ export function RunAgainDialog({ inv, onClose }: { inv: Investigation; onClose: 
   const usual = projects.data?.find((p) => p.key === inv.project_key)?.default_model?.id;
   const model = picked ?? (fresh.find((m) => m.id === usual) ?? fresh[0] ?? all[0])?.id ?? "";
   const said = plan.data?.said ?? [];
+  const from = [...new Set(said.map((s) => String(s.run)))];
   const files = inv.files.length;
   const comments = inv.comment_ids.length;
   const ticket = `${inv.ticket_key ? "The ticket" : "The description"}${comments ? ` with ${count(comments, "comment")}` : ""}`;
@@ -164,7 +165,7 @@ export function RunAgainDialog({ inv, onClose }: { inv: Investigation; onClose: 
           <label className="ra-chat">
             <input type="checkbox" checked={chat} disabled={busy} onChange={(e) => setChat(e.target.checked)} />
             <span>
-              What people wrote in the chat of run {list([...new Set(said.map((s) => String(s.run)))])} (
+              What people wrote in the chat of {from.length > 1 ? "runs" : "run"} {list(from)} (
               {count(said.length, "message")})
               {said.slice(0, 3).map((s, i) => (
                 <small key={i}>

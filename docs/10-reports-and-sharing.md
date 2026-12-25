@@ -1,6 +1,6 @@
 # 10 – Reports & sharing
 
-**As built, release 0.25.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
+**As built, release 0.28.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
 layout; your own HTML template can replace it ([19](19-report-template.md)).
 
 The agent fills a fixed set of sections with checked data; LUMINA makes the HTML from it. An investigation
@@ -125,6 +125,36 @@ team's format.
 Behind *Review* an engineer can change the label of the root cause, a finding, an alternative or an event of the fault tree, say why,
 and add a comment. *Send to agent* starts the next turn: the agent checks the review against the evidence, takes it up as
 `engineer: …`, and writes the next version.
+
+## Comparing two reports
+
+*Built in release 0.28.0* (`services/comparison.py`, `reports/compare.py`, `pages/ComparePage.tsx`). An investigation that was
+[run again](09-analysis-engine.md#run-again) with another model has two reports or more. *Compare with run 1* on the report's card, or *Compare runs* in the
+menu of the runs, puts two of them side by side, in one of two ways:
+
+- **Point by point:** root cause, failure point, findings, other causes checked, fault tree, code involved, next steps. What both have stands in one
+  row; what only one has is beside an empty, hatched field. *Only differences* leaves out the rows that are the same.
+- **Whole reports:** both reports next to each other, each with its own scroll bar. They are always in LUMINA's own layout, because a template made for a
+  whole window doesn't fit into half of one. *Open report* opens the report as it was made.
+
+**What belongs together** is found by what the reports cite, without a model:
+
+| | A pair when |
+|---|-------------|
+| Findings, other causes checked | they cite the same log line, or have the same title word for word |
+| Causes in the fault trees | the same, or they cite the same code |
+
+- **Lines of the ticket don't count** for this: most findings could cite them. When there is a choice, the two with the most lines in common are a pair.
+- **It can miss a pair:** two findings that say the same and cite different lines stand apart. The page says how it pairs.
+- **LUMINA doesn't say which report is right**, and there is no score: only what both have, what only one has, and where the labels differ. A log line or a
+  function that both reports cite has a grey background.
+- **On top** it says what the two runs had in common (ticket, agent, files, code graph, agent setup, chat messages) and what differs, so that a difference isn't put down to the
+  model when it came from a file that was added.
+- The choice boxes offer every version of every run, so two versions of one run can be compared too.
+- **Use this report** makes that run the one that stands for the investigation in lists and on the dashboard. Everyone can, and it can be changed again.
+- It works when the log files are deleted, because it reads only the reports.
+
+The page's address names what is compared: `/investigations/<id>/compare?left=1.1&right=2.1` (run and version).
 
 ## Not built
 

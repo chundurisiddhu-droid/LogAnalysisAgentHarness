@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.25.0. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.28.0. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -144,6 +144,10 @@ Admin and a Delete button for users).
   stops mistakes, not someone who types another name. With company sign-in it does.
 - **When:** not while it is working; cancel it first. One that waits for an answer is
   cancelled by the delete. Test runs made from an investigation go with it.
+- **An investigation with several [runs](09-analysis-engine.md#run-again):** the dialog asks *Only run 2* or *All 2 runs*. All of them go
+  only when the same person started every run, or the LUMINA Admin deletes; else each person deletes their own. When the run
+  that stood for the investigation is gone, the first one left with a report takes its place. The Storage page has one line per
+  investigation, with the size of all runs, and deletes all of them. Runs share their input files, so deleting one frees little of them.
 - **No undo.** The dialog says how much each choice frees before anything happens. A
   nightly backup of the central folder is the only way back.
 - **Shared files:** two investigations of one ticket use the same stored file. It stays
