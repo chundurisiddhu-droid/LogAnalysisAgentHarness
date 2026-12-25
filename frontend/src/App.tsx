@@ -20,6 +20,7 @@ import { ReportPage } from "./pages/ReportPage";
 import { Welcome } from "./pages/Welcome";
 import { AdminAgentSetup } from "./pages/admin/AdminAgentSetup";
 import { AdminAudit } from "./pages/admin/AdminAudit";
+import { AdminGraphUpdates } from "./pages/admin/AdminGraphUpdates";
 import { AdminLayout } from "./pages/admin/AdminLayout";
 import { AdminMcpKeys } from "./pages/admin/AdminMcpKeys";
 import { AdminModels } from "./pages/admin/AdminModels";
@@ -91,6 +92,7 @@ function Pages() {
         <Route index element={<AdminProjects />} />
         <Route path="projects/:id" element={<AdminProjectSetup />} />
         <Route path="trackers" element={<AdminTrackers />} />
+        <Route path="graph-updates" element={<AdminGraphUpdates />} />
         <Route path="models" element={<AdminModels />} />
         <Route path="agent-setup" element={<AdminAgentSetup />} />
         <Route path="scripts" element={<AdminScripts />} />

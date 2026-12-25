@@ -46,6 +46,17 @@ def test_split_keeps_strings_and_calls_together() -> None:
         ('DLT_LOG(ctx, DLT_LOG_WARN, DLT_STRING("retry"))', "W", "", ["retry"]),
         ('Timber.d("cache %s\\n", k)', "D", "", ["cache"]),
         ('logger.info(msg)', "I", "", []),
+        ('Timber.d("closed: $reason after ${end - start} ms")', "D", "",
+         ["closed:", "after", "ms"]),
+        ('Timber.w("on: ${if (on) "yes" else "no"}, by ${users.map { it.id }}!")', "W", "",
+         ["on:", ", by", "!"]),
+        ('logger.info{ "ready (${name})" }', "I", "", ["ready ("]),
+        ('LOG_ERROR"no route (id 0x"', "E", "", ["no route (id 0x"]),
+        ('MY_TRACE_ERR(("open failed: 0x%08x", code))', "E", "", ["open failed: 0x"]),
+        ('MY_TRACE_FATAL_CLS((CLASS_NET, "no memory"))', "F", "", ["no memory"]),
+        ('MY_TRACE_USR4(("band %d", band))', "", "", ["band"]),
+        ('LOG_TRACE("enter")', "V", "", ["enter"]),
+        ('log("price: $5, 100%")', "", "", ["price: $5, 100%"]),
     ],
 )  # fmt: skip
 def test_parse_statement(text: str, level: str, tag: str, pieces: list[str]) -> None:
@@ -90,6 +101,8 @@ def test_index_reads_the_sample(tmp_path: Path) -> None:
     stmts = g.statements_of(g.node(ON_WAKE))
     assert [(s.line, s.level) for s in stmts] == [(17, "I"), (19, "W")]
     assert stmts[1].ref == f"graph:{ON_WAKE}:L19"
+    # The path within the project, not the one on the machine that built the graph.
+    assert stmts[0].file == "app/src/main/java/com/example/tcu/uplink/UplinkScheduler.java"
 
 
 def test_locate_log_line_frame_and_names(tmp_path: Path) -> None:

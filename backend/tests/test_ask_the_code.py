@@ -232,6 +232,7 @@ def test_the_fast_filter_finds_what_a_full_comparison_finds(tmp_path):
         ('L("%d%% done")', ["% done"]),
         ('L("x=" + x + ", y=" + y)', ["x=", ", y="]),
         ('L("err" + code + "!")', ["err", "!"]),
+        ('L("gone: $longVariableName now")', ["gone:", "now"]),
     ]
     lines = [
         "state IDLE -> RUN",
@@ -245,6 +246,7 @@ def test_the_fast_filter_finds_what_a_full_comparison_finds(tmp_path):
         "x=1,y=2",
         "errno 5!",
         "err 5",
+        "gone: x now",
     ]
     matcher = codelines.Matcher(texts)
     for line in lines:

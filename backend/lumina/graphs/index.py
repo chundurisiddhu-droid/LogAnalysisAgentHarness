@@ -126,6 +126,19 @@ def _type_info(node: dict[str, Any]) -> tuple[str | None, str | None]:
     return None, None
 
 
+def _log_meta(edge: dict[str, Any]) -> dict[str, Any]:
+    """The metadata of a log edge, with the file's path within the project. In ``metadata.file``
+    Graphify writes its path on the machine that built the graph, which no other file has here
+    and which changes with the folder of the build. The edge's own ``source_file`` has the right
+    one."""
+    found = edge.get("metadata")
+    meta = dict(found) if isinstance(found, dict) else {}
+    file = edge.get("source_file")
+    if isinstance(file, str) and file:
+        meta["file"] = file
+    return meta
+
+
 def kind_of(node: dict[str, Any], label: str, file: str) -> str:
     if node.get("type") == "log":
         return "log"
@@ -328,8 +341,7 @@ class Builder:
             meta = None
             if rel == LOG_RELATION:
                 st.log_edges += 1
-                m = edge.get("metadata")
-                meta = json.dumps(m if isinstance(m, dict) else {})
+                meta = json.dumps(_log_meta(edge))
             rows.append(
                 (
                     src,

@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { adminApi, ApiError, loginApi, signInApi, type AdminSession } from "../../api";
+import { adminApi, ApiError, graphApi, loginApi, signInApi, type AdminSession } from "../../api";
 import { askCompany, goSignIn } from "../../companySignIn";
 import { Gate, YourPages } from "../../components/Gate";
 import { LoginForm } from "../../components/LoginForm";
 import { Logo } from "../../components/Logo";
 import { Release } from "../../components/Release";
 import { count } from "../../format";
+import { needsYou } from "../../graphUpdates";
 import { getLogin, setLogin, useCompany, useIsAdmin, useLogin } from "../../identity";
 import { useAsync } from "../../useAsync";
 
@@ -102,6 +103,19 @@ function SignInExpires() {
   );
 }
 
+/** How many projects need someone because of the graphs that come in by themselves. */
+function NewGraphs() {
+  const { pathname } = useLocation();
+  const updates = useAsync(graphApi.updates, [pathname]).data;
+  const need = updates?.on ? needsYou(updates.projects) : 0;
+  if (!need) return null;
+  return (
+    <span className="tag warn" title={`${count(need, "project needs", "projects need")} you`}>
+      {need}
+    </span>
+  );
+}
+
 export function AdminLayout() {
   const login = useLogin();
   const admin = useIsAdmin();
@@ -156,6 +170,10 @@ export function AdminLayout() {
           </NavLink>
           <NavLink className="side" to="/admin/trackers">
             Jira and RTC
+          </NavLink>
+          <NavLink className="side" to="/admin/graph-updates">
+            New code graphs
+            <NewGraphs />
           </NavLink>
           <NavLink className="side" to="/admin/models">
             Models and limits

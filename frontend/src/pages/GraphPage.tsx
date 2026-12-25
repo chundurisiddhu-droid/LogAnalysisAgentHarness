@@ -1,7 +1,8 @@
 // A project's code graph page (phase 5): its Graph Manager or a LUMINA Admin uploads a
 // Graphify graph, reads the checks and the changes against the live version, edits the notes
 // for the agent, makes a version live or rolls back. Only the LUMINA Admin deletes a version
-// or makes one live after a failed check.
+// or makes one live after a failed check. When LUMINA Admin has switched it on, graphs also come in
+// by themselves: components/GraphUpdates.tsx.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useParams } from "react-router-dom";
@@ -14,6 +15,7 @@ import {
   type GraphVersion,
 } from "../api";
 import { Dialog } from "../components/Dialog";
+import { Arrivals, UpdatesCard } from "../components/GraphUpdates";
 import { ProjectFrame, ProjectGate } from "../components/ProjectAccess";
 import { fmtBytes, fmtCount, fmtDate, fmtDay, fmtWhen } from "../format";
 import { setLogin, useLogin } from "../identity";
@@ -268,13 +270,16 @@ function LiveDialog({
   const [busy, setBusy] = useState(false);
   const flagged = version.checks.filter((c) => c.result === (version.result === "fail" ? "fail" : "warn"));
   const back = !!live && live.number > version.number;
+  const updates = page.updates;
+  const ask = !!updates && (back || !!updates.hold_at);
+  const [hold, setHold] = useState(back);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await graphApi.makeLive(page.project_key, version.id, read, reason.trim());
+      await graphApi.makeLive(page.project_key, version.id, read, reason.trim(), ask ? hold : undefined);
       onDone();
     } catch (err) {
       setError((err as Error).message);
@@ -302,6 +307,25 @@ function LiveDialog({
               </div>
             ))}
           </div>
+        )}
+        {ask && (
+          <fieldset className="gu-ask">
+            <legend>And the graphs that come in by themselves?</legend>
+            <label className={`choice${hold ? " on" : ""}`}>
+              <input type="radio" name="hold" checked={hold} onChange={() => setHold(true)} />
+              <span>
+                Stay on v{version.number} until I change it
+                <small>New graphs are kept and checked, but none goes live by itself</small>
+              </span>
+            </label>
+            <label className={`choice${hold ? "" : " on"}`}>
+              <input type="radio" name="hold" checked={!hold} onChange={() => setHold(false)} />
+              <span>
+                Take the next new graph
+                <small>It goes live when every check passes</small>
+              </span>
+            </label>
+          </fieldset>
         )}
         {version.result === "warn" && (
           <label className="toggle">
@@ -558,10 +582,17 @@ const TABS: [Tab, string][] = [
   ["notes", "Notes"],
 ];
 
+/** A graph that came in by itself may not say which software it is from. */
+function software(v: GraphVersion) {
+  return v.software_version ? ` · software ${v.software_version}` : "";
+}
+
+const byItself = (v: GraphVersion) => v.uploaded_role === "system";
+
 /** "v2 · code date 12 Dec 2026 · software 24.12.1 · commit 49e4eb8" */
 function versionText(v: GraphVersion) {
   const commit = v.built_at_commit ? ` · commit ${v.built_at_commit.slice(0, 7)}` : "";
-  return `v${v.number} · code date ${fmtDay(v.code_date)} · software ${v.software_version}${commit}`;
+  return `v${v.number} · code date ${fmtDay(v.code_date)}${software(v)}${commit}`;
 }
 
 function langs(v: GraphVersion) {
@@ -611,7 +642,8 @@ function Detail({
       <div className="gm-dh">
         <div style={{ minWidth: 0 }}>
           <h2 id="gm-dh">
-            v{v.number} · code date {fmtDay(v.code_date)} · software {v.software_version}
+            v{v.number} · code date {fmtDay(v.code_date)}
+            {software(v)}
           </h2>
           <p className="gm-sub">
             {file}
@@ -623,7 +655,7 @@ function Detail({
                 · commit <span className="mono">{v.built_at_commit.slice(0, 7)}</span>
               </>
             )}{" "}
-            · uploaded by {v.uploaded_by} {fmtWhen(v.created_at)}
+            · {byItself(v) ? "came in by itself" : `uploaded by ${v.uploaded_by}`} {fmtWhen(v.created_at)}
           </p>
         </div>
         <StatusTag v={v} sending={sending} />
@@ -679,12 +711,14 @@ function Detail({
       <div className="gm-actions">
         <span className="muted">
           {v.status === "live" &&
-            `Live since ${fmtWhen(v.live_at)}, made live by ${v.live_by}.` +
+            (byItself(v) && v.live_by === v.uploaded_by
+              ? `Live since ${fmtWhen(v.live_at)}. It went live by itself.`
+              : `Live since ${fmtWhen(v.live_at)}, made live by ${v.live_by}.`) +
               (v.override_reason ? ` Checks failed; reason given: ${v.override_reason}` : "")}
           {v.status === "retired" && `Was live until ${fmtWhen(v.retired_at)}.`}
           {v.status === "deleted" &&
             `Deleted ${fmtDate(v.deleted_at)} by ${v.deleted_by}. Investigations that used it moved to the live graph.`}
-          {v.status === "receiving" && !sending &&
+          {v.status === "receiving" && !sending && !byItself(v) &&
             `${fmtBytes(v.received)} of ${fmtBytes(v.upload_size)} arrived.`}
           {v.status === "checking" && "Checking. This page updates by itself."}
           {blocked && "A check failed, so only the LUMINA Admin can make this version live."}
@@ -695,7 +729,7 @@ function Detail({
             Delete…
           </button>
         )}
-        {v.status === "receiving" && !sending && (
+        {v.status === "receiving" && !sending && !byItself(v) && (
           <button className="btn pri" onClick={onResume}>
             Continue the upload…
           </button>
@@ -717,6 +751,8 @@ function Manager({ page, reload }: { page: Page; reload: () => void }) {
     { kind: "upload"; resume: GraphVersion | null } | { kind: "live" | "delete"; v: GraphVersion } | null
   >(null);
   const [sending, setSending] = useState<Sending | null>(null);
+  const [came, setCame] = useState(false); // the list shows what came in, not the versions
+  const updates = page.updates;
   const versions = page.versions;
   const live = versions.find((v) => v.status === "live");
   const current = versions.find((v) => v.id === selected) ?? live ?? versions[0];
@@ -726,12 +762,14 @@ function Manager({ page, reload }: { page: Page; reload: () => void }) {
   }, []);
 
   // Keep the list fresh while a check runs (and while this tab sends a file).
-  const busy = !!sending || versions.some((v) => v.status === "checking");
+  // When graphs come in by themselves, something can happen at any time.
+  const busy = !!sending || !!updates?.coming || versions.some((v) => v.status === "checking");
+  const every = busy ? 2000 : updates ? 30_000 : 0;
   useEffect(() => {
-    if (!busy) return;
-    const timer = window.setInterval(reload, 2000);
+    if (!every) return;
+    const timer = window.setInterval(reload, every);
     return () => window.clearInterval(timer);
-  }, [busy, reload]);
+  }, [every, reload]);
 
   const close = () => setDialog(null);
   const done = () => {
@@ -757,12 +795,45 @@ function Manager({ page, reload }: { page: Page; reload: () => void }) {
           </p>
         </div>
         <button className="btn pri" onClick={() => setDialog({ kind: "upload", resume: null })}>
-          Upload a new graph
+          {updates ? "Upload by hand" : "Upload a new graph"}
         </button>
       </div>
+      {updates && (
+        <UpdatesCard
+          page={page}
+          u={updates}
+          live={live}
+          onShow={(v) => {
+            setCame(false);
+            setSelected(v.id);
+          }}
+          onLive={(v) => {
+            setSelected(v.id);
+            setDialog({ kind: "live", v });
+          }}
+          onChanged={reload}
+        />
+      )}
       <div className="gm-grid">
-        <section className="card scroll gm-list" aria-label="Versions">
-          {versions.length ? (
+        <section className="card scroll gm-list" aria-label={came ? "What came in" : "Versions"}>
+          {updates && (
+            <div className="gm-tabs gu-tabs" role="tablist">
+              {[false, true].map((k) => (
+                <button
+                  key={String(k)}
+                  role="tab"
+                  aria-selected={came === k}
+                  className={`gm-tab${came === k ? " on" : ""}`}
+                  onClick={() => setCame(k)}
+                >
+                  {k ? "What came in" : "Versions"}
+                </button>
+              ))}
+            </div>
+          )}
+          {updates && came ? (
+            <Arrivals u={updates} />
+          ) : versions.length ? (
             <table className="t">
               <thead>
                 <tr>
@@ -770,7 +841,7 @@ function Manager({ page, reload }: { page: Page; reload: () => void }) {
                   <th>Code date</th>
                   <th>Software</th>
                   <th>Checks</th>
-                  <th>Uploaded</th>
+                  <th>{updates ? "Came" : "Uploaded"}</th>
                 </tr>
               </thead>
               <tbody>
@@ -787,12 +858,12 @@ function Manager({ page, reload }: { page: Page; reload: () => void }) {
                       <StatusTag v={v} sending={sending?.id === v.id ? sending.progress : null} />
                     </th>
                     <td className="nowrap">{fmtDay(v.code_date)}</td>
-                    <td className="mono">{v.software_version}</td>
+                    <td className="mono">{v.software_version || <span className="muted">Not given</span>}</td>
                     <td>
                       <ResultTag v={v} />
                     </td>
                     <td>
-                      {v.uploaded_by}
+                      {byItself(v) ? "By itself" : v.uploaded_by}
                       <br />
                       <span className="muted nowrap" style={{ fontSize: 12.5 }}>
                         {fmtWhen(v.created_at)}
@@ -806,7 +877,9 @@ function Manager({ page, reload }: { page: Page; reload: () => void }) {
             <div className="gm-empty">
               <b>No graph yet</b>
               <p>
-                Upload the Graphify zip built from {page.project_name}'s code (or its graph.json).
+                {updates
+                  ? "The first graph that comes in by itself shows here. You can also upload the Graphify zip by hand."
+                  : `Upload the Graphify zip built from ${page.project_name}'s code (or its graph.json).`}{" "}
                 LUMINA checks it, shows what changed and writes graph.md, the map the agent reads
                 first.
               </p>

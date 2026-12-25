@@ -904,6 +904,9 @@ class GraphCreate(BaseModel):
 class GraphLiveIn(BaseModel):
     confirm_warnings: bool = False
     override_reason: str = Field(default="", max_length=2_000)
+    # With graphs that come in by themselves: stay on this version (true), or let the next new
+    # graph go live again (false). Left out: as it was.
+    hold: bool | None = None
 
 
 class GraphNotesIn(BaseModel):
@@ -920,6 +923,77 @@ class GraphAccessOut(BaseModel):
     can_override: bool
 
 
+class GraphArrivalOut(Orm):
+    """A graph that came in by itself."""
+
+    id: int
+    arrived_at: datetime
+    filename: str
+    size: int
+    number: int
+    outcome: Literal["", "live", "same", "waiting", "stopped", "kept"]
+
+
+class GraphComing(BaseModel):
+    stage: Literal["wait", "take", "check"]
+    filename: str = ""
+    size: int = 0
+
+
+GraphUpdateState = Literal[
+    "locked", "problem", "coming", "hold", "stopped", "waiting", "first", "hand", "quiet", "ok"
+]
+
+
+class GraphUpdatesOut(BaseModel):
+    """How a project stands with the graphs that come in by themselves (docs/08, F-41)."""
+
+    state: GraphUpdateState
+    folder: str
+    every_minutes: int
+    looked_at: datetime | None
+    problem: str
+    left: list[str]  # files in the folder that LUMINA doesn't take
+    coming: GraphComing | None
+    version_id: uuid.UUID | None  # the version that waits, was stopped or is being checked
+    quiet_days: int
+    quiet_choices: list[int]
+    hold_by: str
+    hold_at: datetime | None
+    tested_builds: list[str]  # the Graphify builds whose graphs pass the check
+    arrivals: list[GraphArrivalOut]
+
+
+class GraphUpdatesIn(BaseModel):
+    hold: bool | None = None
+    quiet_days: int | None = None
+    # Someone read what is wrong with the graphs up to this one, and the live one stays.
+    settled_number: int | None = Field(default=None, ge=1)
+
+
+class GraphUpdatesProject(BaseModel):
+    key: str
+    name: str
+    folder: str
+    state: GraphUpdateState
+    problem: str
+    live: GraphBrief | None
+    number: int | None  # the version that waits, was stopped or is being checked
+    last: GraphArrivalOut | None
+
+
+class GraphUpdatesAdmin(BaseModel):
+    on: bool
+    folder: str
+    every_minutes: int
+    tested_builds: list[str]
+    projects: list[GraphUpdatesProject]  # empty while it is off
+
+
+class GraphUpdatesSwitch(BaseModel):
+    on: bool
+
+
 class GraphPage(BaseModel):
     project_key: str
     project_name: str
@@ -927,6 +1001,7 @@ class GraphPage(BaseModel):
     signed_in_as: str | None = None  # someone without a role in this project
     shared_ids: list[str] = []  # that open this page with a password from before 0.21
     versions: list[GraphVersionOut]
+    updates: GraphUpdatesOut | None = None  # None: switched off, or not signed in
 
 
 # --- Agent setup (phase 6) ----------------------------------------------------------------

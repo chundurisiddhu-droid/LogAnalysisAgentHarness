@@ -4,7 +4,7 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.21.0** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.22.0** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
@@ -145,7 +145,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.21.0                                   # the version in the zip's name
+V=0.22.0                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -244,7 +244,7 @@ sudo -u lumina LUMINA_HOME=/srv/lumina /opt/lumina/current/venv/bin/lumina statu
 ```
 
 `status` shows the release, the config file as *found*, and the database as *empty, needs
-0018*. If the file belongs to root, `chown lumina:lumina` it; LUMINA can't read it otherwise.
+0019*. If the file belongs to root, `chown lumina:lumina` it; LUMINA can't read it otherwise.
 
 ### All settings
 
@@ -268,6 +268,7 @@ environment variable with the same name wins over the file.
 | `LUMINA_MAX_UPLOAD_BYTES` | 20 GiB | Largest upload or download |
 | `LUMINA_ARCHIVE_MAX_DEPTH`, `LUMINA_ARCHIVE_MAX_ENTRIES`, `LUMINA_ARCHIVE_MAX_INNER_BYTES` | 5, 100000, 8 GiB | Limits when opening archives |
 | `LUMINA_MAX_GRAPH_UPLOAD_BYTES`, `LUMINA_MAX_GRAPH_JSON_BYTES` | 5 GiB, 200 GiB | Code graph: the zip, and `graph.json` inside it |
+| `LUMINA_NEW_GRAPHS_DIR` | `new-graphs` in the central folder | Where new code graphs come in by themselves, one folder per project. Used only once that is [switched on](#new-code-graphs-by-themselves). On the same disk as the central folder a graph is only renamed, from another one it is copied |
 | `LUMINA_TICKET_CACHE_SECONDS` | 300 | A ticket fetched again within this time is not asked from Jira or RTC |
 | `LUMINA_ALLOW_NEWER_SCHEMA` | `false` | Only for a rollback, see [INSTALL.md](../deploy/release/INSTALL.md) |
 | `LUMINA_SINGLE_RELEASE_CHECK`, `LUMINA_HEARTBEAT_SECONDS` | `true`, 30 | Refuse to start beside another release. Leave them |
@@ -624,6 +625,41 @@ Real graphs are confidential: they stay on this server.
 **Check:** start a new investigation; its report has a *Code involved* section. An older
 investigation keeps the graph it started with.
 
+### New code graphs by themselves
+
+Only when the team that builds the graphs is ready: a job on **this server** then puts each new graph into a
+folder, and LUMINA takes it from there ([08](08-graphify.md#new-graphs-by-themselves)). Until it is switched on, nobody
+looks into any folder, and graphs are uploaded by hand as above.
+
+1. LUMINA Admin, *New code graphs*, **Switch it on**. This makes a folder per project, such as
+   `/srv/lumina/new-graphs/SUZ`.
+2. Ask which user the job runs as (for Jenkins often `jenkins`), and give that user the right to write there. As root:
+
+   ```bash
+   J=jenkins; D=/srv/lumina/new-graphs
+   # the folders of projects that are added later
+   setfacl -m u:$J:rx,d:u:$J:rwx,d:u:lumina:rwx $D
+   # the folders that are there now
+   setfacl -m u:$J:rwx,d:u:$J:rwx,d:u:lumina:rwx $D/*/
+   ```
+
+   The user must also be able to pass through the folder above: `/srv/lumina` has the mode 755 from step 5. The other
+   folders in it stay closed.
+3. Send the team the text from *What to ask the Graphify team* on the same page.
+
+**Check:** as that user, do what the job will do, with a small graph:
+
+```bash
+sudo -u jenkins bash -c 'D=/srv/lumina/new-graphs/<KEY>
+echo "{ \"commit\": \"4f1c9ab\", \"code_date\": \"2026-12-24\", \"software_version\": \"1.9.0\" }" > "$D/graph-info.json"
+install -m 644 graphify-out.zip "$D/graphify-out.zip.part"
+mv "$D/graphify-out.zip.part" "$D/graphify-out.zip"'
+```
+
+Within about ten minutes, or a minute after *Look now* on `/graphs/<KEY>`, it shows as a new version there. *Can't
+take graphs* says which right is missing. **[Not tried]** on RHEL: when the rights are right and LUMINA still can't
+read a file, look for SELinux in `ausearch -m avc -ts recent`.
+
 ## 12. Python sandbox (optional)
 
 Lets the agent write and run small Python scripts in a container without network. Leave it off
@@ -850,6 +886,7 @@ key still works.
 | Real Jira (S1) | Made-up servers in the tests | login type, big attachments |
 | Attachments from a real RTC (S2). Reading its tickets has worked | Made-up servers in the tests | a 400 for each attachment, big attachments |
 | A real code graph (S3) | Graphify output for made-up code | size, time, warnings of the checks |
+| New code graphs by themselves, with the team's job | A second user on the same machine and a small script | step 11, rights of the job's user |
 | Podman without root on RHEL (SV-2, SV-7) | Docker | step 12 |
 | Company sign-in with the company's own service | Keycloak 26.6 on the same machine, with a secret and with a certificate | which field has the full name, the company CA, whether IT allows a client secret |
 | Claude Code on the company network | The official MCP Python client, and connecting Claude Code to a LUMINA on the same computer | the company CA and the web proxy in the assistant's own settings; the MCP guide, *When it doesn't work* |

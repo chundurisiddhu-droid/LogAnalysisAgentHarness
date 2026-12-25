@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.21.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.22.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -129,7 +129,9 @@ For the project's Graph Manager, its Project Admin or the LUMINA Admin.
 | GET, POST | `/projects/{key}/graphs` | Versions, and who you are here (`access`, or `signed_in_as` for someone without a role in this project); start an upload `{filename, size, code_date, software_version, notes, make_live_if_pass}` |
 | PUT | `/projects/{key}/graphs/{vid}/content?offset=` | Send a piece; then `POST …/complete` starts the checks |
 | GET | `/projects/{key}/graphs/{vid}`, `/graph.md` | Checks and counts; the map the agent reads |
-| POST | `/projects/{key}/graphs/{vid}/live` | Make it live, also an older one (roll back) |
+| POST | `/projects/{key}/graphs/{vid}/live` | Make it live, also an older one (roll back). `hold` true: stay on it; false: the next new graph may go live by itself |
+| PUT | `/projects/{key}/graphs/updates` | New graphs that come in by themselves: `{hold, quiet_days, settled_number}`. How it stands is in `updates` of `GET /projects/{key}/graphs`, which is null while it is switched off |
+| POST | `/projects/{key}/graphs/look` | Look into the project's folder now |
 | PUT, DELETE | `/projects/{key}/graphs/{vid}/notes`, `/projects/{key}/graphs/{vid}` | Notes; delete the files (LUMINA Admin) |
 
 ## Agent setup
@@ -155,6 +157,7 @@ For the project's Graph Manager, its Project Admin or the LUMINA Admin.
 | GET, PATCH, DELETE | `/admin/projects/{id}` | One project; `PATCH {tracker_id}` or `{clear_tracker: true}` changes its connection; `DELETE ?keep_reports=true\|false` |
 | GET, POST | `/admin/trackers` | Jira and RTC connections with the projects that use them; create `{name, tracker_type, mode, base_url, auth_type, username, secret, ...}`. The secret is write-only |
 | PATCH, DELETE | `/admin/trackers/{id}` | Change what is sent (`clear_secret` removes the secret); delete one that no project uses. `POST …/test` signs in once |
+| GET, PUT | `/admin/graph-updates` | New code graphs by themselves: `{on}`, and how every project stands |
 | POST | `/admin/projects/{id}/lock`, `/unlock` | Stop and allow new work |
 | GET, PUT, DELETE | `/admin/projects/{id}/file-rules` | Which files are ticked; `DELETE` goes back to the defaults |
 | GET, POST, PATCH | `/admin/models`, `/admin/models/{id}` | Models and their limits |

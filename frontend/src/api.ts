@@ -698,6 +698,69 @@ export interface GraphAccess {
   by_password: boolean;
 }
 
+/** A graph that came in by itself, and what LUMINA did with it ("" while it is checked). */
+export interface GraphArrival {
+  id: number;
+  arrived_at: string;
+  filename: string;
+  size: number;
+  /** The version it became, or the one it has the same code as. */
+  number: number;
+  outcome: "" | "live" | "same" | "waiting" | "stopped" | "kept";
+}
+
+export type GraphUpdateState =
+  | "locked"
+  | "problem"
+  | "coming"
+  | "hold"
+  | "stopped"
+  | "waiting"
+  | "first"
+  | "hand"
+  | "quiet"
+  | "ok";
+
+/** How a project stands with the graphs that come in by themselves (F-41). */
+export interface GraphUpdates {
+  state: GraphUpdateState;
+  folder: string;
+  every_minutes: number;
+  looked_at: string | null;
+  problem: string;
+  /** Files in the folder that LUMINA doesn't take. */
+  left: string[];
+  coming: { stage: "wait" | "take" | "check"; filename: string; size: number } | null;
+  /** The version that waits, was stopped or is being checked. */
+  version_id: string | null;
+  quiet_days: number;
+  quiet_choices: number[];
+  hold_by: string;
+  hold_at: string | null;
+  tested_builds: string[];
+  arrivals: GraphArrival[];
+}
+
+export interface GraphUpdatesProject {
+  key: string;
+  name: string;
+  folder: string;
+  state: GraphUpdateState;
+  problem: string;
+  live: GraphBrief | null;
+  number: number | null;
+  last: GraphArrival | null;
+}
+
+export interface GraphUpdatesAdmin {
+  on: boolean;
+  folder: string;
+  every_minutes: number;
+  tested_builds: string[];
+  /** Empty while it is off. */
+  projects: GraphUpdatesProject[];
+}
+
 export interface GraphPage {
   project_key: string;
   project_name: string;
@@ -707,6 +770,8 @@ export interface GraphPage {
   /** The shared logins that open it, as long as there are any. */
   shared_ids: string[];
   versions: GraphVersion[];
+  /** Null while the LUMINA Admin hasn't switched it on. */
+  updates: GraphUpdates | null;
 }
 
 export const AGENT_LABELS: Record<AgentType, string> = { rca: "RCA", rca_fta: "RCA + FTA", fta: "FTA" };
@@ -1221,13 +1286,23 @@ export const graphApi = {
     (await send("GET", `${g(key)}/${id}/graph.md`, { auth: true })).text(),
   setNotes: (key: string, id: string, notes: string) =>
     request<GraphVersion>("PUT", `${g(key)}/${id}/notes`, { notes }, true),
-  makeLive: (key: string, id: string, confirmWarnings: boolean, overrideReason = "") =>
+  /** `hold`: stay on this version (true) or let the next new graph go live (false). */
+  makeLive: (key: string, id: string, confirmWarnings: boolean, overrideReason = "", hold?: boolean) =>
     request<GraphVersion>(
       "POST",
       `${g(key)}/${id}/live`,
-      { confirm_warnings: confirmWarnings, override_reason: overrideReason },
+      { confirm_warnings: confirmWarnings, override_reason: overrideReason, hold: hold ?? null },
       true,
     ),
+  /** The graphs that come in by themselves: change what the project says about them. */
+  setUpdates: (key: string, body: { hold?: boolean; quiet_days?: number; settled_number?: number }) =>
+    request<GraphUpdates>("PUT", `${g(key)}/updates`, body, true),
+  /** Look into the project's folder for a new graph now. */
+  look: (key: string) => request<GraphUpdates>("POST", `${g(key)}/look`, undefined, true),
+  /** LUMINA Admin: the switch, and how every project stands. */
+  updates: () => request<GraphUpdatesAdmin>("GET", "/admin/graph-updates", undefined, true),
+  switchUpdates: (on: boolean) =>
+    request<GraphUpdatesAdmin>("PUT", "/admin/graph-updates", { on }, true),
   remove: (key: string, id: string) =>
     request<GraphVersion>("DELETE", `${g(key)}/${id}`, undefined, true),
 };

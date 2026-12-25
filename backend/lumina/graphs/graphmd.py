@@ -80,7 +80,7 @@ def render(graph: GraphIndex, head: Header) -> str:
     lines = [
         f"# Code graph: {head.project}, v{head.number}",
         "",
-        f"- Code date: {head.code_date}; software version: {head.software_version}",
+        f"- Code date: {head.code_date}; software version: {head.software_version or 'not given'}",
         f"- Built by Graphify {head.graphify_version or '?'}"
         + (f" at commit {head.built_at_commit[:12]}" if head.built_at_commit else ""),
         f"- {st.get('files', 0):,} files, {st.get('functions', 0):,} functions, "

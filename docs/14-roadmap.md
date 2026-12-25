@@ -90,7 +90,8 @@ can be switched on. 0.17.0 is the third: people have roles by name then, instead
 start screen shows what LUMINA does until the agent works, and since 0.19.0 people can ask questions in plain English
 about a project's code. Since 0.20.0 each Jira or RTC login is entered once, and projects choose from them, and since
 0.20.1 investigations and reports open faster over a slow connection; 0.21.0 an ID and a password for each LUMINA
-Admin, Project Admin and Graph Manager.
+Admin, Project Admin and Graph Manager. Since 0.22.0 LUMINA can take new code graphs from a folder by itself, which stays
+switched off for now.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -658,3 +659,24 @@ works: [07](07-lumina-admin.md#people); how it is protected: [13](13-security-an
 - Proposed here, not confirmed by Siddhu yet: only a LUMINA Admin adds people, not a Project Admin; the first password, which the person has to
   replace; 10 characters at least and no other rules; the names of the shared IDs; people who only run investigations have no ID;
   with company sign-in on, only LUMINA Admins keep a working ID.
+
+### New code graphs by themselves, switched off (between phases 8 and 9)
+
+**As built (25 Dec 2026, release 0.22.0, migration `0019`).** Siddhu: a Jenkins job will build the graphs, so LUMINA should fetch
+them; then "implement this, but we will not use this immediately". How it works: [08](08-graphify.md#new-graphs-by-themselves).
+His answers: F-41 in [15](15-open-questions.md).
+
+- **Switched off** until the LUMINA Admin turns it on. While it is off, no folder is made or read and the graph pages look as before.
+- **To start using it:** switch it on, give the job's user the right to write into the folders ([17, step 11](17-setup-guide.md#new-code-graphs-by-themselves)),
+  and send the Graphify team the text from the page.
+- Where it is: `services/graph_updates.py` (the switch, the folder, taking a file, how a project stands), `graphs/arrivals.py`
+  (`graph-info.json`, what differs after the checks), tables `graph_inboxes` and `graph_arrivals`, `frontend/src/graphUpdates.ts`,
+  `components/GraphUpdates.tsx`, `pages/admin/AdminGraphUpdates.tsx`. Tests: `backend/tests/test_graph_updates.py`,
+  `frontend/src/graphUpdates.test.tsx`.
+- **Going back to 0.21 works:** the migration only adds two tables, and a graph that came in by itself is an ordinary version there.
+- **Tried:** two users on one Linux machine, one running LUMINA and one playing the job, with the rights from the setup guide:
+  eight projects, a made-up graph of 400,000 nodes, a stop of LUMINA in the middle of its check, a file LUMINA may not read.
+- **Not tried:** the team's real job, a real graph, RHEL with SELinux.
+- Proposed here, not confirmed by Siddhu yet: every graph with other code is kept until the LUMINA Admin deletes it, and the same
+  code is skipped; LUMINA looks every 10 minutes; it says so after 3 days without a graph; going back to an older graph suggests staying
+  on it; the folder is `new-graphs` in the central folder.

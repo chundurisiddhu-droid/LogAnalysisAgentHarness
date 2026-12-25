@@ -10,14 +10,18 @@ line printed by that statement contains them in that order, whatever the variabl
 import re
 from dataclasses import dataclass, field
 
-# printf, {}, Python and Qt style placeholders split literal text into pieces.
+# Kotlin's ${...}, which can hold strings of its own: "on: ${if (on) "yes" else "no"}".
+_TEMPLATE = r'\$\{(?>[^{}"]|"(?>[^"\\]|\\.)*+"|\{[^{}]*+\})*+\}'
+# Kotlin templates, printf, {}, Python and Qt style placeholders split literal text into pieces.
 PLACEHOLDER = re.compile(
-    r"%(?:\d+\$)?[-+ #0']*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|L|q|j|z|t|I64|I32)?"
+    _TEMPLATE + r"|\$[A-Za-z_]\w*"
+    r"|%(?:\d+\$)?[-+ #0']*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|L|q|j|z|t|I64|I32)?"
     r"[diouxXeEfFgGaAcspn@%]"
     r"|\{[^{}]{0,20}\}"
     r"|%\d+"
 )
-_STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
+_STRING = re.compile(r'"((?>' + _TEMPLATE + r'|[^"\\]|\\.)*+)"')
+_CALL = re.compile(r'[^("{]*')
 _ESCAPES = {"n": " ", "t": " ", "r": " ", "\\": "\\", '"': '"', "'": "'", "0": ""}
 WORD = re.compile(r"[a-z0-9_]{3,}")
 
@@ -26,13 +30,14 @@ LEVELS = {
     "d": "D", "debug": "D", "fine": "D", "dbg": "D",
     "i": "I", "info": "I", "information": "I", "notice": "I", "config": "I", "inf": "I",
     "w": "W", "warn": "W", "warning": "W", "wrn": "W",
-    "e": "E", "error": "E", "err": "E", "severe": "E", "exception": "E",
+    "e": "E", "error": "E", "err": "E", "errmem": "E", "severe": "E", "exception": "E",
     "f": "F", "fatal": "F", "wtf": "F", "critical": "F", "crit": "F", "emerg": "F",
     "alert": "F", "panic": "F", "assert": "F",
 }  # fmt: skip
+# "trace" is a level only as the last word: MY_TRACE_ERR is an error, MY_TRACE_USR4 doesn't say.
 _LEVEL_WORD = re.compile(
-    r"(?:^|[_.])(verbose|trace|debug|dbg|info|notice|warn(?:ing)?|err(?:or)?|fatal|"
-    r"critical|crit|severe|wtf|emerg|alert|panic)(?:$|[_.(])",
+    r"(?:^|[_.])(verbose|trace(?=$)|debug|dbg|info|notice|warn(?:ing)?|err(?:or|mem)?|fatal|"
+    r"critical|crit|severe|wtf|emerg|alert|panic)(?:$|[_.])",
     re.IGNORECASE,
 )
 _ANDROID = re.compile(r"(?:^|\.)(?:Log|Slog|Rlog|Timber)\.([vdiwef]|wtf)$|^ALOG([VDIWEF])$")
@@ -85,9 +90,13 @@ def _unescape(s: str) -> str:
     return re.sub(r"\\(.)", lambda m: _ESCAPES.get(m[1], m[1]), s)
 
 
-def _args(text: str) -> str:
-    i = text.find("(")
-    return text[i + 1 : text.rfind(")")] if i >= 0 else ""
+def _split(text: str) -> tuple[str, str]:
+    """What is called, and what it gets. Not every log call has brackets: Graphify writes
+    ``LOG_INFO << "text"`` as ``LOG_INFO"text"``, and Kotlin has ``logger.info { "text" }``."""
+    m = _CALL.match(text)
+    call = m[0] if m else ""
+    args = text[len(call) :]
+    return call.strip(), args[1 : args.rfind(")")] if args.startswith("(") else args
 
 
 def _first_arg(args: str) -> str:
@@ -122,8 +131,7 @@ def level_of(call: str, args: str) -> str:
 
 
 def parse(text: str) -> Statement:
-    call = text.split("(", 1)[0].strip()
-    args = _args(text)
+    call, args = _split(text)
     pieces: list[str] = []
     for m in _STRING.finditer(args):
         for part in PLACEHOLDER.split(_unescape(m[1])):
@@ -146,7 +154,7 @@ def whole_words(text: str) -> set[str]:
     """The words of a statement's fixed text that stand whole in every line it prints: one at
     the very edge of a string can run into a variable (``"retry" + n`` prints ``retry5``)."""
     out: set[str] = set()
-    for m in _STRING.finditer(_args(text)):
+    for m in _STRING.finditer(_split(text)[1]):
         for part in PLACEHOLDER.split(_unescape(m[1]).lower()):
             for w in WORD.finditer(part):
                 if w.start() > 0 and w.end() < len(part):

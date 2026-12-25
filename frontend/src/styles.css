@@ -682,6 +682,7 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .gm-main { flex: 1 1 auto; min-height: 0; width: 100%; max-width: 1376px; margin: 0 auto; padding: 18px 32px; display: flex; flex-direction: column; gap: 14px; }
 .gm-grid { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 16px; }
 .gm-list { min-height: 0; }
+.card.gm-list { gap: 0; }
 .gm-list tbody tr { cursor: pointer; }
 .gm-list tbody tr:hover td, .gm-list tbody tr:hover th { background: #fafbff; }
 .gm-list tbody tr.on td, .gm-list tbody tr.on th { background: #eef1ff; }
@@ -722,6 +723,33 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .gm-actions > .muted { margin-right: auto; font-size: 13px; flex: 1 1 240px; }
 .gm-bar { height: 6px; background: #e3e6ec; border-radius: 99px; overflow: hidden; }
 .gm-bar > div { height: 100%; background: var(--indigo); border-radius: 99px; }
+
+/* graphs that come in by themselves (F-41) */
+.adm:has(> .gm-main > .gu) { min-height: 720px; }
+.gu { flex: 0 0 auto; gap: 8px; padding: 12px 18px; border-left: 4px solid #c3c9d6; }
+.gu-ok { border-left-color: #58a76f; }
+.gu-warn { border-left-color: #e39a3c; }
+.gu-fail { border-left-color: #cf4a4a; }
+.gu-top { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.gu-say { margin: 0; flex: 1 1 380px; min-width: 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.gu-acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.gu-facts { display: flex; gap: 4px 22px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--a-muted); }
+.gu-facts .mono { color: var(--a-ink); font-size: 12.5px; overflow-wrap: anywhere; }
+.gu-facts select { border: 1px solid #c9ceda; border-radius: 8px; padding: 3px 6px; font: 13px Inter, sans-serif; background: #fff; color: var(--a-ink); }
+.gu-p { margin: 0; font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.gu-sub { font-size: 12.5px; margin-top: 2px; }
+.gu-text { min-height: 0; overflow: auto; }
+.gu-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.gu-steps li { border-top: 4px solid #e3e6ec; padding-top: 5px; font-size: 13px; color: var(--a-muted); }
+.gu-steps .done { border-top-color: #58a76f; color: var(--a-ink); }
+.gu-steps .now { border-top-color: var(--indigo); color: var(--indigo); font-weight: 600; }
+.gu-tabs { position: sticky; left: 0; top: 0; z-index: 2; background: #fff; padding: 0 6px; }
+.gu-tabs ~ .t thead th { top: 39px; }
+.gu-ask { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.gu-ask legend { font-size: 13.5px; font-weight: 600; padding: 0 0 6px; }
+.gu-off h2 { font-size: 16.5px; }
+.gu-off p, .gu-off ol { margin: 0; font-size: 14px; line-height: 1.6; max-width: 760px; }
+.gu-off ol { padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
 .dlg .field textarea { border: 1px solid #c9ceda; border-radius: 10px; padding: 8px 12px; font-family: Inter, sans-serif; resize: vertical; }
 
 /* admin: project setup, code graph card */
