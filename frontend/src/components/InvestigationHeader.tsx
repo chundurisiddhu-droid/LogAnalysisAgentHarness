@@ -10,6 +10,7 @@ import type { Run } from "../trace";
 import { Menu } from "./Menu";
 import { CancelDialog, useMayRedirect } from "./Redirect";
 import { ReportLink } from "./ReportLink";
+import { RunAgainDialog, RunMenu, whyNotAgain } from "./Runs";
 import { ShellHeader } from "./ShellHeader";
 
 const ACTIVE = new Set(["queued", "running", "waiting"]);
@@ -21,10 +22,12 @@ interface Action {
   run: () => void;
 }
 
-/** What can be done with the run now: cancel it, try it again, or add a fault tree. */
+/** What can be done with the run now: cancel it, try it again, run the investigation again from the
+ * start, or add a fault tree. */
 function useRunActions(inv: Investigation, now: Run, reload: () => void) {
   const mayRedirect = useMayRedirect(inv);
   const [asking, setAsking] = useState(false);
+  const [again, setAgain] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const run = async (fn: () => Promise<unknown>) => {
@@ -55,12 +58,20 @@ function useRunActions(inv: Investigation, now: Run, reload: () => void) {
   if ((inv.status === "failed" || inv.status === "cancelled") && !inv.files_deleted_at) {
     actions.push({ label: "Try again", run: () => run(() => api.retry(inv.id, null)) });
   }
+  const several = (inv.runs?.length ?? 0) > 1; // then it is in the menu with the runs
+  const ended = !ACTIVE.has(inv.status) && inv.status !== "preparing";
+  if (ended && !several && !inv.test_run && whyNotAgain(inv) === null) {
+    actions.push({
+      label: "Run again",
+      title: "Investigates the same ticket and files again, from the start, with a model you pick",
+      run: () => setAgain(true),
+    });
+  }
   if (
     inv.agent === "rca" &&
     !inv.test_run &&
     !inv.files_deleted_at &&
-    !ACTIVE.has(inv.status) &&
-    inv.status !== "preparing"
+    ended
   ) {
     actions.push({
       label: "Add FTA",
@@ -73,7 +84,9 @@ function useRunActions(inv: Investigation, now: Run, reload: () => void) {
       },
     });
   }
-  const dialog = asking && inv.status === "running" && (
+  const dialog = again ? (
+    <RunAgainDialog inv={inv} onClose={() => setAgain(false)} />
+  ) : asking && inv.status === "running" ? (
     <CancelDialog
       onClose={() => setAsking(false)}
       onStop={() => {
@@ -85,8 +98,8 @@ function useRunActions(inv: Investigation, now: Run, reload: () => void) {
         run(() => api.cancel(inv.id));
       }}
     />
-  );
-  return { actions, busy, error, dialog };
+  ) : null;
+  return { actions, busy, error, dialog, again: () => setAgain(true) };
 }
 
 /** The one row on top of an investigation (Siddhu, 23 Dec: the conversation gets the height).
@@ -108,12 +121,12 @@ export function InvestigationHeader({
   starting: boolean;
   panel: boolean;
   togglePanel: () => void;
-  onDeleted: (mode: DeleteMode) => void;
+  onDeleted: (mode: DeleteMode, onlyRun: boolean) => void;
 }) {
   const { sidebar, toggleSidebar } = useShell();
-  const { actions: all, busy, error, dialog } = useRunActions(inv, run, reload);
+  const { actions: all, busy, error, dialog, again } = useRunActions(inv, run, reload);
   const actions = starting ? [] : all;
-  const del = useDeleteInvestigation(inv, onDeleted);
+  const del = useDeleteInvestigation(inv, onDeleted, true);
   const source = inv.ticket_key ?? (inv.file_count ? "Local files" : "No ticket");
   const rest = `${inv.project_name} · ${AGENT_LABELS[inv.agent]} · ${inv.started_by}, ${fmtWhen(inv.created_at)}`;
   return (
@@ -140,6 +153,7 @@ export function InvestigationHeader({
             Report v{inv.report_version}
           </ReportLink>
         )}
+        <RunMenu inv={inv} again={again} />
         {actions.map((a) => (
           <button key={a.label} type="button" className="ebtn roomy" disabled={busy || a.disabled} title={a.title} onClick={a.run}>
             {a.label}

@@ -13,8 +13,8 @@ their own.
 - **LUMINA MCP**: the same capabilities as tools for AI assistants (Claude, IDE agents).
 - **LUMINA Admin**: setup (LLM proxy and models, Jira and RTC connections, projects, agent files and skills, Graphify graphs, MCP keys).
 
-> **Status:** release 0.26.0. Everything up to the MCP server (phases 1 to 8) is built: ticket intake, the
-> agent, reports, the Graphify code graph and questions about it in plain English, agent setup, RCA + FTA, FTA without logs, adding files to an investigation, deleting old investigations, and two things that are switched off: company sign-in (SSO), and taking new code graphs from a folder. **Next:**
+> **Status:** release 0.28.0. Everything up to the MCP server (phases 1 to 8) is built: ticket intake, the
+> agent, reports, the Graphify code graph and questions about it in plain English, agent setup, RCA + FTA, FTA without logs, adding files to an investigation, running one again with another model and comparing the reports, deleting old investigations, and two things that are switched off: company sign-in (SSO), and taking new code graphs from a folder. **Next:**
 > setting it up on the company server. Not tried for real yet: the company's LLM proxy, Jira, attachments from RTC, a real code
 > graph, and the RHEL install itself. Then phase 9 (known bugs to measure with, go-live).
 

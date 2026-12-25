@@ -773,6 +773,33 @@ report**. Neither ends the turn. The agent keeps its context, its notes and ever
   place under the working agent.
 - Over MCP: [11](11-mcp-server.md#redirecting-the-working-agent). To try it without an LLM: a *Demo* model with the deployment `demo-slow`.
 
+## Run again
+
+*Built in release 0.28.0* (`services/runs.py`, columns `run_*` of `investigations`).
+
+The same problem can be investigated again, usually with another model, and the two reports compared
+([10](10-reports-and-sharing.md#comparing-two-reports)). Each **run** is an investigation of its own, with its own conversation, notes, reports
+and cost. So everything that works for an investigation works for a run: messages, files, reviews, Add FTA, MCP.
+
+| The new run gets | It doesn't get |
+|------------------|----------------|
+| the ticket's text and comments as the earlier run had them, the description and the extra request | the earlier run's report, findings and fault tree |
+| all of its files, also those added later, and which of them are good runs. They are linked, not downloaded again | its notes, its plan and its scripts |
+| the same agent (RCA, RCA + FTA, FTA) and the same code graph version | its conversation, and what LUMINA wrote in it |
+| what people wrote in the chat, if the box is ticked (it is at first): messages, and answers to the agent's questions, with name, time and question | reviews of the earlier report, because they speak of its findings |
+
+It is meant as a second answer, not as an echo. What people wrote stands at the end of `ticket.md`, under "What people wrote earlier", with
+the note that the findings of the earlier investigation are left out on purpose. The agent setup is the current one, as for every turn.
+
+- **Who and when:** everyone, also someone who didn't start the first run. There can be a third run, and one with the same model again.
+  Not when the log files are deleted, not while the files are still being prepared, not in a locked project, and not from a test run.
+- **From which run:** the one whose page is open. Someone who added a file to run 1 and wants it in the new run starts from run 1.
+- **Which run stands for the investigation** (`run_stands`): the first one, until someone presses *Use this report* on another. Everyone can.
+  The lists have one row per investigation with "2 runs" and the root cause of that run; the dashboard counts the investigation once and adds up
+  the cost of all runs. While a run works, the row shows its status and opens it.
+- **In the trace:** `run_started` in the run that it was started from (`id`, `number`, `by`, `model`), and `run_used` in the one that was chosen.
+- **Deleting** one run or all: [13](13-security-and-operations.md#freeing-the-disk).
+
 ## Model, tokens and cost
 
 - All model calls go through the company's **LLM proxy** (Azure OpenAI-style

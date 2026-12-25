@@ -4,12 +4,12 @@ import { api, type InvestigationBrief, type Project } from "../api";
 import { fmtWhen } from "../format";
 import { useAsync, type AsyncState } from "../useAsync";
 import { StartCards } from "../starting/StartCards";
+import { isAtWork, openId, runsText, startOf, statusOf } from "../runs";
 import { useStoredFlag } from "../useStoredFlag";
 import { STATUS_LABELS } from "./InvestigationsTable";
 import { Logo } from "./Logo";
 import { Release } from "./Release";
 import { ShellHeader } from "./ShellHeader";
-import { ACTIVE } from "./TicketDialog";
 
 export interface ShellContext {
   projects: AsyncState<Project[]>;
@@ -43,9 +43,11 @@ export function AppShell() {
   const ownHeader = useMatch("/investigations/:id") !== null;
   const list = projects.data ?? [];
   const all = investigations.data ?? [];
-  const active = all.filter((i) => ACTIVE.has(i.status));
+  const active = all.filter((i) => isAtWork(statusOf(i)));
   const recent = all.slice(0, 12);
   const [, inProjects, projectKey, asking] = location.pathname.split("/");
+  const isOpen = (i: InvestigationBrief) =>
+    inProjects === "investigations" && (i.run_group?.ids ?? [i.id]).includes(projectKey);
   const current = inProjects === "projects" ? list.find((p) => p.key === projectKey) : undefined;
   const subtitle = TITLES[location.pathname] ?? (current ? current.name + (asking ? " · Ask the code" : "") : "");
   const reload = investigations.reload;
@@ -108,15 +110,21 @@ export function AppShell() {
         </div>
         <nav className="ps-list" aria-label="Recent investigations">
           {recent.map((i) => (
-            <NavLink key={i.id} to={`/investigations/${i.id}`} className="ps-rec">
+            <Link
+              key={i.run_group?.ids[0] ?? i.id}
+              to={`/investigations/${openId(i)}`}
+              className={isOpen(i) ? "ps-rec active" : "ps-rec"}
+              aria-current={isOpen(i) ? "page" : undefined}
+            >
               <span className="ps-rec-t">
                 <b className="mono">{i.ticket_key ?? "Local"}</b>
-                <span className={`st ${i.status}`}>{STATUS_LABELS[i.status].toLowerCase()}</span>
+                <span className={`st ${statusOf(i)}`}>{STATUS_LABELS[statusOf(i)].toLowerCase()}</span>
               </span>
               <span className="ps-rec-s" title={i.project_name}>
-                {fmtWhen(i.created_at)} · {i.project_name}
+                {fmtWhen(startOf(i).at)} · {i.run_group && `${runsText(i)} · `}
+                {i.project_name}
               </span>
-            </NavLink>
+            </Link>
           ))}
           {!recent.length && (
             <span>{investigations.data || investigations.error ? "Investigations show up here." : "Loading…"}</span>

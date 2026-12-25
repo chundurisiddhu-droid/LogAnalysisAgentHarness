@@ -28,6 +28,7 @@ router = APIRouter(prefix="/api/v1", tags=["storage"])
 def _result(out: deletion.Outcome) -> DeleteResult:
     return DeleteResult(
         investigations=out.investigations,
+        runs=out.runs,
         test_runs=out.test_runs,
         freed_bytes=out.all_bytes,
         skipped=[DeleteSkipped.model_validate(s) for s in out.skipped],
@@ -38,10 +39,12 @@ def _result(out: deletion.Outcome) -> DeleteResult:
 
 
 @router.get("/investigations/{investigation_id}/delete-plan", response_model=DeletePlan)
-def delete_plan(investigation_id: uuid.UUID, db: Db, settings: AppSettings) -> DeletePlan:
+def delete_plan(
+    investigation_id: uuid.UUID, db: Db, settings: AppSettings, only_run: bool = False
+) -> DeletePlan:
     """How much each kind of delete would free. Changes nothing."""
     inv = investigations.get_investigation(db, investigation_id)
-    return DeletePlan.model_validate(deletion.plan(db, settings, [inv.id]))
+    return DeletePlan.model_validate(deletion.plan(db, settings, [inv.id], only_run))
 
 
 @router.delete("/investigations/{investigation_id}", response_model=DeleteResult)
@@ -52,13 +55,15 @@ def delete_investigation(
     admin: OptionalAdmin,
     db: Db,
     settings: AppSettings,
+    only_run: bool = False,
 ) -> DeleteResult:
     """Delete it for good: its log files only, or everything. For who started it, and the
-    LUMINA Admin."""
+    LUMINA Admin. All its runs go, or with ``only_run`` just this one."""
     inv = investigations.get_investigation(db, investigation_id)
-    deletion.check_may_delete(inv, user, is_admin=admin is not None)
+    deletion.check_may_delete(db, inv, user, admin is not None, only_run)
     by, role = (admin.actor, admin.role) if admin is not None else (user.name, "user")
-    return _result(deletion.delete_one(db, settings, inv.id, mode, by=by, role=role))
+    out = deletion.delete_one(db, settings, inv.id, mode, by=by, role=role, only_run=only_run)
+    return _result(out)
 
 
 # --- LUMINA Admin: Storage ---------------------------------------------------------------------
@@ -126,6 +131,7 @@ def storage_investigations(
                 status=r.investigation.status,
                 report_version=r.investigation.report_version,
                 root_cause_label=r.investigation.root_cause_label,
+                runs=r.runs,
                 test_runs=r.test_runs,
                 bytes=r.bytes,
                 files_deleted_at=r.investigation.files_deleted_at,

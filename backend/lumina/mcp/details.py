@@ -87,7 +87,8 @@ def find(
     """The investigation meant by an id, a LUMINA link, or a ticket's key or link; the other
     investigations of the same ticket; and the report version a link names (else 0).
 
-    A ticket can have several: the newest one with a report is meant, else the newest."""
+    A ticket can have several: the newest one with a report is meant, else the newest. Of the runs
+    of one investigation, the one that stands for it (services/runs.py)."""
     ref = ref.strip()
     link = LINK.search(ref)
     version = int(link["version"] or 0) if link else 0
@@ -123,6 +124,9 @@ def find(
         raise Invalid(f"{ref} was investigated in several projects ({', '.join(keys)}): pass one.")
     found.sort(key=lambda i: i.created_at, reverse=True)
     inv = next((i for i in found if i.report_version), found[0])
+    if inv.run_group_id is not None:
+        runs = [i for i in found if i.run_group_id == inv.run_group_id and i.report_version]
+        inv = next((i for i in runs if i.run_stands), inv)
     return inv, [i for i in found if i.id != inv.id], 0
 
 

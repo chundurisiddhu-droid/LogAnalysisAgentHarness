@@ -82,8 +82,8 @@ describe("Delete on an investigation", () => {
     expect(screen.getByText(/2 reports go too, and links to them stop working/)).toBeTruthy();
     expect(remove).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Delete the log files" }));
-    await waitFor(() => expect(remove).toHaveBeenCalledWith("i1", "files"));
-    await waitFor(() => expect(onDeleted).toHaveBeenCalledWith("files"));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("i1", "files", false));
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledWith("files", false));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -101,7 +101,7 @@ describe("Delete on an investigation", () => {
     const files = (await screen.findByRole("radio", { name: /keep the report/ })) as HTMLInputElement;
     expect(files.disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Delete everything" }));
-    await waitFor(() => expect(remove).toHaveBeenCalledWith("i1", "all"));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("i1", "all", false));
     expect(await screen.findByText("Brakes is locked.")).toBeTruthy();
     expect(onDeleted).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Keep" }));
