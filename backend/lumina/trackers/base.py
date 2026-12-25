@@ -17,6 +17,11 @@ class TicketNotFound(TrackerError):
     pass
 
 
+class LoginRefused(TrackerError):
+    """The server doesn't accept the service account, so nothing works until a LUMINA Admin
+    changes the login."""
+
+
 @dataclass
 class CommentData:
     id: str

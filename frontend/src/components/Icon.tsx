@@ -1,0 +1,30 @@
+const PATHS = {
+  search: "M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14M20 20l-4-4",
+  right: "M9 5l7 7-7 7",
+  back: "M15 5l-7 7 7 7",
+  plus: "M12 5v14M5 12h14",
+  up: "M12 16V4M7 9l5-5 5 5M4 16v4h16v-4",
+  check: "M5 13l4 4L19 7",
+  warn: "M12 6v8M12 18v.01",
+  x: "M6 6l12 12M18 6L6 18",
+};
+
+/** A small line drawing in the colour of the text around it. It says nothing by itself. */
+export function Icon({ name, size = 18 }: { name: keyof typeof PATHS; size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      style={{ flex: "0 0 auto" }}
+    >
+      <path d={PATHS[name]} />
+    </svg>
+  );
+}

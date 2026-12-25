@@ -13,7 +13,7 @@ their own.
 - **LUMINA MCP**: the same capabilities as tools for AI assistants (Claude, IDE agents).
 - **LUMINA Admin**: setup (LLM proxy and models, Jira and RTC connections, projects, agent files and skills, Graphify graphs, MCP keys).
 
-> **Status:** release 0.25.0. Everything up to the MCP server (phases 1 to 8) is built: ticket intake, the
+> **Status:** release 0.26.0. Everything up to the MCP server (phases 1 to 8) is built: ticket intake, the
 > agent, reports, the Graphify code graph and questions about it in plain English, agent setup, RCA + FTA, FTA without logs, adding files to an investigation, deleting old investigations, and two things that are switched off: company sign-in (SSO), and taking new code graphs from a folder. **Next:**
 > setting it up on the company server. Not tried for real yet: the company's LLM proxy, Jira, attachments from RTC, a real code
 > graph, and the RHEL install itself. Then phase 9 (known bugs to measure with, go-live).
@@ -60,7 +60,7 @@ Tests: `pytest` in `backend/` (uses `LUMINA_TEST_DATABASE_URL`, default
 `postgresql+psycopg://lumina:lumina@localhost:5432/lumina_test`), and `npm test` in `frontend/`.
 
 Settings live in `$LUMINA_HOME/config/lumina.env` (environment variables win); [all of them](docs/17-setup-guide.md#all-settings).
-**The LLM key is not one of them:** it is entered in LUMINA Admin, *Models and limits*, and stored encrypted.
+**The LLM key is not one of them:** it is entered in LUMINA Admin, *Models*, *LLM proxy*, and stored encrypted.
 LUMINA's own log is `$LUMINA_HOME/logs/lumina.log`. `lumina status` shows the release, the central folder and the
 database schema.
 
@@ -74,7 +74,7 @@ These describe what is built. The first design (plan, overview, workflows, requi
 | 04 | [Architecture](docs/04-architecture.md) | Parts, what is stored where, an investigation from start to report |
 | 05 | [Data model](docs/05-data-model.md) | Tables, relationships, statuses |
 | 06 | [Ticket sources](docs/06-ticket-sources.md) | Jira, RTC and local uploads |
-| 07 | [LUMINA Admin](docs/07-lumina-admin.md) | Its pages, the agent setup, who may do what |
+| 07 | [LUMINA Admin](docs/07-lumina-admin.md) | Its pages, a project's page, skills and instructions, who may do what |
 | 08 | [Graphify integration](docs/08-graphify.md) | Graph upload, indexing, versions, agent graph tools |
 | 09 | [Agent harness](docs/09-analysis-engine.md) | Sessions, tools, sub-agents, skills, Python sandbox, notes, questions to the user, cost tracking |
 | 10 | [Reports & sharing](docs/10-reports-and-sharing.md) | Sections, evidence labels, checks, sharing, review |

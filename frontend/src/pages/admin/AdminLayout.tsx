@@ -1,13 +1,21 @@
-import { useEffect, useState } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { adminApi, ApiError, graphApi, loginApi, signInApi, type AdminSession } from "../../api";
+import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
+import {
+  adminApi,
+  ApiError,
+  loginApi,
+  signInApi,
+  type AdminHome,
+  type AdminProjectUse,
+  type AdminSession,
+} from "../../api";
+import { badge, find, MENU } from "../../adminPages";
 import { askCompany, goSignIn } from "../../companySignIn";
+import { AdminShell, MenuLink } from "../../components/AdminShell";
 import { Gate, YourPages } from "../../components/Gate";
+import { Icon } from "../../components/Icon";
 import { LoginForm } from "../../components/LoginForm";
-import { Logo } from "../../components/Logo";
-import { Release } from "../../components/Release";
 import { count } from "../../format";
-import { needsYou } from "../../graphUpdates";
 import { getLogin, setLogin, useCompany, useIsAdmin, useLogin } from "../../identity";
 import { useAsync } from "../../useAsync";
 
@@ -26,7 +34,7 @@ function Locked() {
   return (
     <Gate
       title="LUMINA Admin"
-      about="Projects, models and limits, people, the agent setup, and the audit log"
+      about="Projects, skills, models, people, and everything else that LUMINA needs"
       home="/admin"
       back={{ to: "/", text: "Back to the dashboard" }}
     >
@@ -103,16 +111,78 @@ function SignInExpires() {
   );
 }
 
-/** How many projects need someone because of the graphs that come in by themselves. */
-function NewGraphs() {
-  const { pathname } = useLocation();
-  const updates = useAsync(graphApi.updates, [pathname]).data;
-  const need = updates?.on ? needsYou(updates.projects) : 0;
-  if (!need) return null;
+interface HomeState {
+  home?: AdminHome;
+  error: string | null;
+  /** Ask again, after something changed that the numbers and badges show. */
+  reload: () => void;
+}
+const HomeContext = createContext<HomeState>({ error: null, reload: () => undefined });
+
+/** What needs someone, and the numbers of the projects: asked for on every page, for the badges. */
+export const useAdminHome = () => useContext(HomeContext);
+
+/** The box that finds a page or a setting, also by the name it had before. */
+function Search({ projects }: { projects: AdminProjectUse[] }) {
+  const [text, setText] = useState("");
+  const navigate = useNavigate();
+  const found = find(text, projects);
+  const list = useRef<HTMLDivElement>(null);
+  const go = (to: string) => {
+    setText("");
+    navigate(to);
+  };
   return (
-    <span className="tag warn" title={`${count(need, "project needs", "projects need")} you`}>
-      {need}
-    </span>
+    <div
+      className="adm-find"
+      role="search"
+      onKeyDown={(e) => {
+        const links = [...(list.current?.querySelectorAll("a") ?? [])];
+        const at = links.indexOf(document.activeElement as HTMLAnchorElement);
+        if (e.key === "Escape") setText("");
+        else if (e.key === "ArrowDown" && links.length) links[Math.min(at + 1, links.length - 1)].focus();
+        else if (e.key === "ArrowUp" && at > 0) links[at - 1].focus();
+        else return;
+        e.preventDefault();
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setText("");
+      }}
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (found[0]) go(found[0].to);
+        }}
+      >
+        <Icon name="search" size={16} />
+        <input
+          aria-label="Find a page or a setting"
+          placeholder="Find a page or a setting"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+      </form>
+      {text.trim() && (
+        <div className="adm-found" ref={list}>
+          {found.map((f) => (
+            <Link
+              key={f.name + f.to}
+              to={f.to}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.preventDefault();
+                go(f.to);
+              }}
+            >
+              <b>{f.name}</b>
+              <span>{f.where}</span>
+            </Link>
+          ))}
+          {found.length === 0 && <p>Nothing fits. Try another word, for example password, skill or disk.</p>}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -121,7 +191,6 @@ export function AdminLayout() {
   const admin = useIsAdmin();
   const [session, setSession] = useState<AdminSession | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const navigate = useNavigate();
 
   useEffect(() => {
     setError(null);
@@ -139,88 +208,40 @@ export function AdminLayout() {
 
   if (!admin) return <Locked />;
   if (!session) return error ? <p className="error adm-err">{error}</p> : null;
+  return <Frame session={session} />;
+}
 
-  async function signOut() {
-    await loginApi.signOut();
-    navigate("/admin");
-  }
-
+function Frame({ session }: { session: AdminSession }) {
+  const { pathname } = useLocation();
+  const { data, error, reload } = useAsync(adminApi.home, [pathname]);
+  const needs = data?.needs ?? [];
+  const state = useMemo(() => ({ home: data, error, reload }), [data, error, reload]);
   return (
-    <div className="adm">
-      <header className="adm-top">
-        <div className="adm-top-in">
-          <Link to="/admin" className="adm-brand">
-            <Logo size={30} />
-            LUMINA <span>Admin</span>
-          </Link>
-          <div className="adm-top-r">
-            <span className="adm-who">
-              Signed in as <strong>LUMINA Admin</strong> ({session.actor})
-            </span>
-            {session.by_password && <button onClick={signOut}>Sign out</button>}
-            <Link to="/">Leave Admin</Link>
-          </div>
-        </div>
-      </header>
-      <div className="adm-body">
-        <nav className="adm-nav" aria-label="Admin">
-          <span className="lbl">LUMINA Admin</span>
-          <NavLink className="side" to="/admin" end>
-            Projects
-          </NavLink>
-          <NavLink className="side" to="/admin/trackers">
-            Jira and RTC
-          </NavLink>
-          <NavLink className="side" to="/admin/graph-updates">
-            New code graphs
-            <NewGraphs />
-          </NavLink>
-          <NavLink className="side" to="/admin/models">
-            Models and limits
-          </NavLink>
-          <NavLink className="side" to="/admin/decision-model">
-            Decision model
-          </NavLink>
-          <NavLink className="side" to="/admin/agent-setup">
-            Agent setup
-          </NavLink>
-          <NavLink className="side" to="/admin/scripts">
-            Script approvals
-          </NavLink>
-          <NavLink className="side" to="/admin/sandbox">
-            Python sandbox
-          </NavLink>
-          <NavLink className="side" to="/admin/report-template">
-            Report template
-          </NavLink>
-          <NavLink className="side" to="/admin/people">
-            People
-          </NavLink>
-          <NavLink className="side" to="/admin/mcp-keys">
-            MCP keys
-          </NavLink>
-          <NavLink className="side" to="/admin/storage">
-            Storage
-          </NavLink>
-          <NavLink className="side" to="/admin/audit">
-            Audit log
-          </NavLink>
-          <NavLink className="side" to="/admin/sign-in">
-            Company sign-in
-          </NavLink>
-          <NavLink className="side" to="/admin/password">
-            My password
-          </NavLink>
-          <Release />
-        </nav>
-        <main className="adm-main">
-          <div className="adm-page">
-            <SignInExpires />
-            {session.shared && session.login_id && <SharedLogin loginId={session.login_id} />}
-            <Outlet />
-          </div>
-        </main>
-      </div>
-    </div>
+    <HomeContext.Provider value={state}>
+      <AdminShell
+        home="/admin"
+        title="Admin"
+        who={session.actor}
+        role="LUMINA Admin"
+        byPassword={session.by_password}
+        password={<Link to="/admin/password">My password</Link>}
+        back={{ to: "/", text: "Back to LUMINA" }}
+        top={<Search projects={data?.projects ?? []} />}
+        menu={MENU.map((group) => (
+          <Fragment key={group.head ?? ""}>
+            {group.head && <span className="adm-lbl">{group.head}</span>}
+            {group.pages.map((p) => (
+              <MenuLink key={p.to} to={p.to} end={p.to === "/admin"} badge={badge(p, needs)}>
+                {p.name}
+              </MenuLink>
+            ))}
+          </Fragment>
+        ))}
+      >
+        <SignInExpires />
+        {session.shared && session.login_id && <SharedLogin loginId={session.login_id} />}
+        <Outlet />
+      </AdminShell>
+    </HomeContext.Provider>
   );
 }

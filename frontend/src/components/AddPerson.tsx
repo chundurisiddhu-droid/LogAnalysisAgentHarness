@@ -161,7 +161,7 @@ export function AddPerson({
             <input type="checkbox" checked={admin} onChange={(e) => setAdmin(e.target.checked)} />
             <span>
               <strong>LUMINA Admin</strong>
-              <small>Everything: all projects, models, people, script approvals, the audit log.</small>
+              <small>Everything: all projects, skills, models, people, scripts, the audit log.</small>
             </span>
           </label>
           {!admin && (
@@ -203,7 +203,7 @@ export function AddPerson({
               )}
               <p className="muted ppl-sub">
                 A Graph Manager looks after the project's code graph. A Project Admin does that too, and changes
-                the project's agent setup.
+                the project's skills and instructions.
               </p>
             </>
           )}

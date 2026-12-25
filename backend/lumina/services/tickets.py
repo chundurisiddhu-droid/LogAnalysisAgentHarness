@@ -12,7 +12,13 @@ from lumina.config import Settings
 from lumina.errors import Invalid, NotFound
 from lumina.models import DownloadStatus, Project, Ticket, TicketAttachment
 from lumina.services import stored_files, trackers
-from lumina.trackers.base import AttachmentData, TicketNotFound, TrackerError, parse_ref
+from lumina.trackers.base import (
+    AttachmentData,
+    LoginRefused,
+    TicketNotFound,
+    TrackerError,
+    parse_ref,
+)
 
 PROGRESS_EVERY_SECONDS = 1.0
 
@@ -42,10 +48,14 @@ def fetch(
         data = adapter.fetch_ticket(key)
     except TicketNotFound as exc:
         raise NotFound(str(exc)) from exc
+    except LoginRefused as exc:
+        trackers.login_refused(db, project.id, exc)
+        raise trackers.TrackerUnavailable(str(exc)) from exc
     except TrackerError as exc:
         raise trackers.TrackerUnavailable(str(exc)) from exc
     finally:
         adapter.close()
+    trackers.login_worked(db, project)
 
     if ticket is None:
         ticket = Ticket(project_id=project.id, key=data.key)
@@ -139,7 +149,7 @@ def run_download(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
         )
         att.download_status = DownloadStatus.downloading
         db.commit()
-        att_id, name = att.id, att.filename
+        att_id, name, project_id = att.id, att.filename, project.id
 
     last = [0.0]
 
@@ -158,6 +168,11 @@ def run_download(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
     try:
         adapter.download(item, writer, progress)  # type: ignore[arg-type]
         writer.close()
+    except LoginRefused as exc:
+        writer.discard()
+        with ctx.sessions() as db:
+            trackers.login_refused(db, project_id, exc)
+        raise
     except BaseException:
         writer.discard()
         raise

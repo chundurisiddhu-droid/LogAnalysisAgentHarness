@@ -24,6 +24,7 @@ function server(role: Role | null) {
     let body: unknown = {};
     if (u.endsWith("/admin/session")) body = { actor: "Bench tester" };
     else if (u.endsWith("/admin/status")) body = { has_login: true, shared_ids: [] };
+    else if (u.endsWith("/admin/home")) body = { needs: [], projects: [], this_week: 0, running: 0 };
     else if (u.endsWith("/agent-setup/SUZ") || u.endsWith("/projects/SUZ/graphs"))
       body = {
         scope: "project",
@@ -36,6 +37,8 @@ function server(role: Role | null) {
         test_runs: [],
         tools: [],
         models: [],
+        items: [],
+        global_items: [],
         global_skills: [],
         contents: { files: [], problems: [], skills: [], subagents: [], scripts: [], docs: 0, bytes: 0 },
       };
@@ -48,7 +51,9 @@ function open(path: string) {
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="admin" element={<AdminLayout />}>
-          <Route path="models" element={<p>Models</p>} />
+          <Route path="models" element={<p>All models</p>} />
+          <Route path="projects/:key/graph" element={<p>The graph, in Admin</p>} />
+          <Route path="projects/:key/skills" element={<p>The skills, in Admin</p>} />
         </Route>
         <Route path="graphs/:key" element={<GraphPage />} />
         <Route path="manage/:key" element={<ManagePage />} />
@@ -71,15 +76,18 @@ describe("the logo in LUMINA Admin", () => {
     setLogin(aLogin());
     server("lumina_admin");
     open("/admin/models");
-    expect(await screen.findByText("Models")).toBeTruthy();
+    expect(await screen.findByText("All models")).toBeTruthy();
     expect(logoLink()).toBe("/admin");
   });
 
-  it.each(["/graphs/SUZ", "/manage/SUZ"])("leads the LUMINA Admin from %s back to Admin", async (path) => {
+  it.each([
+    ["/graphs/SUZ", "The graph, in Admin"],
+    ["/manage/SUZ", "The skills, in Admin"],
+  ])("stays in Admin for a LUMINA Admin who opens %s", async (path, there) => {
     setLogin(aLogin());
     server("lumina_admin");
     open(path);
-    expect(await screen.findByText("Bench tester", { exact: false })).toBeTruthy();
+    expect(await screen.findByText(there)).toBeTruthy();
     expect(logoLink()).toBe("/admin");
   });
 

@@ -19,6 +19,7 @@ from lumina.trackers.base import (
     AttachmentData,
     CommentData,
     ConnectionConfig,
+    LoginRefused,
     Progress,
     TicketData,
     TicketNotFound,
@@ -157,7 +158,7 @@ class RtcAdapter:
         except httpx.HTTPError as exc:
             raise explain_http(exc, "the RTC login") from exc
         if response.headers.get(AUTH_REQUIRED) == "authfailed" or response.status_code >= 400:
-            raise TrackerError(
+            raise LoginRefused(
                 "RTC refused the service account. Check the user name and password in LUMINA Admin."
             )
         self._logged_in = True
@@ -173,7 +174,7 @@ class RtcAdapter:
 
     def _check(self, response: httpx.Response, what: str) -> None:
         if response.headers.get(AUTH_REQUIRED) == "authrequired" or response.status_code == 401:
-            raise TrackerError(
+            raise LoginRefused(
                 "RTC asks for a login. Check the login type, user name and secret in LUMINA Admin."
             )
         if response.status_code == 403:
