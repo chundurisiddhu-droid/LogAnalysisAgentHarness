@@ -86,7 +86,7 @@ can't build that part without it.
 
 | ID | Question | Why it matters | Proposal | Answer |
 |----|----------|----------------|----------|--------|
-| C-1 | What does "work upon it" include: comments, verdicts, follow-up questions, re-runs, editing, assigning tasks? | Scope | Comments, verdicts, follow-ups, re-runs |  ✅ **Answered:** users can ask questions and upload new data in the session. |
+| C-1 | What does "work upon it" include: comments, verdicts, follow-up questions, re-runs, editing, assigning tasks? | Scope | Comments, verdicts, follow-ups, re-runs |  ✅ **Answered:** users can ask questions and upload new data in the session. Uploading is built since 0.23.0 ([06](06-ticket-sources.md#adding-files-later)). |
 | C-2 | Should a confirmed root cause feed back into the project's knowledge (e.g. suggested AGENTS.md update for the admin)? | Learning loop | Later: suggestions for admins to approve |  ✅ **Answered:** not in v1. |
 | C-3 | Is a dashboard of all analyses (filters, stats) needed at launch? | UI scope | Simple list + search at launch |  ✅ **Answered:** yes, required at launch. See F-25. |
 | C-4 | Notifications: in-app, email, Teams/Slack? | Integrations | In-app + email |  ✅ **Answered:** not in v1. |

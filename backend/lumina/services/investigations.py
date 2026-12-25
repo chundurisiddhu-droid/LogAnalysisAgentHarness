@@ -11,6 +11,8 @@ The workspace is ``data/investigations/<id>/`` in the central folder::
 The inputs are put together in ``.lumina/`` and moved to their place when all of them are there. In
 the same moment the first agent turn is queued (lumina.harness.turns). Before that, Cancel stops the
 work within about a second, and Try again starts it from the beginning.
+
+Files that come later, with a message or an answer, are in ``added_files.py``.
 """
 
 import errno
@@ -19,7 +21,7 @@ import logging
 import os
 import shutil
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -75,6 +77,20 @@ def workspace(settings: Settings, investigation_id: uuid.UUID) -> Path:
     return settings.data_dir / "investigations" / str(investigation_id)
 
 
+HIDDEN = {".lumina"}  # LUMINA's own files in it
+
+
+def inside(root: Path, path: str) -> Path:
+    """A path as the agent and people see it (``/inputs/...``), as a file or folder on disk."""
+    parts = [p for p in path.strip().split("/") if p]
+    if any(p in ("..", ".") for p in parts) or (parts and parts[0] in HIDDEN):
+        raise NotFound("No such file.")
+    target = root.joinpath(*parts)
+    if not target.resolve().is_relative_to(root.resolve()):
+        raise NotFound("No such file.")
+    return target
+
+
 MAX_NOTE = 256 * 1024  # bytes of one note shown
 
 
@@ -116,6 +132,7 @@ class FilePick:
     source: str  # attachment | upload
     id: uuid.UUID
     member: str = ""
+    gap: str = ""  # added later: the missing item of the report it is for
 
 
 @dataclass
@@ -127,6 +144,7 @@ class _Resolved:
     member: str
     size: int
     why: str
+    gap: str = ""
 
 
 def get_investigation(db: Session, investigation_id: Any) -> Investigation:
@@ -136,15 +154,25 @@ def get_investigation(db: Session, investigation_id: Any) -> Investigation:
     return inv
 
 
+def _files_deleted(inv: Investigation) -> str:
+    day = inv.files_deleted_at.strftime("%d %b %Y").lstrip("0") if inv.files_deleted_at else "?"
+    return f"The log files of this investigation were deleted on {day} by {inv.files_deleted_by}"
+
+
+def no_log_text(inv: Investigation) -> str:
+    """What to tell someone who wants to look at a log that was deleted."""
+    if inv.files_deleted_at is None:
+        return ""
+    return f"{_files_deleted(inv)}. A report keeps a copy of the lines it cites."
+
+
 def files_deleted_text(inv: Investigation) -> str:
     """What to tell someone who wants to go on with an investigation without its files."""
     if inv.files_deleted_at is None:
         return ""
-    day = inv.files_deleted_at.strftime("%d %b %Y").lstrip("0")
     return (
-        f"The log files of this investigation were deleted on {day} by {inv.files_deleted_by}, "
-        "so it can't be continued. Its report, chat and notes stay readable. Start a new "
-        "investigation to look into it again."
+        f"{_files_deleted(inv)}, so it can't be continued. Its report, chat and notes stay "
+        "readable. Start a new investigation to look into it again."
     )
 
 
@@ -228,7 +256,85 @@ def _resolve(
             f"{pick.member or name} is {size_text(size)} after unpacking, more than the "
             f"{size_text(settings.max_file_bytes)} limit per file."
         )
-    return _Resolved(pick.source, pick.id, name, stored, pick.member, size, verdict.why)
+    return _Resolved(pick.source, pick.id, name, stored, pick.member, size, verdict.why, pick.gap)
+
+
+def resolve(
+    db: Session,
+    settings: Settings,
+    project: Project,
+    ticket: Ticket | None,
+    picks: list[FilePick],
+    have: list[InvestigationFile] | None = None,
+) -> list[_Resolved]:
+    """The picked files, checked one by one and together with those the investigation has. Holds
+    each stored file until the caller commits."""
+    have = have or []
+    classifier = Classifier(FileRules.from_json(project.file_rules))
+    there = {(f.sha256, f.member): f for f in have}
+    seen: set[tuple[str, uuid.UUID, str]] = set()
+    resolved: list[_Resolved] = []
+    for pick in picks:
+        key = (pick.source, pick.id, pick.member)
+        if key in seen:
+            continue
+        seen.add(key)
+        r = _resolve(db, settings, project, ticket, pick, classifier)
+        same = there.get((r.stored.sha256, r.member))
+        if same is not None:
+            raise Invalid(
+                f"{r.member or r.source_name} is already in this investigation, as "
+                f"/inputs/{same.input_path}. Take it out of the files to add."
+            )
+        resolved.append(r)
+    old = sum(f.size for f in have)
+    total = old + sum(r.size for r in resolved)
+    if total > settings.max_investigation_bytes:
+        raise Invalid(
+            f"The ticked files are {size_text(total)} after unpacking, more than the "
+            f"{size_text(settings.max_investigation_bytes)} limit per investigation. "
+            "Untick some files."
+            if not have
+            else f"With these files the investigation would have {size_text(total)}, more than the "
+            f"limit of {size_text(settings.max_investigation_bytes)}. It has {size_text(old)} "
+            "already. Take some files out."
+        )
+    return resolved
+
+
+def input_files(
+    resolved: list[_Resolved], have: list[InvestigationFile] | None = None
+) -> list[InvestigationFile]:
+    """A row for each file, with its place under ``inputs/``. The files that are there keep theirs,
+    because reports cite them; another file of the same archive goes next to them."""
+    tops: dict[tuple[str, uuid.UUID], str] = {}
+    used: dict[str, set[str]] = {"ticket": set(), "uploads": set()}
+    for f in have or []:
+        folder, top = f.input_path.split("/")[:2]
+        tops[(f.source, f.source_id)] = top
+        used[folder].add(top.lower())
+    first = max((f.position for f in have or []), default=-1) + 1
+    out = []
+    for position, r in enumerate(resolved, start=first):
+        folder = "ticket" if r.source == "attachment" else "uploads"
+        if (r.source, r.source_id) not in tops:
+            tops[(r.source, r.source_id)] = _unique(r.source_name, used[folder])
+        top = tops[(r.source, r.source_id)]
+        inner = r.member.replace(archives.SEPARATOR, "/")
+        out.append(
+            InvestigationFile(
+                position=position,
+                source=r.source,
+                source_id=r.source_id,
+                source_name=r.source_name,
+                sha256=r.stored.sha256,
+                member=r.member,
+                size=r.size,
+                input_path=f"{folder}/{top}" + (f"/{inner}" if inner else ""),
+                why=r.why,
+            )
+        )
+    return out
 
 
 def _unique(name: str, used: set[str]) -> str:
@@ -285,22 +391,8 @@ def create(
             "Add at least one log file: tick files from the ticket, or upload your own. Only "
             "the FTA agent can start without logs."
         )
-    classifier = Classifier(FileRules.from_json(project.file_rules))
-    seen: set[tuple[str, uuid.UUID, str]] = set()
-    resolved: list[_Resolved] = []
-    for pick in files:
-        key = (pick.source, pick.id, pick.member)
-        if key in seen:
-            continue
-        seen.add(key)
-        resolved.append(_resolve(db, settings, project, ticket, pick, classifier))
+    resolved = resolve(db, settings, project, ticket, files)
     total = sum(r.size for r in resolved)
-    if total > settings.max_investigation_bytes:
-        raise Invalid(
-            f"The ticked files are {size_text(total)} after unpacking, more than the "
-            f"{size_text(settings.max_investigation_bytes)} limit per investigation. "
-            "Untick some files."
-        )
 
     title = (ticket.summary if ticket and ticket.summary else description.splitlines()[0])[:200]
     inv = Investigation(
@@ -327,28 +419,7 @@ def create(
             )
         ),
     )
-    tops: dict[tuple[str, uuid.UUID], str] = {}
-    used: dict[str, set[str]] = {"ticket": set(), "uploads": set()}
-    for position, r in enumerate(resolved):
-        folder = "ticket" if r.source == "attachment" else "uploads"
-        if (r.source, r.source_id) not in tops:
-            tops[(r.source, r.source_id)] = _unique(r.source_name, used[folder])
-        top = tops[(r.source, r.source_id)]
-        inner = r.member.replace(archives.SEPARATOR, "/")
-        path = f"{folder}/{top}" + (f"/{inner}" if inner else "")
-        inv.files.append(
-            InvestigationFile(
-                position=position,
-                source=r.source,
-                source_id=r.source_id,
-                source_name=r.source_name,
-                sha256=r.stored.sha256,
-                member=r.member,
-                size=r.size,
-                input_path=path,
-                why=r.why,
-            )
-        )
+    inv.files.extend(input_files(resolved))
     db.add(inv)
     db.flush()
     _enqueue_prepare(db, inv)
@@ -596,7 +667,7 @@ def _prepare(
             ctx.sessions, inv.id, inv.start_progress, lambda: _check_wanted(ctx, inv_id, payload)
         )
         if inv.files:
-            _unpack(db, settings, inv, inputs, progress)
+            _unpack(settings, inv, inputs, progress)
         else:
             progress.step("ticket", PREPARING_TICKET)
 
@@ -605,18 +676,7 @@ def _prepare(
             raise archives.ArchiveError(
                 f"the files unpacked to {size_text(total)}, more than the limit"
             )
-        manifest = [
-            {
-                "path": f.input_path,
-                "size": f.size,
-                "source": f.source,
-                "from": f.source_name,
-                "member": f.member,
-                "why": f.why,
-            }
-            for f in inv.files
-        ]
-        (inputs / "manifest.json").write_text(json.dumps(manifest, indent=2))
+        write_manifest(inputs, inv.files)
         ticket = db.get(Ticket, inv.ticket_id) if inv.ticket_id else None
         (inputs / "ticket.md").write_text(_ticket_markdown(inv, ticket))
 
@@ -652,11 +712,28 @@ def _check_wanted(ctx: jobs.JobContext, inv_id: uuid.UUID, payload: dict[str, An
             raise _NotWanted
 
 
+def write_manifest(inputs: Path, files: list[InvestigationFile]) -> None:
+    """The list of the input files, for the agent."""
+    manifest = [
+        {
+            "path": f.input_path,
+            "size": f.size,
+            "source": f.source,
+            "from": f.source_name,
+            "member": f.member,
+            "why": f.why,
+        }
+        for f in files
+    ]
+    tmp = inputs / "manifest.json.tmp"
+    tmp.write_text(json.dumps(manifest, indent=2))
+    os.replace(tmp, inputs / "manifest.json")
+
+
 def _unpack(
-    db: Session, settings: Settings, inv: Investigation, inputs: Path, progress: starting.Progress
+    settings: Settings, inv: Investigation, inputs: Path, progress: starting.Progress
 ) -> None:
     """Every ticked file to its place under ``inputs``."""
-    lim = stored_files.limits(settings)
     total, done = sum(f.size for f in inv.files), 0
     progress.step("logs", PREPARING, total=total)
 
@@ -666,8 +743,20 @@ def _unpack(
         text = f"Unpacking the files: {size_text(done)} of {size_text(total)}."
         progress.tick(text, done=done, total=total, file=name.rsplit("/", 1)[-1])
 
+    unpack(settings, inv.files, inputs, copied)
+
+
+def unpack(
+    settings: Settings,
+    files: list[InvestigationFile],
+    inputs: Path,
+    copied: Callable[[str, int], None],
+) -> None:
+    """These files to their places under ``inputs``, each with its real size. ``copied`` hears of
+    every piece that was written; it may raise to stop."""
+    lim = stored_files.limits(settings)
     groups: dict[str, list[InvestigationFile]] = {}
-    for f in inv.files:
+    for f in files:
         groups.setdefault(f.sha256, []).append(f)
     for sha, items in groups.items():
         blob = stored_files.blob_path(settings, sha)

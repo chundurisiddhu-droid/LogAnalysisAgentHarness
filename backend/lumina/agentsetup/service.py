@@ -577,10 +577,10 @@ def _approved(db: Session, cfg: AgentConfig, files: dict[str, str], scope: str) 
     }
 
 
-def for_turn(db: Session, inv: Investigation) -> TurnSetup:
+def for_turn(db: Session, inv: Investigation, logs: bool) -> TurnSetup:
     from lumina import builtin  # noqa: PLC0415
 
-    setup = TurnSetup(builtin_bundle=builtin.for_agent(inv.agent, bool(inv.files)))
+    setup = TurnSetup(builtin_bundle=builtin.for_agent(inv.agent, logs))
     test: AgentConfigVersion | None = (
         db.get(AgentConfigVersion, inv.test_config_version_id)
         if inv.test_run and inv.test_config_version_id
@@ -666,7 +666,6 @@ def start_test_run(
         model_id=model.id,
         model_name=model.name,
         comment_ids=list(of.comment_ids or []),
-        input_bytes=of.input_bytes,
         started_by=actor,
         started_by_id=people.person_id_of(db),
         status=InvestigationStatus.queued,
@@ -677,6 +676,8 @@ def start_test_run(
         test_config_version_id=snapshot.id,
     )
     for f in of.files:
+        if not (src / f.input_path).is_file():
+            continue  # added, but its turn hasn't begun
         inv.files.append(
             InvestigationFile(
                 position=f.position,
@@ -690,6 +691,7 @@ def start_test_run(
                 why=f.why,
             )
         )
+    inv.input_bytes = sum(f.size for f in inv.files)
     db.add(inv)
     db.flush()
     dest = workspace(settings, inv.id) / "inputs"

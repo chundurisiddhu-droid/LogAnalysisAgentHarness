@@ -1,6 +1,6 @@
 [project]
 name = "lumina"
-version = "0.22.0"
+version = "0.24.0"
 description = "LUMINA: shared bug investigation platform (API, workers, admin)"
 readme = "README.md"
 requires-python = ">=3.12"

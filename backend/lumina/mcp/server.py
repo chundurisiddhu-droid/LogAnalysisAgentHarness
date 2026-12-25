@@ -11,6 +11,7 @@ import logging
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
@@ -52,6 +53,7 @@ from lumina.models import (
 )
 from lumina.reports import service as reports
 from lumina.services import (
+    added_files,
     code_questions,
     investigations,
     people,
@@ -88,7 +90,8 @@ with upload_text (small text) or create_upload (any file, with curl).
 3. start_investigation. Then call get_status with wait_seconds until it is completed, \
 failed or cancelled, passing the last event number as `after`.
 4. get_report for the result. Follow-ups go through send_message, corrections of labels \
-through review_report; each makes a new report version.
+through review_report; each makes a new report version. Its `gaps` say which logs are missing: \
+if the person has one, upload it and pass it to send_message, so the same investigation goes on.
 
 For what LUMINA already found, on a ticket or in an earlier investigation, use \
 get_investigation: it starts nothing. search_investigations finds investigations by words.
@@ -405,6 +408,23 @@ def _collect(
     return _sources(db, settings, project, ticket, attachments, ups)
 
 
+def _not_ready(busy: list[_Source], tool: str) -> dict[str, Any]:
+    return {
+        "outcome": "files_not_ready",
+        "waiting_for": [f"{s.name} ({s.state})" for s in busy],
+        "next": f"Call {tool} again with the same arguments.",
+    }
+
+
+def _check_failed(found: list[_Source]) -> None:
+    failed = [s for s in found if s.state == "failed"]
+    if failed:
+        raise ToolError(
+            "These files can't be used: "
+            + "; ".join(f"{s.name}: {s.error or 'failed'}" for s in failed)
+        )
+
+
 def _busy(found: list[_Source]) -> list[_Source]:
     return [s for s in found if s.state not in ("ready", "failed")]
 
@@ -436,13 +456,21 @@ SHOWN_EVENTS = {
     "compaction",
     "agent_changed",
     "cancel_requested",
+    "files_added",
 }
+
+
+def _added(data: dict[str, Any]) -> dict[str, Any]:
+    """The files that came with a message or an answer."""
+    files = data.get("files") or []
+    names = [f["path"] if "path" in f else f"and {f.get('more')} more" for f in files]
+    return {"files": names} if names else {}
 
 
 def _event(kind: str, data: dict[str, Any]) -> dict[str, Any] | None:
     if kind == "message":
         who = "LUMINA" if data.get("role") == "agent" else data.get("author", "")
-        return {"from": who, "text": _short(data.get("text"))}
+        return {"from": who, "text": _short(data.get("text")), **_added(data)}
     if kind == "plan":
         todos = data.get("todos") or []
         return {"plan": [f"[{t.get('status', '')}] {t.get('content', '')}" for t in todos]}
@@ -463,14 +491,14 @@ def _event(kind: str, data: dict[str, Any]) -> dict[str, Any] | None:
         }
     if kind in ("turn_queued", "turn_started"):
         return {"turn": data.get("number"), "by": data.get("by", "")}
-    if kind == "status":
+    if kind in ("status", "files_added"):
         return {"text": _short(data.get("text"), 600)}
     if kind == "compaction":
         return {"number": data.get("number"), "kind": data.get("kind")}
     if kind == "agent_changed":
         return {"from": data.get("from"), "to": data.get("to"), "by": data.get("by")}
     if kind == "answer":
-        return {"by": data.get("by", "")}
+        return {"by": data.get("by", ""), **_added(data)}
     return {}
 
 
@@ -635,8 +663,8 @@ def build(settings: Settings) -> MCPServer:
         ] = 30,
     ) -> dict[str, Any]:
         """Download attachments (if needed) and list the files in them and in uploads,
-        archives opened. Each file has a `pick` to pass to start_investigation; `suggested`
-        ones are what LUMINA would use by default."""
+        archives opened. Each file has a `pick` to pass to start_investigation or
+        send_message; `suggested` ones are what LUMINA would use by default."""
 
         def attempt(final: bool) -> dict[str, Any] | None:
             with _session(ctx) as (db, _user):
@@ -653,8 +681,8 @@ def build(settings: Settings) -> MCPServer:
                 return {
                     "ready": ready,
                     "sources": [s.public(MAX_FILES, filter) for s in found],
-                    "next": "Pass the picks you want to start_investigation (or none for "
-                    "the suggested files)."
+                    "next": "Pass the picks you want to start_investigation or send_message "
+                    "(or none for the suggested files)."
                     if ready
                     else "Still downloading or looking inside: call list_files again.",
                 }
@@ -668,8 +696,8 @@ def build(settings: Settings) -> MCPServer:
         filename: Annotated[str, Field(description="File name, e.g. device.log")],
         text: Annotated[str, Field(description="The file's text, at most 2 MB")],
     ) -> dict[str, Any]:
-        """Upload a small text file (a log you have at hand) for an investigation. For big
-        or binary files use create_upload."""
+        """Upload a small text file (a log you have at hand), for a new investigation or to
+        add it to one that exists. For big or binary files use create_upload."""
         data = text.encode("utf-8")
         if len(data) > MAX_UPLOAD_TEXT:
             raise ToolError("That is more than 2 MB: use create_upload and curl.")
@@ -688,7 +716,8 @@ def build(settings: Settings) -> MCPServer:
                 "upload_id": str(up.id),
                 "filename": up.filename,
                 "size": up.size,
-                "next": "Pass the upload id in `uploads` of start_investigation.",
+                "next": "Pass the upload id in `uploads` of start_investigation, or of "
+                "send_message to add the file to an investigation that exists.",
             }
 
     @mcp.tool()
@@ -699,7 +728,8 @@ def build(settings: Settings) -> MCPServer:
         size: Annotated[int, Field(ge=0, description="Exact size in bytes")],
     ) -> dict[str, Any]:
         """Start an upload of a local file (any size, archives too). Send the bytes with
-        the returned curl commands, then use the upload id in start_investigation."""
+        the returned curl commands, then use the upload id in start_investigation, or in
+        send_message to add the file to an investigation that exists."""
         with _session(ctx) as (db, user):
             proj = _project(db, project)
             up = uploads.create(db, settings, proj, filename, size, user.name)
@@ -809,17 +839,9 @@ def build(settings: Settings) -> MCPServer:
                 if busy and not final:
                     return None
                 if busy:
-                    return {
-                        "outcome": "files_not_ready",
-                        "waiting_for": [f"{s.name} ({s.state})" for s in busy],
-                        "next": "Call start_investigation again with the same arguments.",
-                    }
-                failed = [s for s in found if s.state == "failed"]
-                if failed and not files:
-                    raise ToolError(
-                        "These files can't be used: "
-                        + "; ".join(f"{s.name}: {s.error or 'failed'}" for s in failed)
-                    )
+                    return _not_ready(busy, "start_investigation")
+                if not files:
+                    _check_failed(found)
                 picks = _choose(found, files, needed=needs_files)
                 if description.strip():
                     text = description
@@ -895,8 +917,9 @@ def build(settings: Settings) -> MCPServer:
         full: Annotated[bool, Field(description="The whole report content as JSON")] = False,
     ) -> dict[str, Any]:
         """A report: root cause with its label, summary, findings, what to do next, and the
-        link to the HTML report. `items` names what review_report can relabel. In a report of
-        the agent fta, root_cause is the leading cause: the one to check first."""
+        link to the HTML report. `items` names what review_report can relabel. `gaps` says
+        which logs or data are missing: add them with send_message. In a report of the agent
+        fta, root_cause is the leading cause: the one to check first."""
         inv_id = _uuid(investigation_id, "an investigation")
         with _session(ctx) as (db, user):
             inv = investigations.get_investigation(db, inv_id)
@@ -1033,25 +1056,92 @@ def build(settings: Settings) -> MCPServer:
             return out
 
     @mcp.tool()
-    def send_message(
+    async def send_message(
         ctx: Context,
         investigation_id: Annotated[str, Field(description="The investigation's id")],
-        text: Annotated[str, Field(description="A follow-up, what you know, or a correction")],
+        text: Annotated[
+            str,
+            Field(
+                description="A follow-up, what you know, or a correction. With files: what they "
+                "are and what to look for"
+            ),
+        ] = "",
+        uploads: Annotated[
+            list[str] | None, Field(description="Upload ids of files to add")
+        ] = None,
+        attachments: Annotated[
+            list[str] | None,
+            Field(
+                description="Attachments of its ticket to add, ids or names (fetch_ticket with "
+                "refresh=true shows new ones)"
+            ),
+        ] = None,
+        files: Annotated[
+            list[str] | None,
+            Field(
+                description="Picks from list_files, called with the same uploads and "
+                "attachments; default: the suggested files"
+            ),
+        ] = None,
+        gap: Annotated[
+            str,
+            Field(
+                description="If the files are what the report misses: the `missing` text of that "
+                "item of get_report's `gaps`, word for word"
+            ),
+        ] = "",
         model: Annotated[str | None, Field(description="Switch to this model")] = None,
+        wait_seconds: Annotated[
+            int, Field(ge=0, le=MAX_WAIT, description="Wait this long for the files")
+        ] = 60,
     ) -> dict[str, Any]:
         """Continue an investigation: the agent works on your message as its next turn
-        (after any running one) and updates the report. Follow it with get_status."""
+        (after any running one) and updates the report. Log files can come with it: the
+        agent reads them next to the ones it has. Follow it with get_status."""
         inv_id = _uuid(investigation_id, "an investigation")
-        with _session(ctx) as (db, user):
-            inv = investigations.get_investigation(db, inv_id)
-            after = _last_event(db, inv)
-            turn = turns.post_message(db, inv, user, text, _model(db, model), CHANNEL)
-            return {
-                "turn": turn.number,
-                "status": turn.status,
-                "after": after,
-                "next": f"Call get_status with after={after} and wait_seconds=60.",
-            }
+
+        def attempt(final: bool) -> dict[str, Any] | None:
+            with _session(ctx) as (db, user):
+                inv = investigations.get_investigation(db, inv_id)
+                picks: list[investigations.FilePick] = []
+                if uploads or attachments:
+                    turns.check_may_go_on(db, inv)
+                    t = db.get(Ticket, inv.ticket_id) if inv.ticket_id else None
+                    atts = _attachments(db, inv.project, t, attachments) if attachments else []
+                    ups = _uploads(db, inv.project, uploads)
+                    found = _collect(db, settings, inv.project, t, atts, ups)
+                    busy = _busy(found)
+                    if busy and not final:
+                        return None
+                    if busy:
+                        return _not_ready(busy, "send_message")
+                    if not files:
+                        _check_failed(found)
+                    have = {(f.source, f.source_id, f.member) for f in inv.files}
+                    picks = [
+                        replace(p, gap=gap.strip())
+                        for p in _choose(found, files)
+                        if files or (p.source, p.id, p.member) not in have
+                    ]
+                    if not picks:
+                        raise ToolError("These files are in the investigation already.")
+                elif files:
+                    raise ToolError("Name the uploads or attachments that these files are in.")
+                after = _last_event(db, inv)
+                turn = added_files.send(
+                    db, settings, inv, user, text, picks, _model(db, model), CHANNEL
+                )
+                out = {
+                    "outcome": "sent",
+                    "turn": turn.number,
+                    "status": turn.status,
+                    "after": after,
+                    "next": f"Call get_status with after={after} and wait_seconds=60.",
+                }
+                added = [f"/inputs/{f.input_path}" for f in inv.files if f.turn_id == turn.id]
+                return {**out, "files": added} if added else out
+
+        return await _until(wait_seconds, attempt)
 
     @mcp.tool()
     def review_report(

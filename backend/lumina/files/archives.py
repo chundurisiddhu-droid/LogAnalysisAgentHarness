@@ -114,6 +114,14 @@ ARCHIVE_ERRORS = (
 )
 
 
+def damage(exc: BaseException) -> str | None:
+    """What is wrong with the archive, in plain words. None: the error says nothing about it, such
+    as a full disk or a bug."""
+    if not isinstance(exc, ARCHIVE_ERRORS) or (isinstance(exc, OSError) and exc.errno):
+        return None
+    return _friendly(exc)
+
+
 # (file inside the archive, bytes written just now)
 Copied = Callable[[str, int], None]
 
@@ -689,6 +697,7 @@ __all__ = [
     "ArchiveError",
     "Limits",
     "archive_kind_from_name",
+    "damage",
     "extract_members",
     "find_member",
     "inventory",

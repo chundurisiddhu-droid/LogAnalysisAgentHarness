@@ -9,8 +9,9 @@ import {
   type InvestigationBrief,
   type Limits,
   type Ticket,
+  type TreeNode,
 } from "../api";
-import { fmtBytes, fmtDate, minutesAgo } from "../format";
+import { count, fmtBytes, fmtDate, minutesAgo } from "../format";
 import { FileTreeView, defaultTicks, leaves, pickKey } from "./FileTree";
 import { LabelChip } from "./LabelChip";
 import { ReportLink } from "./ReportLink";
@@ -30,6 +31,28 @@ export interface TicketSelection {
   attachmentIds: string[];
   ticks: string[];
   trees: Record<string, FileTree>;
+}
+
+/** The dialog adds attachments to an investigation that exists: no details and comments then. */
+export interface Adding {
+  /** When it started: attachments that came later are marked. */
+  since: string;
+  /** What it has already. */
+  bytes: number;
+  used: Set<string>;
+}
+
+const USED = "Already in the investigation";
+
+/** The files of an attachment, those that the investigation has already locked. */
+function withoutUsed(tree: FileTree, used: Set<string>): FileTree {
+  const walk = (n: TreeNode): TreeNode =>
+    n.type !== "file"
+      ? { ...n, children: n.children.map(walk) }
+      : used.has(pickKey(tree.source, tree.id, n.id))
+        ? { ...n, locked: true, ticked: false, why: "excl", why_text: USED }
+        : n;
+  return tree.tree ? { ...tree, tree: walk(tree.tree) } : tree;
 }
 
 function finished(a: Attachment) {
@@ -147,6 +170,7 @@ export function TicketDialog({
   limits,
   initial,
   startStep,
+  adding,
   onClose,
   onComplete,
 }: {
@@ -157,6 +181,7 @@ export function TicketDialog({
   limits: Limits;
   initial: TicketSelection | null;
   startStep: 1 | 2;
+  adding?: Adding;
   onClose: () => void;
   onComplete: (selection: TicketSelection, ticket: Ticket) => void;
 }) {
@@ -164,11 +189,17 @@ export function TicketDialog({
   const [step, setStep] = useState<1 | 2>(startStep);
   const [comments, setComments] = useState(() => new Set(initial?.commentIds ?? []));
   const [allComments, setAllComments] = useState(false);
+  const usedIn = (a: Attachment) =>
+    adding ? [...adding.used].filter((k) => k.startsWith(pickKey("attachment", a.id, ""))).length : 0;
+  const isUsed = (a: Attachment) => !!adding?.used.has(pickKey("attachment", a.id, ""));
+  const isNew = (a: Attachment) => !!adding && !!a.created && Date.parse(a.created) > Date.parse(adding.since);
   const [atts, setAtts] = useState(
     () =>
       new Set(
         initial?.attachmentIds ??
-          first.attachments.filter((a) => a.suggested && !a.locked).map((a) => a.id),
+          first.attachments
+            .filter((a) => a.suggested && !a.locked && (!adding || (isNew(a) && !usedIn(a))))
+            .map((a) => a.id),
       ),
   );
   const [trees, setTrees] = useState<Record<string, FileTree>>(initial?.trees ?? {});
@@ -199,7 +230,8 @@ export function TicketDialog({
         for (const a of fresh.attachments) {
           if (!atts.has(a.id) || trees[a.id]?.state === "ready") continue;
           if (a.download_status === "ready" && a.inventory_status === "ready") {
-            const tree = await api.attachmentTree(a.id);
+            const whole = await api.attachmentTree(a.id);
+            const tree = adding ? withoutUsed(whole, adding.used) : whole;
             if (!live) return;
             setTrees((t) => ({ ...t, [a.id]: tree }));
             if (!seeded.current.has(a.id)) {
@@ -247,7 +279,7 @@ export function TicketDialog({
   }, [visibleTrees]);
   const selected = [...ticks].filter((k) => leafByKey.has(k));
   const selBytes = selected.reduce((sum, k) => sum + (leafByKey.get(k) ?? 0), 0);
-  const total = selBytes + ownBytes;
+  const total = selBytes + ownBytes + (adding?.bytes ?? 0);
   const over = total > limits.max_investigation_bytes;
   const pct = Math.min(100, Math.round((total / limits.max_investigation_bytes) * 100));
   const shownComments = allComments ? ticket.comments : ticket.comments.slice(0, 4);
@@ -274,7 +306,7 @@ export function TicketDialog({
         aria-modal="true"
         aria-labelledby="tdlg-h"
         className="tdlg"
-        style={{ maxWidth: step === 1 ? 1180 : 1000 }}
+        style={{ maxWidth: step === 1 && !adding ? 1180 : 1000 }}
       >
         <div className="tdlg-head">
           <div className="tdlg-title">
@@ -301,11 +333,13 @@ export function TicketDialog({
           </div>
           <ol className="steps" aria-label="Steps">
             <li className={`step ${step === 1 ? "on" : "done"}`}>
-              <span className="n">{step === 1 ? "1" : "✓"}</span>Ticket and attachments
+              <span className="n">{step === 1 ? "1" : "✓"}</span>
+              {adding ? "Attachments" : "Ticket and attachments"}
             </li>
             <li aria-hidden="true" className="step-line" />
             <li className={`step${step === 2 ? " on" : ""}`}>
-              <span className="n">2</span>Files to use
+              <span className="n">2</span>
+              {adding ? "Files to add" : "Files to use"}
             </li>
           </ol>
         </div>
@@ -313,9 +347,9 @@ export function TicketDialog({
         {step === 1 ? (
           <>
             <div className="tdlg-body">
-              <InvestigatedBefore items={ticket.investigations} />
-              <div className="tdlg-cols">
-                <div className="tdlg-left">
+              {!adding && <InvestigatedBefore items={ticket.investigations} />}
+              <div className={adding ? "tdlg-cols one" : "tdlg-cols"}>
+                {!adding && <div className="tdlg-left">
                   <section aria-labelledby="h-d" className="tsec">
                     <h3 id="h-d">Details</h3>
                     <div className="facts">
@@ -387,7 +421,7 @@ export function TicketDialog({
                       )}
                     </div>
                   </section>
-                </div>
+                </div>}
                 <section aria-labelledby="h-a" className="tsec tdlg-right">
                   <div className="tsec-h">
                     <h3 id="h-a">Attachments ({ticket.attachments.length})</h3>
@@ -404,7 +438,7 @@ export function TicketDialog({
                           <Tick
                             on={on}
                             label={`${on ? "Untick" : "Tick"} ${a.filename}`}
-                            disabled={a.locked}
+                            disabled={a.locked || isUsed(a)}
                             onClick={() => {
                               const next = new Set(atts);
                               if (next.has(a.id)) next.delete(a.id);
@@ -423,13 +457,18 @@ export function TicketDialog({
                           <div className="trow-n">
                             <span className={`nm${on ? "" : " dim"}`}>{a.filename}</span>
                             <span className="note">
-                              {a.download_status === "ready"
+                              {usedIn(a) > 0
+                                ? isUsed(a)
+                                  ? USED
+                                  : `${count(usedIn(a), "file")} of it in the investigation already`
+                                : a.download_status === "ready"
                                 ? "Downloaded before"
                                 : a.download_status === "failed"
                                   ? `Download failed: ${a.download_error}`
                                   : a.mime_type || "File"}
                             </span>
                           </div>
+                          {isNew(a) && <span className="wtag log">New since the start</span>}
                           <span className={`wtag ${a.tag_why === "archive" ? "name" : a.tag_why}`}>{a.tag}</span>
                           <span className="sz">{fmtBytes(a.size)}</span>
                         </div>
@@ -442,7 +481,7 @@ export function TicketDialog({
             </div>
             <div className="tdlg-foot">
               <span style={{ fontSize: 14 }}>
-                <strong>{picked.length} attachments</strong> ·{" "}
+                <strong>{picked.length} {picked.length === 1 ? "attachment" : "attachments"}</strong> ·{" "}
                 {toDownload.length ? `${fmtBytes(dlBytes)} to download` : "nothing new to download"}
               </span>
               {error && <span className="error">{error}</span>}
@@ -450,8 +489,13 @@ export function TicketDialog({
                 <button type="button" className="ebtn" onClick={onClose}>
                   Cancel
                 </button>
-                <button type="button" className="ebtn red" disabled={busy} onClick={download}>
-                  {toDownload.length ? "Download and unpack" : "Next: files to use"}
+                <button
+                  type="button"
+                  className="ebtn red"
+                  disabled={busy || (!!adding && !picked.length)}
+                  onClick={download}
+                >
+                  {toDownload.length ? "Download and unpack" : adding ? "Next: files to add" : "Next: files to use"}
                 </button>
               </div>
             </div>
@@ -523,13 +567,14 @@ export function TicketDialog({
                   <strong>{selected.length} files ticked</strong> · {fmtBytes(selBytes)} after
                   unpacking
                   {ownBytes > 0 && <> · {fmtBytes(ownBytes)} of your own files</>}
+                  {adding && adding.bytes > 0 && <> · {fmtBytes(adding.bytes)} in the investigation already</>}
                 </span>
                 <div className="bar big">
                   <div style={{ width: `${pct}%`, background: over ? "#a81f1f" : "#1f6e35" }} />
                 </div>
                 <span style={{ fontSize: 12.5 }} className={over ? "error" : "muted"}>
-                  Limit: {fmtBytes(limits.max_investigation_bytes)} per investigation with your own
-                  files, {fmtBytes(limits.max_file_bytes)} per file
+                  Limit: {fmtBytes(limits.max_investigation_bytes)} per investigation
+                  {adding ? " with what it has" : " with your own files"}, {fmtBytes(limits.max_file_bytes)} per file
                 </span>
               </div>
               <div style={{ display: "flex", gap: 8 }}>
@@ -539,10 +584,10 @@ export function TicketDialog({
                 <button
                   type="button"
                   className="ebtn red"
-                  disabled={pending.length > 0 || over}
+                  disabled={pending.length > 0 || over || (!!adding && !selected.length)}
                   onClick={complete}
                 >
-                  Complete
+                  {adding ? "Add to the message" : "Complete"}
                 </button>
               </div>
             </div>

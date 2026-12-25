@@ -37,7 +37,7 @@ from lumina.models import (
     Project,
     ProjectStatus,
 )
-from lumina.services import investigations, people
+from lumina.services import added_files, investigations, people
 from lumina.services.people import Caller
 
 log = logging.getLogger("lumina.codeask")
@@ -112,6 +112,11 @@ def _with_logs(
         raise Conflict("The log files of that investigation are still being prepared.")
     if not (investigations.workspace(settings, inv.id) / "inputs").is_dir():
         raise Conflict("That investigation ended before its log files were prepared.")
+    if not added_files.in_place(settings, inv):
+        raise Conflict(
+            "The agent of that investigation hasn't taken its log files over yet. They are there "
+            "once its next turn has begun."
+        )
     return inv
 
 

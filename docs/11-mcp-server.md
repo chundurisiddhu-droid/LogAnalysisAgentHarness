@@ -87,7 +87,7 @@ Behind a reverse proxy, pass `/mcp` through without buffering, keep the
 | `start_investigation` | project, ticket, description, attachments, uploads, files (picks; default the suggested files), comments (`none`, `all` or ids), request, agent (`rca` / `rca_fta` / `fta`; only `fta` can start without files: `attachments=[]`), model, mode (`ask` / `new`), wait_seconds | `started` with the id and link, or `already_investigated` with the earlier ones, or `files_not_ready` |
 | `get_status` | investigation id, after, wait_seconds (up to 60) | status, turns (with who and via), the agent's messages, plan, reports, compactions and errors since `after`, the last reply when done, the next call to make |
 | `get_report` | investigation id, version (0 = latest), full | root cause and label, summary, next steps, what is missing (`gaps`), the items a review can relabel, the fault tree's size and JSON link, the report link; `full` adds the whole content |
-| `send_message` | investigation id, text, model | the new turn; the agent works on it and updates the report |
+| `send_message` | investigation id, text, uploads, attachments, files (picks; default the suggested files), gap, model, wait_seconds | the new turn; the agent works on it and updates the report. With files: which ones were added, or `files_not_ready` ([below](#adding-files-to-an-investigation)) |
 | `review_report` | investigation id, version, changes (`item`, `label`, `why`; for fault-tree events also `disposition`, `notes`), comment | the new turn; the agent checks the review against the evidence and writes the next version |
 | `cancel_investigation` | investigation id | turns cancelled (only the person who started it) |
 | `add_fta` | investigation id | the new turn; RCA becomes RCA + FTA (one way) |
@@ -146,6 +146,21 @@ cause, and `available`, which counts what there is of each part. The parts:
   its result in short, and the items a review can relabel. `get_investigation` is for
   looking back: it finds the investigation by ticket and adds the cited lines and the
   work behind the report.
+
+### Adding files to an investigation
+
+*Added in release 0.23.0.* `send_message` takes files along, so a missing log doesn't need a new investigation. The rules are
+those of the web app ([06](06-ticket-sources.md#adding-files-later)).
+
+1. Get the file to LUMINA: `create_upload` or `upload_text` for one from the PC. For one that was attached to the ticket since,
+   `fetch_ticket` with `refresh`.
+2. Optional: `list_files` shows what is inside, to choose with `files`. Without it LUMINA takes the files it suggests, and leaves out
+   those that the investigation has.
+3. `send_message` with `uploads` or `attachments`, and in `text` what the files are. When the report asked for them, `gap` is the
+   `missing` text of that item in `get_report`.
+
+If the files aren't ready within `wait_seconds`, the answer is `files_not_ready` and nothing was sent: call it again with the same
+arguments. `get_status` tells when the agent got the files, and `get_investigation` shows for each file which turn it came with.
 
 ### Long runs
 

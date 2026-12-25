@@ -459,6 +459,13 @@ class FilePickIn(BaseModel):
     member: str = Field(default="", max_length=4_000)
 
 
+class AddedFileIn(FilePickIn):
+    """A file for an investigation that exists already."""
+
+    # The item of the report's list of what is missing that it is for, word for word.
+    gap: str = Field(default="", max_length=20_000)
+
+
 class InvestigationCreate(BaseModel):
     project_key: str = Field(min_length=1, max_length=16)
     ticket_id: uuid.UUID | None = None
@@ -474,9 +481,24 @@ class InvestigationFileOut(Orm):
     input_path: str
     size: int
     source: str
+    source_id: uuid.UUID
     source_name: str
     member: str
     why: str
+    # Files that were added later. waiting: the agent hasn't been told of it yet.
+    turn_number: int | None = None
+    added_by: str | None = None
+    added_at: datetime | None = None
+    gap: str | None = None
+    waiting: bool = False
+
+
+class MissingOut(BaseModel):
+    """Something the latest report says is missing."""
+
+    missing: str
+    would_decide: str
+    files: list[str]  # the paths of what was added for it since
 
 
 class TurnOut(Orm):
@@ -554,6 +576,7 @@ class InvestigationOut(InvestigationBrief):
     comment_ids: list[str]
     updated_at: datetime
     files: list[InvestigationFileOut]
+    missing: list[MissingOut] = []
     model_id: uuid.UUID | None = None
     turns: list[TurnOut] = []
     question: QuestionOut | None = None
@@ -660,8 +683,11 @@ class ReviewIn(BaseModel):
 
 
 class MessageIn(BaseModel):
-    text: str = Field(min_length=1, max_length=20_000)
+    """A message with files, without, or only files."""
+
+    text: str = Field(default="", max_length=20_000)
     model_id: uuid.UUID | None = None
+    files: list[AddedFileIn] = Field(default_factory=list, max_length=50_000)
 
 
 class RetryIn(BaseModel):
@@ -676,6 +702,7 @@ class AnswerItem(BaseModel):
 class AnswerIn(BaseModel):
     answers: list[AnswerItem] = []
     skipped: bool = False
+    files: list[AddedFileIn] = Field(default_factory=list, max_length=50_000)
 
 
 class EventOut(Orm):
@@ -722,6 +749,33 @@ class WorkspaceFile(BaseModel):
     size: int
     content: str
     truncated: bool
+
+
+class LogLine(BaseModel):
+    text: str
+    level: str | None
+    cut: bool  # the line is longer than what is shown
+
+
+class LogPart(BaseModel):
+    path: str
+    size: int
+    total: int  # lines in the file
+    first: int
+    lines: list[LogLine]
+    starts: str  # the time of the first and the last line; empty when unknown
+    ends: str
+
+
+class LogFound(Orm):
+    lines: list[int]
+    skipped: int  # found before the first of ``lines``
+    total: int
+    more: bool  # there are more than ``total``
+
+
+class LogPlace(BaseModel):
+    line: int
 
 
 class ProxyIn(BaseModel):

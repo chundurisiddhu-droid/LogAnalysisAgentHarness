@@ -100,6 +100,30 @@ is needed. The first two take their colours from CSS variables that you can set:
 `--dg-box`, `--dg-note`, `--dg-ok`, `--dg-fail`, `--dg-fail-bg`, `--dg-font`. The events in `fault_tree.svg` link to
 `#ft-E1`, `#ft-E2`, …: use these ids in your list of events.
 
+### Links to the log
+
+A click on a cited line opens the log at that line, below the report ([10](10-reports-and-sharing.md#from-a-cited-line-to-the-log)).
+LUMINA adds what is needed when it shows the report, so a template needs no code for it, and the stored and downloaded file
+stays as your template made it. LUMINA finds the lines by these marks:
+
+| In the page | What a click does |
+|-------------|-------------------|
+| What the filter `links` prints, and the events of LUMINA's drawings | Opens that line. Nothing to do |
+| `data-ref="{{ e.ref }}"` on the block of an item of `evidence` or `log_evidence` | Every line in it can be clicked. A block with an id from `evidence` also gets a link *Open in the log* |
+| `class="ln"` on the element with a line's number, with the text right after it | Says which line was clicked. Where a page shows a line of `evidence` again, for example in a timeline, it can be clicked there too, without `data-ref`. Each line needs an element of its own there |
+| `/inputs/…:303` in a sentence | Opens that line. Nothing to do |
+
+For example:
+
+```html
+{% for e in evidence %}
+  <div id="{{ e.id }}" data-ref="{{ e.ref }}">
+    <h4>{{ e.ref }}</h4>
+    {% for l in e.lines %}<p><span class="ln">{{ l.no }}</span> {{ l.text }}</p>{% endfor %}
+  </div>
+{% endfor %}
+```
+
 ### Rules
 
 - **Nothing from the internet.** Reports open offline: scripts, styles, fonts and pictures go into the file (`data:`

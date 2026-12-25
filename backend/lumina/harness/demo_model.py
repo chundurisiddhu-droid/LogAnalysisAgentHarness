@@ -78,7 +78,11 @@ class DemoModel(BaseChatModel):
         last_human = max(
             (i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=0
         )
-        human = str(messages[last_human].content) if messages else ""
+        # More than one message in a row when an earlier turn ended before the agent began.
+        first_human = last_human
+        while first_human > 0 and str(messages[first_human - 1].id or "").endswith("-start"):
+            first_human -= 1
+        human = "\n\n".join(str(m.content) for m in messages[first_human : last_human + 1])
         turn = messages[last_human + 1 :]
         done = {c["name"] for m in turn if isinstance(m, AIMessage) for c in m.tool_calls}
         results = {m.name: result_text(m) for m in turn if isinstance(m, ToolMessage) and m.name}
@@ -190,6 +194,12 @@ class DemoModel(BaseChatModel):
                 "assumption": "Sometimes",
             }
             return AIMessage(content="", tool_calls=[_call("ask_user", {"questions": [q]}, n)])
+        listed = sum(m.name == "log_inventory" for m in turn if isinstance(m, ToolMessage))
+        if _NEW_FILE.search(results.get("ask_user", "")) and listed < 2:
+            return AIMessage(
+                content="Demo model: looking at the files that came with the answer.",
+                tool_calls=[_call("log_inventory", {}, n)],
+            )
         if "write_file" not in done:
             groups = results.get("error_groups", "No error groups.")
             lines = results.get("log_lines", "")
@@ -347,6 +357,8 @@ class DemoModel(BaseChatModel):
                     "check each change against the evidence first."
                 )
             )
+        if _NEW_FILE.search(human) and "log_inventory" in self.tool_names:
+            return self._new_files(human, done, results, n, history or [], turn or [])
         if "read_file" not in done:
             return AIMessage(
                 content="",
@@ -358,6 +370,64 @@ class DemoModel(BaseChatModel):
                 f"**Demo model, no LLM.** You wrote: “{asked}”. I re-read my notes "
                 "(/notes/findings.md); a real model would now follow your message with new "
                 "searches and update the notes."
+            )
+        )
+
+    def _new_files(
+        self,
+        human: str,
+        done: set[str],
+        results: dict[str, str],
+        n: int,
+        history: list[BaseMessage],
+        turn: list[BaseMessage],
+    ) -> AIMessage:
+        """Files were added: group their errors, and take the gaps they fill out of the report."""
+        files = _NEW_FILE.findall(human)
+        if "error_groups" not in done:
+            return AIMessage(
+                content="Demo model: looking at the new files.",
+                tool_calls=[
+                    _call("log_inventory", {}, n),
+                    _call("error_groups", {"files": files, "min_level": "W", "top": 5}, n),
+                ],
+            )
+        gaps = _last_sections(history).get("gaps") or []
+        filled = set(_FOR_GAP.findall(human))
+        left = [g for g in gaps if g["missing"] not in filled]
+        if len(left) < len(gaps) and "submit_report" in self.tool_names:
+            fta = "fault_tree_add_event" in self.tool_names
+            if "report_fill_section" not in done:
+                if fta and not left:  # its report has to say what would decide the open causes
+                    left = [
+                        {
+                            "missing": "A log of the same scenario where it works.",
+                            "would_decide": "Whether the same lines also appear there.",
+                        }
+                    ]
+                return AIMessage(
+                    content="Demo model: taking what was missing out of the report.",
+                    tool_calls=[
+                        _call("report_fill_section", {"section": "gaps", "content": left}, n)
+                    ],
+                )
+            if "submit_report" not in done:
+                if fta and (review := demo_fta.review_step(self.tool_names, turn, n)):
+                    return review
+                return AIMessage(content="", tool_calls=[_call("submit_report", {}, n)])
+        first = _LOC.search(results.get("error_groups", ""))
+        found = (
+            f"The first warning or error in them is at {first.group(1)}:{first.group(2)}."
+            if first
+            else "They have no warnings or errors."
+        )
+        made = results.get("submit_report", "")
+        report = f" {made.split('.')[0]}." if made.startswith("Report v") else ""
+        return AIMessage(
+            content=(
+                f"**Demo model, no LLM.** I listed the new files ({len(files)}) and grouped their "
+                f"warnings and errors. {found}{report} A real model would now hold its findings "
+                "against them."
             )
         )
 
@@ -406,6 +476,9 @@ class DemoDecisionModel(BaseChatModel):
         return ChatResult(generations=[ChatGeneration(message=message)])
 
 
+# LUMINA's note on files that were added (prompt.new_files).
+_NEW_FILE = re.compile(r"^- (/inputs/.+?) · [\d,]+ (?:lines|bytes)\b", re.M)
+_FOR_GAP = re.compile(r'^Added by .* for this gap of the report: "(.*)":$', re.M)
 _RESULT = re.compile(r"<(result-\w+)>\n(.*)\n</\1>", re.S)
 _TROUBLE = re.compile(
     r"error|fail|exception|expired|crash|denied|time-?out|skipped|refused|ignition|wake|\bE/",

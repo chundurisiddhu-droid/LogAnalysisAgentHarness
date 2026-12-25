@@ -23,6 +23,7 @@ from lumina.harness import output
 from lumina.harness.config import HarnessConfig
 from lumina.harness.logindex import (
     LEVEL_ORDER,
+    FileInfo,
     Line,
     LogIndex,
     LogQueryError,
@@ -172,6 +173,29 @@ def _left_out(
     return "\nNot searched: " + "; ".join(left[:5]) + more + "."
 
 
+def describe(f: FileInfo) -> str:
+    """One input file: size, lines, log format, time range, boot sessions, levels."""
+    if f.kind != "text":
+        return f"{f.path} · {f.size:,} bytes · {f.kind}, not indexed"
+    if f.first_ts and f.last_ts:
+        when = (
+            f"{display_ts(f.first_ts, _kind_of(f.first_ts))} → "
+            f"{display_ts(f.last_ts, _kind_of(f.last_ts))}"
+        )
+    elif f.first_up is not None and f.last_up is not None:
+        when = f"{f.first_up:.3f}s → {f.last_up:.3f}s since boot"
+    else:
+        when = "no time stamps"
+    levels = " ".join(
+        f"{k}:{v:,}" for k, v in sorted(f.levels.items(), key=lambda kv: LEVEL_ORDER.get(kv[0], 9))
+    )
+    return (
+        f"{f.path} · {f.lines:,} lines · {f.format or 'unknown format'} · {when}"
+        + (f" · {f.sessions} boot sessions" if f.sessions > 1 else "")
+        + (f" · levels {levels}" if levels else "")
+    )
+
+
 def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
     @tool
     def log_inventory(tool_call_id: Annotated[str, InjectedToolCallId] = "") -> str:
@@ -183,31 +207,8 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
             files = ctx.index.files()
         except LogQueryError as exc:
             return _err(exc)
-        rows: list[str] = []
-        binary: list[str] = []
-        for f in files:
-            if f.kind != "text":
-                rows.append(f"{f.path} · {f.size:,} bytes · {f.kind}, not indexed")
-                binary.append(f.kind)
-                continue
-            if f.first_ts and f.last_ts:
-                when = (
-                    f"{display_ts(f.first_ts, _kind_of(f.first_ts))} → "
-                    f"{display_ts(f.last_ts, _kind_of(f.last_ts))}"
-                )
-            elif f.first_up is not None and f.last_up is not None:
-                when = f"{f.first_up:.3f}s → {f.last_up:.3f}s since boot"
-            else:
-                when = "no time stamps"
-            levels = " ".join(
-                f"{k}:{v:,}"
-                for k, v in sorted(f.levels.items(), key=lambda kv: LEVEL_ORDER.get(kv[0], 9))
-            )
-            rows.append(
-                f"{f.path} · {f.lines:,} lines · {f.format or 'unknown format'} · {when}"
-                + (f" · {f.sessions} boot sessions" if f.sessions > 1 else "")
-                + (f" · levels {levels}" if levels else "")
-            )
+        rows = [describe(f) for f in files]
+        binary = [f.kind for f in files if f.kind != "text"]
         if binary:
             rows.append(BINARY_NOTE + (f" {DLT_NOTE}" if "dlt-binary" in binary else ""))
         return ctx.fit(
@@ -556,23 +557,29 @@ class Question(BaseModel):
 
 
 def format_answer(questions: list[dict[str, Any]], answer: dict[str, Any]) -> str:
+    """The answer as the agent reads it. ``note``: what LUMINA adds to it, such as the files that
+    came with the answer (``files`` is true then)."""
     who = answer.get("by") or "someone"
+    note = f"\n\n{answer['note']}" if answer.get("note") else ""
     if answer.get("skipped"):
         lines = [f"{who} skipped the questions. Go on with your assumptions:"]
         lines += [f"- {q['text']} → assume: {q.get('assumption', '')}" for q in questions]
-        return "\n".join(lines)
+        return "\n".join(lines) + note
     given = answer.get("answers") or []
-    lines = [f"{who} answered:"]
+    files = bool(answer.get("files"))
+    lines = [f"{who} answered{' and added files' if files else ''}:"]
     for i, q in enumerate(questions):
         a = given[i] if i < len(given) else {}
         picked = ", ".join(a.get("choices") or [])
         text = (a.get("text") or "").strip()
-        reply = (
-            " — ".join(x for x in (picked, text) if x)
-            or f"(no answer; assume: {q.get('assumption', '')})"
+        reply = " — ".join(x for x in (picked, text) if x) or (
+            "(nothing written: look in the new files; if they don't answer it, assume: "
+            f"{q.get('assumption', '')})"
+            if files
+            else f"(no answer; assume: {q.get('assumption', '')})"
         )
         lines.append(f"- {q['text']} → {reply}")
-    return "\n".join(lines)
+    return "\n".join(lines) + note
 
 
 def make_ask_user(on_ask: Callable[[str, list[dict[str, Any]]], None] | None = None) -> BaseTool:

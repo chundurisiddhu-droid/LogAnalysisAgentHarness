@@ -45,7 +45,7 @@ def fault_tree_json(investigation_id: uuid.UUID, version: int, user: User, db: D
     """Download the report's fault tree in the team's fault-tree format (1.0.0)."""
     inv = investigations.get_investigation(db, investigation_id)
     report = reports.get_report(db, inv, version)
-    data = fta.team_format(inv, report)
+    data = fta.team_format(db, inv, report)
     reports.record_view(db, report, user, "download")
     name = f"lumina-{inv.ticket_key or inv.project.key}-v{report.version}-fault-tree.json"
     return Response(

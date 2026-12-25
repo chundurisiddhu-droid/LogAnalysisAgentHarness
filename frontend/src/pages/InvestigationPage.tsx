@@ -1,16 +1,28 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CAUSE_LABELS, api, type Investigation, type TraceEvent } from "../api";
+import {
+  AddButton,
+  CameWithFiles,
+  FilesToSend,
+  MissingList,
+  WaitingFiles,
+  knownFiles,
+  type Known,
+} from "../components/AddedFiles";
 import { useShell } from "../components/AppShell";
 import { InvestigationHeader } from "../components/InvestigationHeader";
 import { LabelChip } from "../components/LabelChip";
+import { LogText } from "../components/LogLink";
 import { Md } from "../components/Md";
 import { QuestionForm } from "../components/QuestionForm";
 import { ReportLink } from "../components/ReportLink";
 import { money, RunPanels, type PanelTab } from "../components/RunPanels";
 import { ShellHeader } from "../components/ShellHeader";
 import { count, fmtBytes, fmtDate, fmtWhen } from "../format";
+import { useAddFiles, type AddFiles } from "../useAddFiles";
 import { getUserName } from "../identity";
+import { parseCitation, placeText } from "../logPlace";
 import { StartScreen } from "../starting/StartScreen";
 import { useStartScreen } from "../starting/useStartScreen";
 import {
@@ -37,18 +49,23 @@ const RELOAD_ON = new Set([
   "report",
   "agent_changed",
   "files_deleted",
+  "files_added",
 ]);
+/** How many missing items the report's card in the conversation shows. */
+const MISSING_SHOWN = 3;
 
 /** One investigation: the conversation with the agent, its activity, and its panels. */
 export function InvestigationPage() {
   const { id = "" } = useParams();
   const inv = useAsync(() => api.investigation(id), [id]);
   const models = useAsync(api.models);
-  const { reloadInvestigations, sidebar, toggleSidebar } = useShell();
+  const { projects, reloadInvestigations, sidebar, toggleSidebar } = useShell();
+  const add = useAddFiles(inv.data, projects.data?.find((p) => p.key === inv.data?.project_key));
   const navigate = useNavigate();
   const [notesVersion, setNotesVersion] = useState(0);
   const [usageVersion, setUsageVersion] = useState(0);
   const [treeVersion, setTreeVersion] = useState(0);
+  const [filesVersion, setFilesVersion] = useState(0);
   const [tab, setTab] = useState<PanelTab>("plan");
   const [openFile, setOpenFile] = useState<string | null>(null);
   const [panel, setPanel] = useStoredFlag("lumina.sidePanel", true);
@@ -61,6 +78,7 @@ export function InvestigationPage() {
     if (e.kind === "notes") setNotesVersion((v) => v + 1);
     if (e.kind === "model_call") setUsageVersion((v) => v + 1);
     if (e.kind === "fault_tree") setTreeVersion((v) => v + 1);
+    if (e.kind === "files_added") setFilesVersion((v) => v + 1);
   };
   const trace = useTrace(id, onEvent);
   const feed = useMemo(() => buildFeed(trace.events), [trace.events]);
@@ -119,6 +137,7 @@ export function InvestigationPage() {
         }}
       />
       <main className={start.on ? "inv-page starting" : "inv-page"}>
+        {add.ui}
         {start.on && (
           <StartScreen
             key={i.id}
@@ -157,6 +176,8 @@ export function InvestigationPage() {
                 models={models.data ?? []}
                 reload={inv.reload}
                 showFile={showFile}
+                add={add}
+                showMissing={() => showTab("files")}
                 footer={
                   <div className="dock-m">
                     {i.file_count > 0 && !i.files_deleted_at ? (
@@ -165,6 +186,15 @@ export function InvestigationPage() {
                       </button>
                     ) : (
                       <span>{i.files_deleted_at ? "log files deleted" : "no log files"}</span>
+                    )}
+                    {i.missing.length > 0 && !i.files_deleted_at && (
+                      <button
+                        type="button"
+                        title="What the report says is missing. Click to see it and to add files."
+                        onClick={() => showTab("files")}
+                      >
+                        <u>{i.missing.length} missing</u>
+                      </button>
                     )}
                     <button
                       type="button"
@@ -199,6 +229,13 @@ export function InvestigationPage() {
                 setOpenFile={setOpenFile}
                 fta={i.agent !== "rca"}
                 treeVersion={treeVersion}
+                filesVersion={filesVersion}
+                filesTop={
+                  <>
+                    <MissingList missing={i.missing} inv={i} add={add} />
+                    <WaitingFiles inv={i} />
+                  </>
+                }
               />
             </div>
           </>
@@ -217,6 +254,8 @@ function Conversation({
   models,
   reload,
   showFile,
+  add,
+  showMissing,
   footer,
 }: {
   inv: Investigation;
@@ -225,16 +264,19 @@ function Conversation({
   models: { id: string; name: string }[];
   reload: () => void;
   showFile: (path: string) => void;
+  add: AddFiles;
+  showMissing: () => void;
   /** The line under the message box: files, cost and tokens. */
   footer: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const size = useRef("");
+  const top = useRef(0);
   useEffect(() => {
     const el = box.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [items, inv.status, inv.question]);
+  }, [items, inv.status, inv.question, inv.missing]);
   // Stay at the last message when the box changes size: a panel is hidden, the message box grows.
   useEffect(() => {
     const el = box.current;
@@ -249,8 +291,16 @@ function Conversation({
 
   const lastActivity = [...items].reverse().find((x) => x.type === "activity") as ActivityBlock | undefined;
   const mcpTurns = new Set(inv.turns.filter((t) => t.channel === "mcp").map((t) => t.number));
+  const known = useMemo(() => knownFiles(inv), [inv]);
+  const { over, ...dropArea } = useDrop(add);
+  // Someone who sent a message wants to see it, wherever they had scrolled to.
+  const sent = () => {
+    stick.current = true;
+    reload();
+  };
   return (
-    <section className="ecard convo" aria-label="Conversation with LUMINA">
+    <section className="ecard convo" aria-label="Conversation with LUMINA" {...dropArea}>
+      {over && <div className="convo-drop">Drop log files or archives to add them to this investigation</div>}
       <div
         className="convo-feed"
         ref={box}
@@ -258,7 +308,10 @@ function Conversation({
           const el = e.currentTarget;
           // The browser also moves it when the box changes size: that is nobody scrolling up.
           if (size.current && size.current !== boxSize(el)) return;
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+          // Nor is it when the text below grew before the browser told of its last move.
+          if (el.scrollHeight - el.scrollTop - el.clientHeight < 60) stick.current = true;
+          else if (el.scrollTop < top.current) stick.current = false;
+          top.current = el.scrollTop;
         }}
         aria-live="polite"
       >
@@ -272,12 +325,19 @@ function Conversation({
             showFile={showFile}
             mcpTurns={mcpTurns}
             cause={CAUSE_LABELS[inv.agent]}
+            known={known}
+            openAdded={inv.files_deleted_at ? undefined : showFile}
+            missing={
+              it.type === "report" && it.version === inv.report_version && !inv.files_deleted_at ? (
+                <MissingList missing={inv.missing} inv={inv} add={add} limit={MISSING_SHOWN} showAll={showMissing} />
+              ) : null
+            }
           />
         ))}
         <Working inv={inv} />
       </div>
       {inv.question && !inv.files_deleted_at && (
-        <QuestionForm investigationId={inv.id} card={inv.question} onDone={reload} />
+        <QuestionForm investigationId={inv.id} card={inv.question} add={add} onDone={reload} />
       )}
       <div className="dock">
         {inv.files_deleted_at ? (
@@ -290,7 +350,7 @@ function Conversation({
             )}
           </div>
         ) : (
-          !inv.question && <Composer inv={inv} models={models} reload={reload} />
+          !inv.question && <Composer inv={inv} models={models} add={add} sent={sent} />
         )}
         {footer}
       </div>
@@ -298,11 +358,38 @@ function Conversation({
   );
 }
 
-/** "3 input files (1.2 MB, 2 ticket comments)", or that it started without logs (FTA). */
+/** Files dragged over the conversation can be dropped there. */
+function useDrop(add: AddFiles) {
+  const [over, setOver] = useState(false);
+  const withFiles = (e: DragEvent) => add.possible && e.dataTransfer.types.includes("Files");
+  return {
+    over,
+    onDragOver: (e: DragEvent) => {
+      if (!withFiles(e)) return;
+      e.preventDefault();
+      setOver(true);
+    },
+    onDragLeave: (e: DragEvent) => {
+      // Moving over something inside the conversation isn't leaving it.
+      if (!(e.currentTarget as Node).contains(e.relatedTarget as Node | null)) setOver(false);
+    },
+    onDrop: (e: DragEvent) => {
+      if (!withFiles(e)) return;
+      e.preventDefault();
+      setOver(false);
+      add.drop(e.dataTransfer.files);
+    },
+  };
+}
+
+/** "3 input files (1.2 MB, 2 ticket comments)", or that it started without logs (FTA). Files that were
+ * added later stand with their message. */
 function inputsText(inv: Investigation) {
-  const comments = inv.comment_ids.length ? `${inv.comment_ids.length} ticket comments` : "";
-  const extra = [inv.file_count ? fmtBytes(inv.input_bytes) : "", comments].filter(Boolean).join(", ");
-  return `${inv.file_count ? `${inv.file_count} input files` : "No log files"}${extra && ` (${extra})`}`;
+  const files = inv.files.filter((f) => f.turn_number === null);
+  const size = files.reduce((s, f) => s + f.size, 0);
+  const comments = inv.comment_ids.length ? count(inv.comment_ids.length, "ticket comment") : "";
+  const extra = [files.length ? fmtBytes(size) : "", comments].filter(Boolean).join(", ");
+  return `${files.length ? count(files.length, "input file") : "No log files"}${extra && ` (${extra})`}`;
 }
 
 function StartCard({ inv }: { inv: Investigation }) {
@@ -354,13 +441,22 @@ function FeedRow({
   showFile,
   mcpTurns,
   cause,
+  known,
+  openAdded,
+  missing,
 }: {
   item: FeedItem;
   open: boolean;
   showFile: (path: string) => void;
   mcpTurns: Set<number>;
   cause: string;
+  known: Known;
+  /** Opens a file that came with a message; nothing once the files are deleted. */
+  openAdded?: (path: string) => void;
+  /** For the card of the latest report: what it says is missing. */
+  missing: ReactNode;
 }) {
+  const { id = "" } = useParams();
   switch (item.type) {
     case "user":
       return (
@@ -369,7 +465,12 @@ function FeedRow({
             <strong>{item.author}</strong>
             <span className="muted">{fmtWhen(item.at)}</span>
           </div>
-          <p className="msg-t">{item.text}</p>
+          {item.text && (
+            <p className="msg-t">
+              <LogText id={id} text={item.text} />
+            </p>
+          )}
+          <CameWithFiles files={item.files} known={known} open={openAdded} />
         </div>
       );
     case "agent":
@@ -379,7 +480,7 @@ function FeedRow({
             <strong>LUMINA</strong>
             <span className="muted">{fmtWhen(item.at)}</span>
           </div>
-          <Md text={item.text} />
+          <Md text={item.text} log={id} />
         </div>
       );
     case "activity":
@@ -399,12 +500,13 @@ function FeedRow({
                   <div className="ans">
                     → {[...(item.answer.answers?.[i]?.choices ?? []), item.answer.answers?.[i]?.text]
                       .filter(Boolean)
-                      .join(" — ") || "(no answer)"}
+                      .join(" — ") || (item.answer.files?.length ? "(see the files)" : "(no answer)")}
                   </div>
                 )}
               </li>
             ))}
           </ul>
+          <CameWithFiles files={item.answer?.files ?? []} known={known} open={openAdded} />
           {item.answer && (
             <p className="muted msg-meta">
               {item.answer.skipped
@@ -424,11 +526,19 @@ function FeedRow({
     case "note":
       return <div className="endnote">{item.text}</div>;
     case "report":
-      return <ReportCard item={item} cause={cause} />;
+      return <ReportCard item={item} cause={cause} missing={missing} />;
   }
 }
 
-function ReportCard({ item, cause }: { item: Extract<FeedItem, { type: "report" }>; cause: string }) {
+function ReportCard({
+  item,
+  cause,
+  missing,
+}: {
+  item: Extract<FeedItem, { type: "report" }>;
+  cause: string;
+  missing: ReactNode;
+}) {
   const { id = "" } = useParams();
   return (
     <div className="msg agent rcard">
@@ -441,11 +551,12 @@ function ReportCard({ item, cause }: { item: Extract<FeedItem, { type: "report" 
         <span>{item.rootCause}</span>
       </div>
       <div className="rcard-sum">
-        <Md text={item.summary} />
+        <Md text={item.summary} log={id} />
       </div>
       <ReportLink className="ebtn sm" id={id} version={item.version}>
         Open report v{item.version}
       </ReportLink>
+      {missing}
     </div>
   );
 }
@@ -461,6 +572,7 @@ function Activity({
   showFile: (path: string) => void;
   viaMcp: boolean;
 }) {
+  const { id = "" } = useParams();
   const [open, setOpen] = useState<boolean | null>(null);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const isOpen = open ?? startOpen;
@@ -547,7 +659,7 @@ function Activity({
                     {res.check && (
                       <p className={res.check.answer === "nothing" ? "act-check" : "muted"}>{checkText(res.check)}</p>
                     )}
-                    <pre>{res.preview || "(no output)"}</pre>
+                    <pre>{res.preview ? <LogText id={id} text={res.preview} /> : "(no output)"}</pre>
                     {res.file && (
                       <button className="lkr" onClick={() => showFile(res.file)}>
                         Open the full result ({res.file})
@@ -567,11 +679,13 @@ function Activity({
 function Composer({
   inv,
   models,
-  reload,
+  add,
+  sent,
 }: {
   inv: Investigation;
   models: { id: string; name: string }[];
-  reload: () => void;
+  add: AddFiles;
+  sent: () => void;
 }) {
   const [text, setText] = useState("");
   const [model, setModel] = useState(inv.model_id ?? "");
@@ -586,17 +700,34 @@ function Composer({
     el.style.height = "";
     if (text) el.style.height = `${el.scrollHeight}px`;
   }, [text]);
+  // Files are there: say what they are.
+  const withFiles = add.sources.length > 0;
+  useEffect(() => {
+    if (withFiles) box.current?.focus();
+  }, [withFiles]);
   const blocked = inv.status === "preparing";
+  const nothing = !text.trim() && !add.files.length;
+  // "Ask about these lines" in a log comes here with the lines in the address.
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("ask");
+  useEffect(() => {
+    if (!asked) return;
+    const place = parseCitation(asked);
+    if (place) setText((t) => t || `About ${placeText(place)}: `);
+    box.current?.focus();
+    setParams({}, { replace: true });
+  }, [asked, setParams]);
 
   async function send(e: FormEvent) {
     e.preventDefault();
-    if (!text.trim()) return;
+    if (busy || nothing || add.wait) return;
     setBusy(true);
     setError(null);
     try {
-      await api.sendMessage(inv.id, text.trim(), model || null);
+      await api.sendMessage(inv.id, text.trim(), model || null, add.files);
       setText("");
-      reload();
+      add.clear();
+      sent();
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -610,7 +741,9 @@ function Composer({
           {error}
         </div>
       )}
+      <FilesToSend add={add} />
       <div className="composer-box">
+        <AddButton add={add} />
         <textarea
           ref={box}
           aria-label="Message to LUMINA"
@@ -618,7 +751,9 @@ function Composer({
           value={text}
           disabled={blocked}
           placeholder={
-            ACTIVE.has(inv.status)
+            withFiles
+              ? "What are these files, and what should LUMINA look for in them?"
+              : ACTIVE.has(inv.status)
               ? "Write to LUMINA. It reads your message after the current turn…"
               : "Ask a follow-up, add what you know, or correct a finding…"
           }
@@ -639,7 +774,12 @@ function Composer({
             </option>
           ))}
         </select>
-        <button className="btn-red" aria-label="Send" title="Send (Ctrl+Enter)" disabled={busy || blocked || !text.trim()}>
+        <button
+          className="btn-red"
+          aria-label="Send"
+          title={add.wait || "Send (Ctrl+Enter)"}
+          disabled={busy || blocked || nothing || !!add.wait}
+        >
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
             <path d="M22 2 11 13M22 2l-7 20-4-9-9-4z" />
           </svg>

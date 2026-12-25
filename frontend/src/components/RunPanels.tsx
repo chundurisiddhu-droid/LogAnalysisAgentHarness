@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
   api,
   EVENT_LABEL_TEXT,
@@ -10,7 +10,9 @@ import {
 import { fmtBytes, fmtWhen } from "../format";
 import type { Feed } from "../trace";
 import { useAsync } from "../useAsync";
+import { logPage } from "../logPlace";
 import { LabelChip } from "./LabelChip";
+import { LogLink, LogText } from "./LogLink";
 import { Md } from "./Md";
 
 export type PanelTab = "plan" | "tree" | "notes" | "files" | "cost";
@@ -35,6 +37,8 @@ export function RunPanels({
   setOpenFile,
   fta = false,
   treeVersion = 0,
+  filesVersion = 0,
+  filesTop,
   hidden = false,
 }: {
   id: string;
@@ -48,6 +52,10 @@ export function RunPanels({
   /** RCA + FTA: show the fault tree tab. */
   fta?: boolean;
   treeVersion?: number;
+  /** Counts up when the agent's folder got new files. */
+  filesVersion?: number;
+  /** What stands above the list of files. */
+  filesTop?: ReactNode;
   /** Hidden by the button in the header; what is open in it stays. */
   hidden?: boolean;
 }) {
@@ -76,7 +84,9 @@ export function RunPanels({
         {tab === "plan" && <PlanTab plan={feed.plan} />}
         {tab === "tree" && fta && <TreeTab id={id} version={treeVersion} setOpenFile={setOpenFile} setTab={setTab} />}
         {tab === "notes" && <NotesTab id={id} version={notesVersion} />}
-        {tab === "files" && <FilesTab id={id} openFile={openFile} setOpenFile={setOpenFile} />}
+        {tab === "files" && (
+          <FilesTab id={id} openFile={openFile} setOpenFile={setOpenFile} version={filesVersion} top={filesTop} />
+        )}
         {tab === "cost" && <CostTab id={id} version={usageVersion} />}
       </div>
     </section>
@@ -154,7 +164,7 @@ function TreeTab({
         </button>
       </div>
       {tree.stages.length > 0 && <TreePath tree={tree} />}
-      <TreeOutline tree={tree} analysis={a} open={open} setOpen={setOpen} />
+      <TreeOutline investigation={id} tree={tree} analysis={a} open={open} setOpen={setOpen} />
       {a.cut_sets.length > 0 && (
         <>
           <h3 className="ftp-h">Minimal cut sets</h3>
@@ -203,11 +213,13 @@ function TreePath({ tree }: { tree: FaultTreeData }) {
 }
 
 function TreeOutline({
+  investigation,
   tree,
   analysis,
   open,
   setOpen,
 }: {
+  investigation: string;
   tree: FaultTreeData;
   analysis: FaultTreeAnalysis;
   open: string | null;
@@ -254,7 +266,16 @@ function TreeOutline({
                     <b>Would decide it:</b> {e.would_decide}
                   </p>
                 )}
-                {e.refs.length > 0 && <div className="mono ftp-refs">{e.refs.join(" · ")}</div>}
+                {e.refs.length > 0 && (
+                  <div className="mono ftp-refs">
+                    {e.refs.map((r, n) => (
+                      <Fragment key={r}>
+                        {n > 0 && " · "}
+                        <LogLink id={investigation} at={r} />
+                      </Fragment>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </li>
@@ -276,7 +297,7 @@ function NotesTab({ id, version }: { id: string; version: number }) {
       {notes.data.map((n) => (
         <article key={n.path} className="note">
           <h3 className="mono">{n.path}</h3>
-          {n.path.endsWith(".md") ? <Md text={n.content} /> : <pre>{n.content}</pre>}
+          {n.path.endsWith(".md") ? <Md text={n.content} log={id} /> : <pre><LogText id={id} text={n.content} /></pre>}
           {n.truncated && <p className="muted">Shortened; open it under Files for all of it.</p>}
         </article>
       ))}
@@ -288,13 +309,17 @@ function FilesTab({
   id,
   openFile,
   setOpenFile,
+  version,
+  top,
 }: {
   id: string;
   openFile: string | null;
   setOpenFile: (p: string | null) => void;
+  version: number;
+  top?: ReactNode;
 }) {
   const [dir, setDir] = useState("/");
-  const listing = useAsync(() => api.workspace(id, dir), [id, dir]);
+  const listing = useAsync(() => api.workspace(id, dir), [id, dir, version]);
   const [file, setFile] = useState<WorkspaceFile | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -315,13 +340,18 @@ function FilesTab({
             Back
           </button>
           <span className="mono">{openFile}</span>
+          {file && (
+            <a href={logPage(id, openFile)} target="_blank" rel="noopener" title="All lines, with line numbers and a search">
+              Open in a tab
+            </a>
+          )}
           <a href={api.workspaceDownloadUrl(id, openFile)}>Download</a>
         </div>
         {error && <p className="error">{error}</p>}
         {file && (
           <>
             {file.truncated && (
-              <p className="muted">Showing the first 2 MB of {fmtBytes(file.size)}. Download for all of it.</p>
+              <p className="muted">Showing the first 2 MB of {fmtBytes(file.size)}. Open it in a tab for all of it.</p>
             )}
             <pre className="fview-body">{file.content}</pre>
           </>
@@ -332,6 +362,7 @@ function FilesTab({
   const parts = dir.split("/").filter(Boolean);
   return (
     <div className="files">
+      {top}
       <nav className="crumbs" aria-label="Folder">
         <button className="lkr" onClick={() => setDir("/")}>
           investigation

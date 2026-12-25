@@ -521,7 +521,8 @@ def _section_body(sid: str, value: Any, refs: _Refs, agent: str = "rca") -> str:
             ref = item["ref"].strip()
             ex = refs.excerpts.get(ref, {})
             out.append(
-                f'<details open><summary><span class="mono">{esc(ref)}</span></summary>'
+                f'<details open data-ref="{esc(ref)}"><summary><span class="mono">{esc(ref)}</span>'
+                "</summary>"
                 f'<div class="note">{text(item["why"])}</div>{_excerpt(ex)}</details>'
             )
         return "".join(out)

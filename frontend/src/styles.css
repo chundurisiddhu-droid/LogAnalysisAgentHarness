@@ -334,9 +334,11 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .step-line { flex: 0 0 40px; height: 1px; background: #d6d6d6; }
 .tdlg-body { padding: 14px 22px; display: flex; flex-direction: column; gap: 14px; flex: 1 1 auto; min-height: 0; }
 .tdlg-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); grid-template-rows: minmax(0, 1fr); gap: 14px 28px; flex: 1 1 auto; min-height: 0; }
+.tdlg-cols.one { grid-template-columns: minmax(0, 1fr); }
 .tdlg-left { display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 0; overflow-y: auto; }
 .tdlg-left > .tsec { flex: 0 0 auto; }
 .tdlg-right { padding-left: 28px; margin-left: -14px; border-left: 1px solid #e4e4e4; }
+.tdlg-cols.one .tdlg-right { padding-left: 0; margin-left: 0; border-left: 0; }
 .tsec { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
 .tsec.grow { flex: 1 1 auto; }
 .tdlg-left > .tsec.grow { flex: 1 1 0; min-height: 190px; }
@@ -494,6 +496,47 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .composer select { flex: 0 1 auto; max-width: min(220px, 34%); height: 36px; border: 0; border-radius: 2px; background: #fff; padding: 0 4px; font-size: 13px; color: var(--muted); cursor: pointer; }
 .composer .btn-red { flex: 0 0 36px; width: 36px; min-height: 36px; padding: 0; justify-content: center; }
+/* Files that go with the next message or answer, or came with an earlier one. */
+.plus { flex: 0 0 36px; width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 2px; background: transparent; color: var(--ink); cursor: pointer; }
+.plus:hover, .plus[aria-expanded="true"] { background: #efefef; }
+.dock .mn-p, .qcard .mn-p { left: 0; right: auto; top: auto; bottom: calc(100% + 8px); z-index: 5; }
+.tosend { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.tosend ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; max-height: min(132px, 24vh); overflow-y: auto; }
+.tosend li { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: min(340px, 100%); border: 1px solid #d5d5d5; border-radius: 3px; background: #fafafa; padding: 4px 2px 4px 10px; }
+.tosend li.bad { border-color: var(--red); background: #fff5f6; }
+.ts-n { min-width: 0; display: flex; flex-direction: column; }
+.ts-n b, .ts-n small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ts-n b { font-weight: 500; font-size: 13px; }
+.ts-n small { font-size: 12px; color: var(--muted-2); }
+.tosend li.bad small { color: var(--red); }
+.ts-n .elk { font-size: 12px; }
+.qcard > .tosend { flex: 0 0 auto; padding: 8px max(18px, calc((100% - 960px) / 2)) 0; }
+.qcard-add { margin-right: auto; display: flex; align-items: center; gap: 4px; font-size: 12.5px; }
+.came { margin-top: 6px; }
+.came ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.came li { max-width: 100%; min-width: 0; font-size: 13px; }
+.came li > span, .came li > button:not(.lkr) { display: flex; gap: 8px; align-items: baseline; max-width: 100%; min-height: 28px; padding: 3px 10px; border: 1px solid #d5d5d5; border-radius: 3px; background: #fff; font: 500 13px "IBM Plex Sans", sans-serif; color: var(--ink); }
+.came li > button:not(.lkr) { cursor: pointer; }
+.came li > button:not(.lkr):hover { border-color: var(--ink); }
+.came .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.came small { flex: 0 0 auto; font-weight: 400; color: var(--muted-2); }
+.came li .lkr { min-height: 28px; }
+.convo { position: relative; }
+.convo-drop { position: absolute; inset: 8px; z-index: 6; display: grid; place-items: center; padding: 20px; text-align: center; border: 2px dashed var(--red); border-radius: 3px; background: rgba(255, 255, 255, .93); font-size: 15px; font-weight: 500; pointer-events: none; }
+/* What the report says is missing. */
+.miss { align-self: stretch; border: 1px solid #ecd9b0; border-radius: 3px; background: #fffaf2; padding: 10px 14px; }
+.miss h3 { margin: 0 0 4px; font-size: 13.5px; font-weight: 600; }
+.miss h3 .muted { font-weight: 400; }
+.miss ul { list-style: none; margin: 0; padding: 0; }
+.miss li { display: flex; gap: 6px 14px; align-items: flex-start; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid #f0e4cb; font-size: 13.5px; line-height: 1.45; }
+.miss li:first-child { border-top: 0; }
+.miss-t { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.miss-t p { margin: 0; }
+.miss-t p + p { margin-top: 2px; font-size: 12.5px; }
+.miss-t .miss-f { color: var(--ok); }
+.miss-b { flex: 0 0 auto; display: flex; align-items: center; gap: 12px; }
+.files > .miss { margin-bottom: 12px; }
+.wait-f { margin: 0 0 12px; font-size: 12.5px; overflow-wrap: anywhere; }
 .dock-m { display: flex; align-items: center; gap: 16px; min-height: 26px; font-size: 12.5px; color: var(--muted-2); white-space: nowrap; }
 .dock-m button { display: flex; align-items: center; gap: 10px; min-height: 26px; border: 0; background: transparent; padding: 0; color: inherit; cursor: pointer; }
 .dock-m button:hover { color: var(--ink); }
@@ -584,9 +627,11 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 
 /* report page, in a tab of its own: only the report, and a small button that opens the review next to it */
 .rw { height: 100vh; display: flex; overflow: hidden; background: #fff; }
-.rw-main { position: relative; flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
-.rw-main iframe { flex: 1 1 auto; width: 100%; min-height: 0; border: 0; }
+.rw-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.rw-doc { position: relative; flex: 1 1 auto; min-height: 0; }
+.rw-doc iframe { display: block; width: 100%; height: 100%; border: 0; }
 .rw-main .banner-old { flex: 0 0 auto; border-width: 0 0 1px; border-radius: 0; }
+.rw-gone { display: flex; justify-content: space-between; gap: 16px; }
 .rw-open { position: absolute; right: 26px; bottom: 22px; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 18px; border: 1px solid rgba(255, 255, 255, .35); border-radius: 999px; background: var(--ink); color: #fff; font: 600 14px "IBM Plex Sans", sans-serif; cursor: pointer; box-shadow: 0 4px 16px rgba(0, 0, 0, .28); }
 .rw-open:hover { background: #000; }
 .rw-open:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
@@ -1237,3 +1282,47 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .lg-l.E .lg-x, .lg-l.F .lg-x { color: var(--fail); }
 .lg-l.W .lg-x { color: var(--warn); }
 .lg-lines > p, .lg-lines > .elk { margin: 8px 12px; }
+
+/* a log, opened at a cited line: below a report, or in a tab of its own */
+.lv { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #fff; }
+.lv-h { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 7px 14px; border-bottom: 1px solid #e4e4e4; font-size: 13px; }
+.lv-name { flex: 1 1 260px; min-width: 0; display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
+.lv-name strong { flex: 0 1 auto; min-width: 90px; overflow: hidden; text-overflow: ellipsis; font-size: 13.5px; }
+.lv-name span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; }
+.lv-find, .lv-jump { flex: 0 0 auto; display: flex; align-items: center; border: 1px solid #bdbdbd; border-radius: 2px; background: #fff; height: 32px; }
+.lv-find:focus-within, .lv-jump:focus-within { outline: 2px solid var(--red); outline-offset: -1px; }
+.lv-find input, .lv-jump input { border: 0; outline: 0; background: transparent; padding: 0 9px; height: 100%; font: 400 13px "IBM Plex Sans", sans-serif; color: var(--ink); }
+.lv-find input { width: 210px; }
+.lv-jump input { width: 128px; }
+.lv-find button, .lv-jump button { flex: 0 0 auto; border: 0; border-left: 1px solid #dcdcdc; background: transparent; min-width: 30px; height: 100%; padding: 0 8px; font: 500 13px "IBM Plex Sans", sans-serif; color: var(--ink); cursor: pointer; }
+.lv-find button:hover, .lv-jump button:hover { background: #f0f0f0; }
+.lv-hits { padding-right: 9px; font-size: 12px; color: var(--muted-2); white-space: nowrap; }
+.lv-h > .ebtn { min-height: 32px; font-size: 13px; padding: 0 12px; }
+.lv-s { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 5px 14px; border-bottom: 1px solid #e4e4e4; background: var(--panel); font-size: 13px; }
+.lv-s a, .lv-s .lkr { font-size: 13px; text-decoration: none; }
+.lv-s a:hover { text-decoration: underline; }
+.lv-hint { color: var(--warn); }
+.lv-none { padding: 18px 14px; font-size: 14px; }
+.lv-box { flex: 1 1 auto; min-height: 0; overflow: auto; overflow-anchor: none; }
+.lv-box:focus-visible { outline: 2px solid var(--red); outline-offset: -2px; }
+.lv-in { position: relative; font: 400 12.5px/20px var(--mono); }
+.lv-l { position: absolute; left: 0; min-width: 100%; height: 20px; display: flex; white-space: pre; tab-size: 4; }
+.lv-n { flex: 0 0 var(--lv-n); position: sticky; left: 0; border: 0; border-left: 3px solid transparent; border-right: 1px solid #e4e4e4; background: var(--panel); color: var(--muted-2); font: inherit; text-align: right; padding: 0 10px 0 6px; cursor: pointer; }
+.lv-n:hover { color: var(--red); text-decoration: underline; }
+.lv-x { padding: 0 14px 0 10px; }
+.lv-cut { color: var(--muted-2); font-style: italic; }
+.lv-l:hover { background: #f6f6f6; }
+.lv-l.E .lv-x, .lv-l.F .lv-x { color: var(--fail); }
+.lv-l.W .lv-x { color: var(--warn); }
+.lv-l.on { background: #fff3c9; }
+.lv-l.on .lv-n { background: #ffe795; color: var(--ink); }
+.lv-l.cited .lv-n { border-left-color: var(--red); }
+.lv-l mark { background: #ffc94d; color: inherit; }
+.lp { flex: 0 0 auto; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid #bdbdbd; box-shadow: 0 -4px 16px rgba(0, 0, 0, .12); z-index: 1; }
+.lp-grip { flex: 0 0 9px; cursor: ns-resize; background: #ececec; display: grid; place-items: center; touch-action: none; }
+.lp-grip::after { content: ""; width: 44px; height: 3px; border-radius: 2px; background: #a5a5a5; }
+.lp-grip:hover::after, .lp-grip:focus-visible::after { background: var(--red); }
+.lp-grip:focus-visible { outline: 0; }
+.lpage { height: 100vh; display: flex; flex-direction: column; }
+.loglink { color: inherit; text-decoration: underline; text-decoration-color: var(--red); text-underline-offset: 2px; overflow-wrap: anywhere; }
+.loglink:hover { color: var(--red); }

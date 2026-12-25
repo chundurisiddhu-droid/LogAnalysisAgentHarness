@@ -132,7 +132,7 @@ const investigation = (start: StartStatus, over: Partial<Investigation> = {}) =>
     project_key: "BRK", project_name: "Brakes", ticket_url: null, description: "It does", additional_request: "",
     comment_ids: [], model_id: "m1", model_name: "Demo", started_by: "Asha Rao", mine: true,
     created_at: "2026-12-24T10:00:00Z", updated_at: "2026-12-24T10:00:00Z", file_count: 2, cost: 0,
-    cost_missing: false, input_tokens: 0, output_tokens: 0, report_version: null, files: [], turns: [],
+    cost_missing: false, input_tokens: 0, output_tokens: 0, report_version: null, files: [], missing: [], turns: [],
     question: null, reports: [], graph: null, files_deleted_at: null, ...start, ...over,
   }) as unknown as Investigation;
 

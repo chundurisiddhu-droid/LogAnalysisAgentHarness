@@ -1,26 +1,33 @@
 import type { ReactNode } from "react";
+import { parseCitation } from "../logPlace";
+import { LogLink, LogText } from "./LogLink";
 
-/** Inline marks: **bold**, `code`. Everything else is plain text (no HTML from the model). */
-function inline(text: string, key: string): ReactNode[] {
+/** Inline marks: **bold**, `code`. Everything else is plain text (no HTML from the model).
+ * With an investigation's id, cited lines open its log. */
+function inline(text: string, key: string, id?: string): ReactNode[] {
   const out: ReactNode[] = [];
+  let i = 0;
+  // A path in `code` may have spaces: there the whole text is the citation.
+  const code = (t: string) => (id && parseCitation(t) ? <LogLink id={id} at={t} /> : id ? <LogText id={id} text={t} /> : t);
+  const plain = (t: string) => (id ? <LogText key={`${key}-${i++}`} id={id} text={t} /> : t);
   const rx = /(\*\*[^*]+\*\*|`[^`]+`)/g;
   let last = 0;
   let m: RegExpExecArray | null;
-  let i = 0;
   while ((m = rx.exec(text))) {
-    if (m.index > last) out.push(text.slice(last, m.index));
+    if (m.index > last) out.push(plain(text.slice(last, m.index)));
     const tok = m[0];
-    if (tok.startsWith("**")) out.push(<strong key={`${key}-${i++}`}>{tok.slice(2, -2)}</strong>);
-    else out.push(<code key={`${key}-${i++}`}>{tok.slice(1, -1)}</code>);
+    if (tok.startsWith("**")) out.push(<strong key={`${key}-${i++}`}>{plain(tok.slice(2, -2))}</strong>);
+    else out.push(<code key={`${key}-${i++}`}>{code(tok.slice(1, -1))}</code>);
     last = m.index + tok.length;
   }
-  if (last < text.length) out.push(text.slice(last));
+  if (last < text.length) out.push(plain(text.slice(last)));
   return out;
 }
 
 /** A small, safe Markdown subset for agent replies and notes: headings, lists, code
- * blocks, paragraphs, bold and inline code. */
-export function Md({ text }: { text: string }) {
+ * blocks, paragraphs, bold and inline code. With ``log``, the id of an investigation, cited lines
+ * open its log. */
+export function Md({ text, log }: { text: string; log?: string }) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
   let i = 0;
@@ -32,14 +39,15 @@ export function Md({ text }: { text: string }) {
       i++;
       while (i < lines.length && !lines[i].startsWith("```")) body.push(lines[i++]);
       i++;
-      blocks.push(<pre key={k++}>{body.join("\n")}</pre>);
+      const code = body.join("\n");
+      blocks.push(<pre key={k++}>{log ? <LogText id={log} text={code} /> : code}</pre>);
       continue;
     }
     const h = /^(#{1,4})\s+(.*)$/.exec(line);
     if (h) {
       blocks.push(
         <p key={k++} className={`md-h md-h${h[1].length}`}>
-          {inline(h[2], `h${k}`)}
+          {inline(h[2], `h${k}`, log)}
         </p>,
       );
       i++;
@@ -54,7 +62,7 @@ export function Md({ text }: { text: string }) {
       blocks.push(
         <ul key={k++}>
           {items.map((it, j) => (
-            <li key={j}>{inline(it, `l${k}-${j}`)}</li>
+            <li key={j}>{inline(it, `l${k}-${j}`, log)}</li>
           ))}
         </ul>,
       );
@@ -74,7 +82,7 @@ export function Md({ text }: { text: string }) {
     ) {
       para.push(lines[i++]);
     }
-    blocks.push(<p key={k++}>{inline(para.join("\n"), `p${k}`)}</p>);
+    blocks.push(<p key={k++}>{inline(para.join("\n"), `p${k}`, log)}</p>);
   }
   return <div className="md">{blocks}</div>;
 }

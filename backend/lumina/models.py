@@ -714,6 +714,8 @@ class InvestigationFile(Base):
     __table_args__ = (
         Index("ix_investigation_files_investigation", "investigation_id"),
         Index("ix_investigation_files_sha256", "sha256"),
+        Index("ix_investigation_files_turn", "turn_id"),
+        Index("ix_investigation_files_told_turn", "told_turn_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -730,6 +732,20 @@ class InvestigationFile(Base):
     # Where the agent finds it, relative to the investigation's inputs/ folder.
     input_path: Mapped[str] = mapped_column(Text, nullable=False)
     why: Mapped[str] = mapped_column(String(16), nullable=False, default="")
+    # A file that was added later (services/added_files.py): the turn it came with, who added it
+    # and when. Empty for the files the investigation started with.
+    turn_id: Mapped[int | None] = mapped_column(
+        ForeignKey("turns.id", ondelete="CASCADE"), nullable=True
+    )
+    added_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    added_by_id: Mapped[uuid.UUID | None] = _person_col()
+    added_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The item of the report's list of what is missing that it was added for.
+    gap: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The turn in which the agent was told about it. Empty on an added file: not yet.
+    told_turn_id: Mapped[int | None] = mapped_column(
+        ForeignKey("turns.id", ondelete="SET NULL"), nullable=True
+    )
 
     investigation: Mapped[Investigation] = relationship(back_populates="files")
 

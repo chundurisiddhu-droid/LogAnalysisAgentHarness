@@ -114,9 +114,10 @@ class EvidenceReader:
             self._files[path] = None
             return None
         out: list[str] = []
-        with target.open("r", encoding="utf-8", errors="replace", newline=None) as fh:
+        # A line ends at "\n" only, as in the log index: a log saved on Windows may have "\r\r\n".
+        with target.open("r", encoding="utf-8", errors="replace", newline="\n") as fh:
             for line in fh:
-                out.append(line.rstrip("\n"))
+                out.append(line.rstrip("\r\n"))
                 if len(out) >= upto + EXCERPT_LINES:
                     break
         self._files[path] = out

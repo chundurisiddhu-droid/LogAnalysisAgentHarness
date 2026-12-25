@@ -206,3 +206,82 @@ def test_a_build_can_be_stopped(tmp_path, monkeypatch, when):
     with pytest.raises(Stop):
         li.build(inputs, tmp_path / "logs.sqlite", progress)
     assert [p.name for p in tmp_path.iterdir()] == ["inputs"]
+
+
+# -- files that are added later ----------------------------------------------------------------
+def _lines(path: Path) -> list[tuple]:
+    index = li.LogIndex(path)
+    try:
+        rows = index.conn.execute(
+            "SELECT f.path, l.line_no, l.ts, l.level, l.text FROM lines l "
+            "JOIN files f ON f.id = l.file_id ORDER BY f.path, l.line_no"
+        ).fetchall()
+        assert index.conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        names = {r[0] for r in index.conn.execute("SELECT name FROM sqlite_master")}
+        assert {"ix_lines_file", "ix_lines_ts", "ix_lines_level"} <= names
+        return rows
+    finally:
+        index.close()
+
+
+@pytest.mark.parametrize("times", [1, 50])  # few lines go into the sorted parts, many are sorted
+def test_only_the_new_files_are_read(tmp_path, monkeypatch, times):
+    inputs, path = tmp_path / "inputs", tmp_path / ".lumina" / "logs.sqlite"
+    (inputs / "ticket").mkdir(parents=True)
+    (inputs / "ticket" / "main.log").write_text(MAIN)
+    assert li.ensure(inputs, path)
+    old = li.LogIndex(path)  # a question about the code has it open
+    before = {f.path: f.id for f in old.files()}
+
+    (inputs / "a-new.log").write_text(SYSLOG * times)
+    (inputs / "blob.bin").write_bytes(b"\x00\x01\x02" * 100)
+    read: list[str] = []
+    real = li._index_file
+    monkeypatch.setattr(
+        li, "_index_file", lambda c, i, p, *rest: read.append(p.name) or real(c, i, p, *rest)
+    )
+    told: list[tuple[int, int]] = []
+    assert li.ensure(inputs, path, lambda p: told.append((p.number, p.count)))
+    assert read == ["a-new.log", "blob.bin"] and told[-1] == (2, 2)
+    assert li.is_current(inputs, path) and not li.ensure(inputs, path)
+    assert li.paths(path) == {"/inputs/ticket/main.log", "/inputs/a-new.log", "/inputs/blob.bin"}
+
+    index = li.LogIndex(path)
+    assert {p: i for p, i in ((f.path, f.id) for f in index.files()) if p in before} == before
+    assert [ln.path for ln in index.search("never started")] == ["/inputs/a-new.log"] * times
+    index.close()
+    assert [f.path for f in old.files()] == ["/inputs/ticket/main.log"]
+    old.close()
+
+    # The same as if they had been there from the start.
+    fresh = tmp_path / "fresh.sqlite"
+    li.build(inputs, fresh)
+    assert _lines(path) == _lines(fresh)
+
+
+def test_a_changed_file_is_read_again_and_a_stop_changes_nothing(tmp_path, monkeypatch):
+    inputs, path = tmp_path / "inputs", tmp_path / ".lumina" / "logs.sqlite"
+    inputs.mkdir()
+    (inputs / "main.log").write_text(MAIN)
+    li.build(inputs, path)
+    was = path.read_bytes()
+    (inputs / "new.log").write_text(SYSLOG)
+
+    class Stop(Exception):
+        pass
+
+    def stop(p: li.Progress) -> None:
+        if p.lines:
+            raise Stop
+
+    with pytest.raises(Stop):
+        li.ensure(inputs, path, stop)
+    assert path.read_bytes() == was and not path.with_suffix(".building").exists()
+
+    # A file that is in the index changed: adding to it isn't enough.
+    (inputs / "main.log").write_text(MAIN + "one more line\n")
+    assert not li.grow(inputs, path)
+    assert li.ensure(inputs, path)
+    index = li.LogIndex(path)
+    assert len(index.search("one more line")) == 1 and len(index.files()) == 2
+    index.close()

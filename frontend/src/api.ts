@@ -164,9 +164,32 @@ export interface InvestigationFile {
   input_path: string;
   size: number;
   source: "attachment" | "upload";
+  source_id: string;
   source_name: string;
   member: string;
   why: string;
+  /** Only for files that were added later: the turn they came with, by whom, and what for. */
+  turn_number: number | null;
+  added_by: string | null;
+  added_at: string | null;
+  gap: string | null;
+  /** Added, but the agent hasn't got it yet: it works, or its turn was cancelled. */
+  waiting: boolean;
+}
+
+/** Something the latest report says is missing, and the paths of what was added for it. */
+export interface Missing {
+  missing: string;
+  would_decide: string;
+  files: string[];
+}
+
+/** A file to add: one from the ticket or an upload; `gap` is the missing item it is for. */
+export interface FilePick {
+  source: "attachment" | "upload";
+  id: string;
+  member: string;
+  gap?: string;
 }
 
 export interface Investigation extends InvestigationBrief {
@@ -176,6 +199,7 @@ export interface Investigation extends InvestigationBrief {
   comment_ids: string[];
   updated_at: string;
   files: InvestigationFile[];
+  missing: Missing[];
   model_id: string | null;
   turns: Turn[];
   question: QuestionCard | null;
@@ -1095,15 +1119,16 @@ export const api = {
       "GET",
       `/investigations/${id}/events?after=${after}`,
     ),
-  sendMessage: (id: string, text: string, modelId: string | null) =>
-    request<Turn>("POST", `/investigations/${id}/messages`, { text, model_id: modelId }),
+  sendMessage: (id: string, text: string, modelId: string | null, files: FilePick[] = []) =>
+    request<Turn>("POST", `/investigations/${id}/messages`, { text, model_id: modelId, files }),
   /** The new turn, or null: then the files are prepared again first. */
   retry: (id: string, modelId: string | null) =>
     request<Turn | null>("POST", `/investigations/${id}/retry`, { model_id: modelId }),
-  answer: (id: string, questionId: string, answers: Answer[], skipped: boolean) =>
+  answer: (id: string, questionId: string, answers: Answer[], skipped: boolean, files: FilePick[] = []) =>
     request<{ status: string }>("POST", `/investigations/${id}/questions/${questionId}/answer`, {
       answers,
       skipped,
+      files,
     }),
   // Sends the admin token too when signed in to LUMINA Admin (admins may cancel any run).
   cancel: (id: string) =>
@@ -1132,6 +1157,51 @@ export const api = {
     ),
   workspaceDownloadUrl: (id: string, path: string) =>
     `/api/v1/investigations/${id}/workspace/file?path=${encodeURIComponent(path)}&download=true`,
+};
+
+/** Some lines of a log, and what there is to know about the file. */
+export interface LogPart {
+  path: string;
+  size: number;
+  /** Lines in the file. */
+  total: number;
+  first: number;
+  lines: LogLine[];
+  /** The time of the first and the last line; empty when LUMINA doesn't know them. */
+  starts: string;
+  ends: string;
+}
+
+export interface LogLine {
+  text: string;
+  level: string | null;
+  /** The line is longer than what is shown. */
+  cut: boolean;
+}
+
+export interface LogFound {
+  lines: number[];
+  /** Found before the first of these. */
+  skipped: number;
+  total: number;
+  more: boolean;
+}
+
+const logCall = <T>(id: string, what: string, path: string, params: Record<string, string | number>) => {
+  const q = new URLSearchParams({ path });
+  for (const [key, value] of Object.entries(params)) q.set(key, String(value));
+  return request<T>("GET", `/investigations/${id}/log${what}?${q}`);
+};
+
+export const logApi = {
+  lines: (id: string, path: string, first: number, count: number) =>
+    logCall<LogPart>(id, "", path, { first, count }),
+  /** The lines with this text that are nearest to line ``near``. */
+  find: (id: string, path: string, text: string, near: number) =>
+    logCall<LogFound>(id, "/find", path, { text, near }),
+  /** The first line at or after a time, on the day line ``near`` is from. */
+  time: (id: string, path: string, at: string, near: number) =>
+    logCall<{ line: number }>(id, "/time", path, { at, near }),
 };
 
 export const trackersApi = {

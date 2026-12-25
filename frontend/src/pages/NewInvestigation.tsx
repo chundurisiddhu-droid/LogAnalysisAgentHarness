@@ -9,17 +9,17 @@ import {
   type Limits,
   type Ticket,
   type TreeNode,
-  type Upload,
 } from "../api";
 import { useShell } from "../components/AppShell";
-import { FileTreeView, KindIcon, defaultTicks, leaves, parsePickKey, pickKey } from "../components/FileTree";
+import { ChooseFiles } from "../components/ChooseFiles";
+import { KindIcon, leaves, parsePickKey, pickKey } from "../components/FileTree";
 import { graphText } from "../components/GraphLine";
 import { InvestigatedBefore, TicketDialog, type TicketSelection } from "../components/TicketDialog";
 import { fmtBytes } from "../format";
 import { useUserName } from "../identity";
 import { startedHere } from "../starting/watch";
-import { uploadFile } from "../uploader";
 import { useAsync } from "../useAsync";
+import { uploadStatus, useUploads } from "../useUploads";
 
 const AGENTS: { key: AgentType; desc: string }[] = [
   { key: "rca", desc: "Root cause analysis. Finds the cause in the logs and the code." },
@@ -32,17 +32,6 @@ const AGENTS: { key: AgentType; desc: string }[] = [
     desc: "Fault tree only: what in the software could cause it, from the ticket and the code. Works without logs.",
   },
 ];
-
-interface LocalUpload {
-  localId: string;
-  name: string;
-  size: number;
-  sent: number;
-  state: "uploading" | "processing" | "ready" | "failed";
-  error: string;
-  upload?: Upload;
-  tree?: FileTree;
-}
 
 interface Row {
   key: string;
@@ -62,8 +51,6 @@ function pathTo(node: TreeNode, id: string, trail: string[] = []): string[] | nu
   }
   return null;
 }
-
-let nextLocal = 1;
 
 export function NewInvestigation() {
   const { projects, reloadInvestigations } = useShell();
@@ -88,8 +75,8 @@ export function NewInvestigation() {
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [selection, setSelection] = useState<TicketSelection | null>(null);
   const [dialog, setDialog] = useState<null | { step: 1 | 2 }>(null);
-  const [uploads, setUploads] = useState<LocalUpload[]>([]);
-  const [uploadTicks, setUploadTicks] = useState<Set<string>>(new Set());
+  const mine = useUploads(project?.key);
+  const { items: uploads, ticks: uploadTicks, setTicks: setUploadTicks, add: addFiles, remove: removeUpload } = mine;
   const [chooseUpload, setChooseUpload] = useState<string | null>(null);
   const [description, setDescription] = useState("");
   const [request, setRequest] = useState("");
@@ -104,8 +91,7 @@ export function NewInvestigation() {
   useEffect(() => {
     setTicket(null);
     setSelection(null);
-    setUploads([]);
-    setUploadTicks(new Set());
+    mine.clear();
     setFetchError(null);
     setError(null);
     if (project) setAgent(project.default_agent);
@@ -115,46 +101,6 @@ export function NewInvestigation() {
     if (!modelId && project?.default_model) setModelId(project.default_model.id);
     else if (!modelId && models.data?.length) setModelId(models.data[0].id);
   }, [project, models.data, modelId]);
-
-  // Follow uploads until LUMINA has looked inside them.
-  const waiting = uploads.filter((u) => u.state === "processing").map((u) => u.upload?.id).join(",");
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = window.setInterval(async () => {
-      for (const item of uploads.filter((u) => u.state === "processing" && u.upload)) {
-        const up = await api.upload(item.upload!.id).catch(() => null);
-        if (!up) continue;
-        const done = up.status === "failed" || up.inventory_status === "ready" || up.inventory_status === "failed";
-        if (!done) continue;
-        const tree = up.status === "ready" ? await api.uploadTree(up.id).catch(() => undefined) : undefined;
-        setUploads((all) =>
-          all.map((u) =>
-            u.localId === item.localId
-              ? {
-                  ...u,
-                  upload: up,
-                  tree,
-                  state: tree?.state === "ready" ? "ready" : "failed",
-                  error: tree?.error || up.inventory_error || (up.status === "failed" ? "Upload failed" : ""),
-                }
-              : u,
-          ),
-        );
-        if (tree?.tree) {
-          // Your own plain files always go in (unless they can't be used yet); archives get
-          // LUMINA's usual ticks.
-          const keys =
-            tree.tree.type === "file"
-              ? tree.tree.locked
-                ? []
-                : [pickKey("upload", tree.id, "")]
-              : defaultTicks(tree);
-          setUploadTicks((prev) => new Set([...prev, ...keys]));
-        }
-      }
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [waiting, uploads]);
 
   async function fetchTicket(e?: FormEvent) {
     e?.preventDefault();
@@ -176,36 +122,10 @@ export function NewInvestigation() {
     }
   }
 
-  function addFiles(files: FileList | File[]) {
-    if (!project) return;
-    for (const file of Array.from(files)) {
-      const localId = `l${nextLocal++}`;
-      setUploads((all) => [
-        ...all,
-        { localId, name: file.name, size: file.size, sent: 0, state: "uploading", error: "" },
-      ]);
-      const update = (patch: Partial<LocalUpload>) =>
-        setUploads((all) => all.map((u) => (u.localId === localId ? { ...u, ...patch } : u)));
-      uploadFile(project.key, file, (p) => update({ sent: p.sent })).then(
-        (up) => update({ upload: up, state: "processing" }),
-        (err: Error) => update({ state: "failed", error: err.message }),
-      );
-    }
-  }
-
   function onDrop(e: DragEvent) {
     e.preventDefault();
     setDragging(false);
     if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
-  }
-
-  function removeUpload(item: LocalUpload) {
-    setUploads((all) => all.filter((u) => u.localId !== item.localId));
-    if (item.upload) {
-      const id = item.upload.id;
-      setUploadTicks((prev) => new Set([...prev].filter((k) => parsePickKey(k).id !== id)));
-      api.removeUpload(id).catch(() => undefined);
-    }
   }
 
   // Every ticked file, from the ticket and from your own uploads.
@@ -220,12 +140,7 @@ export function NewInvestigation() {
           name: u.name,
           from: "Your file",
           size: u.size,
-          status:
-            u.state === "uploading"
-              ? `Uploading ${Math.round((u.sent / Math.max(1, u.size)) * 100)}%`
-              : u.state === "processing"
-                ? "Looking inside…"
-                : `Failed: ${u.error}`,
+          status: uploadStatus(u),
           remove: () => removeUpload(u),
         });
         continue;
@@ -289,7 +204,6 @@ export function NewInvestigation() {
   const files = rows.filter((r) => !r.status && r.type !== "archive");
   const totalBytes = files.reduce((s, r) => s + r.size, 0);
   const ownBytes = files.filter((r) => r.key.startsWith("upload|")).reduce((s, r) => s + r.size, 0);
-  const busyUploads = uploads.some((u) => u.state === "uploading" || u.state === "processing");
   const lim: Limits | undefined = limits.data;
   const locked = project?.status === "locked";
   const logsOptional = agent === "fta";
@@ -572,7 +486,7 @@ export function NewInvestigation() {
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginTop: 6 }}>
               <span className="hint">
                 Started by <strong style={{ color: "#1a1a1a" }}>{user}</strong>
-                {busyUploads && " · waiting for your uploads"}
+                {mine.busy && " · waiting for your uploads"}
               </span>
               <button
                 type="button"
@@ -581,7 +495,7 @@ export function NewInvestigation() {
                   !project ||
                   locked ||
                   starting ||
-                  busyUploads ||
+                  mine.busy ||
                   (!files.length && !logsOptional) ||
                   !description.trim()
                 }
@@ -612,31 +526,14 @@ export function NewInvestigation() {
         />
       )}
       {chosen?.tree && (
-        <div className="tdlg-back" onMouseDown={(e) => e.target === e.currentTarget && setChooseUpload(null)}>
-          <div role="dialog" aria-modal="true" aria-label={`Files in ${chosen.name}`} className="tdlg" style={{ maxWidth: 960 }}>
-            <div className="tdlg-head">
-              <h2 style={{ margin: 0, fontSize: 20 }}>Files in {chosen.name}</h2>
-              <span className="muted" style={{ fontSize: 13.5 }}>
-                Files that match {project?.name}'s rules, or look like logs, are ticked for you.
-                Only ticked files go to the agent.
-              </span>
-            </div>
-            <div className="tdlg-body">
-              <FileTreeView
-                trees={[chosen.tree]}
-                ticked={uploadTicks}
-                onChange={setUploadTicks}
-                label={`Files in ${chosen.name}`}
-              />
-            </div>
-            <div className="tdlg-foot">
-              <span />
-              <button type="button" className="ebtn red" onClick={() => setChooseUpload(null)}>
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
+        <ChooseFiles
+          tree={chosen.tree}
+          name={chosen.name}
+          projectName={project?.name ?? "the project"}
+          ticked={uploadTicks}
+          onChange={setUploadTicks}
+          onClose={() => setChooseUpload(null)}
+        />
       )}
     </main>
   );

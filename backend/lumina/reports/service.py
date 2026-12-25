@@ -17,7 +17,6 @@ from lumina.fta import export
 from lumina.harness import trace, turns
 from lumina.models import (
     Investigation,
-    InvestigationFile,
     Report,
     ReportView,
     Ticket,
@@ -25,7 +24,7 @@ from lumina.models import (
 )
 from lumina.reports import render, template
 from lumina.reports.checks import Checked
-from lumina.services import report_layouts
+from lumina.services import added_files, report_layouts
 from lumina.services.people import Caller
 
 REVIEW_LABELS = set(template.LABEL_TEXT)
@@ -91,11 +90,8 @@ def make_version(
         db.flush()
 
         ticket = db.get(Ticket, inv.ticket_id) if inv.ticket_id else None
-        files = db.scalars(
-            select(InvestigationFile)
-            .where(InvestigationFile.investigation_id == inv.id)
-            .order_by(InvestigationFile.position)
-        )
+        # Files for a later turn may be waiting already; this report didn't see them.
+        files = added_files.of_turn(db, inv.id, turn.number)
         meta = render.Meta(
             project_key=inv.project.key,
             project_name=inv.project.name,

@@ -21,6 +21,7 @@ import {
 } from "../codeAnswer";
 import { CodeDrawing, relationWords } from "../components/CodeDrawing";
 import { Dialog } from "../components/Dialog";
+import { LogLink } from "../components/LogLink";
 import { money } from "../components/RunPanels";
 import { count, fmtCount, fmtWhen } from "../format";
 import { useIsAdmin } from "../identity";
@@ -618,7 +619,9 @@ function Lines({
           {lines.map((l) => (
             <div key={`${l.path}:${l.line_no}`} className={`lg-l ${l.level ?? ""}`}>
               <span className="lg-at" title={l.path}>
-                {l.path.split("/").pop()}:{l.line_no}
+                <LogLink id={q.investigation_id ?? ""} at={`${l.path}:${l.line_no}`}>
+                  {l.path.split("/").pop()}:{l.line_no}
+                </LogLink>
               </span>
               <span className="lg-n">
                 {[...new Set(l.texts.map((i) => texts[i]?.code.n))].map((n) => `[${n}]`).join("")}

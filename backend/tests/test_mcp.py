@@ -575,3 +575,54 @@ def test_fta_starts_without_files(client, run_jobs, settings, demo):
     args["agent"] = "rca"
     again = call(client, key, "start_investigation", attachments=[], mode="new", **args)
     assert again["outcome"] == "files_not_ready"
+
+
+def test_send_message_adds_files(client, admin_headers, run_jobs, settings, demo):
+    """What the report misses is uploaded and goes into the same investigation."""
+    key = demo
+    log = "12-10 10:14:02.100  1234  1251 E UPLINK  : HTTP 401 token expired\n" * 3
+    up = call(client, key, "upload_text", project="SUZ", filename="tcu.log", text=log)
+    assert "send_message" in up["next"]
+    run_jobs()
+    inv_id = call(
+        client,
+        key,
+        "start_investigation",
+        project="SUZ",
+        description="Uploads stop.",
+        uploads=[up["upload_id"]],
+    )["id"]
+    run_jobs()
+    run_turns(settings)
+    gaps = call(client, key, "get_report", investigation_id=inv_id)["gaps"]
+    assert gaps[0]["missing"] == "A good-run log of the same scenario."
+
+    more = call(client, key, "upload_text", project="SUZ", filename="good.log", text=log[:70])
+    args = {"investigation_id": inv_id, "uploads": [more["upload_id"]], "gap": gaps[0]["missing"]}
+    waiting = call(client, key, "send_message", **args, wait_seconds=0)
+    assert waiting["outcome"] == "files_not_ready" and "good.log" in waiting["waiting_for"][0]
+    assert "send_message again" in waiting["next"]
+    run_jobs()
+    sent = call(client, key, "send_message", **args, text="Here is a good run.")
+    assert sent["outcome"] == "sent" and sent["files"] == ["/inputs/uploads/good.log"]
+    run_turns(settings)
+    after = call(client, key, "get_status", investigation_id=inv_id, after=sent["after"])
+    mine = next(e for e in after["events"] if e["kind"] == "message")
+    assert mine["files"] == ["/inputs/uploads/good.log"]
+    assert any(e["kind"] == "files_added" and "1 new file" in e["text"] for e in after["events"])
+    # The demo agent took it out of the list and made the next version.
+    assert after["report_version"] == 2 and "I listed the new files (1)" in after["last_reply"]
+    assert "gaps" not in call(client, key, "get_report", investigation_id=inv_id)
+    shown = call(
+        client, key, "get_investigation", investigation=inv_id, include=["files", "conversation"]
+    )
+    added = shown["files"]["items"][1] if isinstance(shown["files"], dict) else shown["files"][1]
+    assert (added["added_by"], added["added_in_turn"]) == ("Asha Rao", 2)
+    assert added["for_gap"] == gaps[0]["missing"]
+
+    assert "already" in call_error(client, key, "send_message", **args)
+    assert "Write a message" in call_error(client, key, "send_message", investigation_id=inv_id)
+    lost = {"investigation_id": inv_id, "files": ["uploads/good.log"], "text": "x"}
+    assert "Name the uploads" in call_error(client, key, "send_message", **lost)
+    att = {"investigation_id": inv_id, "attachments": ["x.log"], "text": "x"}
+    assert "need a ticket" in call_error(client, key, "send_message", **att)

@@ -54,8 +54,16 @@ export interface ActivityBlock {
   done: boolean;
 }
 
+/** A file that came with a message or an answer; or how many more came than are listed. */
+export interface CameWith {
+  path?: string;
+  size?: number;
+  gap?: string;
+  more?: number;
+}
+
 export type FeedItem =
-  | { type: "user"; key: string; author: string; text: string; at: string }
+  | { type: "user"; key: string; author: string; text: string; at: string; files: CameWith[] }
   | { type: "agent"; key: string; text: string; at: string; turn: number }
   | ActivityBlock
   | {
@@ -179,7 +187,14 @@ export function buildFeed(events: TraceEvent[]): Feed {
         break;
       case "message":
         if (d.role === "user") {
-          items.push({ type: "user", key: `m${e.id}`, author: d.author, text: d.text, at: e.created_at });
+          items.push({
+            type: "user",
+            key: `m${e.id}`,
+            author: d.author,
+            text: d.text,
+            at: e.created_at,
+            files: d.files ?? [],
+          });
         } else {
           closeBlocks(e.turn_id, e.created_at);
           items.push({ type: "agent", key: `m${e.id}`, text: d.text, at: e.created_at, turn: d.turn });
@@ -194,6 +209,7 @@ export function buildFeed(events: TraceEvent[]): Feed {
         break;
       }
       case "status":
+      case "files_added":
         block(e).rows.push({ kind: "status", text: d.text, id: e.id });
         break;
       case "skill": {

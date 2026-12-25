@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   AGENT_LABELS,
@@ -15,13 +15,17 @@ import {
   type ReviewItem,
 } from "../api";
 import { LabelChip } from "../components/LabelChip";
+import { LogPanel } from "../components/LogPanel";
 import { ReportFrame } from "../components/ReportFrame";
-import { fmtWhen } from "../format";
+import { copyText } from "../copyText";
+import { fmtDate, fmtWhen } from "../format";
+import { logPage, type LogPlace } from "../logPlace";
+import type { LogClick } from "../reportLinks";
 import { useAsync } from "../useAsync";
 
 /** One report version in a browser tab of its own: only the report, in the look it was made in
  * (Siddhu, 22 and 23 Dec), and a small button that opens the review, the other versions and the
- * downloads next to it. */
+ * downloads next to it. A click on a cited line opens the log below it. */
 export function ReportPage() {
   const { id = "", version: v } = useParams();
   const wanted = Number(v ?? 0) || 0; // 0 = the latest
@@ -32,6 +36,12 @@ export function ReportPage() {
   const [viewsTick, setViewsTick] = useState(0);
   const [open, setOpen] = useState(false);
   const [sent, setSent] = useState(false);
+  const [log, setLog] = useState<LogPlace | null>(null);
+  const [logGone, setLogGone] = useState(false);
+  const onLog = useCallback(({ place, here }: LogClick) => {
+    if (here) setLog(place);
+    setLogGone(!here);
+  }, []);
   const version = report.data?.version ?? 0;
 
   useEffect(() => {
@@ -107,16 +117,39 @@ export function ReportPage() {
         )}
         {htmlError && <div className="error pad">{htmlError}</div>}
         {html === null && !htmlError && <p className="muted pad">Loading the report…</p>}
-        {html !== null && <ReportFrame title={`Report v${r.version}`} html={html} scripts={r.scripts} />}
-        {!open && (
-          <button
-            className="rw-open"
-            onClick={() => setOpen(true)}
-            title="Review this report, see other versions, download it"
-          >
-            Review{newer && <span className="rw-newer">v{latest} is newer</span>}
-          </button>
+        {logGone && i.files_deleted_at && (
+          <div className="banner-old rw-gone" role="status">
+            <span>
+              The log files of this investigation were deleted on {fmtDate(i.files_deleted_at)} by {i.files_deleted_by}.
+              You see the copy of the cited lines that the report keeps.
+            </span>
+            <button className="lkr" onClick={() => setLogGone(false)}>
+              Close
+            </button>
+          </div>
         )}
+        <div className="rw-doc">
+          {html !== null && (
+            <ReportFrame
+              title={`Report v${r.version}`}
+              html={html}
+              scripts={r.scripts}
+              logPage={window.location.origin + logPage(id)}
+              logsGone={!!i.files_deleted_at}
+              onLog={onLog}
+            />
+          )}
+          {!open && (
+            <button
+              className="rw-open"
+              onClick={() => setOpen(true)}
+              title="Review this report, see other versions, download it"
+            >
+              Review{newer && <span className="rw-newer">v{latest} is newer</span>}
+            </button>
+          )}
+        </div>
+        {log && <LogPanel id={id} place={log} close={() => setLog(null)} />}
       </main>
       {/* Stays in the page when it is closed, so a half-written review isn't lost. */}
       <aside className="rw-side" aria-label="Review" hidden={!open}>
@@ -210,11 +243,6 @@ function VersionPicker({
       ))}
     </select>
   );
-}
-
-function copyText(text: string): Promise<void> {
-  if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text);
-  return Promise.reject(new Error("no clipboard"));
 }
 
 function CopyLink({ id, version }: { id: string; version: number }) {

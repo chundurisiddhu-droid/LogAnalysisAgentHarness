@@ -9,6 +9,7 @@ off by a restart is queued again and continues from its last step.
 import logging
 import threading
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -42,6 +43,9 @@ MAX_ATTEMPTS = 3
 CLAIM_LOCK = 4_242_001
 POLL_SECONDS = 2.0
 MAX_MESSAGE = 20_000
+
+# Adds files to a turn (services/added_files.py), and says what the trace shows of them.
+Attach = Callable[[Turn], list[dict[str, Any]]]
 
 _wake = threading.Event()
 
@@ -90,6 +94,7 @@ def enqueue(
     message: str = "",
     channel: str = "ui",
     model_id: uuid.UUID | None = None,
+    attach: Attach | None = None,
 ) -> Turn:
     """Add a turn (it runs after the caller commits; call :func:`wake` then)."""
     model = model_for(db, inv, model_id)
@@ -112,13 +117,10 @@ def enqueue(
     db.add(turn)
     db.flush()
     if kind == TurnKind.message:
-        trace.add(
-            db,
-            inv.id,
-            turn.id,
-            "message",
-            {"role": "user", "author": by.name, "text": message, "turn": number},
-        )
+        said = {"role": "user", "author": by.name, "text": message, "turn": number}
+        if attach is not None:
+            said["files"] = attach(turn)
+        trace.add(db, inv.id, turn.id, "message", said)
     trace.add(
         db,
         inv.id,
@@ -183,11 +185,13 @@ def post_message(
     message: str,
     model_id: uuid.UUID | None = None,
     channel: str = "ui",
+    attach: Attach | None = None,
 ) -> Turn:
-    """Someone writes in the chat: a new turn, after any that are queued or running."""
+    """Someone writes in the chat: a new turn, after any that are queued or running. Files can come
+    with it (``services/added_files.py``), then also without a word."""
     _check_open(db, inv)
     message = message.strip()
-    if not message:
+    if not message and attach is None:
         raise Invalid("Write a message first.")
     if len(message) > MAX_MESSAGE:
         raise Invalid(
@@ -195,7 +199,7 @@ def post_message(
         )
     if open_question(db, inv) is not None:
         raise Conflict("The agent is waiting for an answer. Answer or skip its question first.")
-    turn = enqueue(db, inv, TurnKind.message, by, message, channel, model_id)
+    turn = enqueue(db, inv, TurnKind.message, by, message, channel, model_id, attach)
     db.commit()
     trace.notify()
     wake()
@@ -222,10 +226,14 @@ def answer(
     by: Caller,
     answers: list[dict[str, Any]],
     skipped: bool,
+    attach: Attach | None = None,
 ) -> Question:
     """An answer (or a skip) to the agent's questions: the paused turn continues (H-1:
-    anyone who can see the investigation may answer; their name is recorded)."""
+    anyone who can see the investigation may answer; their name is recorded). Files can be the
+    answer, or a part of it."""
     _hold(db, inv)
+    if attach is not None and inv.project.status == ProjectStatus.locked:
+        raise Conflict(f"{inv.project.name} is locked. You can answer, but not add files.")
     q = db.get(Question, question_id)
     if q is None or q.investigation_id != inv.id:
         raise NotFound("Question not found.")
@@ -242,21 +250,20 @@ def answer(
             choices = [c for c in (a.get("choices") or []) if c in (item.get("options") or [])]
             text_answer = str(a.get("text") or "").strip()[:4000]
             clean.append({"choices": choices, "text": text_answer})
-        if not any(c["choices"] or c["text"] for c in clean):
-            raise Invalid("Answer at least one question, or skip.")
+        if not any(c["choices"] or c["text"] for c in clean) and attach is None:
+            raise Invalid("Answer at least one question, add a file, or skip.")
     q.status = QuestionStatus.skipped if skipped else QuestionStatus.answered
     q.answer = {"answers": clean, "skipped": skipped, "by": by.name}
+    if attach is not None:
+        q.answer["files"] = attach(turn)
     q.answered_by, q.answered_by_id = by.name, by.person_id
     q.answered_at = datetime.now(UTC)
     turn.status = TurnStatus.queued
     turn.resume = {"question_id": str(q.id), "answer": q.answer}
-    trace.add(
-        db,
-        inv.id,
-        turn.id,
-        "answer",
-        {"id": str(q.id), "by": by.name, "skipped": skipped, "answers": clean},
-    )
+    said = {"id": str(q.id), "by": by.name, "skipped": skipped, "answers": clean}
+    if attach is not None:
+        said["files"] = q.answer["files"]
+    trace.add(db, inv.id, turn.id, "answer", said)
     sync_status(db, inv)
     db.commit()
     trace.notify()

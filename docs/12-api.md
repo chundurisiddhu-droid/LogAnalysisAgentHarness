@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.22.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.24.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -59,15 +59,18 @@ For the web app. `callback` is the address that the company's sign-in service se
 | POST | `/investigations` | Start one: `{project_key, ticket_id, description, additional_request, agent, model_id, comment_ids, files}`. `agent` is `rca`, `rca_fta` or `fta`; `files` may be empty only for `fta` |
 | GET | `/investigations` | List: `project`, `ticket`, `active`, `limit` |
 | GET | `/investigations/search` | `q`, `project`, `agent`, `status`, `label`, `started_by`, `days`, `limit`, `offset` |
-| GET | `/investigations/{id}` | One, with its turns, reports and open question. `mine`, here and in the lists: the caller started it |
-| POST | `/investigations/{id}/messages` | Continue: `{text, model_id}` |
+| GET | `/investigations/{id}` | One, with its turns, reports and open question. `mine`, here and in the lists: the caller started it. A file in `files` that was added later has `turn_number`, `added_by`, `added_at`, `gap` (the missing item it is for) and `waiting` (the agent doesn't have it yet). `missing` is what the latest report says is missing, each with the files that were added for it |
+| POST | `/investigations/{id}/messages` | Continue: `{text, model_id, files}`. `files` are picks like at the start, `{source, id, member, gap}`, for files to add ([06](06-ticket-sources.md#adding-files-later)). `gap` is optional: the text of an item in `missing`. `text` may be empty when there are files |
 | GET | `/investigations/{id}/start` | How far the start is: step (`space`, `ticket`, `logs`, `index`, `graph`, `agent`, `done`), bytes done and in total, the file, the place in the queue. Small, for asking once a second. An investigation has the same in `start`; null before 0.18.0 and for test runs |
 | POST | `/investigations/{id}/retry` | Run a failed or cancelled turn again. Answers `null` instead of a turn when the files weren't ready: they are prepared again first |
 | POST | `/investigations/{id}/cancel` | Stop, from the first second on (who started it, or the LUMINA Admin) |
-| POST | `/investigations/{id}/questions/{qid}/answer` | Answer the agent's question |
+| POST | `/investigations/{id}/questions/{qid}/answer` | Answer the agent's question: `{answers, skipped, files}`. `files` as in a message; they can be the whole answer |
 | GET | `/investigations/{id}/events?after=` | The trace since a number |
 | GET | `/investigations/{id}/stream?after=` | The same, live (**server-sent events**). Holds a connection: the web app closes it in a tab in the background |
 | GET | `/investigations/{id}/usage`, `/notes`, `/workspace?path=`, `/workspace/file?path=` | Cost, notes, files |
+| GET | `/investigations/{id}/log?path=&first=&count=` | Lines of a text file of the investigation, from line `first` on (up to 1,000), with the number of lines and the time of the first and last one. Reads only that part, so it is quick in a file of any size |
+| GET | `/investigations/{id}/log/find?path=&text=&near=` | The numbers of the lines with this text, up to 1,000 before line `near` and 2,000 from it on, and how many there are |
+| GET | `/investigations/{id}/log/time?path=&at=&near=` | The first line at or after a time. What `at` leaves out (year, day, which boot) is that of line `near` |
 | POST | `/investigations/{id}/add-fta` | RCA becomes RCA + FTA. Refused for FTA, which has a tree already |
 | GET | `/investigations/{id}/fault-tree` | The current fault tree |
 
@@ -81,7 +84,8 @@ For the web app. `callback` is the address that the company's sign-in service se
 | GET | `/investigations/{id}/reports/{v}/views` | Who opened it |
 | POST | `/investigations/{id}/reports/{v}/review` | Send a review; the agent's next turn works on it |
 
-People share the page `/investigations/<id>/report/<v>`.
+People share the page `/investigations/<id>/report/<v>`, or a place in a log: `/investigations/<id>/log?at=/inputs/<file>:<line>`
+(or `:<first>-<last>`). `/investigations/<id>?ask=/inputs/<file>:<line>` opens the investigation with these lines in the message box.
 
 ## Ask the code
 
