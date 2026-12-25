@@ -32,9 +32,21 @@ description: Practical rules for reading device and service logs as evidence - t
   next: check the lines right after it.
 
 ## Comparing with a good run
-- When the engineers give a log of a run that worked, compare the same stages line by
-  line: the first step where the two runs differ is strong evidence (source
-  `good_run_diff`). Mind that the good run may be a different software version.
+- A file marked "good run" in `log_inventory` is a log of the same steps from a run that
+  worked. Searches leave it out unless you name it.
+- Line both logs up at the last step that surely went well in both: the user's action, the
+  end of a call, a connection. Search both files for it, and mind that the step can come
+  more than once: take the one right before the symptom. Then call `compare_runs`.
+- Start with the first difference and work forward. Another order of the same steps and a step
+  that is missing between two that are there say more than a line that only one log has.
+- Ask of each difference: is it on the path to the symptom (in the code, or by the component
+  and the ids in the line)? Does it also happen in healthy periods of the log with the problem?
+  If not on the path, or also in healthy periods, set it aside and say why.
+- The good run can be a different day, device, load or software version. Then many differences
+  are expected; keep to the components of the failure (`only`).
+- The first difference that leads to the symptom is strong evidence: cite the line of each log
+  (in a fault tree: source `good_run_diff`). A line that is missing in one log is a pointer, not
+  a proof.
 
 ## Citing
 - Cite the exact lines (`/inputs/<file>:<line>` or `:<first>-<last>`) that show what you

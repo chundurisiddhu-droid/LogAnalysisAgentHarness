@@ -42,6 +42,7 @@ from lumina.harness import (
     agent_setup,
     decision,
     fta_tools,
+    good_run,
     llm,
     logindex,
     prompt,
@@ -68,6 +69,7 @@ from lumina.models import (
     WITH_FAULT_TREE,
     AgentType,
     Investigation,
+    InvestigationFile,
     LlmModel,
     Project,
     Question,
@@ -78,9 +80,9 @@ from lumina.models import (
 )
 from lumina.reports import service as reports
 from lumina.reports import template
-from lumina.reports.checks import EvidenceReader
-from lumina.services import added_files, starting
-from lumina.services.investigations import size_text, workspace
+from lumina.reports.checks import Checked, EvidenceReader
+from lumina.services import added_files, good_runs, starting
+from lumina.services.investigations import size_text, workspace, write_manifest
 
 log = logging.getLogger("lumina.harness")
 
@@ -92,8 +94,11 @@ INTERNAL = ".lumina"
 STATUS_SECONDS = 10.0  # between two lines about the indexing in the trace
 PERMISSIONS = [
     FilesystemPermission(operations=["read", "write"], paths=[f"/{INTERNAL}/**"], mode="deny"),
-    # Only the report tools write the draft, so it always has the template's shape.
-    FilesystemPermission(operations=["write"], paths=["/notes/report-draft.json"], mode="deny"),
+    # Only the report tools write the draft, so it always has the template's shape. The same for
+    # what a comparison with the good run showed.
+    FilesystemPermission(
+        operations=["write"], paths=["/notes/report-draft.json", f"/{good_run.FILE}"], mode="deny"
+    ),
     FilesystemPermission(operations=["write"], paths=["/notes/**"], mode="allow"),
     # Scripts the agent writes for run_python (phase 6).
     FilesystemPermission(operations=["write"], paths=["/scripts/session/**"], mode="allow"),
@@ -243,7 +248,8 @@ def _news(new: added_files.New, index_path: Path, report: bool) -> str:
     return prompt.new_files(
         [
             (
-                describe(info[path]) if path in info else f"{path} · {f.size:,} bytes",
+                (describe(info[path]) if path in info else f"{path} · {f.size:,} bytes")
+                + (f" · {prompt.GOOD}" if f.good_run else ""),
                 f.added_by or "someone",
                 f.gap,
             )
@@ -253,6 +259,45 @@ def _news(new: added_files.New, index_path: Path, report: bool) -> str:
         first_logs=new.first_logs,
         report=report,
     )
+
+
+def _files_now(
+    sessions: sessionmaker[Session], inv_id: uuid.UUID, number: int, inputs: Path
+) -> list[InvestigationFile]:
+    """The files of this turn, with their marks (good run or not) as they are now."""
+    with sessions() as db:
+        files = added_files.of_turn(db, inv_id, number)
+        db.expunge_all()
+    if good_runs.changed(files):
+        write_manifest(inputs, files)
+    return files
+
+
+def _marks(files: list[InvestigationFile], new: added_files.New, report: bool) -> str:
+    """What the agent hears of files that people marked as a good run, or not any more. New files
+    say it themselves (``_news``)."""
+    known = {f.id for f in new.files}
+    changed = [f for f in good_runs.changed(files) if f.id not in known]
+    return prompt.good_run_marks(
+        [good_runs.path_of(f) for f in changed if f.good_run],
+        [good_runs.path_of(f) for f in changed if not f.good_run],
+        report,
+    )
+
+
+def _good(files: list[InvestigationFile], now: bool = True) -> tuple[str, ...]:
+    return tuple(good_runs.path_of(f) for f in files if (f.good_run if now else f.told_good_run))
+
+
+def _both(
+    *attach: Callable[[Checked], list[str]] | None,
+) -> Callable[[Checked], list[str]]:
+    """What LUMINA adds to a report by itself. All that is wrong is said at once."""
+
+    def run(checked: Checked) -> list[str]:
+        return [problem for a in attach if a is not None for problem in a(checked)]
+
+    return run
 
 
 def _missed(sessions: sessionmaker[Session], turn_id: int, messages: list[Any]) -> list[str]:
@@ -449,6 +494,9 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
     graph: GraphIndex | None = None
     try:
         new = _place_files(st, settings, asked.created_at if asked else None)
+        files = _files_now(sessions, inv_id, number, inputs)
+        # Also when the last good run lost its mark: a turn that goes on works with the old marks.
+        has_good_run = any(f.good_run or f.told_good_run for f in files)
         start = starting.Progress(sessions, inv_id, start_progress, st.check_cancel)
         lines = _index_logs(st, inputs, index_path, start) if logs else None
         found = {} if lines is None else {"lines": lines}
@@ -524,6 +572,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         )
         tools = (
             (make_log_tools(tools_ctx) if logs else [])
+            + ([good_run.make_compare_runs(tools_ctx)] if has_good_run else [])
             + (
                 make_graph_tools(
                     graph, tools_ctx.fit, graph_label, (lambda: tools_ctx.index) if logs else None
@@ -533,6 +582,13 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             )
             + python_tools
             + fta_main
+            + (
+                good_run.make_good_run_tools(
+                    tools_ctx, number, on_change=lambda found: st.event("good_run", found)
+                )
+                if has_good_run
+                else []
+            )
         )
         subagents = agent_setup.subagent_specs(
             setup,
@@ -560,15 +616,18 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             ),
             reader,
             tpl,
-            attach_fault_tree(
-                root,
-                reader,
-                turn=number,
-                review_required=review_required,
-                needs_gaps=agent_type == AgentType.fta,
-            )
-            if fta
-            else None,
+            _both(
+                attach_fault_tree(
+                    root,
+                    reader,
+                    turn=number,
+                    review_required=review_required,
+                    needs_gaps=agent_type == AgentType.fta,
+                )
+                if fta
+                else None,
+                good_run.attach_good_run(tools_ctx, reader, stopped=lambda: st.stopped_by),
+            ),
             stopped=lambda: st.stopped_by,
         ) + ([make_ask_user()] if ui else [])
         setup_text = agent_setup.setup_prompt(
@@ -588,6 +647,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
                 setup=setup_text,
                 checks=decider.prompt_rules(),
                 logs=logs,
+                good_run=has_good_run,
             ),
             middleware=[
                 # Replaces Deep Agents' summarisation in the main agent (same name).
@@ -611,14 +671,17 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         marker = f"turn-{turn_id}"
         has_message = any(getattr(m, "id", None) == marker for m in messages)
         missed = _missed(sessions, turn_id, messages)
-        news = _news(new, index_path, _has_report(sessions, inv_id))
+        reported = _has_report(sessions, inv_id)
+        news = _news(new, index_path, reported)
+        # The first message lists all files with their marks.
+        marks = _marks(files, new, reported) if messages else ""
         # The first message of the investigation, if no turn has got as far as the agent yet.
         first = [] if messages else [prompt.start_message(root, started_by)]
         if resume is None and (q := _answer_not_heard(sessions, turn_id, snapshot)) is not None:
             resume, st.resumed_call = {"answer": q.answer}, _call_of(q)
         agent_input: Any
         if resume is not None:
-            note = "\n\n".join([*missed, news]).strip()
+            note = "\n\n".join(x for x in (*missed, news, marks) if x)
             agent_input = Command(
                 resume={**resume["answer"], "files": bool(new.files), "note": note}
             )
@@ -636,7 +699,9 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             _finish(sessions, turn_id, TurnStatus.done, reply=last or "(No reply.)")
             return
         elif has_message or (
-            kind == TurnKind.retry and snapshot.next and not (missed or new.files or unread)
+            kind == TurnKind.retry
+            and snapshot.next
+            and not (missed or new.files or marks or unread)
         ):
             agent_input = None  # continue from the last step (restart or failure)
         else:
@@ -647,14 +712,19 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
                 said = [prompt.CONTINUE, *said]
             if said and graph_note:
                 said[0] = prompt.with_note(said[0], graph_note)
-            if news:
-                said.append(news)
+            said += [x for x in (news, marks) if x]
             # The start is a message of its own: compaction keeps the others word for word.
             texts = first + (["\n\n".join(said)] if said else [])
             ids = [f"{marker}-start", marker][-len(texts) :]
             agent_input = {
                 "messages": [HumanMessage(content=t, id=i) for t, i in zip(texts, ids, strict=True)]
             }
+        # A turn that goes on in the middle still has the marks that the agent was told of.
+        heard = agent_input is not None
+        tools_ctx.good_runs = _good(files, now=heard)
+        if heard:
+            tools_ctx.new_good_runs = _good(good_runs.changed(files))
+            good_runs.told(sessions, files)
         added_files.told(sessions, turn_id, new.files)
         start.step(starting.DONE, "The agent is working.")
         result = agent.invoke(agent_input, cfg)

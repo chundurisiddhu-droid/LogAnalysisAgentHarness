@@ -63,7 +63,7 @@ def post_message(
 
 
 def _picks(files: list[AddedFileIn]) -> list[investigations.FilePick]:
-    return [investigations.FilePick(f.source, f.id, f.member, f.gap) for f in files]
+    return [investigations.FilePick(f.source, f.id, f.member, f.gap, f.good_run) for f in files]
 
 
 @router.post("/{investigation_id}/retry", response_model=TurnOut | None, status_code=201)

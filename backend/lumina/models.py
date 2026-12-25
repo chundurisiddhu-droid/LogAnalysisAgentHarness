@@ -746,6 +746,14 @@ class InvestigationFile(Base):
     told_turn_id: Mapped[int | None] = mapped_column(
         ForeignKey("turns.id", ondelete="SET NULL"), nullable=True
     )
+    # A log of the same steps from a run that worked (services/good_runs.py), and what the agent
+    # was told about it last.
+    good_run: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    told_good_run: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
 
     investigation: Mapped[Investigation] = relationship(back_populates="files")
 

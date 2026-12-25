@@ -17,7 +17,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
-from lumina.harness import demo_ask, demo_fta, demo_fta_only
+from lumina.harness import demo_ask, demo_fta, demo_fta_only, demo_good_run
 from lumina.harness.demo_fta import result_text
 from lumina.harness.llm import PROVIDER
 from lumina.harness.middleware import HURRY
@@ -198,6 +198,8 @@ class DemoModel(BaseChatModel):
                     )
                 ],
             )
+        if first and stopped is None and (compared := self._compare(results, first, turn, n)):
+            return compared
         if "graph_locate" in self.tool_names and "graph_locate" not in done:
             first = _LOC.search(results.get("error_groups", ""))
             text = _line_text(results.get("log_lines", ""), first) if first else ""
@@ -272,6 +274,8 @@ class DemoModel(BaseChatModel):
                 if "Template lumina-fta " in str(messages[0].content):  # FTA on its own
                     known = template.FTA.by_id
                     sections = {k: v for k, v in sections.items() if k in known}
+            if sections and "compare_findings" in done and not fta:
+                sections["gaps"] = []  # there is a good run
             if sections and stopped is not None:
                 sections["gaps"] = [*sections["gaps"], *_not_checked(turn, stopped)]
             if sections:
@@ -294,6 +298,7 @@ class DemoModel(BaseChatModel):
         )
         made = results.get("submit_report", "")
         report = f" {made.split('.')[0]}." if made.startswith("Report v") else ""
+        report = demo_good_run.said(turn) + report
         tree = (
             " I built a small fault tree from the error groups (each one a Hypothesis, causes "
             "outside the logs No data), had branch-checker label the first branch and the "
@@ -310,6 +315,21 @@ class DemoModel(BaseChatModel):
                 "the LLM proxy for a real investigation."
             )
         )
+
+    def _compare(
+        self, results: dict[str, str], first: re.Match[str], turn: list[BaseMessage], n: int
+    ) -> AIMessage | None:
+        """The next step of the comparison with a good run, if there is one."""
+        step = demo_good_run.step(
+            self.tool_names,
+            results.get("log_inventory", ""),
+            results.get("log_lines", ""),
+            (first.group(1), int(first.group(2))),
+            turn,
+        )
+        if step is None:
+            return None
+        return AIMessage(content=step[0], tool_calls=[_call(*c, n) for c in step[1]])
 
     def _new_direction(
         self,
@@ -408,6 +428,8 @@ class DemoModel(BaseChatModel):
                     "check each change against the evidence first."
                 )
             )
+        if demo_good_run.NEW.search(human) and "compare_runs" in self.tool_names:
+            return self._new_good_run(done, results, n, history or [], turn or [])
         if _NEW_FILE.search(human) and "log_inventory" in self.tool_names:
             return self._new_files(human, done, results, n, history or [], turn or [])
         if "read_file" not in done:
@@ -422,6 +444,52 @@ class DemoModel(BaseChatModel):
                 "(/notes/findings.md); a real model would now follow your message with new "
                 "searches and update the notes."
             )
+        )
+
+    def _new_good_run(
+        self,
+        done: set[str],
+        results: dict[str, str],
+        n: int,
+        history: list[BaseMessage],
+        turn: list[BaseMessage],
+    ) -> AIMessage:
+        """A good run was added or marked: compare, and make the next version of the report."""
+        if "error_groups" not in done:
+            return AIMessage(
+                content="Demo model: there is a good run now, so I compare the logs.",
+                tool_calls=[
+                    _call("log_inventory", {}, n),
+                    _call("error_groups", {"min_level": "E", "top": 5}, n),
+                ],
+            )
+        first = _LOC.search(results.get("error_groups", ""))
+        if first and "log_lines" not in done:
+            path, line = first.group(1), int(first.group(2))
+            args = {"file": path, "first_line": max(1, line - 5), "last_line": line + 5}
+            return AIMessage(content="", tool_calls=[_call("log_lines", args, n)])
+        if first and (compared := self._compare(results, first, turn, n)):
+            return compared
+        sections = _last_sections(history)
+        if "submit_report" in self.tool_names and "submit_report" not in done and sections:
+            if "report_fill_section" not in done:
+                left = [g for g in sections.get("gaps") or [] if not g.get("good_run")]
+                if "compare_findings" not in done or "fault_tree_add_event" in self.tool_names:
+                    left.append(demo_good_run.GAP)
+                gaps = {"section": "gaps", "content": left}
+                return AIMessage(
+                    content="Demo model: updating the report.",
+                    tool_calls=[_call("report_fill_section", gaps, n)],
+                )
+            fta = "fault_tree_add_event" in self.tool_names
+            if fta and (review := demo_fta.review_step(self.tool_names, turn, n)):
+                return review
+            return AIMessage(content="", tool_calls=[_call("submit_report", {}, n)])
+        made = results.get("submit_report", "")
+        report = f" {made.split('.')[0]}." if made.startswith("Report v") else ""
+        return AIMessage(
+            content=f"**Demo model, no LLM.**{demo_good_run.said(turn)}{report} A real model would "
+            "now read the lines and the code behind each difference."
         )
 
     def _new_files(
@@ -454,6 +522,7 @@ class DemoModel(BaseChatModel):
                         {
                             "missing": "A log of the same scenario where it works.",
                             "would_decide": "Whether the same lines also appear there.",
+                            "good_run": True,
                         }
                     ]
                 return AIMessage(
@@ -770,6 +839,7 @@ def _demo_report(groups: str, ticket: str, inventory: str = "") -> dict[str, Any
             {
                 "missing": "A good-run log of the same scenario.",
                 "would_decide": "Whether these errors also occur when everything works.",
+                "good_run": True,
             }
         ],
         "assumptions": ["Demo model: the most frequent error group is taken as the suspect."],

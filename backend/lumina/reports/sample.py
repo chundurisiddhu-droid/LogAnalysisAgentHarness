@@ -15,6 +15,7 @@ from lumina.reports.checks import CODE_PATH
 
 LOG = "/inputs/device.log"
 SERVER = "/inputs/server.log"
+GOOD = "/inputs/device_good.log"  # a run that worked
 LINES: dict[str, dict[int, str]] = {
     LOG: {
         412: "09:14:02.118 I SyncScheduler: wake-up, 3 photos waiting",
@@ -32,6 +33,13 @@ LINES: dict[str, dict[int, str]] = {
         88: "09:14:02.402 auth: token rejected, expired 311 s ago",
         91: "09:14:03.950 auth: token rejected, expired 313 s ago",
         97: "09:14:09.000 health: ok",
+    },
+    GOOD: {
+        206: "17:32:40.300 I SyncScheduler: wake-up, 2 photos waiting",
+        214: "17:32:40.338 D TokenStore: read token, age=1204 s",
+        215: "17:32:40.339 D TokenStore: use cached token",
+        219: "17:32:40.771 I UploadWorker: HTTP 201 for id=64",
+        223: "17:32:40.780 I SyncScheduler: queue empty, sleep",
     },
 }
 WHEN = datetime(2026, 1, 15, 9, 30, tzinfo=UTC)
@@ -429,12 +437,90 @@ def content(agent: str, small: bool = False) -> dict[str, Any]:
             }
         ]
         out["assumptions"] = ["Both logs use the same time zone."]
+        out["good_run"] = _good_run()
     # In the form a checked draft has, with the optional fields filled in.
     for section in template.for_agent(agent).sections:
         if section.id in out:
             out[section.id], problems = section.validate(out[section.id])
             assert not problems, problems
     return out
+
+
+def _good_run() -> dict[str, Any]:
+    def at(path: str, line: int, seconds: float, note: str = "") -> dict[str, Any]:
+        out = {"line": line, "at": seconds, "ref": f"{path}:{line}"}
+        return {**out, "note": note} if note else out
+
+    def step(what: str, good: Any, problem: Any, first: bool = False) -> dict[str, Any]:
+        return {"step": what, "good": good, "problem": problem, "first": first}
+
+    def item(
+        title: str, why: str, kind: str, good: list[Any], problem: list[Any]
+    ) -> dict[str, Any]:
+        return {"title": title, "why": why, "kind": kind, "good": good, "problem": problem}
+
+    return {
+        "comparisons": [
+            {
+                "comparison": 7,
+                "turn": 2,
+                "good": {"path": GOOD, "line": 206},
+                "problem": {"path": LOG, "line": 412},
+                "before": 1.0,
+                "after": 60.0,
+                "only": "",
+                "until": 60.0,
+                "lined_up_at": "the phone wakes up with photos waiting",
+                "summary": "Both runs use the cached token. In the good run it is 20 minutes old "
+                "and the server takes the photos. With the problem it is 65 minutes old and the "
+                "server refuses them.",
+                "steps": [
+                    step("The phone wakes up", at(GOOD, 206, 0.0), at(LOG, 412, 0.0)),
+                    step(
+                        "The token is read",
+                        at(GOOD, 214, 0.038, "1,204 s old"),
+                        at(LOG, 420, 0.037, "3,911 s old"),
+                    ),
+                    step("The cached token is used", at(GOOD, 215, 0.039), at(LOG, 421, 0.038)),
+                    step(
+                        "The server answers",
+                        at(GOOD, 219, 0.471, "201"),
+                        at(LOG, 424, 0.442, "401, the token is expired"),
+                        first=True,
+                    ),
+                    step("The upload is tried again", None, at(LOG, 425, 0.443)),
+                    step("The batch is dropped", None, at(LOG, 432, 1.985)),
+                ],
+                "first": item(
+                    "The server refuses the first upload.",
+                    "The good run has the answer 201 at this place.",
+                    "problem",
+                    [at(GOOD, 219, 0.471)],
+                    [at(LOG, 424, 0.442)],
+                ),
+                "follows": [
+                    item(
+                        "The upload is tried again with the same token.",
+                        "The good run has nothing to try again.",
+                        "problem",
+                        [],
+                        [at(LOG, 425, 0.443), at(LOG, 431, 1.984)],
+                    )
+                ],
+                "set_aside": [
+                    item(
+                        "The Wi-Fi reports its state.",
+                        "Only this phone was in flight mode before.",
+                        "problem",
+                        [],
+                        [at(LOG, 415, 0.003)],
+                    )
+                ],
+                "not_looked": 1,
+                "not_looked_at": [],
+            }
+        ]
+    }
 
 
 def _fault_tree(stages: list[dict[str, Any]], fence: dict[str, Any], small: bool) -> dict[str, Any]:
@@ -533,7 +619,14 @@ def report(agent: str, small: bool = False) -> tuple[dict[str, Any], dict[str, A
         inputs=[
             {"path": LOG, "size": 48_200, "from": "device.log", "sha256": "0" * 64},
             {"path": SERVER, "size": 12_900, "from": "server.log", "sha256": "1" * 64},
-        ]
+            {
+                "path": GOOD,
+                "size": 31_700,
+                "from": "device_good.log",
+                "sha256": "2" * 64,
+                "good_run": True,
+            },
+        ][: 2 if small else 3]
         if logs
         else [],
         graph_label="" if small else "v3 · release 4.2",

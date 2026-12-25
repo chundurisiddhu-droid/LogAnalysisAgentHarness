@@ -48,6 +48,8 @@ NO_EVIDENCE = frozenset(
         "fault_tree_set_path",
         "branch_result",
         "review_result",
+        "compare_findings",
+        "skip_good_run",
     }
 )
 NUMBERS = "Each result starts with its own number: [tool result #n]"

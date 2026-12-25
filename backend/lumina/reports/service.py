@@ -118,6 +118,7 @@ def make_version(
                     "size": f.size,
                     "from": f.source_name,
                     "sha256": f.sha256,
+                    "good_run": f.good_run,
                 }
                 for f in files
             ],
@@ -180,6 +181,8 @@ def _with_stop(db: Session, inv: Investigation, content: dict[str, Any]) -> dict
             by = by or redirects.last_stopped_by(db, inv.id)
             if by:
                 gap["stopped_by"] = by
+        if not gap.get("good_run"):
+            gap.pop("good_run", None)
         gaps.append(gap)
     return {**content, "gaps": gaps} if gaps else content
 

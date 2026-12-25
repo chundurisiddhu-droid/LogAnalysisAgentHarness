@@ -457,6 +457,8 @@ class FilePickIn(BaseModel):
     source: Literal["attachment", "upload"]
     id: uuid.UUID
     member: str = Field(default="", max_length=4_000)
+    # A log of the same steps from a run that worked: LUMINA compares the other logs with it.
+    good_run: bool = False
 
 
 class AddedFileIn(FilePickIn):
@@ -491,6 +493,7 @@ class InvestigationFileOut(Orm):
     added_at: datetime | None = None
     gap: str | None = None
     waiting: bool = False
+    good_run: bool = False
 
 
 class MissingOut(BaseModel):
@@ -499,6 +502,68 @@ class MissingOut(BaseModel):
     missing: str
     would_decide: str
     files: list[str]  # the paths of what was added for it since
+    good_run: bool = False  # a log of a run that worked
+
+
+class GoodRunIn(BaseModel):
+    paths: list[str] = Field(min_length=1, max_length=50_000)  # /inputs/<file>
+    good_run: bool
+
+
+class GoodRunOut(BaseModel):
+    """What the agent said about the good run (``harness/good_run.py``)."""
+
+    comparisons: list[dict[str, Any]]
+
+
+class CompareStep(BaseModel):
+    """A line of a log; ``at``: seconds from the line where both logs are lined up."""
+
+    line: int
+    at: float | None
+    level: str
+    text: str
+
+
+class CompareSide(BaseModel):
+    path: str
+    line: int  # where it is lined up
+    lines: int  # of the whole file
+    first: int  # what was compared
+    last: int
+    starts: str  # the time of ``line``, as the log has it
+
+
+class CompareRow(BaseModel):
+    """``same``, ``good``, ``problem`` or ``gap`` (lines that were left out)."""
+
+    what: str
+    good: CompareStep | None = None
+    problem: CompareStep | None = None
+    other: CompareStep | None = None  # where the other log has this line
+    good_gap: tuple[int, int] | None = None
+    problem_gap: tuple[int, int] | None = None
+    often: bool = False  # only lines that come all the time in both logs
+    difference: str = ""
+
+
+class CompareDifference(BaseModel):
+    id: str
+    kind: str  # order, good, problem, time, often
+    note: str
+    good: list[int]
+    problem: list[int]
+    title: str
+
+
+class CompareOut(BaseModel):
+    good: CompareSide
+    problem: CompareSide
+    until: float | None
+    often: int
+    notes: list[str]
+    rows: list[CompareRow]
+    differences: list[CompareDifference]
 
 
 class TurnOut(Orm):

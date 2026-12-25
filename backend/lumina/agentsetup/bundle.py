@@ -53,6 +53,9 @@ NEVER_FOR_SUBAGENTS = frozenset(
         "task",
         "compact_context",
         "write_todos",
+        # What a comparison with the good run shows is for the main agent to say.
+        "compare_findings",
+        "skip_good_run",
         # RCA + FTA (phase 7): only the main agent changes the fault tree.
         "fault_tree_add_event",
         "fault_tree_update_event",

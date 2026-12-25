@@ -67,7 +67,7 @@ def test_the_agent_gets_no_log_tools_and_is_told_so(client, project, model, run_
     assert {"fault_tree_add_event", "report_fill_section", "ask_user", "task"} <= names
     system, first = (_text(m) for m in model.seen[0][:2])
     assert "# Agent: FTA\n" in system and "# There are no logs" in system
-    assert "Template lumina-fta v1" in system and "fta-from-code" in system
+    assert "Template lumina-fta v2" in system and "fta-from-code" in system
     assert "log-reading" not in system and "log_inventory" not in system
     assert "this investigation has no log files" in first
     # Nothing is indexed, and nothing says so.
@@ -169,7 +169,7 @@ def test_what_a_log_shows_beats_what_the_ticket_says(tmp_path):
 # -- the report --------------------------------------------------------------------------------
 def test_its_report_needs_nothing_from_a_log():
     tpl = template.for_agent("fta")
-    assert (tpl.id, tpl.version) == ("lumina-fta", "1")
+    assert (tpl.id, tpl.version) == ("lumina-fta", "2")
     required = {s.id for s in tpl.sections if s.required}
     assert not required & {"timeline", "log_evidence", "sequences", "failure_point", "findings"}
     assert tpl.by_id["root_cause"].title == "Leading cause"

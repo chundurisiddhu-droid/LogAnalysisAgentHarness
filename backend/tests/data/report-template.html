@@ -34,6 +34,10 @@
 {% for v in verification.steps %}<p>{{ v.step | inline }}: {{ v.expected | inline }}</p>{% endfor %}
 {% for g in gaps %}<p>{{ g.missing | inline }}: {{ g.would_decide | inline }}</p>{% endfor %}
 {% for a in assumptions %}<p>{{ a | inline }}</p>{% endfor %}
+{% if good_run %}{% for c in good_run.comparisons %}<h2>Good run</h2><p>{{ c.summary | inline }}</p>
+{% for s in c.steps %}<p{% if s.first %} class="first"{% endif %}>{{ s.step | inline }} | {{ s.good.time }} {{ s.good.note | inline }} {{ s.good.refs | links }} | {{ s.problem.time }} {{ s.problem.note | inline }} {{ s.problem.refs | links }}</p>{% endfor %}
+{% for i in c.set_aside %}<p>Set aside: {{ i.title | inline }} {{ i.why | inline }}</p>{% endfor %}
+{% endfor %}{% endif %}
 {% if fault_tree %}
 <h2 id="tree">Tree</h2>
 {{ fault_tree.svg }}

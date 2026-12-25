@@ -78,5 +78,6 @@ what the evidence shows about each.
   a rule-out on its own.
 - A line that shows code ran doesn't show it worked.
 - A good run's log is strong evidence: the same step in a good run and the failing run,
-  compared line by line, is source `good_run_diff`.
+  compared with `compare_runs`, is source `good_run_diff`. Compare before you break the tree
+  down: the first difference that matters often shows where the fence is.
 - Never give probabilities, failure rates or confidence: labels and evidence only.

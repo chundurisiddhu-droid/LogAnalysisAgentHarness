@@ -52,6 +52,7 @@ from lumina.models import (
     Turn,
     Upload,
 )
+from lumina.reports import good_run
 from lumina.reports import service as reports
 from lumina.services import (
     added_files,
@@ -63,6 +64,7 @@ from lumina.services import (
     tickets,
     uploads,
 )
+from lumina.services import good_runs as good_runs_of
 from lumina.services.file_tree import build_tree
 from lumina.services.people import Caller
 
@@ -74,6 +76,14 @@ MAX_TEXT = 4000  # characters of one message in a status answer
 MAX_FILES = 300  # files listed per source
 MAX_EVENTS = 60  # events in one status answer
 MAX_UPLOAD_TEXT = 2 * 1024 * 1024
+GoodRuns = Annotated[
+    list[str] | None,
+    Field(
+        description="Logs of the same steps from a run that worked, to compare the others with: "
+        "upload ids, attachment ids or names, or picks from list_files. They needn't be named in "
+        "uploads, attachments or files too"
+    ),
+]
 AGENTS = {"rca": "RCA", "rca_fta": "RCA + FTA", "fta": "FTA (can start without logs)"}
 
 INSTRUCTIONS = """\
@@ -93,6 +103,9 @@ failed or cancelled, passing the last event number as `after`.
 4. get_report for the result. Follow-ups go through send_message, corrections of labels \
 through review_report; each makes a new report version. Its `gaps` say which logs are missing: \
 if the person has one, upload it and pass it to send_message, so the same investigation goes on.
+
+A log of the same steps from a run that worked helps a lot: ask the person if there is one, and \
+name it in good_runs. LUMINA then looks for the first place where the log with the problem differs.
 
 While it works, the person who started it can change its direction: send_message with now=true \
 reaches the agent after its current step, and stop_and_report makes it write the report with \
@@ -375,6 +388,64 @@ def _uploads(db: Session, project: Project, wanted: list[str] | None) -> list[Up
     return out
 
 
+def _with_good_runs(
+    db: Session,
+    project: Project,
+    ticket: Ticket | None,
+    good_runs: list[str] | None,
+    atts: list[TicketAttachment],
+    ups: list[Upload],
+) -> None:
+    """A good run is part of the investigation, also when only ``good_runs`` names it."""
+    for raw in good_runs or []:
+        name = raw.strip()
+        try:
+            up = db.get(Upload, uuid.UUID(name))
+        except ValueError:
+            up = None
+        if up is not None and up.project_id == project.id:
+            if up not in ups:
+                ups.append(up)
+            continue
+        for a in ticket.attachments if ticket else []:
+            if a.present and name.lower() in (str(a.id), a.filename.lower()) and a not in atts:
+                atts.append(a)
+
+
+def _good(
+    found: list[_Source], picks: list[investigations.FilePick], good_runs: list[str] | None
+) -> list[investigations.FilePick]:
+    """The picks, with those marked that people named as a good run. A file that is only named there
+    is picked too."""
+    out = {(p.source, p.id, p.member): p for p in picks}
+    for raw in good_runs or []:
+        name = raw.strip().strip("/").removeprefix("inputs/").lower()
+        whole = [s for s in found if name in (str(s.id), s.name.lower())]
+        hits = [k for k in out if any(k[:2] == (s.source, s.id) for s in whole)]
+        if whole and not hits:
+            hits = [
+                (s.source, s.id, f["member"])
+                for s in whole
+                for f in s.files
+                if f["suggested"] and f["usable"]
+            ]
+        if not whole:
+            hits = [
+                (s.source, s.id, f["member"])
+                for s in found
+                for f in s.files
+                if f["pick"].lower() == name
+            ]
+        if not hits:
+            raise ToolError(
+                f"good_runs: {raw!r} is none of the files. Name an upload id, an attachment or a "
+                "pick from list_files."
+            )
+        for key in hits:
+            out[key] = replace(out.get(key) or investigations.FilePick(*key), good_run=True)
+    return list(out.values())
+
+
 def _ticket(db: Session, project: Project, ref: str | None) -> Ticket | None:
     if not ref:
         return None
@@ -464,6 +535,8 @@ SHOWN_EVENTS = {
     "agent_changed",
     "cancel_requested",
     "files_added",
+    "good_run",
+    "good_run_marked",
 }
 
 
@@ -506,6 +579,18 @@ def _event(kind: str, data: dict[str, Any]) -> dict[str, Any] | None:
         return {"turn": data.get("number"), "by": data.get("by", "")}
     if kind in ("status", "files_added"):
         return {"text": _short(data.get("text"), 600)}
+    if kind == "good_run":  # what the comparison with a good run showed
+        if skipped := data.get("skipped"):
+            return {"not_compared": skipped.get("path"), "reason": _short(skipped.get("reason"))}
+        first = data.get("first") or {}
+        return {
+            "good_run": (data.get("good") or {}).get("path"),
+            "compared": (data.get("problem") or {}).get("path"),
+            "first_difference": first.get("title") or "",
+            "summary": _short(data.get("summary")),
+        }
+    if kind == "good_run_marked":
+        return {"by": data.get("by"), "good_run": data.get("good_run"), "files": data.get("files")}
     if kind == "compaction":
         return {"number": data.get("number"), "kind": data.get("kind")}
     if kind == "agent_changed":
@@ -786,6 +871,7 @@ def build(settings: Settings) -> MCPServer:
             list[str] | None,
             Field(description="Picks from list_files; default: the suggested files"),
         ] = None,
+        good_runs: GoodRuns = None,
         comments: Annotated[
             list[str] | Literal["none", "all"],
             Field(description="Ticket comments to give the agent: none, all, or their ids"),
@@ -842,6 +928,7 @@ def build(settings: Settings) -> MCPServer:
                     else []
                 )
                 ups = _uploads(db, proj, uploads)
+                _with_good_runs(db, proj, t, good_runs, atts, ups)
                 if needs_files and not atts and not ups:
                     raise ToolError(
                         "No files: the ticket has no suggested attachments. Name attachments, "
@@ -855,7 +942,7 @@ def build(settings: Settings) -> MCPServer:
                     return _not_ready(busy, "start_investigation")
                 if not files:
                     _check_failed(found)
-                picks = _choose(found, files, needed=needs_files)
+                picks = _good(found, _choose(found, files, needed=needs_files), good_runs)
                 if description.strip():
                     text = description
                 elif t is not None:
@@ -963,6 +1050,8 @@ def build(settings: Settings) -> MCPServer:
                 for key in ("next_steps", "gaps", "assumptions"):
                     if content.get(key):
                         out[key] = content[key]
+                if compared := good_run.brief(content.get(good_run.KEY)):
+                    out["good_run"] = compared
                 tree = content.get("fault_tree")
                 if tree:
                     analysis = tree.get("analysis") or {}
@@ -1096,6 +1185,7 @@ def build(settings: Settings) -> MCPServer:
                 "attachments; default: the suggested files"
             ),
         ] = None,
+        good_runs: GoodRuns = None,
         gap: Annotated[
             str,
             Field(
@@ -1118,9 +1208,10 @@ def build(settings: Settings) -> MCPServer:
     ) -> dict[str, Any]:
         """Continue an investigation: the agent works on your message as its next turn
         (after any running one) and updates the report. Log files can come with it: the
-        agent reads them next to the ones it has. Follow it with get_status."""
+        agent reads them next to the ones it has. good_runs also takes the paths
+        (/inputs/...) of files that it has already. Follow it with get_status."""
         inv_id = _uuid(investigation_id, "an investigation")
-        if now and (uploads or attachments or files or model):
+        if now and (uploads or attachments or files or good_runs or model):
             raise ToolError(
                 "Files and another model come with a new turn: send them without now, or only "
                 "the text with it."
@@ -1145,11 +1236,15 @@ def build(settings: Settings) -> MCPServer:
                 if now:
                     return redirect(db, inv, user)
                 picks: list[investigations.FilePick] = []
-                if uploads or attachments:
+                here = {good_runs_of.path_of(f) for f in inv.files}
+                known = [g for g in good_runs or [] if g.strip() in here]
+                new_good = [g for g in good_runs or [] if g not in known]
+                if uploads or attachments or new_good:
                     turns.check_may_go_on(db, inv)
                     t = db.get(Ticket, inv.ticket_id) if inv.ticket_id else None
                     atts = _attachments(db, inv.project, t, attachments) if attachments else []
                     ups = _uploads(db, inv.project, uploads)
+                    _with_good_runs(db, inv.project, t, new_good, atts, ups)
                     found = _collect(db, settings, inv.project, t, atts, ups)
                     busy = _busy(found)
                     if busy and not final:
@@ -1161,7 +1256,7 @@ def build(settings: Settings) -> MCPServer:
                     have = {(f.source, f.source_id, f.member) for f in inv.files}
                     picks = [
                         replace(p, gap=gap.strip())
-                        for p in _choose(found, files)
+                        for p in _good(found, _choose(found, files), new_good)
                         if files or (p.source, p.id, p.member) not in have
                     ]
                     if not picks:
@@ -1169,6 +1264,10 @@ def build(settings: Settings) -> MCPServer:
                 elif files:
                     raise ToolError("Name the uploads or attachments that these files are in.")
                 after = _last_event(db, inv)
+                if known and not text.strip() and not picks:
+                    raise ToolError("Say in text what the agent should do with the good run.")
+                if known:
+                    good_runs_of.mark(db, inv, user, [g.strip() for g in known], True)
                 turn = added_files.send(
                     db, settings, inv, user, text, picks, _model(db, model), CHANNEL
                 )
