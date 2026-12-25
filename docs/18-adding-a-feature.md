@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.26.0**. Where this page and the code differ, the code is right: fix the
+It describes release **0.27.0**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -158,7 +158,7 @@ What happens to an investigation: route `POST /investigations`, service `create`
 
 1. Change `models.py`. New columns are nullable or have a `server_default`.
 2. `cd backend && alembic revision --autogenerate -m "..."`, then edit it: the next number
-   (`0022`), a name like the others, a text on top that says what it is for and whether the
+   (`0023`), a name like the others, a text on top that says what it is for and whether the
    release before can still run on it. Index each foreign key that a delete follows.
 3. `alembic check` must find nothing more.
 4. Try it on a database from the release before, with data in it, not only on an empty one.
@@ -402,6 +402,6 @@ Things a new feature may run into. None is a secret defect; they wait for a deci
 - `metadata.include_tools` in a skill is checked, but doesn't limit tools yet.
 - Tool arguments over 400 characters are cut in the trace.
 - Not built (phase 9 and later): the set of known bugs to measure the agent with, PDF export, a
-  dashboard of numbers, automatic clean-up, Windows, restricted tickets, posting back to the ticket.
+  dashboard of numbers, automatic clean-up, Windows, restricted tickets.
 - Choices that Claude made and Siddhu has not confirmed are marked in [14](14-roadmap.md). Treat them
   as open: they may change, but not by accident.

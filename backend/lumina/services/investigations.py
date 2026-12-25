@@ -58,6 +58,7 @@ from lumina.models import (
 )
 from lumina.services import people, starting, stored_files
 from lumina.services.people import Caller
+from lumina.trackers.comments import by_lumina
 
 log = logging.getLogger("lumina.investigations")
 
@@ -71,6 +72,12 @@ ACTIVE = (
 
 PREPARING = "Copying and unpacking the ticked files."
 PREPARING_TICKET = "Getting the ticket ready."
+# Above such a comment in ticket.md, so that the agent doesn't take its own earlier conclusion for
+# something a person saw.
+LUMINA_COMMENT = (
+    "(LUMINA wrote this comment. It is the summary of an earlier report, not a new observation.)",
+    "",
+)
 
 
 def workspace(settings: Settings, investigation_id: uuid.UUID) -> Path:
@@ -590,6 +597,7 @@ def _ticket_markdown(inv: Investigation, ticket: Ticket | None) -> str:
                 lines += [
                     f"### {c.get('author') or '?'}, {c.get('created') or ''}",
                     "",
+                    *(LUMINA_COMMENT if by_lumina(c["body"]) else ()),
                     c["body"],
                     "",
                 ]

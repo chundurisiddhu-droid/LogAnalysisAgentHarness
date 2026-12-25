@@ -7,8 +7,8 @@
 >   e-mail + API token, or v2 with a bearer token), `rtc.py` (OSLC 2.0 JSON;
 >   form login, basic or bearer; OSLC property names can be changed in
 >   the connection's `extra.properties`) and `demo.py` (made-up
->   tickets with generated logs). Posting a comment is v2, so the interface has
->   only `fetch`, `download` and `test`. Ticket IDs and links are both accepted.
+>   tickets with generated logs). They fetch, download, test, and since 0.27.0 add a comment
+>   ([below](#comments-that-lumina-writes)). Ticket IDs and links are both accepted.
 > - **Credentials (T-5, F-39):** one service account per connection. The LUMINA Admin
 >   enters it once, on the page *Jira and RTC*, and each project chooses a connection
 >   (since 0.20.0; before, each project had its own login). The secret
@@ -41,7 +41,7 @@ class TrackerAdapter(Protocol):
     def parse_ref(self, text: str) -> str                      # "SUZ-4821" or URL → id
     def fetch_ticket(self, ticket_id: str) -> TicketSnapshot   # fields, attachments list, comments
     def download_attachment(self, att: AttachmentRef, dest) -> Path
-    def post_comment(self, ticket_id: str, markdown: str) -> None   # optional
+    def add_comment(self, ticket_id: str, blocks) -> PostedComment   # since 0.27.0
     def test_connection(self) -> HealthResult                   # used in Admin
 ```
 
@@ -125,6 +125,45 @@ because a log was missing.
 
 Over MCP: `send_message` with `uploads` or `attachments` ([11](11-mcp-server.md#adding-files-to-an-investigation)). Where it is:
 `services/added_files.py`, `harness/logindex.py` (`grow`), `frontend/src/useAddFiles.tsx`, `components/AddedFiles.tsx`.
+
+## Comments that LUMINA writes
+
+*Built in release 0.27.0 (F-43), switched off at first.* A person can post the summary of a report to its ticket, so that people who don't
+use LUMINA read the root cause where they look. How it looks: [10](10-reports-and-sharing.md#posting-the-summary-to-the-ticket).
+The LUMINA Admin switches it on for each connection ([07](07-lumina-admin.md#jira-and-rtc)).
+
+**Rules:**
+
+- **Only a person posts**, after they have seen the comment. The agent has no tool for it, and nothing in a ticket or a log can
+  start it. It isn't in MCP.
+- Anyone who can open the investigation can post. The ticket shows LUMINA's service account as the author, so the comment
+  names the person. The audit log has a line for each comment, without its text; the text is kept with the report.
+- **Once per report version.** Who opens the dialog again sees who posted it, and can still post it again. Only the latest
+  version can be posted. If the summary of an earlier one is in the ticket, the new comment says that it replaces it. LUMINA never
+  changes or deletes a comment.
+- **Not** for an investigation without a ticket, a test run of an agent setup, a locked or deleted project, while the agent still
+  works on that report, and when the ticket came from another server than the one the project uses now: there the same key
+  can be another ticket.
+- **LUMINA knows its own comments** by their last sentence. A later investigation of the ticket shows them as *Summary from LUMINA*, and
+  if someone ticks one, `ticket.md` says that it is an earlier conclusion and not a new observation.
+
+**How it is written:**
+
+| | Jira Cloud (v3) | Jira Data Center (v2) | RTC |
+|--|------|------|-----|
+| Request | `POST /rest/api/3/issue/{key}/comment` | `POST /rest/api/2/issue/{key}/comment` | `GET {base}/oslc/workitems/{id}/rtc_cm:comments` for the count and the `ETag`, then `POST …/rtc_cm:comments/oslc:comment` in RDF/XML with `If-Match`; if that address isn't there, `POST` to the list itself. The way of the Python library `rtcclient` |
+| Text | Atlassian Document Format | wiki text, in which everything that Jira would read as markup is escaped | XHTML with line breaks, bold and links only |
+| Right to comment | asked by *Test* (`mypermissions`, `ADD_COMMENTS`) for the ticket prefixes of the projects | the same | RTC doesn't say; the first comment shows it |
+
+The text comes from an AI agent that read logs, and from a person's note. So nothing in it may act as markup: no mention that sends
+someone an e-mail, no macro, no picture from elsewhere.
+
+**When it fails:** if the server refuses, nothing was posted, and the page shows what the server said. If no clear answer comes (a timeout, a
+broken connection, an error 500), nobody can know whether the comment arrived. LUMINA says so and doesn't try again by itself:
+look in the ticket first. A redirect counts as a refusal, because following it would turn the request into one that only reads.
+
+Where it is: `services/ticket_posts.py` (rules and text), `trackers/comments.py` (the three forms), `add_comment` in each adapter, table
+`ticket_posts`; `frontend/src/components/PostToTicket.tsx`. **Not tried** on a real Jira or RTC yet.
 
 ## Safe extraction (all sources)
 

@@ -454,6 +454,11 @@ class Tracker(Base):
     ca_bundle: Mapped[str] = mapped_column(Text, nullable=False, default="")
     timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=60)
     extra: Mapped[Any] = mapped_column(JsonType, nullable=False, default=dict)
+    # People may have a report's summary written to its ticket, with this service account
+    # (services/ticket_posts.py).
+    post_summaries: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     updated_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
     created_at: Mapped[datetime] = _now_col()
     updated_at: Mapped[datetime] = mapped_column(
@@ -1043,6 +1048,31 @@ class Report(Base):
     scripts: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    created_at: Mapped[datetime] = _now_col()
+
+
+class TicketPost(Base):
+    """A comment that LUMINA wrote to a Jira or RTC ticket because a person pressed Post: the
+    summary of one report version (services/ticket_posts.py). Written before the comment goes out,
+    so that two people can't post at the same moment and a restart doesn't hide it.
+    """
+
+    __tablename__ = "ticket_posts"
+    __table_args__ = (Index("ix_ticket_posts_report", "report_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    report_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("reports.id", ondelete="CASCADE"), nullable=False
+    )
+    tracker_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    ticket_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    # sending | posted | unsure (no clear answer came back: it may be in the ticket or not)
+    state: Mapped[str] = mapped_column(String(16), nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)  # what was sent, as plain text
+    comment_id: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    url: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    posted_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    posted_by_id: Mapped[uuid.UUID | None] = _person_col()
     created_at: Mapped[datetime] = _now_col()
 
 

@@ -7,18 +7,30 @@ opens it has typed a name, and that name is recorded with every view and downloa
 
 import uuid
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
-from lumina.api.intake import report_brief
+from lumina.api.intake import report_briefs, ticket_post_out
 from lumina.errors import NotFound
 from lumina.graphs import service as graphs
 from lumina.identity import AppSettings, Db, User
 from lumina.models import GraphStatus, GraphVersion, Report
 from lumina.reports import layout
 from lumina.reports import service as reports
-from lumina.schemas import ReportBrief, ReportOut, ReportViewOut, ReviewIn, ReviewItem, TurnOut
-from lumina.services import investigations
+from lumina.schemas import (
+    CommentBlockOut,
+    CommentSpanOut,
+    ReportBrief,
+    ReportOut,
+    ReportViewOut,
+    ReviewIn,
+    ReviewItem,
+    TicketCommentIn,
+    TicketCommentOut,
+    TicketPostOut,
+    TurnOut,
+)
+from lumina.services import investigations, ticket_posts, trackers
 
 router = APIRouter(prefix="/api/v1/investigations", tags=["reports"])
 
@@ -36,9 +48,7 @@ def report_csp(scripts: bool) -> str:
 @router.get("/{investigation_id}/reports", response_model=list[ReportBrief])
 def list_reports(investigation_id: uuid.UUID, db: Db) -> list[ReportBrief]:
     inv = investigations.get_investigation(db, investigation_id)
-    items = reports.list_reports(db, inv)
-    counts = reports.view_counts(db, [r.id for r in items])
-    return [report_brief(r, counts.get(r.id, 0)) for r in items]
+    return report_briefs(db, inv)
 
 
 @router.get("/{investigation_id}/reports/{version}", response_model=ReportOut)
@@ -46,9 +56,8 @@ def get_report(investigation_id: uuid.UUID, version: int, db: Db) -> ReportOut:
     """Version ``n``; 0 is the latest."""
     inv = investigations.get_investigation(db, investigation_id)
     report = reports.get_report(db, inv, version)
-    views = reports.view_counts(db, [report.id]).get(report.id, 0)
     return ReportOut(
-        **report_brief(report, views).model_dump(),
+        **report_briefs(db, inv, [report])[0].model_dump(),
         template_id=report.template_id,
         template_version=report.template_version,
         content=report.content,
@@ -131,3 +140,53 @@ def review(
         investigations.workspace(settings, inv.id),
     )
     return TurnOut.model_validate(turn)
+
+
+@router.get("/{investigation_id}/reports/{version}/ticket-comment", response_model=TicketCommentOut)
+def ticket_comment(
+    investigation_id: uuid.UUID,
+    version: int,
+    request: Request,
+    user: User,
+    db: Db,
+    settings: AppSettings,
+) -> TicketCommentOut:
+    """The summary as it would go to the Jira or RTC ticket. Nothing is posted yet."""
+    inv = investigations.get_investigation(db, investigation_id)
+    report = reports.get_report(db, inv, version)
+    made = ticket_posts.draft(db, settings, inv, report, user, request.headers)
+    return TicketCommentOut(
+        tracker=trackers.LABELS[made.tracker.tracker_type],
+        ticket_key=made.ticket.key,
+        by=user.name,
+        label=report.root_cause_label,
+        blocks=[
+            CommentBlockOut(
+                part=p.part,
+                kind=p.block.kind,
+                lines=[[CommentSpanOut.model_validate(s) for s in line] for line in p.block.lines],
+            )
+            for p in made.parts
+        ],
+        replaces=made.replaces,
+        posted=ticket_post_out(made.posted) if made.posted else None,
+    )
+
+
+@router.post("/{investigation_id}/reports/{version}/ticket-comment", response_model=TicketPostOut)
+def post_ticket_comment(
+    investigation_id: uuid.UUID,
+    version: int,
+    body: TicketCommentIn,
+    request: Request,
+    user: User,
+    db: Db,
+    settings: AppSettings,
+) -> TicketPostOut:
+    """Write it to the ticket. 502 when the tracker refused it: nothing was posted then. With
+    ``state`` *unsure* nobody can say whether it arrived."""
+    inv = investigations.get_investigation(db, investigation_id)
+    report = reports.get_report(db, inv, version)
+    return ticket_post_out(
+        ticket_posts.post(db, settings, inv, report, user, body, request.headers)
+    )

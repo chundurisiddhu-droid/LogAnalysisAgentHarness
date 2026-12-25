@@ -129,6 +129,8 @@ export interface Comment {
   author: string;
   created: string | null;
   body: string;
+  /** The summary of an earlier report, which LUMINA posted. */
+  by_lumina?: boolean;
 }
 
 export type DownloadStatus = "none" | "queued" | "downloading" | "ready" | "failed";
@@ -305,6 +307,56 @@ export interface ReportBrief {
   summary: string;
   views: number;
   graph_label: string;
+  /** "Jira" or "RTC" when this version's summary can be posted to the ticket now. */
+  post_to?: string;
+  posted?: TicketPost | null;
+}
+
+/** The summary of a report version, as a comment in its ticket. */
+export interface TicketPost {
+  /** unsure: no clear answer came back, so it may be in the ticket or not. */
+  state: "sending" | "posted" | "unsure";
+  tracker: string;
+  ticket_key: string;
+  /** Of the comment, or of the ticket. Empty for a demo ticket. */
+  url: string;
+  posted_by: string;
+  posted_at: string;
+}
+
+export interface CommentSpan {
+  text: string;
+  bold?: boolean;
+  code?: boolean;
+  href?: string;
+}
+
+export interface CommentBlock {
+  /** The last two can be left out. */
+  part: "main" | "next_steps" | "ask_for_logs";
+  kind: "text" | "list";
+  lines: CommentSpan[][];
+}
+
+/** What the comment will say. */
+export interface TicketComment {
+  tracker: string;
+  ticket_key: string;
+  /** Whose name is in the comment. */
+  by: string;
+  label: RootLabel;
+  blocks: CommentBlock[];
+  /** The earlier report version whose summary is in the ticket. */
+  replaces: number | null;
+  posted: TicketPost | null;
+}
+
+export interface TicketCommentChoice {
+  note: string;
+  next_steps: boolean;
+  ask_for_logs: boolean;
+  /** It was posted already, and the person wants it once more. */
+  again: boolean;
 }
 
 export interface ReviewItem {
@@ -646,6 +698,8 @@ export interface Tracker {
   verify_tls: boolean;
   ca_bundle: string;
   timeout_seconds: number;
+  /** People can post a report's summary to the ticket. */
+  post_summaries: boolean;
   updated_by: string;
   updated_at: string;
   projects: { id: string; key: string; name: string }[];
@@ -1156,6 +1210,11 @@ export const api = {
     request<ReportView[]>("GET", `/investigations/${id}/reports/${version}/views`),
   review: (id: string, version: number, changes: ReviewChange[], comment: string) =>
     request<Turn>("POST", `/investigations/${id}/reports/${version}/review`, { changes, comment }),
+  /** The summary as it would go to the ticket. Nothing is posted yet. */
+  ticketComment: (id: string, version: number) =>
+    request<TicketComment>("GET", `/investigations/${id}/reports/${version}/ticket-comment`),
+  postTicketComment: (id: string, version: number, choice: TicketCommentChoice) =>
+    request<TicketPost>("POST", `/investigations/${id}/reports/${version}/ticket-comment`, choice),
   /** The report's HTML (records a view, or a download, under the reader's name). */
   reportHtml: async (id: string, version: number, download = false): Promise<string> =>
     (
