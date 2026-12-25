@@ -148,12 +148,15 @@ For the project's Graph Manager, its Project Admin or the LUMINA Admin.
 
 ## Agent setup
 
-`{scope}` is `global` (LUMINA Admin) or a project's key (its Project Admin or the LUMINA Admin).
+*Skills and instructions* in the web app ([07](07-lumina-admin.md#skills-and-instructions)). `{scope}` is `global` (LUMINA Admin) or a project's key (its Project Admin or the LUMINA Admin).
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/agent-setup/{scope}` | Draft, versions, what the agent gets, problems |
-| GET | `/agent-setup/{scope}/file?path=&which=`, `/diff?old=&new=`, `/download?which=` | Read, compare, download |
+| GET | `/agent-setup/{scope}` | Draft, versions, what the agent gets, problems. `items` has each skill, document, sub-agent, script and the instructions with its `state` (`live`, `new`, `changed`, `removed`); `global_items` those that every project gets |
+| POST | `/agent-setup/{scope}/recognize?filename=&hint=` | A file or zip as raw bytes: what it is (`kind`, `sure`), its name, description and files, in the form that `/item` takes. Stores nothing |
+| PUT | `/agent-setup/{scope}/item` | Add or change one: `{kind, name, description, text, files, args, live}`; what is left out stays. `kind`: `skill`, `doc`, `subagent`, `script`, `instructions`, or `files` for several. `live` true makes this one live, as a version of its own, and leaves the rest of the draft waiting |
+| DELETE | `/agent-setup/{scope}/item?kind=&name=&live=` | Delete one, at once or in the draft |
+| GET | `/agent-setup/{scope}/file?path=&which=`, `/diff?old=&new=`, `/download?which=` | Read, compare, download. `which`: `draft`, `live`, a number, or `global` for the shared files of a project |
 | PUT, DELETE | `/agent-setup/{scope}/draft/file?path=` | Change the draft |
 | POST | `/agent-setup/{scope}/draft/upload`, `/draft/discard`, `/draft/from/{n}` | Upload a file or zip; start again |
 | POST | `/agent-setup/{scope}/publish`, `/versions/{n}/live` | Publish; go back to an older version |
@@ -165,9 +168,10 @@ For the project's Graph Manager, its Project Admin or the LUMINA Admin.
 |--------|------|---------|
 | GET | `/admin/status` | Can a LUMINA Admin sign in with an ID, and which of those IDs are shared |
 | GET | `/admin/session` | Whose token, until when |
+| GET | `/admin/home` | What needs a LUMINA Admin (`needs`, the most urgent first), and per project what it has and how many investigations it had in 30 days |
 | GET, POST | `/admin/projects` | List; create `{key, name, description, tracker_id, ticket_prefixes, default_agent, default_model_id}`. Without a connection yet: `tracker_type` (`jira`, `rtc`) in place of `tracker_id` |
 | GET, PATCH, DELETE | `/admin/projects/{id}` | One project; `PATCH {tracker_id}` or `{clear_tracker: true}` changes its connection; `DELETE ?keep_reports=true\|false` |
-| GET, POST | `/admin/trackers` | Jira and RTC connections with the projects that use them; create `{name, tracker_type, mode, base_url, auth_type, username, secret, ...}`. The secret is write-only |
+| GET, POST | `/admin/trackers` | Jira and RTC connections with the projects that use them; create `{name, tracker_type, mode, base_url, auth_type, username, secret, ...}`. The secret is write-only. `state` says whether the last sign-in worked, and since when it doesn't |
 | PATCH, DELETE | `/admin/trackers/{id}` | Change what is sent (`clear_secret` removes the secret); delete one that no project uses. `POST …/test` signs in once |
 | GET, PUT | `/admin/graph-updates` | New code graphs by themselves: `{on}`, and how every project stands |
 | POST | `/admin/projects/{id}/lock`, `/unlock` | Stop and allow new work |
@@ -193,4 +197,4 @@ For the project's Graph Manager, its Project Admin or the LUMINA Admin.
 | POST, DELETE | `/admin/people/{id}/typed-names` | `{name}` belongs to this person; `DELETE ?name=` undoes it |
 | GET, PUT | `/admin/company-sign-in` | Settings of company sign-in; the secret or certificate is write-only (`credential`). A field left out stays |
 | POST | `/admin/company-sign-in/mode`, `/try` | `{mode}`: `off`, `test` or `on` (`on` only after a try that worked, and with a LUMINA Admin by name); the address to try it at |
-| GET | `/admin/audit` | Audit log |
+| GET | `/admin/audit` | Audit log: `entity` (several with commas), `project_id`, `action`, `actor`, `before_id`, `limit` |

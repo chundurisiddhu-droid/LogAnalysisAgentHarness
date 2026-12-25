@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { scriptsApi, type ApprovalStatus, type ScriptApproval } from "../../api";
-import { fmtBytes, fmtWhen } from "../../format";
+import { Tabs } from "../../components/Tabs";
+import { fmtBytes, fmtWhen, inText } from "../../format";
 import { useAsync } from "../../useAsync";
+import { useAdminHome } from "./AdminLayout";
 
 const STATUS: Record<ApprovalStatus, { cls: string; text: string }> = {
   pending: { cls: "warn", text: "Waiting" },
@@ -10,8 +12,20 @@ const STATUS: Record<ApprovalStatus, { cls: string; text: string }> = {
   rejected: { cls: "fail", text: "Rejected" },
 };
 
+export function ScriptTabs() {
+  return (
+    <Tabs
+      label="Parts of this page"
+      tabs={[
+        { to: "/admin/scripts", name: "Approvals" },
+        { to: "/admin/scripts/sandbox", name: "Where scripts run" },
+      ]}
+    />
+  );
+}
+
 function where(s: ScriptApproval) {
-  return s.scope === "global" ? "Global setup" : (s.project_name ?? s.project_key ?? "A project");
+  return s.scope === "global" ? "All projects" : (s.project_name ?? s.project_key ?? "A project");
 }
 
 function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
@@ -58,18 +72,18 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
             <span className={`tag ${STATUS[v.status].cls}`}>{STATUS[v.status].text}</span>
           </div>
           <p className="sa-meta">
-            Asked for by {v.requested_by} {fmtWhen(v.requested_at)}.{" "}
-            {v.in_live ? "In the live version. " : v.in_draft ? "In the draft only. " : "No longer in the draft or the live version. "}
+            Added by {v.requested_by}, {inText(v.requested_at)}.{" "}
+            {v.in_live ? "In the live version. " : v.in_draft ? "Not live yet. " : "No longer used. "}
             {v.decided_at && (
               <>
-                {v.status === "approved" ? "Approved" : "Rejected"} by {v.decided_by} {fmtWhen(v.decided_at)}
+                {v.status === "approved" ? "Approved" : "Rejected"} by {v.decided_by}, {inText(v.decided_at)}
                 {v.reason && <>: “{v.reason}”</>}.
               </>
             )}{" "}
             {v.scope === "global" ? (
-              <Link to="/admin/agent-setup">Open the global setup</Link>
+              <Link to="/admin/skills?show=script">All scripts for all projects</Link>
             ) : (
-              v.project_key && <Link to={`/manage/${v.project_key}`}>Open the project's agent setup</Link>
+              v.project_key && <Link to={`/admin/projects/${v.project_key}/skills?show=script`}>All scripts of the project</Link>
             )}
           </p>
           <pre className="gm-pre" aria-label={`Contents of ${v.path}`}>
@@ -93,8 +107,8 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
           </div>
           <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
             An approval is for exactly this content. If the file changes, the new content waits
-            for approval again. Scripts run in the Python sandbox, with no network and the inputs
-            read-only.
+            for approval again. Scripts run in the Python sandbox, with no network, and can't change the
+            files of the investigation.
           </p>
           {error && <div className="error">{error}</div>}
         </>
@@ -103,11 +117,12 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
   );
 }
 
-/** /admin/scripts: Python files from agent setups, waiting for the LUMINA Admin. */
+/** /admin/scripts: the Python scripts of all projects, and which of them may run. */
 export function AdminScripts() {
   const [filter, setFilter] = useState<ApprovalStatus | "">("");
   const list = useAsync(() => scriptsApi.list(filter || undefined), [filter]);
   const [pick, setPick] = useState<string | null>(null);
+  const { reload } = useAdminHome();
   const rows = useMemo(() => {
     const order: Record<ApprovalStatus, number> = { pending: 0, rejected: 1, approved: 2 };
     return [...(list.data ?? [])].sort(
@@ -124,9 +139,9 @@ export function AdminScripts() {
     <>
       <div className="adm-head">
         <div>
-          <h1>Script approvals</h1>
+          <h1>Python scripts</h1>
           <p>
-            Python files in an agent setup run only after you approve them.{" "}
+            A script runs only after a LUMINA Admin read and approved it.{" "}
             {waiting > 0 ? `${waiting} waiting.` : "Nothing is waiting."}
           </p>
         </div>
@@ -142,6 +157,7 @@ export function AdminScripts() {
           </label>
         </div>
       </div>
+      <ScriptTabs />
       {list.error && <div className="error">{list.error}</div>}
       <div className="sa-grid">
         <div className="card scroll sa-list">
@@ -149,8 +165,8 @@ export function AdminScripts() {
             <div className="gm-empty">
               <b>No scripts {filter ? "with this status" : "yet"}</b>
               <p>
-                When a Project Admin, or you, adds a Python file to an agent setup, it shows here.
-                The ones you add yourself are approved when you save them.
+                When a Project Admin, or you, adds a Python script to the skills and instructions, it shows
+                here. The ones you add yourself are approved right away.
               </p>
             </div>
           ) : (
@@ -159,7 +175,7 @@ export function AdminScripts() {
                 <tr>
                   <th>Script</th>
                   <th>Where</th>
-                  <th>Asked for</th>
+                  <th>Added by</th>
                   <th>Status</th>
                 </tr>
               </thead>
@@ -187,7 +203,13 @@ export function AdminScripts() {
             </table>
           )}
         </div>
-        {pick ? <Detail id={pick} onDecided={list.reload} /> : <div />}
+        {pick ? <Detail
+            id={pick}
+            onDecided={() => {
+              list.reload();
+              reload();
+            }}
+          /> : <div />}
       </div>
     </>
   );

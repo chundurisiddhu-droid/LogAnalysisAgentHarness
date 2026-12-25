@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from lumina import audit
 from lumina.agentsetup import bundle as bb
+from lumina.agentsetup import items
 from lumina.config import Settings
 from lumina.errors import Conflict, Forbidden, Invalid, NotFound
 from lumina.files import archives
@@ -141,8 +142,8 @@ def require_editor(cfg: AgentConfig, role: str, project_id: str | None) -> None:
     raise Forbidden("Only the LUMINA Admin or this project's Project Admin can change this.")
 
 
-def _where(cfg: AgentConfig, project: Project | None) -> str:
-    return "the global agent setup" if cfg.scope == GLOBAL or project is None else project.key
+def _where(project: Project | None) -> str:
+    return "for all projects" if project is None else f"for {project.key}"
 
 
 # -- the draft -----------------------------------------------------------------------------
@@ -190,7 +191,7 @@ def put_file(
         action="agent_setup.file_saved",
         entity="agent_setup",
         entity_id=cfg.scope,
-        summary=f"{'Added' if is_new else 'Changed'} {path} in the draft of {_where(cfg, project)}",
+        summary=f"{'Added' if is_new else 'Changed'} {path}, {_where(project)}, not live yet",
         after={"path": path, "bytes": len(text.encode("utf-8")), "sha256": bb.sha256(text)},
     )
     return path
@@ -217,7 +218,7 @@ def put_files(
         action="agent_setup.uploaded",
         entity="agent_setup",
         entity_id=cfg.scope,
-        summary=f"Uploaded {len(new)} files into the draft of {_where(cfg, project)}",
+        summary=f"Uploaded {len(new)} files, {_where(project)}, not live yet",
         after={"paths": sorted(new)[:200], "changed": len(changed)},
     )
     return sorted(new)
@@ -249,7 +250,7 @@ def delete_path(
         action="agent_setup.deleted",
         entity="agent_setup",
         entity_id=cfg.scope,
-        summary=f"Deleted {path} from the draft of {_where(cfg, project)}",
+        summary=f"Deleted {path}, {_where(project)}, not live yet",
         before={"paths": gone[:200]},
     )
     return gone
@@ -260,10 +261,7 @@ def discard_draft(
 ) -> None:
     if cfg.draft is None:
         return
-    cfg.draft = None
-    cfg.draft_base = None
-    cfg.draft_by = ""
-    cfg.draft_at = None
+    _clear_draft(cfg)
     audit.record(
         db,
         actor=actor,
@@ -271,7 +269,7 @@ def discard_draft(
         action="agent_setup.draft_discarded",
         entity="agent_setup",
         entity_id=cfg.scope,
-        summary=f"Discarded the draft of {_where(cfg, project)}",
+        summary=f"Threw away the changes that were not live, {_where(project)}",
     )
 
 
@@ -295,7 +293,7 @@ def restore_into_draft(
         action="agent_setup.draft_from_version",
         entity="agent_setup",
         entity_id=cfg.scope,
-        summary=f"Started the draft of {_where(cfg, project)} from v{number}",
+        summary=f"Took version {number} to change it, {_where(project)}, not live yet",
     )
 
 
@@ -318,9 +316,34 @@ def publish(
     actor: str,
     role: str,
 ) -> AgentConfigVersion:
+    """Make the whole draft live."""
     if cfg.draft is None:
         raise Conflict("There is no draft to publish. Change a file first.")
     files = dict(cfg.draft)
+    version = _new_version(db, cfg, project, files, note, ctx, actor=actor, role=role)
+    _clear_draft(cfg)
+    return version
+
+
+def _clear_draft(cfg: AgentConfig) -> None:
+    cfg.draft = None
+    cfg.draft_base = None
+    cfg.draft_by = ""
+    cfg.draft_at = None
+
+
+def _new_version(
+    db: Session,
+    cfg: AgentConfig,
+    project: Project | None,
+    files: dict[str, str],
+    note: str,
+    ctx: bb.CheckContext,
+    *,
+    actor: str,
+    role: str,
+) -> AgentConfigVersion:
+    """Check the files and make them the next live version."""
     old = live_files(db, cfg)
     if files == old and cfg.live_number is not None:
         raise Conflict("The draft is the same as the live version.")
@@ -349,10 +372,6 @@ def publish(
     db.add(version)
     before = cfg.live_number
     cfg.live_number = number
-    cfg.draft = None
-    cfg.draft_base = None
-    cfg.draft_by = ""
-    cfg.draft_at = None
     for path, text in files.items():
         if bb.is_python(path):
             request_approval(db, cfg, path, text, actor, AdminRole.project_admin)
@@ -364,13 +383,135 @@ def publish(
         action="agent_setup.published",
         entity="agent_setup",
         entity_id=cfg.scope,
-        summary=f"Published v{number} of {_where(cfg, project)}"
+        summary=f"Made version {number} of the skills and instructions live, {_where(project)}"
         + (f": {note.strip()[:120]}" if note.strip() else ""),
         before={"live": before},
         after={"live": number, **{k: v[:100] for k, v in diff.items()}},
     )
     db.flush()
     return version
+
+
+# -- one skill, document, sub-agent, script, or the instructions ---------------------------
+def save_item(
+    db: Session,
+    cfg: AgentConfig,
+    project: Project | None,
+    spec: items.Spec,
+    ctx: bb.CheckContext,
+    *,
+    live: bool,
+    actor: str,
+    role: str,
+) -> None:
+    """Add or change one thing the agent knows. ``live`` makes only this one live: what else
+    waits in the draft goes on waiting."""
+    kind, name = spec.kind, items.check_name(spec.kind, spec.name)
+    draft, now = draft_files(db, cfg), live_files(db, cfg)
+    new = items.build(spec, draft)
+    known = bool(items.paths_of(draft, kind, name))
+
+    def same(files: dict[str, str]) -> bool:
+        return new == {p: files[p] for p in items.paths_of(files, kind, name)}
+
+    if same(draft) and (not live or same(now)):
+        return
+    done = "Deleted" if not new else "Changed" if known else "Added"
+    what = f"{done} {_item(kind, name)}"
+    _put_item(db, cfg, project, kind, name, new, what, ctx, live=live, actor=actor, role=role)
+
+
+def delete_item(
+    db: Session,
+    cfg: AgentConfig,
+    project: Project | None,
+    kind: str,
+    name: str,
+    ctx: bb.CheckContext,
+    *,
+    live: bool,
+    actor: str,
+    role: str,
+) -> None:
+    if not items.paths_of({**live_files(db, cfg), **draft_files(db, cfg)}, kind, name):
+        raise NotFound(f"There is no {items.WORDS[kind]} {name} here.")
+    what = f"Deleted {_item(kind, name)}"
+    _put_item(db, cfg, project, kind, name, {}, what, ctx, live=live, actor=actor, role=role)
+
+
+def _item(kind: str, name: str) -> str:
+    return f"the {items.WORDS[kind]} {name}".rstrip()
+
+
+def _put_item(
+    db: Session,
+    cfg: AgentConfig,
+    project: Project | None,
+    kind: str,
+    name: str,
+    new: dict[str, str],
+    what: str,
+    ctx: bb.CheckContext,
+    *,
+    live: bool,
+    actor: str,
+    role: str,
+) -> None:
+    def put(files: dict[str, str]) -> dict[str, str]:
+        gone = set(items.paths_of(files, kind, name))
+        return {p: t for p, t in files.items() if p not in gone} | new
+
+    draft, now = draft_files(db, cfg), live_files(db, cfg)
+    base = cfg.draft_base if cfg.draft is not None else cfg.live_number
+    changed = [p for p, t in new.items() if draft.get(p) != t]
+    # The draft first, so that a script of a LUMINA Admin counts as read by them.
+    _save_draft(db, cfg, put(draft), actor, role, changed)
+    cfg.draft_base = base
+    if live and put(now) != now:
+        version = _new_version(db, cfg, project, put(now), what, ctx, actor=actor, role=role)
+        cfg.draft_base = version.number
+    else:
+        audit.record(
+            db,
+            actor=actor,
+            actor_role=role,
+            action="agent_setup.item_deleted" if not new else "agent_setup.item_saved",
+            entity="agent_setup",
+            entity_id=cfg.scope,
+            summary=f"{what}, {_where(project)}" + ("" if live else ", not live yet"),
+            after={"kind": kind, "name": name, "paths": sorted(new)[:200]},
+        )
+    if cfg.draft == live_files(db, cfg) and cfg.live_number is not None:
+        _clear_draft(cfg)
+
+
+def save_files(
+    db: Session,
+    cfg: AgentConfig,
+    project: Project | None,
+    new: dict[str, str],
+    ctx: bb.CheckContext,
+    *,
+    live: bool,
+    actor: str,
+    role: str,
+) -> None:
+    """Several things at once, from one zip. ``live`` makes only these live."""
+    new = {bb.clean_path(p): bb.decode_text(t.encode(), p) for p, t in new.items()}
+    if not new:
+        raise Invalid("There are no files to add.")
+    now = live_files(db, cfg)
+    put_files(db, cfg, project, new, actor=actor, role=role)
+    if live and {**now, **new} != now:
+        kinds = sorted({items.item_of(p) for p in new})
+        said = ", ".join(_item(*k) for k in kinds[:4])
+        more = f" and {len(kinds) - 4} more" if len(kinds) > 4 else ""
+        version = _new_version(
+            db, cfg, project, {**now, **new}, f"Added {said}{more}", ctx, actor=actor, role=role
+        )
+        cfg.draft_base = version.number
+    if cfg.draft == live_files(db, cfg) and cfg.live_number is not None:
+        _clear_draft(cfg)
 
 
 def make_live(
@@ -395,7 +536,8 @@ def make_live(
         action="agent_setup.made_live",
         entity="agent_setup",
         entity_id=cfg.scope,
-        summary=f"Made v{number} of {_where(cfg, project)} live again (was v{before})",
+        summary=f"Went back to version {number} of the skills and instructions, {_where(project)} "
+        f"(was {before})",
         before={"live": before},
         after={"live": number},
     )

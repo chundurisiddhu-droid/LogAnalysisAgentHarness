@@ -181,8 +181,8 @@ export function InvestigationPage() {
                 ) : (
                   "an investigation"
                 )}
-                , with the agent setup {(i.test_setup ?? "draft").replace(/ \(test run\)$/, "")}. It
-                isn't in the lists, the dashboard or the stats.
+                , to try skills and instructions ({(i.test_setup ?? "draft").replace(/ \(test run\)$/, "")}). It isn't
+                in the lists, the dashboard or the stats.
               </div>
             )}
             <div className={panel ? "run-grid" : "run-grid solo"}>

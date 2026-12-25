@@ -120,7 +120,7 @@ before. It is for RHEL 9.4 or newer on x86_64; run it as root (`sudo -i`).
    buffering, without a limit on the body size, with a read timeout of an hour, or uploads, live steps and MCP
    break. SELinux needs `setsebool -P httpd_can_network_connect 1`.
 
-7. **Sign in** at `/admin` with the ID `admin` and the password of step 4, and **connect the LLM proxy** under *Models and limits*: address, key, API
+7. **Sign in** at `/admin` with the ID `admin` and the password of step 4, and **connect the LLM proxy** under *Models*, *LLM proxy*: address, key, API
    style and where the cost is in each response, then **Test** with a model. The key
    is stored encrypted with `config/secret.key`. Until then, a model with the
    provider **Demo** shows the agent's steps without an LLM.
@@ -129,7 +129,7 @@ before. It is for RHEL 9.4 or newer on x86_64; run it as root (`sudo -i`).
 8. **Python sandbox (optional).** The agent runs Python only in a
    container: build the image once on a machine with internet access and load it
    on the server, as `sandbox/README.md` in the release explains, then pick Podman
-   in LUMINA Admin, *Python sandbox*, and **Test the sandbox**. Until then the sandbox
+   in LUMINA Admin, *Python scripts*, *Where scripts run*, and **Test the sandbox**. Until then the sandbox
    is off and the agent works without Python.
 
 9. **MCP (optional).** AI assistants such as Claude Code use LUMINA at
@@ -138,8 +138,8 @@ before. It is for RHEL 9.4 or newer on x86_64; run it as root (`sudo -i`).
    say in the web app, under *MCP guide*.
 
 10. **Decision model (optional).** A small model can read big tool results
-    before the agent does. Add it under *Models and limits* (switch it off there if
-    engineers shouldn't pick it for investigations), then choose it in LUMINA Admin,
+    before the agent does. Add it under *Models* (switch it off there if
+    engineers shouldn't pick it for investigations), then choose it there under
     *Decision model*. It starts by only watching: nothing is hidden from the agent until
     you turn that on for a project. Until a model is chosen, nothing is checked.
 
@@ -172,6 +172,10 @@ passwords you have go on working, with these IDs, and the sign-in pages name the
 
 Whoever was signed in signs in once more. Then give each person an ID of their own (LUMINA Admin, *People*, *Add a person*), sign in with
 yours, and remove the three kinds of *Shared* IDs.
+
+**To 0.26 or newer:** LUMINA Admin has a new menu. *Models and limits* and *Decision model* are now *Models*, *Agent setup* is *Skills and
+instructions*, *Script approvals* and *Python sandbox* are *Python scripts*, and what belongs to one project is on that project's page. Old
+addresses lead to the new ones, and the search box above the menu knows the old names.
 
 `lumina migrate` prints the backup it made, if the database had to change. If it fails, nothing was
 switched: start the old release again and read the message. Keep the old release folder until you

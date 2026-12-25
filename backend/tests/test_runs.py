@@ -267,7 +267,7 @@ def test_the_files_come_from_the_store_when_the_first_run_is_gone(
 
 
 def test_the_lists_show_one_row_and_the_run_that_someone_chose(
-    client, first, again, model, settings, db
+    client, first, again, model, settings, admin_headers, db
 ):
     other = first(description="Something else.")
     one = first()
@@ -283,6 +283,8 @@ def test_the_lists_show_one_row_and_the_run_that_someone_chose(
     assert [r["id"] for r in rows(client, status="completed")] == [other["id"]]
     stats = client.get("/api/v1/stats").json()[0]
     assert stats["total"] == 2 and stats["active"] == 1
+    home = client.get("/api/v1/admin/home", headers=admin_headers).json()
+    assert (home["projects"][0]["investigations"], home["this_week"], home["running"]) == (2, 2, 1)
 
     no_report = client.post(f"{API}/{two['id']}/runs/use", headers=USER)
     assert no_report.status_code == 409 and "no report yet" in no_report.json()["detail"]

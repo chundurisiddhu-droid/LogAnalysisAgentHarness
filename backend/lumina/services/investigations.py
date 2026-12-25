@@ -182,6 +182,10 @@ def files_deleted_text(inv: Investigation) -> str:
 # (services/runs.py). Test runs stay on the agent setup page.
 
 
+# The same for all runs of an investigation, to count it once.
+WHOLE = func.coalesce(Investigation.run_group_id, Investigation.id)
+
+
 def _listed() -> tuple[ColumnElement[bool], ...]:
     return Investigation.test_run.is_(False), Investigation.run_stands.is_(True)
 

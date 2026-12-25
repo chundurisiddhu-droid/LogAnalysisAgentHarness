@@ -1,16 +1,29 @@
 import { Fragment, useEffect, useState } from "react";
-import { adminApi, type AuditEvent } from "../../api";
+import { useSearchParams } from "react-router-dom";
+import { adminApi, ROLE_LABELS, type AuditEvent, type ProjectRoleName } from "../../api";
+import { useAsync } from "../../useAsync";
 
 const ENTITIES = [
   { value: "", label: "Everything" },
   { value: "project", label: "Projects" },
+  { value: "agent_setup", label: "Skills and instructions" },
+  { value: "script", label: "Script approvals" },
+  { value: "graph_version", label: "Code graphs" },
   { value: "tracker", label: "Jira and RTC connections" },
   { value: "model", label: "Models" },
-  { value: "investigation", label: "Deleted investigations" },
+  { value: "report_layout", label: "Report template" },
+  { value: "settings", label: "Settings of the server" },
+  { value: "investigation,code_question", label: "Deleted investigations" },
   { value: "person", label: "People and their roles" },
-  { value: "login", label: "Signing in and passwords" },
-  { value: "admin", label: "The one admin password (before 0.21)" },
+  { value: "login,admin", label: "Signing in and passwords" },
+  { value: "mcp_key", label: "MCP keys" },
 ];
+
+function role(name: string): string {
+  if (name === "lumina_admin") return "LUMINA Admin";
+  if (name === "system") return "By itself";
+  return ROLE_LABELS[name as ProjectRoleName] ?? "User";
+}
 
 function when(iso: string) {
   return new Date(iso).toLocaleString(undefined, {
@@ -35,14 +48,19 @@ function changes(e: AuditEvent): string[] {
 export function AdminAudit() {
   const [entity, setEntity] = useState("");
   const [actor, setActor] = useState("");
+  const [params, setParams] = useSearchParams();
+  const key = params.get("project") ?? "";
+  const projects = useAsync(() => adminApi.projects());
+  const project = projects.data?.find((p) => p.key === key)?.id;
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [next, setNext] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<number | null>(null);
 
   useEffect(() => {
+    if (key && !projects.data) return; // which project it is comes with them
     const t = setTimeout(() => {
-      adminApi.audit({ entity, actor }).then(
+      adminApi.audit({ entity, actor, project_id: project }).then(
         (page) => {
           setEvents(page.events);
           setNext(page.next_before_id);
@@ -52,11 +70,11 @@ export function AdminAudit() {
       );
     }, 250);
     return () => clearTimeout(t);
-  }, [entity, actor]);
+  }, [entity, actor, key, project, projects.data]);
 
   function more() {
     if (!next) return;
-    adminApi.audit({ entity, actor, before_id: next }).then((page) => {
+    adminApi.audit({ entity, actor, project_id: project, before_id: next }).then((page) => {
       setEvents((old) => [...old, ...page.events]);
       setNext(page.next_before_id);
     });
@@ -67,7 +85,7 @@ export function AdminAudit() {
       <div className="adm-head">
         <div>
           <h1>Audit log</h1>
-          <p>Every change made in LUMINA Admin, and every deleted investigation: who, what and when.</p>
+          <p>Every change of the settings and the projects, and every deleted investigation: who, what and when.</p>
         </div>
         <div className="filters">
           <label className="field">
@@ -76,6 +94,17 @@ export function AdminAudit() {
               {ENTITIES.map((x) => (
                 <option key={x.value} value={x.value}>
                   {x.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Project
+            <select value={key} onChange={(e) => setParams(e.target.value ? { project: e.target.value } : {})}>
+              <option value="">All, and the server</option>
+              {(projects.data ?? []).map((p) => (
+                <option key={p.id} value={p.key}>
+                  {p.name}
                 </option>
               ))}
             </select>
@@ -113,7 +142,7 @@ export function AdminAudit() {
                     <td>
                       {e.actor}
                       <div className="muted" style={{ fontSize: 12 }}>
-                        {e.actor_role === "lumina_admin" ? "LUMINA Admin" : "User"}
+                        {role(e.actor_role)}
                       </div>
                     </td>
                     <td>

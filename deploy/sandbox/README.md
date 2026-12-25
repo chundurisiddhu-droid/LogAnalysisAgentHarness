@@ -12,7 +12,7 @@ libraries in [requirements.txt](requirements.txt), nothing else. Each run gets:
 - the time, memory, CPU and process limits set in LUMINA Admin (H-2 proposal: 10 minutes,
   4 GB, 2 CPUs, 256 processes)
 
-The sandbox is **off** until the LUMINA Admin turns it on (LUMINA Admin, Python sandbox).
+The sandbox is **off** until the LUMINA Admin turns it on (LUMINA Admin, *Python scripts*, *Where scripts run*).
 Until then the agent has no `run_python` and no script tools. Every release zip carries
 this folder as `sandbox/`.
 
@@ -36,7 +36,7 @@ podman load -i lumina-sandbox-1.tar
 podman images localhost/lumina-sandbox
 ```
 
-Then in LUMINA Admin, Python sandbox: engine **Podman**, image
+Then in LUMINA Admin, *Python scripts*, *Where scripts run*: engine **Podman**, image
 `localhost/lumina-sandbox:1`, the limits, and **Test the sandbox**. The test runs a small
 script and reports the Python version, whether every library is there, that there is no
 network and that the inputs are read-only.
