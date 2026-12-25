@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { api, type SignInSettings } from "./api";
 import { askCompany } from "./companySignIn";
-import { getUserName, setAdminToken, setCompany, setUserName } from "./identity";
+import { getUserName, setCompany, setLogin, setUserName } from "./identity";
+import { aLogin } from "./testing";
 
 const ADDRESS = "https://lumina.example.com";
 const settings: SignInSettings = {
@@ -30,7 +31,7 @@ async function serve(url: string, init: RequestInit = {}): Promise<Response> {
     return answer(server.company ? { company: true, name: server.name, email: "", admin: server.admin, address: ADDRESS } : { company: false });
   }
   if (path === "/auth/sign-out") return answer({ company_url: "https://sign-in.example.com/logout" });
-  if (path === "/admin/status") return answer({ password_set: true });
+  if (path === "/admin/status") return answer({ has_login: true, shared_ids: [] });
   if (path === "/health") return answer({ status: "ok", database: "ok", version: "1" });
   if (server.company && !server.name && headers.Authorization !== "Bearer by-password") {
     return answer({ detail: "Sign in with your company account first." }, 401, { "X-Lumina-Sign-In": "required" });
@@ -40,7 +41,7 @@ async function serve(url: string, init: RequestInit = {}): Promise<Response> {
   }
   if (path === "/admin/session") {
     const by_password = !server.admin;
-    return answer({ role: "lumina_admin", actor: server.name ?? "password only", expires_at: "", by_password });
+    return answer({ role: "lumina_admin", actor: server.name ?? "password only", expires_at: "", by_password, login_id: null, shared: false });
   }
   if (path.startsWith("/admin/people")) {
     if (path.endsWith("/role")) server.settings = { ...server.settings, test: { ...server.settings.test!, is_admin: true } };
@@ -61,7 +62,7 @@ beforeEach(() => {
   Object.assign(server, { company: true, name: null, admin: false, settings });
   localStorage.clear();
   sessionStorage.clear();
-  setAdminToken(null);
+  setLogin(null);
   setCompany(undefined);
   vi.stubGlobal("fetch", serve);
   gone.mockReset();
@@ -179,12 +180,12 @@ describe("company sign-in on", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("opens LUMINA Admin with the password alone", async () => {
+  it("opens LUMINA Admin with an ID and a password alone", async () => {
     open("/admin/sign-in");
-    fireEvent.click(await screen.findByRole("button", { name: "Use the password" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use an ID and a password" }));
     expect(await screen.findByLabelText("Password")).toBeTruthy();
     expect(gone).not.toHaveBeenCalled();
-    act(() => setAdminToken("by-password"));
+    act(() => setLogin(aLogin({ token: "by-password" })));
     expect(await screen.findByRole("heading", { name: "Company sign-in" })).toBeTruthy();
     calls = [];
     await api.models(); // not an admin route, but pages of LUMINA Admin use it
@@ -193,7 +194,7 @@ describe("company sign-in on", () => {
 });
 
 describe("LUMINA Admin by name", () => {
-  it("opens without the password for who has the role, and has no sign-out of its own", async () => {
+  it("opens without an ID for who has the role, and has no sign-out of its own", async () => {
     server.name = "Meera Iyer";
     server.admin = true;
     open("/admin/people");
@@ -220,7 +221,7 @@ describe("LUMINA Admin by name", () => {
       name_from: "name", fields: ["sub"], person_id: "p1", is_admin: false,
     };
     server.settings = { ...settings, test };
-    setAdminToken("t");
+    setLogin(aLogin());
     open("/admin/sign-in");
     fireEvent.click(await screen.findByRole("button", { name: "Make Meera Iyer a LUMINA Admin" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: /^Make/ })).toBeNull());
@@ -234,7 +235,7 @@ describe("the page Company sign-in in LUMINA Admin", () => {
   async function page(over: Partial<SignInSettings> = {}) {
     server.name = "Asha Rao";
     server.settings = { ...settings, ...over };
-    setAdminToken("t");
+    setLogin(aLogin());
     open("/admin/sign-in");
     await screen.findByRole("heading", { name: "Company sign-in" });
   }

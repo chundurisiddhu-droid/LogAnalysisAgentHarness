@@ -1,5 +1,5 @@
-"""Code graph routes (phase 5): a project's graph page, for its Graph Manager and the
-LUMINA Admin, and the Graph Manager password in LUMINA Admin."""
+"""Code graph routes (phase 5): a project's graph page, for its Graph Managers and Project Admins,
+and for the LUMINA Admins."""
 
 import uuid
 from typing import Annotated
@@ -9,16 +9,12 @@ from fastapi.responses import PlainTextResponse
 from sqlalchemy import func, select
 
 from lumina import jobs
-from lumina.agentsetup import access
-from lumina.api.admin import sign_in_throttle
 from lumina.graphs import service as graphs
 from lumina.identity import (
-    Admin,
     AdminContext,
     AppSettings,
     Db,
     OptionalSignIn,
-    UserName,
     not_allowed,
 )
 from lumina.models import AdminRole, GraphVersion, Investigation, Project
@@ -28,13 +24,13 @@ from lumina.schemas import (
     GraphLiveIn,
     GraphNotesIn,
     GraphPage,
-    GraphPasswordIn,
-    GraphSignIn,
     GraphVersionOut,
 )
-from lumina.services import projects
+from lumina.services import logins, projects
 
 router = APIRouter(prefix="/api/v1", tags=["graphs"])
+
+MANAGERS = (AdminRole.graph_manager, AdminRole.project_admin)
 
 
 def _project(db: Db, key: str) -> Project:
@@ -43,24 +39,20 @@ def _project(db: Db, key: str) -> Project:
 
 def _access(db: Db, project: Project, ctx: AdminContext | None) -> AdminContext:
     if ctx is None:
-        raise not_allowed(
-            db, "Sign in with the project's Graph Manager password, or as LUMINA Admin."
-        )
+        raise not_allowed(db, "Sign in as Graph Manager or Project Admin of this project first.")
     if ctx.role == AdminRole.lumina_admin:
         return ctx
     if _manages(ctx, project):
         return ctx
-    raise HTTPException(status.HTTP_403_FORBIDDEN, "This sign-in is for another project.")
+    raise HTTPException(status.HTTP_403_FORBIDDEN, "You have no role in this project.")
 
 
 def _manages(ctx: AdminContext, project: Project) -> bool:
-    """A Graph Manager or Project Admin sign-in of this project (both run its graphs)."""
-    return ctx.role in (AdminRole.graph_manager, AdminRole.project_admin) and ctx.project_id == str(
-        project.id
-    )
+    """A Graph Manager or Project Admin of this project (both run its graphs)."""
+    return ctx.role in MANAGERS and ctx.project_id == str(project.id)
 
 
-def _access_out(project: Project, ctx: AdminContext, token: str | None = None) -> GraphAccessOut:
+def _access_out(project: Project, ctx: AdminContext) -> GraphAccessOut:
     admin = ctx.role == AdminRole.lumina_admin
     return GraphAccessOut(
         role=ctx.role,
@@ -70,7 +62,6 @@ def _access_out(project: Project, ctx: AdminContext, token: str | None = None) -
         by_password=ctx.by_password,
         can_delete=admin,
         can_override=admin,
-        token=token,
     )
 
 
@@ -116,7 +107,7 @@ def _out(db: Db, version: GraphVersion) -> GraphVersionOut:
 
 @router.get("/projects/{key}/graphs", response_model=GraphPage)
 def graph_page(key: str, db: Db, ctx: OptionalSignIn) -> GraphPage:
-    """The project's graph versions, or (without a sign-in) whether one is possible."""
+    """The project's graph versions, or (without a role in it) how to sign in."""
     project = _project(db, key)
     allowed = None
     if ctx is not None and (ctx.role == AdminRole.lumina_admin or _manages(ctx, project)):
@@ -124,54 +115,11 @@ def graph_page(key: str, db: Db, ctx: OptionalSignIn) -> GraphPage:
     return GraphPage(
         project_key=project.key,
         project_name=project.name,
-        password_set=project.graph_password_hash is not None,
         access=_access_out(project, allowed) if allowed else None,
+        signed_in_as=ctx.actor if ctx and not allowed else None,
+        shared_ids=[] if allowed else logins.shared_ids(db, project.id, MANAGERS),
         versions=[_out(db, v) for v in graphs.versions(db, project)] if allowed else [],
     )
-
-
-@router.post("/projects/{key}/graphs/sign-in", response_model=GraphAccessOut)
-def graph_sign_in(
-    key: str, body: GraphSignIn, user: UserName, db: Db, settings: AppSettings
-) -> GraphAccessOut:
-    wait = sign_in_throttle.retry_after()
-    if wait:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            f"Too many wrong passwords. Try again in {wait // 60 + 1} minutes.",
-        )
-    project = _project(db, key)
-    result = graphs.sign_in(
-        db, project, body.password, actor=user, hours=settings.admin_session_hours
-    )
-    if result is None:
-        sign_in_throttle.failed()
-        db.rollback()
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "That password isn't right.")
-    token, session = result
-    db.commit()
-    ctx = AdminContext(
-        session_id=str(session.id),
-        role=session.role,
-        actor=session.actor_name,
-        expires_at=session.expires_at,
-        project_id=str(project.id),
-    )
-    return _access_out(project, ctx, token)
-
-
-@router.post("/projects/{key}/graphs/sign-out", status_code=status.HTTP_204_NO_CONTENT)
-def graph_sign_out(key: str, db: Db, ctx: OptionalSignIn) -> None:
-    """End a Graph Manager or Project Admin sign-in. (The LUMINA Admin signs out in LUMINA
-    Admin.)"""
-    if ctx is None or not ctx.by_password:
-        return
-    if ctx.role == AdminRole.graph_manager:
-        graphs.sign_out(db, ctx.session_id, actor=ctx.actor)
-        db.commit()
-    elif ctx.role == AdminRole.project_admin:
-        access.sign_out(db, ctx.session_id, actor=ctx.actor)
-        db.commit()
 
 
 @router.post(
@@ -305,11 +253,3 @@ def delete_version(
     graphs.delete(db, settings, version, actor=who.actor, role=who.role)
     db.commit()
     return _out(db, version)
-
-
-@router.put("/admin/projects/{project_id}/graph-password", status_code=status.HTTP_204_NO_CONTENT)
-def set_graph_password(project_id: uuid.UUID, body: GraphPasswordIn, db: Db, admin: Admin) -> None:
-    """Set the project's Graph Manager password, or turn it off with null."""
-    project = projects.get_project(db, project_id)
-    graphs.set_password(db, project, body.password or None, actor=admin.actor)
-    db.commit()

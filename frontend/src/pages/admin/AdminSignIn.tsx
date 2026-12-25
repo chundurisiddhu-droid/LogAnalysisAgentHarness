@@ -112,16 +112,17 @@ function Position({ now, onChange }: { now: SignInSettings; onChange: (s: SignIn
           {wanted === "on" ? (
             <p className="csi-p">
               From now on LUMINA opens only for people who sign in with their company account. Whoever is
-              working in LUMINA is asked to sign in and keeps what they have typed. Roles count by name, as on
-              the page <Link to="/admin/people">People</Link>; the passwords of projects open nothing any more.
+              working in LUMINA is asked to sign in and keeps what they have typed. Roles then count for company
+              accounts, as on the page <Link to="/admin/people">People</Link>. An ID and a password open nothing
+              any more, except for a LUMINA Admin.
               Investigations started before keep the typed name: until you say whose it is, only a LUMINA
               Admin can cancel or delete those.
             </p>
           ) : (
             <p className="csi-p">
               LUMINA is then open to everyone on the network again, and people type their name. Everyone who
-              is signed in now ({now.signed_in}) is signed out, and the passwords count again. The settings and
-              the roles stay.
+              is signed in now ({now.signed_in}) is signed out, and admins need an ID and a password again. The
+              settings and the roles stay.
             </p>
           )}
           {error && <div className="error">{error}</div>}

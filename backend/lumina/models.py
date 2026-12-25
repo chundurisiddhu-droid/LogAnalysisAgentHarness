@@ -5,14 +5,14 @@ Phase 2: tracker connections, tickets, attachments, stored files, uploads,
 investigations and their input files, background jobs.
 Phase 3: agent turns, the trace (events), chat messages, questions, model calls.
 Phase 4: report versions and report views.
-Phase 5: code graph versions, the Graph Manager password per project.
-Phase 6: agent setup bundles and their versions, script approvals, the Project Admin
-password, test runs.
+Phase 5: code graph versions.
+Phase 6: agent setup bundles and their versions, script approvals, test runs.
 Phase 8: MCP keys. Decision model (22 Dec 2026): checks of tool results, a mode per project.
 Freeing the disk (22 Dec 2026): investigations whose log files were deleted.
 Report templates (22 Dec 2026): uploaded HTML templates, and which one a report used.
 People (24 Dec 2026): for company sign-in later, and who is behind a recorded name.
 Ask the code (24 Dec 2026): questions about a project's code graph, and their answers.
+Logins (25 Dec 2026): an ID and a password for each LUMINA Admin, Project Admin and Graph Manager.
 """
 
 import uuid
@@ -33,6 +33,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
     func,
     text,
 )
@@ -96,14 +97,22 @@ class AppSetting(Base):
 
 
 class AdminSession(Base):
-    """A signed-in admin. Only the SHA-256 of the token is stored."""
+    """Someone signed in with an ID and a password (:class:`Login`). Only the SHA-256 of the token
+    is stored. What they may do is not in here but in their roles, so a change counts at once.
+
+    Until 0.20 a sign-in had no person, only the role (and project) of the shared password. Those
+    rows open nothing any more."""
 
     __tablename__ = "admin_sessions"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    person_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("people.id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    # "login". An older release reads a role here, and this one opens nothing there.
     role: Mapped[str] = mapped_column(String(32), nullable=False)
-    project_id: Mapped[uuid.UUID | None] = mapped_column(
+    project_id: Mapped[uuid.UUID | None] = mapped_column(  # until 0.20
         ForeignKey("projects.id", ondelete="CASCADE"), nullable=True
     )
     actor_name: Mapped[str] = mapped_column(String(80), nullable=False)
@@ -113,11 +122,13 @@ class AdminSession(Base):
 
 
 class Person(Base):
-    """Someone who signed in with their company account (SSO). While company sign-in is off,
-    people type a name, which nobody checks, and nobody is added here.
+    """Someone LUMINA knows: a LUMINA Admin gave them an ID and a password (:class:`Login`), or
+    they signed in with their company account (SSO). Everyone else types a name, which nobody
+    checks, and isn't here.
 
-    A person is ``issuer`` and ``subject`` together; name and e-mail can change and are only
-    shown. People are blocked, never deleted: what they did keeps pointing to them.
+    A company account is ``issuer`` and ``subject`` together; name and e-mail can change and are
+    only shown. Someone with a login of LUMINA has the issuer ``lumina`` and a subject that means
+    nothing. People are never deleted: what they did keeps pointing to them.
     """
 
     __tablename__ = "people"
@@ -136,10 +147,33 @@ class Person(Base):
     )
 
 
+class Login(Base):
+    """The ID and password of a LUMINA Admin, Project Admin or Graph Manager (F-40). Their roles
+    are in :class:`PersonRole`. A login that is removed is deleted here; its person stays."""
+
+    __tablename__ = "logins"
+
+    person_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("people.id", ondelete="CASCADE"), primary_key=True
+    )
+    login_id: Mapped[str] = mapped_column(String(80), unique=True, nullable=False)  # lower case
+    password_hash: Mapped[str] = mapped_column(String(200), nullable=False)
+    # Several people know this password: it is from the time when a role had one, or was set on
+    # the server. What is done with it is recorded under the name that was typed.
+    shared: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=false())
+    # The password is the one that somebody else made for them. It opens nothing but the form
+    # for their own.
+    must_change: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=false())
+    created_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = _now_col()
+
+    person: Mapped[Person] = relationship()
+
+
 class SignIn(Base):
     """Someone signed in with their company account in one browser. Only the SHA-256 of the
-    cookie is stored, and nothing that the sign-in service sent. (An admin password's sign-in is
-    an AdminSession.)"""
+    cookie is stored, and nothing that the sign-in service sent. (A sign-in with an ID and a
+    password is an AdminSession.)"""
 
     __tablename__ = "sign_ins"
 
@@ -156,10 +190,10 @@ class SignIn(Base):
 
 
 class PersonRole(Base):
-    """What a person may do beyond everyone (F-37), given by a LUMINA Admin. At most one role for
-    LUMINA as a whole (``project_id`` is empty, LUMINA Admin) and one for each project (Project
-    Admin or Graph Manager). It counts only while company sign-in is on; otherwise the passwords
-    do. A role that is taken away is deleted: the audit log keeps who had it."""
+    """What a person may do beyond everyone (F-37, F-40), given by a LUMINA Admin. At most one role
+    for LUMINA as a whole (``project_id`` is empty, LUMINA Admin) and one for each project (Project
+    Admin or Graph Manager). A project can have many people, and a person many projects. A role
+    that is taken away is deleted: the audit log keeps who had it."""
 
     __tablename__ = "person_roles"
     __table_args__ = (
@@ -293,9 +327,9 @@ class Project(Base):
     ticket_prefixes: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
     # Which files in archives are ticked for the agent (F-16). None = LUMINA's defaults.
     file_rules: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
-    # The Graph Manager's password for this project's graph page (F-4, F-33). None = off.
+    # Until 0.20 a project had one password for its Graph Managers and one for its Project Admins.
+    # Migration 0018 made logins of them; only an older release still reads these, after a rollback.
     graph_password_hash: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    # The Project Admin's password: the project's agent setup and graph page (phase 6).
     admin_password_hash: Mapped[str | None] = mapped_column(String(200), nullable=True)
     # The decision model for tool results: off, watch or on. None = LUMINA's default.
     decision_mode: Mapped[str | None] = mapped_column(String(8), nullable=True)

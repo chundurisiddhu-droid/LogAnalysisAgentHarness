@@ -29,7 +29,7 @@ function Frame({ title, children }: { title: string; children: ReactNode }) {
         {children}
       </section>
       <p className="csi-foot">
-        <Link to="/admin">LUMINA Admin</Link> also opens with its password.
+        <Link to="/admin">LUMINA Admin</Link> also opens with an ID and a password.
       </p>
     </main>
   );

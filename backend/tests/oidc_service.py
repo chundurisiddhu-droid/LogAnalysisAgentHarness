@@ -171,9 +171,8 @@ def browser(settings):
 @pytest.fixture
 def admin(browser, admin_password) -> TestClient:
     b = browser()
-    r = b.post(
-        "/api/v1/admin/sign-in", json={"password": admin_password}, headers={"X-Lumina-User": "Ana"}
-    )
+    body = {"login_id": "admin", "password": admin_password}
+    r = b.post("/api/v1/auth/login", json=body, headers={"X-Lumina-User": "Ana"})
     b.headers.update({"Authorization": f"Bearer {r.json()['token']}", "X-Lumina-User": "Ana"})
     return b
 

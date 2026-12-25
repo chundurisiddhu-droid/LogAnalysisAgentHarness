@@ -1,13 +1,14 @@
 """Releases share one central folder and one database (Siddhu, 18 Dec 2026)."""
 
 import gzip
+import json
 import os
 import shutil
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from alembic import command
-from conftest import TEST_DB
+from conftest import TEST_DB, USER, sign_in
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 
@@ -25,6 +26,7 @@ from lumina.models import (
     TrackerConnection,
 )
 from lumina.releases import OtherReleaseRunning
+from lumina.security import hash_password, token_hash, verify_password
 from lumina.services import trackers
 
 
@@ -276,6 +278,73 @@ def test_a_login_that_cannot_be_read_is_carried_over_too(settings, restore_schem
         found = db.scalars(select(Tracker).order_by(Tracker.name)).all()
         assert [t.name for t in found] == ["RTC rtc.example.com", "RTC rtc.example.com (BBB)"]
         assert all(t.secret_encrypted.startswith("made with another key") for t in found)
+
+
+def test_the_shared_passwords_are_logins_after_the_upgrade(settings, restore_schema):
+    """0018: whoever knew a password gets in with it, and with an ID that the sign-in page names."""
+    _downgrade_to("0017")
+    hashed = {name: hash_password(f"the {name} password") for name in ("admin", "pa", "gm", "old")}
+    with get_engine().begin() as conn:
+        conn.execute(
+            text("INSERT INTO app_settings (key, value) VALUES ('lumina_admin_password', :value)"),
+            {"value": json.dumps({"hash": hashed["admin"]})},
+        )
+        for key, pa, gm, deleted in (
+            ("SUZ", hashed["pa"], hashed["gm"], False),
+            ("TOY", None, hashed["gm"], False),
+            ("NEW", None, None, False),
+            ("OLD", hashed["old"], None, True),
+        ):
+            conn.execute(
+                text(
+                    "INSERT INTO projects (id, key, name, description, tracker_type, default_agent,"
+                    " status, locked_reason, created_by, admin_password_hash, graph_password_hash,"
+                    " deleted_at) VALUES (gen_random_uuid(), :key, :name, '', 'rtc', 'rca',"
+                    " 'active', '', 't', :pa, :gm, CASE WHEN :deleted THEN now() END)"
+                ),
+                {"key": key, "name": f"{key} " + "x" * 76, "pa": pa, "gm": gm, "deleted": deleted},
+            )
+        conn.execute(  # someone is signed in with the password while LUMINA is updated
+            text(
+                "INSERT INTO admin_sessions (id, token_hash, role, actor_name, expires_at) VALUES"
+                " (gen_random_uuid(), :hash, 'lumina_admin', 'Ana', now() + interval '1 hour')"
+            ),
+            {"hash": token_hash("before")},
+        )
+
+    migrate.upgrade(TEST_DB, home=settings.home)
+
+    with TestClient(create_app(settings)) as c:
+        assert c.get("/api/v1/admin/status").json() == {"has_login": True, "shared_ids": ["admin"]}
+        page = c.get("/api/v1/projects/SUZ/graphs").json()
+        assert page["shared_ids"] == ["suz-admin", "suz-graph"]
+        assert c.get("/api/v1/agent-setup/SUZ").json()["shared_ids"] == ["suz-admin"]
+        assert c.get("/api/v1/projects/TOY/graphs").json()["shared_ids"] == ["toy-graph"]
+
+        admin = sign_in(c, "admin", "the admin password")
+        here = c.get("/api/v1/admin/session", headers=admin).json()
+        assert (here["role"], here["actor"], here["shared"]) == ("lumina_admin", "Test User", True)
+        before = {**USER, "Authorization": "Bearer before"}
+        assert c.get("/api/v1/admin/session", headers=before).status_code == 401
+        people = c.get("/api/v1/admin/people", headers=admin).json()["people"]
+        assert {
+            (p["login"]["login_id"], p["admin"], tuple(r["role"] for r in p["roles"]))
+            for p in people
+        } == {
+            ("admin", True, ()),
+            ("suz-admin", False, ("project_admin",)),
+            ("suz-graph", False, ("graph_manager",)),
+            ("toy-graph", False, ("graph_manager",)),
+        }
+        for login_id, password in (("suz-admin", "pa"), ("suz-graph", "gm"), ("toy-graph", "gm")):
+            headers = sign_in(c, login_id, f"the {password} password")
+            key = login_id[:3].upper()
+            access = c.get(f"/api/v1/projects/{key}/graphs", headers=headers).json()["access"]
+            assert access["actor"] == "Test User"
+    # What 0.20 reads is still there, for a rollback.
+    with get_sessionmaker()() as db:
+        suz = db.scalar(select(Project).where(Project.key == "SUZ"))
+        assert verify_password("the gm password", suz.graph_password_hash)
 
 
 def test_migrate_command_refuses_while_another_release_runs(settings, db, capsys, monkeypatch):

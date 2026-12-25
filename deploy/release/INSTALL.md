@@ -8,8 +8,8 @@ never moves data.
 /opt/lumina/
   releases/
     lumina-0.10.0/       one folder per release (code + its own venv)
-    lumina-0.20.1/
-  current -> releases/lumina-0.20.1    the release that runs (a symlink)
+    lumina-0.21.0/
+  current -> releases/lumina-0.21.0    the release that runs (a symlink)
 
 /srv/lumina/             the central folder (LUMINA_HOME)
   config/lumina.env      database address and settings, kept across releases
@@ -81,7 +81,7 @@ before. It is for RHEL 9.4 or newer on x86_64; run it as root (`sudo -i`).
 3. **Unpack and install the release** (`V` is the version in the name of the zip):
 
    ```bash
-   V=0.20.1
+   V=0.21.0
    install -d /opt/lumina/releases
    unzip lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
    /opt/lumina/releases/lumina-$V/install.sh
@@ -120,7 +120,7 @@ before. It is for RHEL 9.4 or newer on x86_64; run it as root (`sudo -i`).
    buffering, without a limit on the body size, with a read timeout of an hour, or uploads, live steps and MCP
    break. SELinux needs `setsebool -P httpd_can_network_connect 1`.
 
-7. **Connect the LLM proxy** in LUMINA Admin, *Models and limits*: address, key, API
+7. **Sign in** at `/admin` with the ID `admin` and the password of step 4, and **connect the LLM proxy** under *Models and limits*: address, key, API
    style and where the cost is in each response, then **Test** with a model. The key
    is stored encrypted with `config/secret.key`. Until then, a model with the
    provider **Demo** shows the agent's steps without an LLM.
@@ -149,7 +149,7 @@ Read the notes of the new release first. LUMINA is down for a minute or two; inv
 running continue afterwards from their last step.
 
 ```bash
-NEW=0.20.1                                      # the version of the new zip
+NEW=0.21.0                                      # the version of the new zip
 unzip lumina-$NEW-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$NEW/install.sh
 restorecon -R /opt/lumina
@@ -160,6 +160,18 @@ ln -sfn /opt/lumina/releases/lumina-$NEW /opt/lumina/current
 systemctl start lumina
 sleep 15; curl http://127.0.0.1:8000/api/v1/health    # shows the new version
 ```
+
+**To 0.21 or newer from 0.20 or older:** everyone who looks after LUMINA or a project now signs in with an ID *and* a password. The
+passwords you have go on working, with these IDs, and the sign-in pages name them:
+
+| Password until now | ID |
+|--------------------|----|
+| LUMINA Admin | `admin` |
+| Project Admin of the project `ABC` | `abc-admin` |
+| Graph Manager of the project `ABC` | `abc-graph` |
+
+Whoever was signed in signs in once more. Then give each person an ID of their own (LUMINA Admin, *People*, *Add a person*), sign in with
+yours, and remove the three kinds of *Shared* IDs.
 
 `lumina migrate` prints the backup it made, if the database had to change. If it fails, nothing was
 switched: start the old release again and read the message. Keep the old release folder until you
@@ -186,6 +198,10 @@ the LUMINA Admin and of the projects count again. Whoever you blocked can get in
 
 **From 0.20 or newer back to 0.19 or older:** the older release reads the Jira and RTC login that each project had before the
 upgrade to 0.20. Where a login was changed since, or a project was added, enter it there again under *Tracker and files*.
+
+**From 0.21 or newer back to 0.20 or older:** the one password for all LUMINA Admins and the two of each project count
+again, as they were before the upgrade, also when they were changed or removed since. It starts on the newer database with
+`LUMINA_ALLOW_NEWER_SCHEMA=true` in the config file, and nothing is lost: when you upgrade again, the IDs that people got are still there.
 
 If the old release refuses to start because the newer one changed the database, restore the backup
 taken before that upgrade. **Everything done since the upgrade is lost**, so ask first:

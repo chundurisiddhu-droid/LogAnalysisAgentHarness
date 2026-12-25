@@ -57,7 +57,7 @@ export function AdminMcpKeys() {
   const keys = useAsync(mcpKeysApi.list);
   const company = useCompany();
   const people = useAsync(
-    () => (company ? peopleApi.list({ limit: 1000 }).then((p) => p.people) : Promise.resolve([])),
+    () => (company ? peopleApi.list({ limit: 1000 }).then((all) => all.people.filter((p) => p.company)) : Promise.resolve([])),
     [Boolean(company)],
   );
   const [name, setName] = useState("");

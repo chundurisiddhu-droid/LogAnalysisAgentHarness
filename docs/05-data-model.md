@@ -1,6 +1,6 @@
 # 05 – Data model
 
-**As built, release 0.20.0** (migration `0017`). The tables are in
+**As built, release 0.21.0** (migration `0018`). The tables are in
 `backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
 table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
 
@@ -27,17 +27,18 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 
 | Table | What it holds |
 |-------|---------------|
-| `projects` | Key, name, tracker type, its Jira or RTC connection (`tracker_id`) and ticket prefixes, default agent and model, status (`active`, `locked`, `deleted`), whether a deleted project's reports were kept, file rules, hashed passwords of its Graph Manager and Project Admin, the decision model's mode |
+| `projects` | Key, name, tracker type, its Jira or RTC connection (`tracker_id`) and ticket prefixes, default agent and model, status (`active`, `locked`, `deleted`), whether a deleted project's reports were kept, file rules, the decision model's mode. (`graph_password_hash` and `admin_password_hash` hold the shared passwords from before 0.21, only for going back to 0.20) |
 | `trackers` | Jira and RTC connections, kept once for all projects: name, address, login type, user, **encrypted** secret, CA file; mode `live` or `demo` |
 | `tracker_connections` | The same per project, as 0.19 kept it. Not read any more, only there for going back to 0.19. When a login changes, its old copies are removed |
 | `llm_models` | Name, deployment, provider (`proxy`, `demo`), context window, soft and hard limit, enabled |
 | `agent_configs`, `agent_config_versions` | The draft and the published versions of a bundle: `AGENTS.md`, skills, sub-agents, docs, scripts. One global, one per project |
 | `script_approvals` | The LUMINA Admin's yes or no to one exact script (by SHA-256) |
 | `graph_versions` | One uploaded code graph: status, date and version of the code, checks, counts, comparison with the live one, who made it live. The row stays when the files are deleted |
-| `app_settings` | Settings for the whole instance as key and value: admin password (hashed), LLM proxy (key encrypted), limits, sandbox, decision model, company sign-in (secret encrypted) and its last try |
-| `admin_sessions`, `mcp_keys` | Sign-ins with a password, and MCP keys, both only as SHA-256. A key made while people sign in has its person (`person_id`) |
+| `app_settings` | Settings for the whole instance as key and value: LLM proxy (key encrypted), limits, sandbox, decision model, company sign-in (secret encrypted) and its last try |
+| `logins` | The ID and the hashed password of a person: one row at most for each. `must_change`: a LUMINA Admin made the password, and it opens only the form for a new one. `shared`: carried over from the time of one password for everyone |
+| `admin_sessions`, `mcp_keys` | Sign-ins with an ID and a password (`person_id` says whose; empty for those from before 0.21, which open nothing), and MCP keys, both only as SHA-256. A key made while people sign in has its person (`person_id`) |
 | `audit_events` | Who changed what, with before and after |
-| `people` | Someone who signed in with their company account: `issuer` and `subject` together, name, e-mail, blocked or not. **Empty** until [company sign-in](13-security-and-operations.md#company-sign-in-sso) is switched on |
+| `people` | Someone with a login or a company account: `issuer` and `subject` together, name, e-mail, blocked or not. Without a company account `issuer` is `lumina`. Everyone who only runs investigations is here only once [company sign-in](13-security-and-operations.md#company-sign-in-sso) is switched on. Never deleted |
 | `sign_ins` | One browser of a person that signed in with a company account: only the SHA-256 of its cookie, when it began, when it ends or was ended |
 | `person_roles` | What a person may do beyond everyone: one role for LUMINA as a whole (`project_id` empty: LUMINA Admin) and one per project (Project Admin or Graph Manager). A role that was taken away is deleted; the audit log keeps it |
 | `typed_names` | A name that was typed before, and the person a LUMINA Admin said it belongs to. No row of an investigation is rewritten |

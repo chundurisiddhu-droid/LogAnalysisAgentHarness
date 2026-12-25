@@ -13,7 +13,7 @@ their own.
 - **LUMINA MCP**: the same capabilities as tools for AI assistants (Claude, IDE agents).
 - **LUMINA Admin**: setup (LLM proxy and models, Jira and RTC connections, projects, agent files and skills, Graphify graphs, MCP keys).
 
-> **Status:** release 0.20.1. Everything up to the MCP server (phases 1 to 8) is built: ticket intake, the
+> **Status:** release 0.21.0. Everything up to the MCP server (phases 1 to 8) is built: ticket intake, the
 > agent, reports, the Graphify code graph and questions about it in plain English, agent setup, RCA + FTA, FTA without logs, deleting old investigations, and company sign-in (SSO), which is switched off. **Next:**
 > setting it up on the company server. Not tried for real yet: the company's LLM proxy, Jira, attachments from RTC, a real code
 > graph, and the RHEL install itself. Then phase 9 (known bugs to measure with, go-live).
@@ -51,7 +51,7 @@ LUMINA_HOME=../lumina-home lumina serve     # API on :8000, migrates on start
 cd frontend && npm install && npm run dev                      # UI on :5173, forwards /api to :8000
 ```
 
-Set the first admin password with `LUMINA_HOME=../lumina-home lumina set-admin-password` (in `backend/`). Without Jira or RTC, add a
+Make the first LUMINA Admin login with `LUMINA_HOME=../lumina-home lumina set-admin-password` (in `backend/`), then sign in at `/admin` with the ID `admin`. Without Jira or RTC, add a
 **Demo** connection in LUMINA Admin, *Jira and RTC*, and choose it when you add a project. Without an LLM, add a model with the provider **Demo**: it shows the agent's steps,
 questions, notes, cost and report, with no LLM behind it.
 

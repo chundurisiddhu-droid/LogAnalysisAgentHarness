@@ -11,7 +11,7 @@ import shutil
 import time
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -27,20 +27,11 @@ from lumina.graphs.index import Builder
 from lumina.graphs.query import GraphIndex
 from lumina.models import (
     AdminRole,
-    AdminSession,
     GraphStatus,
     GraphVersion,
     Investigation,
     Project,
 )
-from lumina.security import (
-    MIN_PASSWORD_LENGTH,
-    hash_password,
-    new_token,
-    token_hash,
-    verify_password,
-)
-from lumina.services import people
 from lumina.services.uploads import append_chunk, clean_filename
 
 log = logging.getLogger("lumina.graphs")
@@ -125,87 +116,6 @@ def graph_md(settings: Settings, version: GraphVersion) -> str:
 def require_role(role: str, *allowed: str) -> None:
     if role not in allowed:
         raise Forbidden("Only the LUMINA Admin can do this.")
-
-
-def set_password(db: Session, project: Project, password: str | None, *, actor: str) -> None:
-    """Set (or with None, turn off) the project's Graph Manager password."""
-    if password is not None and len(password) < MIN_PASSWORD_LENGTH:
-        raise Invalid(f"The password needs at least {MIN_PASSWORD_LENGTH} characters.")
-    had = project.graph_password_hash is not None
-    project.graph_password_hash = hash_password(password) if password is not None else None
-    # Changing or removing the password ends every Graph Manager sign-in of the project.
-    db.execute(
-        update(AdminSession)
-        .where(
-            AdminSession.project_id == project.id,
-            AdminSession.role == AdminRole.graph_manager,
-            AdminSession.revoked_at.is_(None),
-        )
-        .values(revoked_at=datetime.now(UTC))
-    )
-    if password is None:
-        action, summary = (
-            "graph.password_removed",
-            f"Graph Manager password of {project.key} removed",
-        )
-    else:
-        action = "graph.password_changed" if had else "graph.password_set"
-        summary = f"Graph Manager password of {project.key} {'changed' if had else 'set'}"
-    audit.record(
-        db,
-        actor=actor,
-        actor_role=AdminRole.lumina_admin,
-        action=action,
-        entity="project",
-        entity_id=str(project.id),
-        summary=summary,
-    )
-
-
-def sign_in(
-    db: Session, project: Project, password: str, *, actor: str, hours: int
-) -> tuple[str, AdminSession] | None:
-    """A Graph Manager sign-in for one project, or None if the password is wrong."""
-    people.refuse_project_passwords(db)
-    if project.graph_password_hash is None or not verify_password(
-        password, project.graph_password_hash
-    ):
-        return None
-    token = new_token()
-    session = AdminSession(
-        token_hash=token_hash(token),
-        role=AdminRole.graph_manager,
-        project_id=project.id,
-        actor_name=actor,
-        expires_at=datetime.now(UTC) + timedelta(hours=hours),
-    )
-    db.add(session)
-    audit.record(
-        db,
-        actor=actor,
-        actor_role=AdminRole.graph_manager,
-        action="graph.sign_in",
-        entity="project",
-        entity_id=str(project.id),
-        summary=f"Signed in as Graph Manager of {project.key}",
-    )
-    return token, session
-
-
-def sign_out(db: Session, session_id: str, *, actor: str) -> None:
-    session = db.get(AdminSession, uuid.UUID(session_id))
-    if session is None or session.revoked_at is not None:
-        return
-    session.revoked_at = datetime.now(UTC)
-    audit.record(
-        db,
-        actor=actor,
-        actor_role=AdminRole.graph_manager,
-        action="graph.sign_out",
-        entity="project",
-        entity_id=str(session.project_id),
-        summary="Signed out as Graph Manager",
-    )
 
 
 # -- upload ------------------------------------------------------------------------------

@@ -2,8 +2,9 @@
 
 Without company sign-in (SSO, docs/15 F-37) a caller is a typed name. With it, a caller has a
 row in ``people`` as well, with roles and perhaps with names they typed earlier. Everything that
-asks "is this the same person?" or "may they?" asks here. What a LUMINA Admin does on the page
-People is in services/people_admin.py.
+asks "is this the same person?" or "may they?" asks here. Who signed in with an ID and a password
+is in services/logins.py, and what a LUMINA Admin does on the page People in
+services/people_admin.py.
 """
 
 import uuid
@@ -14,7 +15,6 @@ from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from lumina.errors import Forbidden
 from lumina.models import (
     AdminRole,
     AppSetting,
@@ -27,6 +27,7 @@ from lumina.models import (
 
 SIGN_IN_KEY = "sign_in"
 _CALLER = "caller"
+_LOGIN = "login"
 
 
 @dataclass(frozen=True)
@@ -48,16 +49,21 @@ def name_key(name: str) -> str:
     return " ".join(name.split()).casefold()
 
 
+def roles_of(db: Session, person_id: uuid.UUID) -> dict[uuid.UUID | None, str]:
+    """Project -> role in it. None stands for LUMINA as a whole."""
+    roles = db.execute(
+        select(PersonRole.project_id, PersonRole.role).where(PersonRole.person_id == person_id)
+    )
+    return {project_id: role for project_id, role in roles}
+
+
 def as_caller(db: Session, person: Person, until: datetime | None = None) -> Caller:
     names = db.scalars(select(TypedName.key).where(TypedName.person_id == person.id))
-    roles = db.execute(
-        select(PersonRole.project_id, PersonRole.role).where(PersonRole.person_id == person.id)
-    )
     return Caller(
         person.name,
         person.id,
         names=frozenset(names),
-        roles={project_id: role for project_id, role in roles},
+        roles=roles_of(db, person.id),
         signed_in_until=until,
     )
 
@@ -83,6 +89,17 @@ def caller_of(db: Session) -> Caller | None:
 def person_id_of(db: Session) -> uuid.UUID | None:
     who = caller_of(db)
     return who.person_id if who else None
+
+
+def set_login(db: Session, person_id: uuid.UUID | None) -> None:
+    """Remember whose login (ID and password) gave this request its role."""
+    db.info[_LOGIN] = person_id
+
+
+def actor_id_of(db: Session) -> uuid.UUID | None:
+    """Who is behind the name in the audit log: whoever signed in with their own ID and password,
+    else the caller's company account."""
+    return db.info.get(_LOGIN) or person_id_of(db)
 
 
 # --- Is this theirs? ------------------------------------------------------------------------------
@@ -118,24 +135,17 @@ def is_admin(who: Caller | None) -> bool:
     return who is not None and who.roles.get(None) == AdminRole.lumina_admin
 
 
-def role_in(db: Session, who: Caller | None, project_key: str) -> tuple[uuid.UUID, str] | None:
-    """Their role in the project with this key, and the project's id."""
-    if who is None or not who.roles:
+def role_in(
+    db: Session, roles: Mapping[uuid.UUID | None, str], project_key: str
+) -> tuple[uuid.UUID, str] | None:
+    """The role in the project with this key, and the project's id."""
+    if not roles:
         return None
     project_id = db.scalar(
         select(Project.id).where(Project.key == project_key.upper(), Project.deleted_at.is_(None))
     )
-    role = who.roles.get(project_id) if project_id else None
+    role = roles.get(project_id) if project_id else None
     return (project_id, role) if project_id and role else None
-
-
-def refuse_project_passwords(db: Session) -> None:
-    """The passwords of projects are shared, so they open nothing while people sign in by name."""
-    if sign_in_required(db):
-        raise Forbidden(
-            "Company sign-in is on, so a project's password opens nothing. A LUMINA Admin gives "
-            "you the role on the page People."
-        )
 
 
 def admins(db: Session, issuer: str) -> list[Person]:

@@ -1,13 +1,13 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.20.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.21.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages
 
 | Page | What for |
 |------|----------|
-| **Projects** | Create, change, lock, delete. Each project has the Jira or RTC connection it uses, its file rules, who manages it (two passwords, or people by name when company sign-in is on), and links to its code graph and agent setup |
+| **Projects** | Create, change, lock, delete. Each project has the Jira or RTC connection it uses, its file rules, who looks after it, and links to its code graph and agent setup |
 | **Jira and RTC** | The servers that tickets come from, each with its login, kept once for all projects. [Below](#jira-and-rtc) |
 | **Models and limits** | The LLM proxy and its key, the models with their context window and limits, sizes of tool results, calls before compaction |
 | **Decision model** | A small model that reads big tool results before the agent: off, watch or on per project, its numbers and its wrong answers ([09](09-analysis-engine.md#decision-model)) |
@@ -15,28 +15,46 @@
 | **Script approvals** | Yes or no to one exact Python file |
 | **Python sandbox** | Engine, image, limits, and a test. Off at first |
 | **Report template** | The HTML file that decides how new reports look: upload, preview, make live, go back ([19](19-report-template.md)) |
-| **People** | Everyone who signed in with a company account: their roles, blocking, and whose an earlier typed name is. [Below](#people) |
+| **People** | Who looks after LUMINA and its projects: adding someone with an ID and a password, roles, blocking. With company sign-in also whose an earlier typed name is. [Below](#people) |
 | **MCP keys** | One key per person, shown once, can be revoked. Links the MCP guide for the people who get one |
 | **Storage** | Free disk space, deleting old investigations, unused downloads ([13](13-security-and-operations.md#freeing-the-disk)) |
 | **Audit log** | Who changed what, before and after |
 | **Company sign-in** | Single sign-on (SSO) with the company's own accounts: off, test or on, the values from the IT team, and a try ([13](13-security-and-operations.md#company-sign-in-sso)). Off at first |
-| **Admin password** | Change it. This ends every admin sign-in |
+| **My password** | Change your own. You stay signed in; every other sign-in with your ID ends |
 
-Two pages are for one project's own people: `/graphs/<KEY>` (code graphs) and `/manage/<KEY>` (agent setup). Each has a
-password that the LUMINA Admin sets. With company sign-in on, people have a role instead.
+Two pages are for one project's own people: `/graphs/<KEY>` (code graphs) and `/manage/<KEY>` (agent setup). They sign in
+there with the same ID and password as everywhere; one sign-in opens the pages of all their projects.
 
 ## People
 
-Only for [company sign-in](13-security-and-operations.md#company-sign-in-sso). While it is off, the page is there to prepare: what is
-set here counts from the day it is *On*.
+Each LUMINA Admin, Project Admin and Graph Manager has an ID and a password of their own (F-40). **Several people can have
+the same role**, also in one project, and one person can look after several projects. Whoever only runs investigations types a
+name and needs no ID.
 
-- **Who is listed:** whoever signed in once, or tried the sign-in on the page *Company sign-in*. LUMINA doesn't ask the
-  company for a list, so nobody can be given a role before that. Nobody is deleted.
+- **Add a person:** name, ID, what they look after, and a first password that LUMINA makes up. LUMINA shows the text to send
+  them once; it sends nothing itself. With the first password they must choose their own before anything opens, so nobody else
+  knows it. Only a LUMINA Admin adds people.
 - **Roles:** LUMINA Admin, and in each project Project Admin or Graph Manager. A change counts at the next click of that
-  person. The last LUMINA Admin can't lose the role while it is on. The page of a project has the same for that project.
-- **Block:** the person is signed out at once and can't sign in again, and their MCP keys stop. Every sign-in with the
-  LUMINA Admin password ends too, except your own, because it doesn't say whose it is. If the person knows that
-  password, change it. You can't block yourself.
+  person. The page of a project has the same for that project.
+- **Forgot the password:** *Change*, then *New password…*. They choose their own again.
+- **Remove the ID:** it opens nothing any more, at once, and can be given to someone else. What the person did stays.
+- **Block:** the person is signed out at once and can't sign in again; their roles stay for the day you let them in. Everyone
+  who is signed in with a *shared* ID has to sign in again, because that doesn't say who it is.
+- **Nobody is locked out:** the last ID that opens LUMINA Admin can't be removed, blocked or lose its role, and you can't
+  block yourself.
+
+**Shared IDs.** Before 0.21 there was one password for all LUMINA Admins and two per project. The update made an ID for each:
+`admin`, `<key>-admin` (Project Admin) and `<key>-graph` (Graph Manager), with the password they had. The sign-in pages name them.
+What is done with one is recorded under the typed name. Give everyone their own ID, then remove the shared ones.
+
+**With [company sign-in](13-security-and-operations.md#company-sign-in-sso) on,** people have these roles with their company
+account:
+
+- Whoever signed in once is listed, or tried the sign-in on the page *Company sign-in*. LUMINA doesn't ask the company for a
+  list, so nobody can be given a role before that. The last LUMINA Admin with a company account can't lose the role.
+- An ID and a password open only LUMINA for a LUMINA Admin, for the day the company sign-in is down. The IDs of Project Admins and Graph
+  Managers open nothing; they count again when company sign-in is switched off.
+- Blocking someone also stops their MCP keys.
 - **Names that were typed** before the company sign-in, with their investigations and MCP keys. Say whose a name is, and
   that person can cancel and delete what was started under it, and goes on with the key. Investigations keep showing the typed name. It can be
   undone. LUMINA suggests nobody: anyone could have typed any name.
@@ -105,7 +123,7 @@ See the [sample](samples/project-config/).
 
 While company sign-in is off, "everyone" is whoever reaches the address, and "who started it" is a typed name. When it is
 on, "everyone" is whoever the company's sign-in service lets in, and "who started it" is that person
-([13](13-security-and-operations.md#who-can-do-what)). The three roles then belong to people. Until it is on, each has a password.
+([13](13-security-and-operations.md#who-can-do-what)). The three roles belong to people, with an ID and a password or, once it is on, with their company account.
 
 ## Not built
 

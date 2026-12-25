@@ -57,7 +57,7 @@ function Entrance() {
   if (company === undefined && (!name || companyExpected())) return null;
   if (pathname === SIGNED_OUT) return <SignedOutPage />;
   if (company && pathname === SIGNED_IN) return <SignedInPage />;
-  // LUMINA Admin asks for its password itself, also when the company sign-in is down.
+  // LUMINA Admin asks for an ID and a password itself, also when the company sign-in is down.
   if (company && !name && !company.ended && !/^\/admin(\/|$)/.test(pathname)) return <SignInPage />;
   return (
     <>
