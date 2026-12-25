@@ -202,9 +202,18 @@ def _brief(base: str, inv: Investigation) -> dict[str, Any]:
         "report_version": inv.report_version,
         "root_cause_label": inv.root_cause_label,
         "root_cause": _short(inv.root_cause, 600) if inv.root_cause else None,
+        **_run(inv),
         **_files_deleted(inv),
         **_links(base, inv),
     }
+
+
+def _run(inv: Investigation) -> dict[str, Any]:
+    """Only for an investigation that was run more than once: which run this is, and whether it is
+    the one that LUMINA's lists show."""
+    if inv.run_group_id is None:
+        return {}
+    return {"run": inv.run_number, "run_used": inv.run_stands}
 
 
 def _files_deleted(inv: Investigation) -> dict[str, Any]:
@@ -464,6 +473,8 @@ SHOWN_EVENTS = {
     "agent_changed",
     "cancel_requested",
     "files_added",
+    "run_started",
+    "run_used",
 }
 
 
@@ -512,6 +523,10 @@ def _event(kind: str, data: dict[str, Any]) -> dict[str, Any] | None:
         return {"from": data.get("from"), "to": data.get("to"), "by": data.get("by")}
     if kind == "answer":
         return {"by": data.get("by", ""), **_added(data)}
+    if kind == "run_started":
+        return {k: data.get(k) for k in ("id", "number", "by", "model")}
+    if kind == "run_used":
+        return {k: data.get(k) for k in ("number", "by")}
     return {}
 
 
@@ -1054,6 +1069,8 @@ def build(settings: Settings) -> MCPServer:
                         {
                             "id": str(i.id),
                             "status": i.status,
+                            "model": i.model_name,
+                            **_run(i),
                             "started_by": i.started_by,
                             "started_at": i.created_at.isoformat(),
                             "root_cause_label": i.root_cause_label,

@@ -351,6 +351,18 @@ class AttachmentOut(BaseModel):
     unpacked_size: int
 
 
+class RunGroupOut(Orm):
+    """An investigation that was run more than once, in a list (services/runs.py)."""
+
+    count: int
+    ids: list[uuid.UUID]
+    started_by: str  # the first run
+    started_at: datetime
+    # The newest run that is at work now: a list shows its status.
+    active_id: uuid.UUID | None
+    active_status: str | None
+
+
 class InvestigationBrief(BaseModel):
     id: uuid.UUID
     project_key: str
@@ -378,6 +390,8 @@ class InvestigationBrief(BaseModel):
     # Its log files were deleted to free the disk: readable, but it can't be continued.
     files_deleted_at: datetime | None = None
     files_deleted_by: str | None = None
+    run_number: int = 1
+    run_group: RunGroupOut | None = None  # empty: it has only this run
 
 
 class InvestigationList(BaseModel):
@@ -569,6 +583,38 @@ class StartStatusOut(BaseModel):
     start: StartOut | None
 
 
+class RunOut(BaseModel):
+    """One run of an investigation, for the menu with all of them."""
+
+    id: uuid.UUID
+    number: int
+    model_name: str
+    started_by: str
+    created_at: datetime
+    status: str
+    report_version: int | None
+    root_cause_label: str | None
+    stands: bool  # the lists and the dashboard show this one
+
+
+class SaidOut(Orm):
+    """What someone wrote in the chat of a run."""
+
+    run: int
+    author: str
+    at: datetime
+    text: str
+    question: str  # of the agent, that this answers
+
+
+class RunFromOut(BaseModel):
+    """What a later run was started from, and what it got from there."""
+
+    id: uuid.UUID
+    number: int
+    said: int
+
+
 class InvestigationOut(InvestigationBrief):
     ticket_url: str | None
     description: str
@@ -586,6 +632,107 @@ class InvestigationOut(InvestigationBrief):
     test_of_id: uuid.UUID | None = None  # a test run: the investigation it copies
     test_of_title: str | None = None
     test_setup: str | None = None  # what it tests: 'project draft (test run)'
+    runs: list[RunOut] = []  # all of them, this one too
+    run_from: RunFromOut | None = None  # empty for the first run
+
+
+class RunPlanOut(BaseModel):
+    """What another run would get."""
+
+    number: int
+    said: list[SaidOut]
+
+
+class RunIn(BaseModel):
+    model_id: uuid.UUID | None = None
+    with_chat: bool = True  # what people wrote in the chat goes along
+
+
+class CiteOut(Orm):
+    ref: str
+    text: str
+    kind: Literal["line", "code", "other"]
+    both: bool
+
+
+class ComparePointOut(Orm):
+    text: str
+    refs: list[CiteOut]
+    note: str
+
+
+class ComparePartOut(Orm):
+    title: str
+    points: list[ComparePointOut]
+
+
+class CompareCellOut(Orm):
+    label: str
+    id: str
+    title: str
+    where: str
+    text: str
+    refs: list[CiteOut]
+    parts: list[ComparePartOut]
+
+
+class CompareRowOut(Orm):
+    left: CompareCellOut | None
+    right: CompareCellOut | None
+    tag: str
+    same: bool
+
+
+class CompareSectionOut(Orm):
+    id: str
+    title: str
+    rows: list[CompareRowOut]
+
+
+class CompareCountOut(Orm):
+    both: int
+    left: int
+    right: int
+
+
+class CompareChoiceOut(BaseModel):
+    """A report one can compare: run 2, version 1."""
+
+    run: int
+    version: int
+    model_name: str
+    label: str
+
+
+class CompareSideOut(BaseModel):
+    id: uuid.UUID
+    run: int
+    version: int
+    model_name: str
+    agent: str
+    label: str
+    created_at: datetime
+    requested_by: str
+    seconds: float
+    cost: float
+    cost_missing: bool
+    stands: bool
+    files_deleted: bool
+
+
+class CompareOut(BaseModel):
+    """Two reports of one investigation (reports/compare.py)."""
+
+    choices: list[CompareChoiceOut]
+    left: CompareSideOut
+    right: CompareSideOut
+    # ticket, model, agent, files, code_graph, agent_setup, messages
+    same: list[str]
+    differs: list[str]
+    sections: list[CompareSectionOut]
+    findings: CompareCountOut
+    lines: CompareCountOut
+    causes: CompareCountOut | None
 
 
 class ReportBrief(BaseModel):
@@ -1497,6 +1644,7 @@ class DeletePlan(Orm):
     """What deleting would do: how much each kind of delete frees, and what is in the way."""
 
     investigations: int
+    runs: int  # other runs of these investigations, which go too
     test_runs: int
     reports: int
     files_bytes: int
@@ -1506,6 +1654,7 @@ class DeletePlan(Orm):
 
 class DeleteResult(BaseModel):
     investigations: int
+    runs: int = 0
     test_runs: int
     freed_bytes: int
     skipped: list[DeleteSkipped] = Field(default_factory=list)
@@ -1534,6 +1683,7 @@ class StorageInvestigation(BaseModel):
     status: str
     report_version: int | None
     root_cause_label: str | None
+    runs: int  # 1: it was never run again
     test_runs: int
     bytes: int
     files_deleted_at: datetime | None

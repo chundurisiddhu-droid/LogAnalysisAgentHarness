@@ -5,6 +5,7 @@ turn's version is replaced (same number). Versions of earlier turns never change
 """
 
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from lumina.fta import export
 from lumina.harness import redirects, trace, turns
 from lumina.models import (
     Investigation,
+    ModelCall,
     Report,
     ReportView,
     Ticket,
@@ -29,6 +31,7 @@ from lumina.services.people import Caller
 
 REVIEW_LABELS = set(template.LABEL_TEXT)
 EVENT_LABELS = {*REVIEW_LABELS, "no_data"}
+REVIEW_START = "Review of report v"
 
 
 def setup_label(record: Any) -> str:
@@ -90,46 +93,7 @@ def make_version(
         report.html_path = str(path.relative_to(root))
         db.flush()
 
-        ticket = db.get(Ticket, inv.ticket_id) if inv.ticket_id else None
-        # Files for a later turn may be waiting already; this report didn't see them.
-        files = added_files.of_turn(db, inv.id, turn.number)
-        meta = render.Meta(
-            project_key=inv.project.key,
-            project_name=inv.project.name,
-            ticket_key=inv.ticket_key,
-            ticket_url=ticket.url if ticket else None,
-            title=inv.title,
-            started_by=inv.started_by,
-            started_at=inv.created_at,
-            version=report.version,
-            created_at=report.created_at or db.scalar(select(func.now())),
-            agent=inv.agent,
-            model_name=turn.model_name,
-            turn_number=turn.number,
-            requested_by=turn.requested_by,
-            lumina_version=__version__,
-            cost=float(inv.cost or 0),
-            cost_missing=inv.cost_missing,
-            input_tokens=inv.input_tokens,
-            output_tokens=inv.output_tokens,
-            inputs=[
-                {
-                    "path": f"/inputs/{f.input_path}",
-                    "size": f.size,
-                    "from": f.source_name,
-                    "sha256": f.sha256,
-                }
-                for f in files
-            ],
-            graph_label=graph_label,
-            setup_label=setup_label(turn.config_versions),
-            template_id=checked.template_id,
-            template_version=checked.template_version,
-            analysis_id=export.analysis_id(
-                inv.ticket_key or inv.project.key, inv.id, report.version
-            ),
-            graph_id=str(graph_version_id or ""),
-        )
+        meta = _meta(db, inv, report, turn, Usage.so_far(inv))
         drawn = report_layouts.draw(db, content, checked.excerpts, meta)
         report.layout_id = drawn.layout_id
         report.layout_label = drawn.label
@@ -167,6 +131,91 @@ def make_version(
         db.expunge(report)
     trace.notify()
     return report
+
+
+@dataclass(frozen=True)
+class Usage:
+    """Tokens and cost of an investigation up to some point."""
+
+    cost: float
+    cost_missing: bool
+    input_tokens: int
+    output_tokens: int
+
+    @staticmethod
+    def so_far(inv: Investigation) -> "Usage":
+        cost = float(inv.cost or 0)
+        return Usage(cost, inv.cost_missing, inv.input_tokens, inv.output_tokens)
+
+
+def usage_until(db: Session, inv: Investigation, turn_number: int) -> Usage:
+    """What the turns up to this one took."""
+    row = db.execute(
+        select(
+            func.coalesce(func.sum(ModelCall.cost), 0),
+            func.count().filter(ModelCall.cost.is_(None)),
+            func.coalesce(func.sum(ModelCall.input_tokens), 0),
+            func.coalesce(func.sum(ModelCall.output_tokens), 0),
+        )
+        .join(Turn, Turn.id == ModelCall.turn_id)
+        .where(ModelCall.investigation_id == inv.id, Turn.number <= turn_number)
+    ).one()
+    return Usage(float(row[0]), row[1] > 0, int(row[2]), int(row[3]))
+
+
+def _meta(
+    db: Session, inv: Investigation, report: Report, turn: Turn | None, usage: Usage
+) -> render.Meta:
+    """What the layouts show about a report, beside its sections."""
+    ticket = db.get(Ticket, inv.ticket_id) if inv.ticket_id else None
+    # Files for a later turn may be waiting already; this report didn't see them.
+    files = added_files.of_turn(db, inv.id, report.turn_number)
+    return render.Meta(
+        project_key=inv.project.key,
+        project_name=inv.project.name,
+        ticket_key=inv.ticket_key,
+        ticket_url=ticket.url if ticket else None,
+        title=inv.title,
+        started_by=inv.started_by,
+        started_at=inv.created_at,
+        version=report.version,
+        created_at=report.created_at,
+        agent=report.agent,
+        model_name=report.model_name,
+        turn_number=report.turn_number,
+        requested_by=report.requested_by,
+        lumina_version=__version__,
+        cost=usage.cost,
+        cost_missing=usage.cost_missing,
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        inputs=[
+            {
+                "path": f"/inputs/{f.input_path}",
+                "size": f.size,
+                "from": f.source_name,
+                "sha256": f.sha256,
+            }
+            for f in files
+        ],
+        graph_label=report.graph_label,
+        setup_label=setup_label(turn.config_versions) if turn else "",
+        template_id=report.template_id,
+        template_version=report.template_version,
+        analysis_id=export.analysis_id(inv.ticket_key or inv.project.key, inv.id, report.version),
+        graph_id=str(report.graph_version_id or ""),
+    )
+
+
+def own_layout(db: Session, root: Path, inv: Investigation, report: Report) -> str:
+    """The report in LUMINA's own layout, whatever template it was made with: that one fits half a
+    window, for two reports side by side."""
+    path = root / report.html_path
+    if report.layout_id is None and not report.layout_label and path.is_file():
+        return path.read_text(encoding="utf-8")
+    turn = db.get(Turn, report.turn_id) if report.turn_id else None
+    meta = _meta(db, inv, report, turn, usage_until(db, inv, report.turn_number))
+    return render.render(report.content, report.excerpts, meta)
 
 
 def _with_stop(db: Session, inv: Investigation, content: dict[str, Any]) -> dict[str, Any]:
@@ -342,7 +391,7 @@ def review(
     comment = comment.strip()
     if not lines and not event_lines and not comment:
         raise Invalid("Change a label or write a comment first.")
-    text = [f"Review of report v{report.version}:"]
+    text = [f"{REVIEW_START}{report.version}:"]
     if lines:
         text += ["", "Labels I changed:", *lines]
     if event_lines:

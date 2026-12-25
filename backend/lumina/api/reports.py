@@ -85,10 +85,18 @@ def report_html(
     db: Db,
     settings: AppSettings,
     download: bool = False,
+    own: bool = False,
 ) -> Response:
+    """The report as it was made. ``own``: in LUMINA's own layout instead, which has no scripts."""
     inv = investigations.get_investigation(db, investigation_id)
     report = reports.get_report(db, inv, version)
-    path = investigations.workspace(settings, inv.id) / report.html_path
+    root = investigations.workspace(settings, inv.id)
+    if own:
+        page = reports.own_layout(db, root, inv, report)
+        reports.record_view(db, report, user, "view")
+        headers = {"Content-Security-Policy": report_csp(False), "Cache-Control": "no-store"}
+        return Response(page, media_type="text/html; charset=utf-8", headers=headers)
+    path = root / report.html_path
     if not path.is_file():
         raise NotFound("The report file is missing from the central folder.")
     reports.record_view(db, report, user, "download" if download else "view")

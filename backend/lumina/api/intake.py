@@ -48,6 +48,9 @@ from lumina.schemas import (
     QuestionItem,
     QuestionOut,
     ReportBrief,
+    RunFromOut,
+    RunGroupOut,
+    RunOut,
     TicketFetch,
     TicketOut,
     TurnOut,
@@ -60,6 +63,7 @@ from lumina.services import (
     investigations,
     people,
     projects,
+    runs,
     stored_files,
     tickets,
     uploads,
@@ -112,6 +116,7 @@ def _brief(db: Db, inv: Investigation) -> InvestigationBrief:
         .select_from(InvestigationFile)
         .where(InvestigationFile.investigation_id == inv.id)
     )
+    group = runs.group(db, inv)
     return InvestigationBrief(
         id=inv.id,
         project_key=inv.project.key,
@@ -138,6 +143,8 @@ def _brief(db: Db, inv: Investigation) -> InvestigationBrief:
         started_via=inv.started_via,
         files_deleted_at=inv.files_deleted_at,
         files_deleted_by=inv.files_deleted_by,
+        run_number=inv.run_number,
+        run_group=RunGroupOut.model_validate(group) if group else None,
     )
 
 
@@ -339,7 +346,7 @@ def _file_out(f: InvestigationFile, numbers: dict[int, int]) -> InvestigationFil
     return out
 
 
-def _investigation_out(db: Db, settings: AppSettings, inv: Investigation) -> InvestigationOut:
+def investigation_out(db: Db, settings: AppSettings, inv: Investigation) -> InvestigationOut:
     brief = _brief(db, inv)
     ticket = db.get(Ticket, inv.ticket_id) if inv.ticket_id else None
     rows = db.scalars(select(Turn).where(Turn.investigation_id == inv.id).order_by(Turn.number))
@@ -369,8 +376,29 @@ def _investigation_out(db: Db, settings: AppSettings, inv: Investigation) -> Inv
         if inv.graph_version_id
         else None,
         start=start_out(db, settings, inv),
+        runs=[_run_out(r) for r in runs.of(db, inv)],
+        run_from=_run_from(inv),
         **_test_fields(db, inv),
     )
+
+
+def _run_out(run: Investigation) -> RunOut:
+    return RunOut(
+        id=run.id,
+        number=run.run_number,
+        model_name=run.model_name,
+        started_by=run.started_by,
+        created_at=run.created_at,
+        status=run.status,
+        report_version=run.report_version,
+        root_cause_label=run.root_cause_label,
+        stands=run.run_stands,
+    )
+
+
+def _run_from(inv: Investigation) -> RunFromOut | None:
+    f = inv.run_from
+    return RunFromOut(id=f["id"], number=f["run"], said=len(f["said"])) if f else None
 
 
 def _test_fields(db: Db, inv: Investigation) -> dict[str, Any]:
@@ -446,7 +474,7 @@ def start_investigation(
     )
     db.commit()
     jobs.wake()
-    return _investigation_out(db, settings, inv)
+    return investigation_out(db, settings, inv)
 
 
 @router.get("/investigations/search", response_model=InvestigationList)
@@ -511,4 +539,4 @@ def list_investigations(
 def get_investigation(
     investigation_id: uuid.UUID, db: Db, settings: AppSettings
 ) -> InvestigationOut:
-    return _investigation_out(db, settings, investigations.get_investigation(db, investigation_id))
+    return investigation_out(db, settings, investigations.get_investigation(db, investigation_id))
