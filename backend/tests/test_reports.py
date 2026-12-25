@@ -291,6 +291,10 @@ def test_the_html_report_escapes_everything(root):
     assert "javascript:" not in page  # not an http(s) link, so no link at all
     assert "<b>bold</b> <code>x</code>" in page
     assert 'href="#ev-1"' in page and 'id="ev-1"' in page
+    # What the web app needs to open a cited line in the log (frontend/src/reportLinks.ts).
+    assert f'<details open data-ref="{F}:303-306">' in page
+    assert page.count('<meta http-equiv="Content-Security-Policy" content="') == 1
+    assert page.index("<head") < page.index("Content-Security-Policy") < page.index("<style")
     assert (
         "Content-Security-Policy" in page
         and "confiden" not in page.split("<body>")[1].split("Made by")[0].lower()

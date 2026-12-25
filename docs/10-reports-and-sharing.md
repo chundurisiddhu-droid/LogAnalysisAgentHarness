@@ -1,6 +1,6 @@
 # 10 – Reports & sharing
 
-**As built, release 0.12.1.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
+**As built, release 0.24.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
 layout; your own HTML template can replace it ([19](19-report-template.md)).
 
 The agent fills a fixed set of sections with checked data; LUMINA makes the HTML from it. An investigation
@@ -80,11 +80,33 @@ text contains a confidence score.
 
 The cited lines are **copied into the report**, so it can be read and checked after the log files are deleted.
 
+## From a cited line to the log
+
+A click on a cited line opens the whole log at that line, below the report: the line is marked, with everything around it.
+It works on the links behind a statement, in the drawings, on citations inside a sentence, on *Open in the log* in the evidence
+list, and on every log line that the report shows. Ctrl+click, or *Open in a tab*, gives the log a browser tab of its own. The same links are in the
+chat, the notes, the tool results, the fault tree and the answers of *Ask the code*; there they open a tab.
+
+In the log, people can:
+
+- scroll through all of it, whatever its size, and search it (Enter for the next one, Shift+Enter for the one before);
+- go to a line, or to a time as the log writes it (`08:12:04`, `12-10 08:12`). A time without a date means the day of the lines in view;
+- mark lines (click a line number, Shift+click for several), copy a link to exactly these lines, or *Ask about these
+  lines*, which opens the investigation with them in the message box.
+
+| Case | What happens |
+|------|--------------|
+| **The log files are deleted** | A click goes to the copy of the lines in the report, and the page says who deleted the files and when. The ticket text stays readable |
+| A report someone downloaded | As before: its links go to the copied lines. It has nothing from LUMINA in it |
+| Reports from earlier releases, and reports in a template of yours | They work too, without making them again ([how](19-report-template.md#links-to-the-log)) |
+| A file that isn't text (DLT, pictures) | It has no lines, and LUMINA says so |
+| A line of more than 4,000 characters | Its beginning is shown; the download has all of it |
+
 ## Format
 
 One HTML file with everything in it: styles and pictures inside, no requests to anywhere. It works
 offline and as an attachment of an e-mail. LUMINA's own layout has no scripts; a template of yours may have some, and
-they run closed off from LUMINA. All text is escaped, so a log line can't bring HTML into the page.
+they run closed off from LUMINA. While LUMINA shows a report, it adds one small script for the links to the log. All text is escaped, so a log line can't bring HTML into the page.
 Reports are HTML only (R-5). The fault tree also downloads as JSON in the
 team's format.
 

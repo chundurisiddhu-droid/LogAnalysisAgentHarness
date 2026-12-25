@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.22.0**. Where this page and the code differ, the code is right: fix the
+It describes release **0.24.0**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -122,12 +122,15 @@ backend/lumina/
                   harness/codelines.py filters the logs, services/code_questions.py keeps it all
                   Graphs that come in by themselves: services/graph_updates.py (the folder, the switch),
                   graphs/arrivals.py (what differs after the checks)
-  trackers/       Jira, RTC, demo             files/   archives, file rules
+  trackers/       Jira, RTC, demo             files/   archives, file rules, lines of a big text file (lines.py)
+                  The log view: services/log_view.py
   agentsetup/     AGENTS.md, skills, sub-agents, scripts    builtin/   LUMINA's own ones
   mcp/            the MCP server: thin, over the same services
 frontend/src/
   api.ts          every call and type         trace.ts   events to what the page shows
   pages/, components/, styles.css
+  logPlace.ts     citations: /inputs/<file>:<line>, and the addresses made from them. components/LogView.tsx shows a log,
+                  LogLink.tsx makes links of citations, reportLinks.ts does it inside a report
   mcpTools.ts, mcpClients.ts   the MCP guide's tools and connection steps (pages/McpGuide.tsx)
   opening/        the animation on the first visit, over any page; when.ts says when it plays
   starting/       the start screen of an investigation and its small card; flow.ts says what they show
@@ -249,6 +252,10 @@ existing kind; old investigations have it.
   kinds of evidence must be copied too.
 - Everything is escaped, in both layouts: a log line may contain HTML. The frame of a report never gets
   `allow-same-origin`: a template's scripts must not reach LUMINA.
+- **A cited line opens in the log.** `frontend/src/reportLinks.ts` puts a script into the report while it is shown, which finds the
+  citations by `data-ref`, `class="ln"` and `#ev-…` ([19](19-report-template.md#links-to-the-log)). A new place that cites
+  lines needs these marks. In LUMINA's own layout only this script may run: its policy (`<meta>` in `render.py`) gets a number
+  that is new each time. Don't add other scripts there.
 - Update [10](10-reports-and-sharing.md), [16](16-analysis-types.md) and
   [the sample](samples/sample-report.html): it is `sample.report("rca_fta")` made with `render.render`,
   and [the one without logs](samples/sample-report-fta.html) is `sample.report("fta")`.

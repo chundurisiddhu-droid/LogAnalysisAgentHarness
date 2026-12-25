@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.22.0. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.24.0. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -170,6 +170,8 @@ Admin and a Delete button for users).
 - An uploaded [report template](19-report-template.md) may have scripts of its own. Only the LUMINA Admin can upload
   one, and its scripts run in a frame without access to LUMINA, its data or the reader's name. A report loads nothing
   from anywhere.
+- While a report is shown, LUMINA adds one script of its own to it, which reports clicks on cited lines. LUMINA's own layout may
+  run only that one (a number in the page's policy, new each time), so text that got into a report still can't run.
 - Skills and sub-agents are text, published by a Project Admin or the LUMINA Admin. **Python scripts run only after the
   LUMINA Admin approved that exact file**, and only in the sandbox container. The agent's own scripts
   (`run_python`) run in the same container: no network, inputs read-only, limits on time, memory and processes. The

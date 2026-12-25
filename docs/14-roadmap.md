@@ -91,7 +91,7 @@ start screen shows what LUMINA does until the agent works, and since 0.19.0 peop
 about a project's code. Since 0.20.0 each Jira or RTC login is entered once, and projects choose from them, and since
 0.20.1 investigations and reports open faster over a slow connection; 0.21.0 an ID and a password for each LUMINA
 Admin, Project Admin and Graph Manager. Since 0.22.0 LUMINA can take new code graphs from a folder by itself, which stays
-switched off for now.
+switched off for now. Since 0.24.0 a click on a cited line opens the log at that line.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -680,3 +680,26 @@ His answers: F-41 in [15](15-open-questions.md).
 - Proposed here, not confirmed by Siddhu yet: every graph with other code is kept until the LUMINA Admin deletes it, and the same
   code is skipped; LUMINA looks every 10 minutes; it says so after 3 days without a graph; going back to an older graph suggests staying
   on it; the folder is `new-graphs` in the central folder.
+
+### From a cited line to the log (between phases 8 and 9)
+
+**As built (25 Dec 2026, release 0.24.0, no migration).** Siddhu: "Open a cited log line. Click a line in the report and see it in the
+full log." How it works: [10](10-reports-and-sharing.md#from-a-cited-line-to-the-log).
+
+- **Every report has the links**, also those from earlier releases and those in the team's template, which doesn't have to be uploaded
+  again. The report runs closed off from LUMINA, so LUMINA adds a small script when it shows one; the script tells the page
+  which line was clicked. The stored file stays as it is ([19](19-report-template.md#links-to-the-log)).
+- **Big logs:** the first time, LUMINA counts the lines of a file (0.5 seconds for 0.7 GB with 6 million lines). After that any part takes
+  milliseconds, and a search of the whole file 1 to 2 seconds. This needs no log index, only the jump to a time does.
+- **A fix with it:** in logs with the line ends `\r\r\n` (some files saved with `adb` on Windows), new reports copied the wrong lines
+  as evidence, because the report counted them differently from the agent's tools.
+- Where it is: `services/log_view.py`, `api/log_view.py`, `files/lines.py`; `frontend/src/reportLinks.ts`, `logPlace.ts`,
+  `components/LogView.tsx`, `LogPanel.tsx`, `LogLink.tsx`, `pages/LogPage.tsx`. Tests: `backend/tests/test_log_view.py`,
+  `frontend/src/log.test.tsx`.
+- **Tried** in a browser with made-up logs of up to 800,000 lines: LUMINA's own layout, the team's template, a report as releases before
+  0.11.0 made them, an FTA, deleted log files, windows of 1536 x 730 and 1280 x 580.
+- **Not tried:** a report by a real model, a real log, and Firefox or Safari.
+- Not built: several logs side by side, links from the team's interactive tree viewer, which is code of the template, and an MCP
+  tool for it.
+- Proposed here, not confirmed by Siddhu yet: the log opens *below* the report, which keeps its width, and from the investigation page
+  in a new tab; the search doesn't tell capital from small letters (A to Z); a line is cut after 4,000 characters.

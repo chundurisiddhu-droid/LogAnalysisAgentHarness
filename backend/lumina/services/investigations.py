@@ -75,6 +75,20 @@ def workspace(settings: Settings, investigation_id: uuid.UUID) -> Path:
     return settings.data_dir / "investigations" / str(investigation_id)
 
 
+HIDDEN = {".lumina"}  # LUMINA's own files in it
+
+
+def inside(root: Path, path: str) -> Path:
+    """A path as the agent and people see it (``/inputs/...``), as a file or folder on disk."""
+    parts = [p for p in path.strip().split("/") if p]
+    if any(p in ("..", ".") for p in parts) or (parts and parts[0] in HIDDEN):
+        raise NotFound("No such file.")
+    target = root.joinpath(*parts)
+    if not target.resolve().is_relative_to(root.resolve()):
+        raise NotFound("No such file.")
+    return target
+
+
 MAX_NOTE = 256 * 1024  # bytes of one note shown
 
 
@@ -136,15 +150,25 @@ def get_investigation(db: Session, investigation_id: Any) -> Investigation:
     return inv
 
 
+def _files_deleted(inv: Investigation) -> str:
+    day = inv.files_deleted_at.strftime("%d %b %Y").lstrip("0") if inv.files_deleted_at else "?"
+    return f"The log files of this investigation were deleted on {day} by {inv.files_deleted_by}"
+
+
+def no_log_text(inv: Investigation) -> str:
+    """What to tell someone who wants to look at a log that was deleted."""
+    if inv.files_deleted_at is None:
+        return ""
+    return f"{_files_deleted(inv)}. A report keeps a copy of the lines it cites."
+
+
 def files_deleted_text(inv: Investigation) -> str:
     """What to tell someone who wants to go on with an investigation without its files."""
     if inv.files_deleted_at is None:
         return ""
-    day = inv.files_deleted_at.strftime("%d %b %Y").lstrip("0")
     return (
-        f"The log files of this investigation were deleted on {day} by {inv.files_deleted_by}, "
-        "so it can't be continued. Its report, chat and notes stay readable. Start a new "
-        "investigation to look into it again."
+        f"{_files_deleted(inv)}, so it can't be continued. Its report, chat and notes stay "
+        "readable. Start a new investigation to look into it again."
     )
 
 

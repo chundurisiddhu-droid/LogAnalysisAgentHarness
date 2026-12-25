@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CAUSE_LABELS, api, type Investigation, type TraceEvent } from "../api";
 import { useShell } from "../components/AppShell";
 import { InvestigationHeader } from "../components/InvestigationHeader";
 import { LabelChip } from "../components/LabelChip";
+import { LogText } from "../components/LogLink";
 import { Md } from "../components/Md";
 import { QuestionForm } from "../components/QuestionForm";
 import { ReportLink } from "../components/ReportLink";
@@ -11,6 +12,7 @@ import { money, RunPanels, type PanelTab } from "../components/RunPanels";
 import { ShellHeader } from "../components/ShellHeader";
 import { count, fmtBytes, fmtDate, fmtWhen } from "../format";
 import { getUserName } from "../identity";
+import { parseCitation, placeText } from "../logPlace";
 import { StartScreen } from "../starting/StartScreen";
 import { useStartScreen } from "../starting/useStartScreen";
 import {
@@ -361,6 +363,7 @@ function FeedRow({
   mcpTurns: Set<number>;
   cause: string;
 }) {
+  const { id = "" } = useParams();
   switch (item.type) {
     case "user":
       return (
@@ -369,7 +372,9 @@ function FeedRow({
             <strong>{item.author}</strong>
             <span className="muted">{fmtWhen(item.at)}</span>
           </div>
-          <p className="msg-t">{item.text}</p>
+          <p className="msg-t">
+            <LogText id={id} text={item.text} />
+          </p>
         </div>
       );
     case "agent":
@@ -379,7 +384,7 @@ function FeedRow({
             <strong>LUMINA</strong>
             <span className="muted">{fmtWhen(item.at)}</span>
           </div>
-          <Md text={item.text} />
+          <Md text={item.text} log={id} />
         </div>
       );
     case "activity":
@@ -441,7 +446,7 @@ function ReportCard({ item, cause }: { item: Extract<FeedItem, { type: "report" 
         <span>{item.rootCause}</span>
       </div>
       <div className="rcard-sum">
-        <Md text={item.summary} />
+        <Md text={item.summary} log={id} />
       </div>
       <ReportLink className="ebtn sm" id={id} version={item.version}>
         Open report v{item.version}
@@ -461,6 +466,7 @@ function Activity({
   showFile: (path: string) => void;
   viaMcp: boolean;
 }) {
+  const { id = "" } = useParams();
   const [open, setOpen] = useState<boolean | null>(null);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const isOpen = open ?? startOpen;
@@ -547,7 +553,7 @@ function Activity({
                     {res.check && (
                       <p className={res.check.answer === "nothing" ? "act-check" : "muted"}>{checkText(res.check)}</p>
                     )}
-                    <pre>{res.preview || "(no output)"}</pre>
+                    <pre>{res.preview ? <LogText id={id} text={res.preview} /> : "(no output)"}</pre>
                     {res.file && (
                       <button className="lkr" onClick={() => showFile(res.file)}>
                         Open the full result ({res.file})
@@ -587,6 +593,16 @@ function Composer({
     if (text) el.style.height = `${el.scrollHeight}px`;
   }, [text]);
   const blocked = inv.status === "preparing";
+  // "Ask about these lines" in a log comes here with the lines in the address.
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("ask");
+  useEffect(() => {
+    if (!asked) return;
+    const place = parseCitation(asked);
+    if (place) setText((t) => t || `About ${placeText(place)}: `);
+    box.current?.focus();
+    setParams({}, { replace: true });
+  }, [asked, setParams]);
 
   async function send(e: FormEvent) {
     e.preventDefault();

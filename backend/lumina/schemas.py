@@ -724,6 +724,33 @@ class WorkspaceFile(BaseModel):
     truncated: bool
 
 
+class LogLine(BaseModel):
+    text: str
+    level: str | None
+    cut: bool  # the line is longer than what is shown
+
+
+class LogPart(BaseModel):
+    path: str
+    size: int
+    total: int  # lines in the file
+    first: int
+    lines: list[LogLine]
+    starts: str  # the time of the first and the last line; empty when unknown
+    ends: str
+
+
+class LogFound(Orm):
+    lines: list[int]
+    skipped: int  # found before the first of ``lines``
+    total: int
+    more: bool  # there are more than ``total``
+
+
+class LogPlace(BaseModel):
+    line: int
+
+
 class ProxyIn(BaseModel):
     api_style: Literal["azure", "openai"] = "azure"
     base_url: str = Field(default="", max_length=500)

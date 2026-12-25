@@ -1,6 +1,6 @@
 # 05 – Data model
 
-**As built, release 0.22.0** (migration `0019`). The tables are in
+**As built, release 0.24.0** (migration `0019`). The tables are in
 `backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
 table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
 

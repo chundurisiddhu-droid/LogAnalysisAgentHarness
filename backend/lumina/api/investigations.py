@@ -9,7 +9,6 @@ import json
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Annotated, Any
 
 import anyio
@@ -41,7 +40,6 @@ from lumina.services import investigations, starting
 
 router = APIRouter(prefix="/api/v1/investigations", tags=["investigations"])
 
-HIDDEN = {".lumina"}
 MAX_VIEW = 2 * 1024 * 1024
 STREAM_SECONDS = 30 * 60
 PING_SECONDS = 15
@@ -217,19 +215,6 @@ def usage(investigation_id: uuid.UUID, db: Db) -> UsageOut:
     )
 
 
-def _resolve(root: Path, path: str) -> Path:
-    clean = "/" + path.strip().lstrip("/")
-    parts = [p for p in clean.split("/") if p]
-    if any(p in ("..", ".") for p in parts) or (parts and parts[0] in HIDDEN):
-        raise NotFound("No such file.")
-    target = root.joinpath(*parts) if parts else root
-    try:
-        target.resolve().relative_to(root.resolve())
-    except ValueError as exc:
-        raise NotFound("No such file.") from exc
-    return target
-
-
 @router.get("/{investigation_id}/workspace", response_model=list[WorkspaceEntry])
 def workspace_list(
     investigation_id: uuid.UUID, db: Db, settings: AppSettings, path: str = "/"
@@ -237,12 +222,12 @@ def workspace_list(
     """The investigation's folder as the agent sees it (inputs, notes, history)."""
     inv = _inv(db, investigation_id)
     root = investigations.workspace(settings, inv.id)
-    target = _resolve(root, path)
+    target = investigations.inside(root, path)
     if not target.is_dir():
         raise NotFound("No such folder.")
     out = []
     for child in sorted(target.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
-        if child.name in HIDDEN or child.is_symlink():
+        if child.name in investigations.HIDDEN or child.is_symlink():
             continue
         st = child.stat()
         rel = "/" + str(child.relative_to(root)).replace("\\", "/")
@@ -268,7 +253,7 @@ def workspace_file(
 ) -> WorkspaceFile | FileResponse:
     inv = _inv(db, investigation_id)
     root = investigations.workspace(settings, inv.id)
-    target = _resolve(root, path)
+    target = investigations.inside(root, path)
     if not target.is_file():
         if inv.files_deleted_at is not None:
             raise NotFound(investigations.files_deleted_text(inv))

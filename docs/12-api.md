@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.22.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.24.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -68,6 +68,9 @@ For the web app. `callback` is the address that the company's sign-in service se
 | GET | `/investigations/{id}/events?after=` | The trace since a number |
 | GET | `/investigations/{id}/stream?after=` | The same, live (**server-sent events**). Holds a connection: the web app closes it in a tab in the background |
 | GET | `/investigations/{id}/usage`, `/notes`, `/workspace?path=`, `/workspace/file?path=` | Cost, notes, files |
+| GET | `/investigations/{id}/log?path=&first=&count=` | Lines of a text file of the investigation, from line `first` on (up to 1,000), with the number of lines and the time of the first and last one. Reads only that part, so it is quick in a file of any size |
+| GET | `/investigations/{id}/log/find?path=&text=&near=` | The numbers of the lines with this text, up to 1,000 before line `near` and 2,000 from it on, and how many there are |
+| GET | `/investigations/{id}/log/time?path=&at=&near=` | The first line at or after a time. What `at` leaves out (year, day, which boot) is that of line `near` |
 | POST | `/investigations/{id}/add-fta` | RCA becomes RCA + FTA. Refused for FTA, which has a tree already |
 | GET | `/investigations/{id}/fault-tree` | The current fault tree |
 
@@ -81,7 +84,8 @@ For the web app. `callback` is the address that the company's sign-in service se
 | GET | `/investigations/{id}/reports/{v}/views` | Who opened it |
 | POST | `/investigations/{id}/reports/{v}/review` | Send a review; the agent's next turn works on it |
 
-People share the page `/investigations/<id>/report/<v>`.
+People share the page `/investigations/<id>/report/<v>`, or a place in a log: `/investigations/<id>/log?at=/inputs/<file>:<line>`
+(or `:<first>-<last>`). `/investigations/<id>?ask=/inputs/<file>:<line>` opens the investigation with these lines in the message box.
 
 ## Ask the code
 

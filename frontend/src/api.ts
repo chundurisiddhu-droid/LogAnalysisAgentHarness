@@ -1134,6 +1134,51 @@ export const api = {
     `/api/v1/investigations/${id}/workspace/file?path=${encodeURIComponent(path)}&download=true`,
 };
 
+/** Some lines of a log, and what there is to know about the file. */
+export interface LogPart {
+  path: string;
+  size: number;
+  /** Lines in the file. */
+  total: number;
+  first: number;
+  lines: LogLine[];
+  /** The time of the first and the last line; empty when LUMINA doesn't know them. */
+  starts: string;
+  ends: string;
+}
+
+export interface LogLine {
+  text: string;
+  level: string | null;
+  /** The line is longer than what is shown. */
+  cut: boolean;
+}
+
+export interface LogFound {
+  lines: number[];
+  /** Found before the first of these. */
+  skipped: number;
+  total: number;
+  more: boolean;
+}
+
+const logCall = <T>(id: string, what: string, path: string, params: Record<string, string | number>) => {
+  const q = new URLSearchParams({ path });
+  for (const [key, value] of Object.entries(params)) q.set(key, String(value));
+  return request<T>("GET", `/investigations/${id}/log${what}?${q}`);
+};
+
+export const logApi = {
+  lines: (id: string, path: string, first: number, count: number) =>
+    logCall<LogPart>(id, "", path, { first, count }),
+  /** The lines with this text that are nearest to line ``near``. */
+  find: (id: string, path: string, text: string, near: number) =>
+    logCall<LogFound>(id, "/find", path, { text, near }),
+  /** The first line at or after a time, on the day line ``near`` is from. */
+  time: (id: string, path: string, at: string, near: number) =>
+    logCall<{ line: number }>(id, "/time", path, { at, near }),
+};
+
 export const trackersApi = {
   list: () => request<Tracker[]>("GET", "/admin/trackers", undefined, true),
   create: (body: TrackerChange & { name: string; tracker_type: TrackerType }) =>
