@@ -828,6 +828,49 @@ class Turn(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class RedirectKind(StrEnum):
+    message = "message"  # read this before you go on
+    stop = "stop"  # stop searching, write the report with what you have
+
+
+class RedirectState(StrEnum):
+    waiting = "waiting"  # the agent hasn't seen it yet
+    read = "read"
+    taken_back = "taken_back"
+    next_turn = "next_turn"  # the agent was done first: it started a turn of its own
+    not_needed = "not_needed"  # a stop, and the agent was done before it saw it
+
+
+class Redirect(Base):
+    """Something for the agent while it works: a message, or "stop and write the report".
+
+    The agent gets it between two of its steps (harness/redirects.py). A message whose turn ended
+    before that waits for the next turn.
+    """
+
+    __tablename__ = "redirects"
+    __table_args__ = (
+        Index("ix_redirects_investigation", "investigation_id"),
+        Index("ix_redirects_turn", "turn_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False
+    )
+    turn_id: Mapped[int] = mapped_column(ForeignKey("turns.id", ondelete="CASCADE"), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    channel: Mapped[str] = mapped_column(String(8), nullable=False, default="ui")  # ui | mcp
+    sent_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    sent_by_id: Mapped[uuid.UUID | None] = _person_col()
+    state: Mapped[str] = mapped_column(String(16), nullable=False, default=RedirectState.waiting)
+    # Sub-agents at work stop too, so that the agent sees it soon.
+    dont_wait: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = _now_col()
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class Event(Base):
     """One step of the trace: messages, model calls, tool calls and results, questions.
 

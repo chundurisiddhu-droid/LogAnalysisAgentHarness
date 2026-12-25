@@ -229,6 +229,9 @@ class Verification(_M):
 class Gap(_M):
     missing: Text
     would_decide: Text
+    # Someone stopped the search before the agent looked at this. Not in the guidance: LUMINA tells
+    # the agent when it happens (prompt.STOP), and puts in who it was (reports/service.py).
+    not_checked: bool = False
 
 
 def _list(model: Any, min_items: int, max_items: int = 200) -> Any:

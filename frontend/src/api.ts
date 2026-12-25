@@ -431,6 +431,16 @@ export interface Turn {
   finished_at: string | null;
 }
 
+/** A message for the working agent, or Stop. */
+export interface Redirect {
+  id: string;
+  kind: "message" | "stop";
+  state: "waiting" | "read" | "taken_back" | "next_turn" | "not_needed";
+  text: string;
+  sent_by: string;
+  dont_wait: boolean;
+}
+
 export interface QuestionItem {
   text: string;
   why: string;
@@ -1121,6 +1131,18 @@ export const api = {
     ),
   sendMessage: (id: string, text: string, modelId: string | null, files: FilePick[] = []) =>
     request<Turn>("POST", `/investigations/${id}/messages`, { text, model_id: modelId, files }),
+  // To the working agent, between two of its steps. Like cancel: for who started it, and with the admin
+  // token for admins.
+  /** What became of the message: it waits for the agent, or the agent had ended and it is a new turn. */
+  redirect: (id: string, text: string) =>
+    request<{ redirect: Redirect | null; turn: Turn | null }>("POST", `/investigations/${id}/redirects`, { text }, true),
+  /** Stop searching and write the report with what is there. */
+  stopAndReport: (id: string) => request<Redirect>("POST", `/investigations/${id}/stop`, undefined, true),
+  takeBack: (id: string, redirectId: string) =>
+    request<Redirect>("POST", `/investigations/${id}/redirects/${redirectId}/take-back`, undefined, true),
+  /** The sub-agents at work stop, so that the agent reads it soon. */
+  dontWait: (id: string, redirectId: string) =>
+    request<Redirect>("POST", `/investigations/${id}/redirects/${redirectId}/dont-wait`, undefined, true),
   /** The new turn, or null: then the files are prepared again first. */
   retry: (id: string, modelId: string | null) =>
     request<Turn | null>("POST", `/investigations/${id}/retry`, { model_id: modelId }),

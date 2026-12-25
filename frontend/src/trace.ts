@@ -21,6 +21,8 @@ export interface ToolStep {
   opened?: boolean;
   /** A sub-agent's call: its name (the main agent's calls have none). */
   agent?: string;
+  /** When it began. */
+  at: string;
 }
 
 export interface Compaction {
@@ -52,6 +54,8 @@ export interface ActivityBlock {
   )[];
   modelCalls: number;
   done: boolean;
+  /** The turn went on here after someone redirected it. */
+  continued: boolean;
 }
 
 /** A file that came with a message or an answer; or how many more came than are listed. */
@@ -62,8 +66,35 @@ export interface CameWith {
   more?: number;
 }
 
+/** A message for the working agent, or Stop: the agent gets it between two of its steps. */
+export interface RedirectItem {
+  type: "redirect";
+  key: string;
+  id: string;
+  kind: "message" | "stop";
+  author: string;
+  text: string;
+  at: string;
+  /** not_needed: a Stop that came when the agent was finished anyway. */
+  state: "waiting" | "read" | "not_needed";
+  /** The last tool call before the agent read it; 0 when there was none. */
+  after: number;
+  /** Someone doesn't want to wait for the sub-agents that are at work. */
+  dontWait: boolean;
+}
+
 export type FeedItem =
-  | { type: "user"; key: string; author: string; text: string; at: string; files: CameWith[] }
+  | {
+      type: "user";
+      key: string;
+      author: string;
+      text: string;
+      at: string;
+      files: CameWith[];
+      /** The agent works on an earlier turn and reads this after it. */
+      waits: boolean;
+    }
+  | RedirectItem
   | { type: "agent"; key: string; text: string; at: string; turn: number }
   | ActivityBlock
   | {
@@ -83,13 +114,43 @@ export type FeedItem =
       rootCause: string;
       summary: string;
       replaced: boolean;
+      /** Who stopped the search before this report; "" when nobody did. */
+      stoppedBy: string;
+      /** What the agent hadn't checked by then. */
+      notChecked: string[];
       at: string;
     }
   | { type: "note"; key: string; text: string; at: string };
 
+export interface PlanItem {
+  content: string;
+  /** completed, in_progress, pending; or dropped, after someone redirected the agent */
+  status: string;
+}
+
+/** What the agent does at this moment. */
+export interface Run {
+  /** The turn at work; null when nothing runs, and while a question is open. */
+  turnId: number | null;
+  /** The tool call that runs; null while the model thinks. */
+  step: { n: number; name: string } | null;
+  /** When that step, or the thinking, began. */
+  since: string;
+  /** When the sub-agent began that the agent waits for. */
+  subSince: string | null;
+  /** Stop was pressed (waiting), and the agent writes the report now (read). */
+  stop: "" | "waiting" | "read";
+  cancelling: boolean;
+}
+
 export interface Feed {
   items: FeedItem[];
-  plan: { content: string; status: string }[];
+  /** The agent's plan as it wrote it last. */
+  plan: PlanItem[];
+  /** The same for the screen: with what was dropped after someone redirected the agent, and a line
+   * between that and what is new. */
+  planRows: (PlanItem | { note: string })[];
+  run: Run;
   totals: { cost: number; cost_missing: boolean; input_tokens: number; output_tokens: number } | null;
 }
 
@@ -137,8 +198,52 @@ export function argSummary(name: string, args: Record<string, unknown>): string 
   return out.length > 140 ? out.slice(0, 140) + "…" : out;
 }
 
+/** These say nothing about how long the agent has been at its step. */
+const BY_PEOPLE = new Set(["redirect", "redirect_state"]);
+
+/** Someone redirected the agent: the plan that it had until then. */
+interface Turned {
+  old: PlanItem[];
+  note: string;
+  before: Turned | null;
+}
+
+/** The plan with what was done, what the agent dropped, and then what it does now. */
+function planRows(plan: PlanItem[], turned: Turned | null): Feed["planRows"] {
+  if (!turned) return plan;
+  const has = (list: PlanItem[], p: PlanItem) => list.some((x) => x.content === p.content);
+  const same = turned.old.every((p) => p.status === "completed" || has(plan, p));
+  if (same && plan.every((p) => has(turned.old, p))) return planRows(plan, turned.before); // no change
+  const shown = planRows(turned.old, turned.before).filter((r): r is PlanItem => "status" in r);
+  const done = shown
+    .filter((p) => p.status === "completed")
+    .map((p) => plan.find((x) => x.content === p.content) ?? p);
+  const dropped = shown
+    .filter((p) => p.status !== "completed" && !has(plan, p))
+    .map((p) => ({ content: p.content, status: "dropped" }));
+  return [...done, ...dropped, { note: turned.note }, ...plan.filter((p) => !has(done, p))];
+}
+
 export function buildFeed(events: TraceEvent[]): Feed {
   const items: FeedItem[] = [];
+  // What the agent hasn't read yet stands at the end until it has, so the conversation is in the
+  // order in which the agent got it.
+  let unread: (Extract<FeedItem, { type: "user" }> | RedirectItem)[] = [];
+  const unreadOf = new Map<FeedItem, number | null>(); // the turn that such a message is for
+  const settle = (which: (item: FeedItem) => boolean) => {
+    const read = unread.filter(which);
+    unread = unread.filter((x) => !which(x));
+    items.push(...read);
+  };
+  const running = new Map<number, ToolStep>();
+  let run: Run = { turnId: null, step: null, since: "", subSince: null, stop: "", cancelling: false };
+  const idle = (turnId: number | null) => {
+    if (run.turnId === turnId) run = { ...run, turnId: null, stop: "", cancelling: false };
+    running.clear();
+  };
+  let turned: Turned | null = null;
+  let turnedIn: number | null = null;
+  let says = false; // the agent's next words are its answer to a redirect
   const steps = new Map<number, ToolStep>();
   const questions = new Map<string, Extract<FeedItem, { type: "question" }>>();
   const turnNumbers = new Map<number, number>();
@@ -153,9 +258,12 @@ export function buildFeed(events: TraceEvent[]): Feed {
   let plan: Feed["plan"] = [];
   let totals: Feed["totals"] = null;
 
+  const continued = new Set<number | null>();
   const block = (e: TraceEvent): ActivityBlock => {
-    const last = items[items.length - 1];
-    if (last && last.type === "activity" && last.turnId === e.turn_id && !last.done) return last;
+    for (let i = items.length - 1; i >= 0; i--) {
+      const x = items[i];
+      if (x.type === "activity" && x.turnId === e.turn_id && !x.done) return x;
+    }
     const b: ActivityBlock = {
       type: "activity",
       key: `a${e.id}`,
@@ -166,6 +274,7 @@ export function buildFeed(events: TraceEvent[]): Feed {
       rows: [],
       modelCalls: 0,
       done: false,
+      continued: continued.has(e.turn_id),
     };
     items.push(b);
     return b;
@@ -181,27 +290,77 @@ export function buildFeed(events: TraceEvent[]): Feed {
 
   for (const e of events) {
     const d = e.data;
+    if (e.turn_id === run.turnId && !BY_PEOPLE.has(e.kind)) run.since = e.created_at;
     switch (e.kind) {
       case "turn_queued":
         if (e.turn_id) turnNumbers.set(e.turn_id, d.number);
         break;
       case "message":
         if (d.role === "user") {
-          items.push({
-            type: "user",
+          const said = {
+            type: "user" as const,
             key: `m${e.id}`,
             author: d.author,
             text: d.text,
             at: e.created_at,
             files: d.files ?? [],
-          });
+            waits: false,
+          };
+          unread.push(said);
+          unreadOf.set(said, e.turn_id);
         } else {
           closeBlocks(e.turn_id, e.created_at);
           items.push({ type: "agent", key: `m${e.id}`, text: d.text, at: e.created_at, turn: d.turn });
           flush(e.turn_id);
         }
         break;
+      case "redirect":
+        unread.push({
+          type: "redirect",
+          key: `d${e.id}`,
+          id: d.id,
+          kind: d.kind === "stop" ? "stop" : "message",
+          author: d.author,
+          text: d.text,
+          at: e.created_at,
+          state: "waiting",
+          after: 0,
+          dontWait: false,
+        });
+        break;
+      case "redirect_state": {
+        const it = unread.find((x): x is RedirectItem => x.type === "redirect" && x.id === d.id);
+        if (!it) break;
+        if (d.state === "dont_wait") {
+          it.dontWait = true;
+        } else if (d.state === "read") {
+          it.state = "read";
+          it.after = Number(d.after ?? 0);
+          closeBlocks(e.turn_id, e.created_at);
+          continued.add(e.turn_id);
+          settle((x) => x === it);
+          if (it.kind === "stop") run = { ...run, stop: "read" };
+          says = run.stop !== "read"; // after a Stop it has nothing to tell but the report
+          turnedIn = e.turn_id;
+          turned = {
+            old: plan,
+            before: turned,
+            note: it.kind === "stop" ? `Changed when ${it.author} pressed Stop` : `Changed after ${it.author}'s message`,
+          };
+        } else if (d.state === "not_needed") {
+          it.state = "not_needed";
+          settle((x) => x === it);
+        } else {
+          unread = unread.filter((x) => x !== it); // taken back, or a message of the next turn now
+        }
+        break;
+      }
       case "turn_started": {
+        settle((x) => unreadOf.get(x) === e.turn_id && x.type === "user");
+        if (turnedIn !== e.turn_id) turned = null; // a new turn begins with the plan as it is
+        says = false;
+        if (run.turnId !== e.turn_id) run = { ...run, turnId: e.turn_id, stop: "", cancelling: false };
+        running.clear();
         if (e.turn_id) turnNumbers.set(e.turn_id, d.number);
         const b = block(e);
         b.model = d.model;
@@ -236,26 +395,41 @@ export function buildFeed(events: TraceEvent[]): Feed {
         break;
       }
       case "model_call": {
+        const main = !d.agent || d.agent === "main";
+        const answers = says && main && !!d.text && !!d.tool_calls?.length;
+        if (main) says = false;
+        if (answers) {
+          closeBlocks(e.turn_id, e.created_at);
+          items.push({
+            type: "agent",
+            key: `m${e.id}`,
+            text: d.text,
+            at: e.created_at,
+            turn: (e.turn_id && turnNumbers.get(e.turn_id)) || 0,
+          });
+        }
         const b = block(e);
         b.modelCalls += 1;
         b.model = b.model || d.model;
-        if (d.text && d.tool_calls?.length) b.rows.push({ kind: "think", text: d.text, id: e.id });
+        if (d.text && d.tool_calls?.length && !answers) b.rows.push({ kind: "think", text: d.text, id: e.id });
         totals = d.totals ?? totals;
         break;
       }
       case "tool_call": {
-        const step: ToolStep = { n: d.n, name: d.name, args: d.args ?? {} };
+        const step: ToolStep = { n: d.n, name: d.name, args: d.args ?? {}, at: e.created_at };
         const file = /^\/history\/tool-results\/(\d+)\./.exec(String(step.args.file_path ?? step.args.path ?? ""));
         const read = file && steps.get(Number(file[1]));
         if (read) read.opened = true;
         if (d.agent && d.agent !== "main") step.agent = d.agent;
         steps.set(d.n, step);
+        running.set(d.n, step);
         block(e).rows.push({ kind: "tool", step });
         break;
       }
       case "tool_result": {
         const step = steps.get(d.n);
         if (step) step.result = d;
+        running.delete(d.n);
         break;
       }
       case "plan":
@@ -263,6 +437,7 @@ export function buildFeed(events: TraceEvent[]): Feed {
         break;
       case "question": {
         closeBlocks(e.turn_id, e.created_at);
+        idle(e.turn_id);
         const q = {
           type: "question" as const,
           key: `q${e.id}`,
@@ -281,7 +456,9 @@ export function buildFeed(events: TraceEvent[]): Feed {
       }
       case "turn_finished":
         closeBlocks(e.turn_id, e.created_at);
+        idle(e.turn_id);
         flush(e.turn_id);
+        settle((x) => unreadOf.get(x) === e.turn_id && x.type === "user"); // cancelled before it began
         if (d.status === "failed" || d.status === "cancelled") {
           items.push({
             type: "end",
@@ -304,6 +481,8 @@ export function buildFeed(events: TraceEvent[]): Feed {
           rootCause: d.root_cause,
           summary: d.summary,
           replaced: !!d.replaced,
+          stoppedBy: d.stopped_by ?? "",
+          notChecked: d.not_checked ?? [],
           at: e.created_at,
         };
         if (same >= 0) items.splice(same, 1);
@@ -314,6 +493,7 @@ export function buildFeed(events: TraceEvent[]): Feed {
       }
       case "cancel_requested":
         items.push({ type: "note", key: `c${e.id}`, text: `${d.by} pressed Cancel.`, at: e.created_at });
+        if (run.turnId !== null) run = { ...run, cancelling: true };
         break;
       case "agent_changed":
         items.push({
@@ -334,7 +514,22 @@ export function buildFeed(events: TraceEvent[]): Feed {
     }
   }
   for (const item of pending.values()) items.push(item); // a turn still running
-  return { items, plan, totals };
+  for (const x of unread) if (x.type === "user") x.waits = run.turnId !== null;
+  items.push(...unread);
+  if (run.turnId !== null) {
+    // The step that began first, and the sub-agent that the main agent waits for.
+    const now = [...running.values()];
+    const own = now.filter((s) => s.name !== "task" || s.agent);
+    const step = own[0] ?? null;
+    if (!run.stop && unread.some((x) => x.type === "redirect" && x.kind === "stop")) run = { ...run, stop: "waiting" };
+    run = {
+      ...run,
+      step: step && { n: step.n, name: step.name },
+      since: step?.at ?? run.since,
+      subSince: now.find((s) => s.name === "task" && !s.agent)?.at ?? null,
+    };
+  }
+  return { items, plan, planRows: planRows(plan, turned), run, totals };
 }
 
 /** The chip of a result that the decision model hid or would hide; null for the others. */

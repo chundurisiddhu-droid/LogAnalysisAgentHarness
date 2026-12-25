@@ -25,6 +25,7 @@ TOOLS = {
     "upload_text",
     "create_upload",
     "start_investigation",
+    "stop_and_report",
     "get_status",
     "get_report",
     "send_message",

@@ -8,7 +8,7 @@ import {
   type WorkspaceFile,
 } from "../api";
 import { fmtBytes, fmtWhen } from "../format";
-import type { Feed } from "../trace";
+import type { Feed, PlanItem } from "../trace";
 import { useAsync } from "../useAsync";
 import { logPage } from "../logPlace";
 import { LabelChip } from "./LabelChip";
@@ -60,6 +60,7 @@ export function RunPanels({
   hidden?: boolean;
 }) {
   const tabs = TABS.filter(([key]) => fta || key !== "tree");
+  const planned = feed.planRows.filter((p): p is PlanItem => "status" in p && p.status !== "dropped");
   return (
     <section className="ecard runp" id="side-panel" aria-label="Plan, notes, files and cost" hidden={hidden}>
       <div className="runp-tabs" role="tablist">
@@ -72,16 +73,16 @@ export function RunPanels({
             onClick={() => setTab(key)}
           >
             {label}
-            {key === "plan" && feed.plan.length > 0 && (
+            {key === "plan" && planned.length > 0 && (
               <span className="runp-n">
-                {feed.plan.filter((p) => p.status === "completed").length}/{feed.plan.length}
+                {planned.filter((p) => p.status === "completed").length}/{planned.length}
               </span>
             )}
           </button>
         ))}
       </div>
       <div className="runp-body" role="tabpanel">
-        {tab === "plan" && <PlanTab plan={feed.plan} />}
+        {tab === "plan" && <PlanTab rows={feed.planRows} />}
         {tab === "tree" && fta && <TreeTab id={id} version={treeVersion} setOpenFile={setOpenFile} setTab={setTab} />}
         {tab === "notes" && <NotesTab id={id} version={notesVersion} />}
         {tab === "files" && (
@@ -93,21 +94,36 @@ export function RunPanels({
   );
 }
 
-function PlanTab({ plan }: { plan: Feed["plan"] }) {
-  if (!plan.length) return <p className="muted">The agent hasn't written a plan yet.</p>;
+/** How an item of the plan is marked, and what a screen reader says. */
+const PLAN_MARK: Record<string, [string, string]> = {
+  completed: ["✓", "done"],
+  in_progress: ["●", "in progress"],
+  dropped: ["–", "dropped"],
+};
+
+function PlanTab({ rows }: { rows: Feed["planRows"] }) {
+  if (!rows.length) return <p className="muted">The agent hasn't written a plan yet.</p>;
   return (
     <ol className="plan">
-      {plan.map((p, i) => (
-        <li key={i} className={`plan-${p.status}`}>
-          <span className="plan-mark" aria-hidden="true">
-            {p.status === "completed" ? "✓" : p.status === "in_progress" ? "●" : "○"}
-          </span>
-          <span>{p.content}</span>
-          <span className="sr">
-            {p.status === "completed" ? "done" : p.status === "in_progress" ? "in progress" : "not started"}
-          </span>
-        </li>
-      ))}
+      {rows.map((p, i) => {
+        if ("note" in p) {
+          return (
+            <li key={i}>
+              <span className="rd-new">{p.note}</span>
+            </li>
+          );
+        }
+        const [mark, says] = PLAN_MARK[p.status] ?? ["○", "not started"];
+        return (
+          <li key={i} className={`plan-${p.status}`}>
+            <span className="plan-mark" aria-hidden="true">
+              {mark}
+            </span>
+            <span>{p.content}</span>
+            <span className="sr">{says}</span>
+          </li>
+        );
+      })}
     </ol>
   );
 }

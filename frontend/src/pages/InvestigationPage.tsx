@@ -16,6 +16,7 @@ import { LabelChip } from "../components/LabelChip";
 import { LogText } from "../components/LogLink";
 import { Md } from "../components/Md";
 import { QuestionForm } from "../components/QuestionForm";
+import { Clock, RedirectHint, RedirectMessage, Since, StopIcon, useMayRedirect } from "../components/Redirect";
 import { ReportLink } from "../components/ReportLink";
 import { money, RunPanels, type PanelTab } from "../components/RunPanels";
 import { ShellHeader } from "../components/ShellHeader";
@@ -33,6 +34,7 @@ import {
   compactionText,
   type ActivityBlock,
   type FeedItem,
+  type Run,
 } from "../trace";
 import { useAsync } from "../useAsync";
 import { useStoredFlag } from "../useStoredFlag";
@@ -126,6 +128,7 @@ export function InvestigationPage() {
     <>
       <InvestigationHeader
         inv={i}
+        run={feed.run}
         reload={inv.reload}
         starting={start.on && !start.leaving}
         panel={panel}
@@ -172,6 +175,7 @@ export function InvestigationPage() {
               <Conversation
                 inv={i}
                 items={feed.items}
+                run={feed.run}
                 traceError={trace.error}
                 models={models.data ?? []}
                 reload={inv.reload}
@@ -250,6 +254,7 @@ const boxSize = (el: HTMLElement) => `${el.clientWidth}x${el.clientHeight}`;
 function Conversation({
   inv,
   items,
+  run,
   traceError,
   models,
   reload,
@@ -260,6 +265,7 @@ function Conversation({
 }: {
   inv: Investigation;
   items: FeedItem[];
+  run: Run;
   traceError: string | null;
   models: { id: string; name: string }[];
   reload: () => void;
@@ -292,6 +298,9 @@ function Conversation({
   const lastActivity = [...items].reverse().find((x) => x.type === "activity") as ActivityBlock | undefined;
   const mcpTurns = new Set(inv.turns.filter((t) => t.channel === "mcp").map((t) => t.number));
   const known = useMemo(() => knownFiles(inv), [inv]);
+  const mayRedirect = useMayRedirect(inv);
+  // The text of a message that was taken back goes into the box again.
+  const [back, setBack] = useState<{ text: string } | null>(null);
   const { over, ...dropArea } = useDrop(add);
   // Someone who sent a message wants to see it, wherever they had scrolled to.
   const sent = () => {
@@ -321,6 +330,9 @@ function Conversation({
           <FeedRow
             key={it.key}
             item={it}
+            run={run}
+            mayRedirect={mayRedirect}
+            onTakenBack={(text) => setBack({ text })}
             open={it === lastActivity && !it.done}
             showFile={showFile}
             mcpTurns={mcpTurns}
@@ -334,7 +346,7 @@ function Conversation({
             }
           />
         ))}
-        <Working inv={inv} />
+        <Working inv={inv} run={run} />
       </div>
       {inv.question && !inv.files_deleted_at && (
         <QuestionForm investigationId={inv.id} card={inv.question} add={add} onDone={reload} />
@@ -350,7 +362,17 @@ function Conversation({
             )}
           </div>
         ) : (
-          !inv.question && <Composer inv={inv} models={models} add={add} sent={sent} />
+          !inv.question && (
+            <Composer
+              inv={inv}
+              models={models}
+              add={add}
+              sent={sent}
+              run={run}
+              mayRedirect={mayRedirect}
+              back={back}
+            />
+          )
         )}
         {footer}
       </div>
@@ -416,11 +438,17 @@ function StartCard({ inv }: { inv: Investigation }) {
   );
 }
 
-function Working({ inv }: { inv: Investigation }) {
+function Working({ inv, run }: { inv: Investigation; run: Run }) {
   const text: Record<string, string> = {
     preparing: "Preparing the input files…",
     queued: "Waiting for a free agent slot…",
-    running: "LUMINA is working…",
+    running: run.cancelling
+      ? "LUMINA ends after this step…"
+      : run.stop === "waiting"
+        ? "LUMINA stops after this step, then writes the report…"
+        : run.stop === "read"
+          ? "LUMINA is writing the report with what it has…"
+          : "LUMINA is working…",
   };
   if (!text[inv.status]) return null;
   return (
@@ -437,6 +465,9 @@ function Working({ inv }: { inv: Investigation }) {
 
 function FeedRow({
   item,
+  run,
+  mayRedirect,
+  onTakenBack,
   open,
   showFile,
   mcpTurns,
@@ -446,6 +477,9 @@ function FeedRow({
   missing,
 }: {
   item: FeedItem;
+  run: Run;
+  mayRedirect: boolean;
+  onTakenBack: (text: string) => void;
   open: boolean;
   showFile: (path: string) => void;
   mcpTurns: Set<number>;
@@ -460,7 +494,7 @@ function FeedRow({
   switch (item.type) {
     case "user":
       return (
-        <div className="msg user">
+        <div className={`msg user${item.waits ? " rd-wait" : ""}`}>
           <div className="msg-h">
             <strong>{item.author}</strong>
             <span className="muted">{fmtWhen(item.at)}</span>
@@ -471,8 +505,18 @@ function FeedRow({
             </p>
           )}
           <CameWithFiles files={item.files} known={known} open={openAdded} />
+          {item.waits && (
+            <div className="rd-st">
+              <Clock />
+              <span>
+                <b>Not read yet.</b> LUMINA reads this when this turn is finished.
+              </span>
+            </div>
+          )}
         </div>
       );
+    case "redirect":
+      return <RedirectMessage id={id} item={item} run={run} mine={mayRedirect} onTakenBack={onTakenBack} />;
     case "agent":
       return (
         <div className="msg agent">
@@ -556,6 +600,18 @@ function ReportCard({
       <ReportLink className="ebtn sm" id={id} version={item.version}>
         Open report v{item.version}
       </ReportLink>
+      {item.stoppedBy && item.notChecked.length > 0 && (
+        <section className="miss rd-left" aria-label="Not checked">
+          <h3>Not checked, because {item.stoppedBy} stopped the search</h3>
+          <ul>
+            {item.notChecked.map((what) => (
+              <li key={what}>
+                <span>{what}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {missing}
     </div>
   );
@@ -587,6 +643,7 @@ function Activity({
         </svg>
         <span>
           {block.done ? "Worked" : "Working"} · turn {block.turnNumber}
+          {block.continued && ", continued"}
           {viaMcp && <span className="via-mcp">via MCP</span>}
         </span>
         <span className="muted">
@@ -648,7 +705,7 @@ function Activity({
                   </span>
                   <span className="muted act-meta">
                     {checkChip(s) && <span className="act-chip">{checkChip(s)}</span>}
-                    {res ? `${res.error ? "error · " : ""}${(res.tokens ?? 0).toLocaleString()} tok · ${res.ms} ms` : "running…"}
+                    {res ? `${res.error ? "error · " : ""}${(res.tokens ?? 0).toLocaleString()} tok · ${res.ms} ms` : <>running…{!block.done && <Since at={s.at} before=" " />}</>}
                   </span>
                 </button>
                 {ex && res && (
@@ -681,11 +738,18 @@ function Composer({
   models,
   add,
   sent,
+  run,
+  mayRedirect,
+  back,
 }: {
   inv: Investigation;
   models: { id: string; name: string }[];
   add: AddFiles;
   sent: () => void;
+  run: Run;
+  mayRedirect: boolean;
+  /** A message that was taken back: its text goes before what is in the box. */
+  back: { text: string } | null;
 }) {
   const [text, setText] = useState("");
   const [model, setModel] = useState(inv.model_id ?? "");
@@ -705,6 +769,15 @@ function Composer({
   useEffect(() => {
     if (withFiles) box.current?.focus();
   }, [withFiles]);
+  useEffect(() => {
+    if (!back) return;
+    setText((t) => [back.text, t].filter(Boolean).join("\n"));
+    box.current?.focus();
+  }, [back]);
+  // While LUMINA works, whoever started it, or an admin, writes to it between two of its steps. Files
+  // go with the next turn: they aren't put in place under the working agent.
+  const working = inv.status === "running" && !run.cancelling;
+  const live = working && mayRedirect && !withFiles;
   const blocked = inv.status === "preparing";
   const nothing = !text.trim() && !add.files.length;
   // "Ask about these lines" in a log comes here with the lines in the address.
@@ -724,7 +797,8 @@ function Composer({
     setBusy(true);
     setError(null);
     try {
-      await api.sendMessage(inv.id, text.trim(), model || null, add.files);
+      if (live) await api.redirect(inv.id, text.trim());
+      else await api.sendMessage(inv.id, text.trim(), model || null, add.files);
       setText("");
       add.clear();
       sent();
@@ -734,8 +808,21 @@ function Composer({
       setBusy(false);
     }
   }
+  async function stop() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.stopAndReport(inv.id);
+      sent();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <form className="composer" onSubmit={send}>
+      {working && !mayRedirect && <RedirectHint by={inv.started_by} />}
       {error && (
         <div className="error" role="alert">
           {error}
@@ -753,6 +840,10 @@ function Composer({
           placeholder={
             withFiles
               ? "What are these files, and what should LUMINA look for in them?"
+              : live
+              ? run.stop
+                ? "Add something for the report…"
+                : "Redirect LUMINA after this step…"
               : ACTIVE.has(inv.status)
               ? "Write to LUMINA. It reads your message after the current turn…"
               : "Ask a follow-up, add what you know, or correct a finding…"
@@ -762,18 +853,31 @@ function Composer({
             if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) send(e as unknown as FormEvent);
           }}
         />
-        <select
-          aria-label="Model for the next turn"
-          title="Model for the next turn"
-          value={model}
-          onChange={(e) => setModel(e.target.value)}
-        >
-          {models.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name}
-            </option>
-          ))}
-        </select>
+        {live ? (
+          <button
+            type="button"
+            className="ebtn rd-stop"
+            title="LUMINA stops searching after its current step and writes the report with what it has"
+            disabled={busy || run.stop !== ""}
+            onClick={stop}
+          >
+            <StopIcon />
+            {run.stop === "waiting" ? "Stopping…" : run.stop === "read" ? "Writing report…" : "Stop and write report"}
+          </button>
+        ) : (
+          <select
+            aria-label="Model for the next turn"
+            title="Model for the next turn"
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+          >
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        )}
         <button
           className="btn-red"
           aria-label="Send"

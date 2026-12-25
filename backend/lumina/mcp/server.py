@@ -34,7 +34,7 @@ from lumina.files.archives import SEPARATOR
 from lumina.files.rules import Classifier, FileRules, attachment_hint
 from lumina.fta import service as fta_service
 from lumina.graphs import service as graphs
-from lumina.harness import trace, turns
+from lumina.harness import redirects, trace, turns
 from lumina.mcp import code_answer, details, keys
 from lumina.models import (
     AgentType,
@@ -46,6 +46,7 @@ from lumina.models import (
     LlmModel,
     Project,
     ProjectStatus,
+    RedirectKind,
     Ticket,
     TicketAttachment,
     Turn,
@@ -92,6 +93,10 @@ failed or cancelled, passing the last event number as `after`.
 4. get_report for the result. Follow-ups go through send_message, corrections of labels \
 through review_report; each makes a new report version. Its `gaps` say which logs are missing: \
 if the person has one, upload it and pass it to send_message, so the same investigation goes on.
+
+While it works, the person who started it can change its direction: send_message with now=true \
+reaches the agent after its current step, and stop_and_report makes it write the report with \
+what it has. cancel_investigation ends it without a report.
 
 For what LUMINA already found, on a ticket or in an earlier investigation, use \
 get_investigation: it starts nothing. search_investigations finds investigations by words.
@@ -445,6 +450,8 @@ async def _until(seconds: int, attempt: Callable[[bool], dict[str, Any] | None])
 
 SHOWN_EVENTS = {
     "message",
+    "redirect",
+    "redirect_state",
     "plan",
     "question",
     "answer",
@@ -471,6 +478,12 @@ def _event(kind: str, data: dict[str, Any]) -> dict[str, Any] | None:
     if kind == "message":
         who = "LUMINA" if data.get("role") == "agent" else data.get("author", "")
         return {"from": who, "text": _short(data.get("text")), **_added(data)}
+    if kind == "redirect":
+        stop = data.get("kind") == RedirectKind.stop
+        text = "Stop and write the report." if stop else _short(data.get("text"))
+        return {"id": data.get("id"), "from": data.get("author", ""), "text": text}
+    if kind == "redirect_state":
+        return {"id": data.get("id"), "state": data.get("state")}
     if kind == "plan":
         todos = data.get("todos") or []
         return {"plan": [f"[{t.get('status', '')}] {t.get('content', '')}" for t in todos]}
@@ -1091,6 +1104,14 @@ def build(settings: Settings) -> MCPServer:
             ),
         ] = "",
         model: Annotated[str | None, Field(description="Switch to this model")] = None,
+        now: Annotated[
+            bool,
+            Field(
+                description="While it works: the agent reads this after its current step, not "
+                "after its turn, and changes direction. Only text, and only for the person who "
+                "started the investigation"
+            ),
+        ] = False,
         wait_seconds: Annotated[
             int, Field(ge=0, le=MAX_WAIT, description="Wait this long for the files")
         ] = 60,
@@ -1099,10 +1120,30 @@ def build(settings: Settings) -> MCPServer:
         (after any running one) and updates the report. Log files can come with it: the
         agent reads them next to the ones it has. Follow it with get_status."""
         inv_id = _uuid(investigation_id, "an investigation")
+        if now and (uploads or attachments or files or model):
+            raise ToolError(
+                "Files and another model come with a new turn: send them without now, or only "
+                "the text with it."
+            )
+
+        def redirect(db: Session, inv: Investigation, user: Caller) -> dict[str, Any]:
+            after = _last_event(db, inv)
+            sent = redirects.send(db, inv, user, False, text, CHANNEL)
+            more = f"Call get_status with after={after} and wait_seconds=60."
+            if isinstance(sent, Turn):  # it doesn't work any more: the next turn, as without now
+                return _sent(sent, after)
+            return {
+                "outcome": "waiting",
+                "id": str(sent.id),
+                "after": after,
+                "next": f"The agent reads it after its current step. {more}",
+            }
 
         def attempt(final: bool) -> dict[str, Any] | None:
             with _session(ctx) as (db, user):
                 inv = investigations.get_investigation(db, inv_id)
+                if now:
+                    return redirect(db, inv, user)
                 picks: list[investigations.FilePick] = []
                 if uploads or attachments:
                     turns.check_may_go_on(db, inv)
@@ -1131,13 +1172,7 @@ def build(settings: Settings) -> MCPServer:
                 turn = added_files.send(
                     db, settings, inv, user, text, picks, _model(db, model), CHANNEL
                 )
-                out = {
-                    "outcome": "sent",
-                    "turn": turn.number,
-                    "status": turn.status,
-                    "after": after,
-                    "next": f"Call get_status with after={after} and wait_seconds=60.",
-                }
+                out = _sent(turn, after)
                 added = [f"/inputs/{f.input_path}" for f in inv.files if f.turn_id == turn.id]
                 return {**out, "files": added} if added else out
 
@@ -1193,13 +1228,32 @@ def build(settings: Settings) -> MCPServer:
                 "next": f"Call get_status with after={after} and wait_seconds=60.",
             }
 
+    @mcp.tool()
+    def stop_and_report(
+        ctx: Context,
+        investigation_id: Annotated[str, Field(description="The investigation's id")],
+    ) -> dict[str, Any]:
+        """Stop the search of a working agent after its current step: it writes the report with
+        what it has, and says in `gaps` what it didn't check. Only the person who started the
+        investigation can do this. Follow it with get_status."""
+        inv_id = _uuid(investigation_id, "an investigation")
+        with _session(ctx) as (db, user):
+            inv = investigations.get_investigation(db, inv_id)
+            after = _last_event(db, inv)
+            redirects.stop(db, inv, user, False, CHANNEL)
+            return {
+                "outcome": "stopping",
+                "after": after,
+                "next": f"Call get_status with after={after} and wait_seconds=60.",
+            }
+
     @mcp.tool(annotations={"destructiveHint": True})
     def cancel_investigation(
         ctx: Context,
         investigation_id: Annotated[str, Field(description="The investigation's id")],
     ) -> dict[str, Any]:
-        """Stop the running turn and drop queued ones. Only the person who started the
-        investigation can cancel it."""
+        """Stop the running turn and drop queued ones, without a report (stop_and_report writes
+        one). Only the person who started the investigation can cancel it."""
         inv_id = _uuid(investigation_id, "an investigation")
         with _session(ctx) as (db, user):
             inv = investigations.get_investigation(db, inv_id)
@@ -1373,6 +1427,17 @@ def _comment_ids(ticket: Ticket | None, comments: list[str] | str) -> list[str]:
     if comments == "all":
         return [str(c.get("id")) for c in (ticket.comments or [])]
     return [str(c) for c in comments]
+
+
+def _sent(turn: Turn, after: int) -> dict[str, Any]:
+    """A message that starts a turn."""
+    return {
+        "outcome": "sent",
+        "turn": turn.number,
+        "status": turn.status,
+        "after": after,
+        "next": f"Call get_status with after={after} and wait_seconds=60.",
+    }
 
 
 def _last_event(db: Session, inv: Investigation) -> int:

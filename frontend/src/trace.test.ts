@@ -154,3 +154,156 @@ describe("a model call that failed", () => {
     expect(block.modelCalls).toBe(0);
   });
 });
+
+describe("redirecting the agent while it works", () => {
+  const start = () => [
+    ev("turn_queued", { number: 1, kind: "start", by: "Ana", model: "m" }, 5),
+    ev("turn_started", { number: 1, model: "m", kind: "start" }, 5),
+    ev("plan", { n: 1, todos: [
+      { content: "List the inputs", status: "completed" },
+      { content: "Search the Bluetooth logs", status: "in_progress" },
+      { content: "Write the report", status: "pending" },
+    ] }, 5),
+    ev("tool_call", { n: 2, name: "log_search", args: { pattern: "sco" } }, 5),
+  ];
+  const says = (over: object = {}) =>
+    ev("redirect", { id: "r1", kind: "message", author: "Ana", text: "Look at audio", turn: 1, ...over }, 5);
+  const state = (what: string, over: object = {}) =>
+    ev("redirect_state", { id: "r1", kind: "message", state: what, ...over }, 5);
+  const types = (events: TraceEvent[]) => buildFeed(events).items.map((x) => x.type);
+
+  it("keeps a message at the end until the agent has read it, and goes on in a new block", () => {
+    const events = [...start(), says(), ev("tool_call", { n: 3, name: "log_lines", args: {} }, 5)];
+    let feed = buildFeed(events);
+    expect(feed.items.map((x) => x.type)).toEqual(["activity", "redirect"]);
+    expect(feed.items[1]).toMatchObject({ state: "waiting", author: "Ana", text: "Look at audio" });
+    expect(feed.run).toMatchObject({ turnId: 5, step: { n: 2, name: "log_search" }, since: events[3].created_at, stop: "" });
+    events.push(
+      ev("tool_result", { n: 2, name: "log_search" }, 5),
+      ev("tool_result", { n: 3, name: "log_lines" }, 5),
+      state("read", { after: 3 }),
+      ev("model_call", { model: "m", agent: "main", text: "I look at audio now.", tool_calls: ["log_search"] }, 5),
+      ev("tool_call", { n: 4, name: "log_search", args: {} }, 5),
+      ev("model_call", { model: "m", agent: "main", text: "Next.", tool_calls: ["log_search"] }, 5),
+    );
+    feed = buildFeed(events);
+    expect(feed.items.map((x) => x.type)).toEqual(["activity", "redirect", "agent", "activity"]);
+    expect(feed.items[1]).toMatchObject({ state: "read", after: 3 });
+    expect(feed.items[2]).toMatchObject({ text: "I look at audio now.", turn: 1 });
+    const [before, , , now] = feed.items;
+    expect(before.type === "activity" && [before.done, before.continued, before.rows.length]).toEqual([true, false, 2]);
+    // Only the first words after the message are the answer to it.
+    expect(now.type === "activity" && [now.done, now.continued, now.rows.map((r) => r.kind)]).toEqual([
+      false, true, ["tool", "think"],
+    ]);
+  });
+
+  it("shows what was dropped from the plan and what is new, and nothing while it is the same", () => {
+    const events = [...start(), says(), state("read", { after: 2 })];
+    expect(buildFeed(events).planRows).toHaveLength(3);
+    const plan = (...todos: [string, string][]) =>
+      ev("plan", { n: 5, todos: todos.map(([content, status]) => ({ content, status })) }, 5);
+    events.push(plan(["List the inputs", "completed"], ["Search the audio logs", "in_progress"], ["Write the report", "pending"]));
+    const flat = (e: TraceEvent[]) =>
+      buildFeed(e).planRows.map((r) => ("note" in r ? r.note : `${r.status} ${r.content}`));
+    expect(flat(events)).toEqual([
+      "completed List the inputs",
+      "dropped Search the Bluetooth logs",
+      "Changed after Ana's message",
+      "in_progress Search the audio logs",
+      "pending Write the report",
+    ]);
+    events.push(
+      ev("redirect", { id: "r2", kind: "stop", author: "Ana", text: "", turn: 1 }, 5),
+      ev("redirect_state", { id: "r2", kind: "stop", state: "read", after: 6 }, 5),
+    );
+    // Stop alone changes nothing yet; then the agent writes its new plan.
+    expect(flat(events)).toContain("Changed after Ana's message");
+    events.push(plan(["Write the report with what is there", "in_progress"]));
+    expect(flat(events)).toEqual([
+      "completed List the inputs",
+      "dropped Search the Bluetooth logs",
+      "dropped Search the audio logs",
+      "dropped Write the report",
+      "Changed when Ana pressed Stop",
+      "in_progress Write the report with what is there",
+    ]);
+    // The next turn begins with the plan as it is.
+    events.push(ev("turn_finished", { number: 1, status: "done" }, 5), ev("turn_started", { number: 2, model: "m" }, 6));
+    expect(flat(events)).toEqual(["in_progress Write the report with what is there"]);
+  });
+
+  it("follows a Stop from waiting to the report, with what was not checked", () => {
+    const events = [...start(), says({ kind: "stop", text: "" })];
+    expect(buildFeed(events).run.stop).toBe("waiting");
+    events.push(ev("tool_result", { n: 2, name: "log_search" }, 5), state("read", { kind: "stop", after: 2 }));
+    expect(buildFeed(events).run).toMatchObject({ stop: "read", step: null });
+    events.push(
+      ev("model_call", { model: "m", agent: "main", text: "I write it.", tool_calls: ["submit_report"] }, 5),
+      ev("report", { version: 1, label: "hypothesis", root_cause: "a", summary: "s", stopped_by: "Ana", not_checked: ["The audio logs"] }, 5),
+      ev("message", { role: "agent", author: "LUMINA", text: "Report v1 is ready.", turn: 1 }, 5),
+      ev("turn_finished", { number: 1, status: "done" }, 5),
+    );
+    const feed = buildFeed(events);
+    expect(feed.items.map((x) => x.type)).toEqual(["activity", "redirect", "activity", "agent", "report"]);
+    expect(feed.items.at(-1)).toMatchObject({ stoppedBy: "Ana", notChecked: ["The audio logs"] });
+    expect(feed.run).toMatchObject({ turnId: null, stop: "" });
+  });
+
+  it("takes away what was taken back or became the next turn, and keeps what nobody read", () => {
+    expect(types([...start(), says(), state("taken_back", { by: "Ana" })])).toEqual(["activity"]);
+    const next = [
+      ...start(),
+      says(),
+      ev("message", { role: "user", author: "Ana", text: "Look at audio", turn: 2 }, 6),
+      ev("turn_queued", { number: 2, kind: "message", by: "Ana", model: "m" }, 6),
+      state("next_turn", { turn: 2 }),
+      ev("message", { role: "agent", author: "LUMINA", text: "Done.", turn: 1 }, 5),
+      ev("turn_finished", { number: 1, status: "done" }, 5),
+    ];
+    expect(types(next)).toEqual(["activity", "agent", "user"]);
+    const failed = buildFeed([...start(), says(), ev("turn_finished", { number: 1, status: "failed", error: "x" }, 5)]);
+    expect(failed.items.map((x) => x.type)).toEqual(["activity", "end", "redirect"]);
+    expect(failed.items[2]).toMatchObject({ state: "waiting" });
+    expect(failed.run.turnId).toBeNull();
+    const late = buildFeed([...start(), says({ kind: "stop" }), state("not_needed", { kind: "stop" }), ev("turn_finished", { number: 1, status: "done" }, 5)]);
+    expect(late.items[1]).toMatchObject({ type: "redirect", state: "not_needed" });
+  });
+
+  it("says that a message of someone else waits for the end of the turn, and shows it after the answer", () => {
+    const events = [
+      ...start(),
+      ev("message", { role: "user", author: "Ben", text: "Also after a missed call", turn: 2 }, 6),
+      ev("turn_queued", { number: 2, kind: "message", by: "Ben", model: "m" }, 6),
+      ev("tool_call", { n: 3, name: "log_lines", args: {} }, 5),
+    ];
+    let feed = buildFeed(events);
+    expect(feed.items.map((x) => x.type)).toEqual(["activity", "user"]);
+    expect(feed.items[1]).toMatchObject({ waits: true });
+    events.push(
+      ev("message", { role: "agent", author: "LUMINA", text: "Done.", turn: 1 }, 5),
+      ev("turn_finished", { number: 1, status: "done" }, 5),
+      ev("turn_started", { number: 2, model: "m", kind: "message" }, 6),
+    );
+    feed = buildFeed(events);
+    expect(feed.items.map((x) => x.type)).toEqual(["activity", "agent", "user", "activity"]);
+    expect(feed.items[2]).toMatchObject({ waits: false });
+  });
+
+  it("knows that a sub-agent is at work, that nobody waits for it, and that the turn is being cancelled", () => {
+    const events = [
+      ...start().slice(0, 3),
+      ev("tool_call", { n: 2, name: "task", args: { subagent_type: "log-reader" } }, 5),
+      ev("tool_call", { n: 3, name: "log_search", args: {}, agent: "log-reader" }, 5),
+      says(),
+      state("dont_wait", { by: "Ana" }),
+    ];
+    const feed = buildFeed(events);
+    expect(feed.run.subSince).toBe(events[3].created_at);
+    expect(feed.items[1]).toMatchObject({ dontWait: true, state: "waiting" });
+    events.push(ev("cancel_requested", { by: "Ana" }, null));
+    expect(buildFeed(events).run.cancelling).toBe(true);
+    events.push(ev("turn_finished", { number: 1, status: "cancelled", error: "Cancelled by Ana." }, 5));
+    expect(buildFeed(events).run).toMatchObject({ turnId: null, cancelling: false, subSince: null });
+  });
+});

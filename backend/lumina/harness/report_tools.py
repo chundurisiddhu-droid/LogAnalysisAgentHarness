@@ -57,13 +57,16 @@ def make_report_tools(
     reader: checks.EvidenceReader | None = None,
     tpl: template.Template = template.RCA,
     attach: Callable[[checks.Checked], list[str]] | None = None,
+    stopped: Callable[[], str] = lambda: "",
 ) -> list[BaseTool]:
     """``submit`` makes the report version from a checked draft and returns its number.
     ``attach`` adds what the agent doesn't fill (RCA + FTA: the fault tree) to a checked
-    draft, or returns what blocks the report."""
+    draft, or returns what blocks the report. ``stopped`` says who stopped the search in this
+    turn, if someone did."""
     reader = reader or checks.EvidenceReader(root)
     # The agent may fill several sections in parallel (tool calls run in threads).
     lock = threading.Lock()
+    reminded = False
 
     @tool
     def report_fill_section(
@@ -118,11 +121,21 @@ def make_report_tools(
         and evidence rules, no confidence ratings. Problems come back as a list to fix.
         Submitting again in the same turn replaces this turn's version.
         """
+        nonlocal reminded
         with lock:
             draft = load_draft(root)
         checked = checks.check_draft(draft, reader, tpl)
         if checked.ok and attach is not None:
             checked.problems.extend(attach(checked))
+        by = stopped()
+        left = any(g.get("not_checked") for g in checked.content.get("gaps") or [])
+        if checked.ok and by and not left and not reminded:
+            reminded = True  # once: perhaps there was nothing left to look at
+            return (
+                f"Error: the report was not submitted. {by} stopped the search, and gaps doesn't "
+                'say what was not checked because of it. Add one item each, with "not_checked": '
+                "true, and submit again. If nothing was left to check, just submit again."
+            )
         if not checked.ok:
             return "Error: the report was not submitted. Fix these and submit again:\n- " + (
                 "\n- ".join(checked.problems)

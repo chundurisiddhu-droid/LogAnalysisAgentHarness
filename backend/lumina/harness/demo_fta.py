@@ -43,6 +43,11 @@ def _tasks(done: list[tuple[str, dict[str, Any], str]], who: str) -> list[str]:
     return [r for name, a, r in done if name == "task" and a.get("subagent_type") == who]
 
 
+def checked(turn: list[BaseMessage]) -> bool:
+    """Did branch-checker look at a branch in this turn?"""
+    return bool(_tasks(pairs(turn), "branch-checker"))
+
+
 def groups(text: str) -> list[tuple[str, ...]]:
     return _GROUP.findall(text)[:3]
 

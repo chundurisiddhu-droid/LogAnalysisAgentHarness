@@ -41,6 +41,12 @@ def numbered(call_no: int, text: str) -> str:
     return f"[tool result #{call_no}]\n{text}"
 
 
+def number_of(result: str) -> int:
+    """The number at the start of a result (:func:`numbered`), or 0."""
+    found = re.match(r"\[tool result #(\d+)\]", result)
+    return int(found.group(1)) if found else 0
+
+
 def result_path(root: Path, call_no: int, ext: str = "txt") -> Path:
     return root / RESULTS_DIR / f"{call_no}.{ext}"
 

@@ -67,11 +67,15 @@ export const TOOL_GROUPS: { title: string; note: string; tools: GuideTool[] }[] 
     tools: [
       {
         name: "send_message",
-        does: "Asks a follow-up question, tells the agent something it didn't know, or adds log files that were missing.",
+        does: "Asks a follow-up question, tells the agent something it didn't know, or adds log files that were missing. While the agent works, it reads this after its turn, or, if you want to redirect it, after its current step.",
+      },
+      {
+        name: "stop_and_report",
+        does: "Tells the working agent to stop searching and to write the report with what it has. Only the person who started it can do this.",
       },
       { name: "review_report", does: "Corrects labels in the report, each with your reason. The agent checks them against the evidence." },
       { name: "add_fta", does: "Turns an RCA into RCA + FTA, with a fault tree. This can't be undone." },
-      { name: "cancel_investigation", does: "Stops it. Only the person who started it can do this." },
+      { name: "cancel_investigation", does: "Ends it without a report. Only the person who started it can do this." },
     ],
   },
 ];

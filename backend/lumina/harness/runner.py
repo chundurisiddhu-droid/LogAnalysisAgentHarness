@@ -38,13 +38,30 @@ from lumina.config import Settings
 from lumina.fta.report import attach_fault_tree
 from lumina.graphs import service as graphs
 from lumina.graphs.query import GraphIndex
-from lumina.harness import agent_setup, decision, fta_tools, llm, logindex, prompt, sandbox, trace
+from lumina.harness import (
+    agent_setup,
+    decision,
+    fta_tools,
+    llm,
+    logindex,
+    prompt,
+    redirects,
+    sandbox,
+    trace,
+)
 from lumina.harness import config as hconfig
 from lumina.harness.compaction import LuminaCompaction
 from lumina.harness.config import ProxyConfig
 from lumina.harness.fta_tools import make_fta_tools
 from lumina.harness.graph_tools import make_graph_tools
-from lumina.harness.middleware import LuminaTrace, TurnCancelled, TurnState, _text, record_call
+from lumina.harness.middleware import (
+    LuminaRedirect,
+    LuminaTrace,
+    TurnCancelled,
+    TurnState,
+    _text,
+    record_call,
+)
 from lumina.harness.report_tools import make_report_tools
 from lumina.harness.tools import ToolContext, describe, make_ask_user, make_log_tools
 from lumina.models import (
@@ -290,8 +307,10 @@ def _finish(
 ) -> None:
     from lumina.harness import turns  # noqa: PLC0415
 
+    more = False
     with sessions() as db:
-        turn = db.get(Turn, turn_id)
+        # Locked, so that a message for the working agent comes either before this or after it.
+        turn = db.get(Turn, turn_id, with_for_update=True)
         if turn is None:
             return
         inv = db.get(Investigation, turn.investigation_id)
@@ -331,6 +350,8 @@ def _finish(
             {"number": turn.number, "status": status, "error": error},
         )
         if inv is not None:
+            if status == TurnStatus.done and not turn.cancel_requested_by:
+                more = redirects.close(db, inv, turn)
             turns.sync_status(db, inv)
         db.commit()
         log.log(
@@ -341,6 +362,8 @@ def _finish(
             f" ({error})" if error else "",
         )
     trace.notify()
+    if more:
+        turns.wake()
 
 
 def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) -> None:
@@ -380,6 +403,10 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         decision_mode = decision.project_mode(
             decision_cfg, db.get_one(Project, inv.project_id), decision_model
         )
+        # Messages that an earlier turn ended without reading, and whether Stop was read already in
+        # this one (it goes on after a restart or a question).
+        unread = redirects.adopt(db, turn)
+        stopped = redirects.stopped_by(db, turn_id)
         sub_models = {
             m.name: m for m in db.scalars(select(LlmModel).where(LlmModel.enabled.is_(True)))
         }
@@ -413,6 +440,8 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         harness=harness,
         tools=tools_ctx,
         resumed_call=_call_of(asked),
+        stopped_by=stopped,
+        fault_tree=agent_type in WITH_FAULT_TREE,
     )
     st.event("turn_started", {"number": number, "model": model_name, "kind": kind})
 
@@ -481,7 +510,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
                 )
             return model_factory(m, proxy, key), m.name, ""
 
-        fta = agent_type in WITH_FAULT_TREE
+        fta = st.fault_tree
         fta_main, fta_sub = (
             make_fta_tools(
                 root,
@@ -540,6 +569,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             )
             if fta
             else None,
+            stopped=lambda: st.stopped_by,
         ) + ([make_ask_user()] if ui else [])
         setup_text = agent_setup.setup_prompt(
             setup,
@@ -563,6 +593,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
                 # Replaces Deep Agents' summarisation in the main agent (same name).
                 LuminaCompaction(st, soft=soft_limit, hard=hard_limit, grace=harness.grace_calls),
                 TodoListMiddleware(),
+                LuminaRedirect(st),
                 LuminaTrace(st),
             ],
             subagents=subagents,
@@ -573,7 +604,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         )
         cfg: dict[str, Any] = {
             "configurable": {"thread_id": str(inv_id)},
-            "recursion_limit": 10_000,
+            "recursion_limit": 15_000,  # 3 for each model call: before it, the call, its tools
         }
         snapshot = agent.get_state(cfg)
         messages = (snapshot.values or {}).get("messages", [])
@@ -605,7 +636,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             _finish(sessions, turn_id, TurnStatus.done, reply=last or "(No reply.)")
             return
         elif has_message or (
-            kind == TurnKind.retry and snapshot.next and not missed and not new.files
+            kind == TurnKind.retry and snapshot.next and not (missed or new.files or unread)
         ):
             agent_input = None  # continue from the last step (restart or failure)
         else:
@@ -630,7 +661,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         if (
             remind_report
             and not result.get("__interrupt__")
-            and (first or kind in (TurnKind.start, TurnKind.retry))
+            and (first or st.stopped_by or kind in (TurnKind.start, TurnKind.retry))
             and not _has_report(sessions, inv_id)
         ):
             # The first turn always ends with a report: remind the agent once.

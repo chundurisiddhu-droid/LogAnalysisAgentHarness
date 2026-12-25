@@ -89,7 +89,7 @@ describe("The investigation page's header", () => {
 
   it("offers what fits the status, and shows why it failed", async () => {
     const cancel = vi.spyOn(api, "cancel").mockRejectedValue(new Error("It has ended already."));
-    await open({ status: "running" });
+    await open({ status: "waiting" });
     expect(screen.queryByRole("button", { name: "Add FTA" })).toBeNull();
     fireEvent.click(button("Cancel turn"));
     await waitFor(() => expect(cancel).toHaveBeenCalledWith("i1"));
