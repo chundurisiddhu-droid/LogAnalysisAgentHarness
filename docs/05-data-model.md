@@ -30,7 +30,7 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 | Table | What it holds |
 |-------|---------------|
 | `projects` | Key, name, tracker type, its Jira or RTC connection (`tracker_id`) and ticket prefixes, default agent and model, status (`active`, `locked`, `deleted`), whether a deleted project's reports were kept, file rules, the decision model's mode. (`graph_password_hash` and `admin_password_hash` hold the shared passwords from before 0.21, only for going back to 0.20) |
-| `trackers` | Jira and RTC connections, kept once for all projects: name, address, login type, user, **encrypted** secret, CA file; mode `live` or `demo` |
+| `trackers` | Jira and RTC connections, kept once for all projects: name, address, login type, user, **encrypted** secret, CA file; mode `live` or `demo`; whether people may post report summaries with it (`post_summaries`, off at first) |
 | `tracker_connections` | The same per project, as 0.19 kept it. Not read any more, only there for going back to 0.19. When a login changes, its old copies are removed |
 | `llm_models` | Name, deployment, provider (`proxy`, `demo`), context window, soft and hard limit, enabled |
 | `agent_configs`, `agent_config_versions` | The draft and the published versions of a bundle: `AGENTS.md`, skills, sub-agents, docs, scripts. One global, one per project |
@@ -63,6 +63,7 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 | `model_calls` | Tokens, cost and time of each call, also of sub-agents |
 | `output_checks` | What the [decision model](09-analysis-engine.md#decision-model) said about a tool result, and whether that was wrong |
 | `reports` | One version of a report: the checked sections, a copy of the cited evidence, label, root cause, template version, which HTML template drew it. Never changed afterwards |
+| `ticket_posts` | Comments that LUMINA wrote to a ticket because a person pressed *Post*: which report version, ticket, who and when, the text that was sent, the comment's id and address, and `state`: `sending`, `posted`, `unsure` (the server gave no clear answer). Go with their report ([06](06-ticket-sources.md#comments-that-lumina-writes)) |
 | `report_layouts` | HTML templates for reports, uploaded by the LUMINA Admin ([19](19-report-template.md)). Which one is live is in `app_settings` |
 | `report_views` | Who opened or downloaded which version |
 | `feedback_answers` | Was the root cause right ([07](07-lumina-admin.md#root-cause-feedback))? `verdict` is `right`, `partly` or `wrong`, with what it really was, by whom, when, for which report version, and if it was the question or the button in the report (`place`). One row per person and report version, changed when they change their mind. The newest one of an investigation counts |

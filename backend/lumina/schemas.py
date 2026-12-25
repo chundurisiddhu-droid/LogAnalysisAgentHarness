@@ -282,6 +282,7 @@ class TrackerFields(BaseModel):
     ca_bundle: str = Field(default="", max_length=1_000)
     timeout_seconds: int = Field(default=60, ge=5, le=600)
     extra: dict[str, Any] = Field(default_factory=dict)
+    post_summaries: bool = False  # people can post a report's summary to the ticket
 
     _strip_text = field_validator(
         "base_url", "username", "api_version", "ca_bundle", mode="before"
@@ -335,6 +336,7 @@ class TrackerOut(Orm):
     ca_bundle: str
     timeout_seconds: int
     extra: dict[str, Any]
+    post_summaries: bool
     updated_by: str
     updated_at: datetime
     projects: list[ProjectRef] = []  # the projects that use it
@@ -371,6 +373,7 @@ class CommentOut(BaseModel):
     author: str
     created: datetime | None
     body: str
+    by_lumina: bool = False  # the summary of an earlier report, which LUMINA posted
 
 
 class AttachmentOut(BaseModel):
@@ -633,6 +636,51 @@ class InvestigationOut(InvestigationBrief):
     test_setup: str | None = None  # what it tests: 'project draft (test run)'
 
 
+class TicketPostOut(BaseModel):
+    """The summary of a report version, as a comment in its ticket."""
+
+    state: Literal["sending", "posted", "unsure"]
+    tracker: str  # Jira | RTC
+    ticket_key: str
+    url: str  # of the comment, or of the ticket; empty for a demo ticket
+    posted_by: str
+    posted_at: datetime
+
+
+class CommentSpanOut(Orm):
+    text: str
+    bold: bool = False
+    code: bool = False
+    href: str = ""
+
+
+class CommentBlockOut(BaseModel):
+    part: Literal["main", "next_steps", "ask_for_logs"]  # the last two can be left out
+    kind: Literal["text", "list"]
+    lines: list[list[CommentSpanOut]]
+
+
+class TicketCommentOut(BaseModel):
+    """What the comment will say. A note of the person goes on top, as ``Name: note``."""
+
+    tracker: str
+    ticket_key: str
+    by: str  # whose name is in it
+    label: str
+    blocks: list[CommentBlockOut]
+    replaces: int | None  # the earlier report version whose summary is in the ticket
+    posted: TicketPostOut | None
+
+
+class TicketCommentIn(BaseModel):
+    note: str = Field(default="", max_length=2_000)
+    next_steps: bool = True
+    ask_for_logs: bool = True
+    again: bool = False  # it was posted already, and the person wants it once more
+
+    _strip_note = field_validator("note", mode="before")(_strip)
+
+
 class ReportBrief(BaseModel):
     version: int
     created_at: datetime
@@ -645,6 +693,9 @@ class ReportBrief(BaseModel):
     summary: str
     views: int = 0
     graph_label: str = ""
+    # "Jira" or "RTC" when a person can post this version's summary to the ticket now.
+    post_to: str = ""
+    posted: TicketPostOut | None = None
 
 
 class ReviewItem(BaseModel):

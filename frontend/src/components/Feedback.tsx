@@ -1,7 +1,7 @@
 // "Was the root cause right?": the question before a new investigation, and the button in a report
 // (F-46). Only admins see the answers (FeedbackResults.tsx).
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { CAUSE_LABELS, feedbackApi, type AgentType, type FeedbackAnswer, type FeedbackQuestion, type Verdict } from "../api";
 import { agoText, askText, VERDICT_TEXT } from "../feedback";
 import { useAsync } from "../useAsync";
@@ -286,12 +286,14 @@ export function ReportFeedback({
     setNote(null);
     setOpen(true);
   }
+  const closeOnEscape = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
 
   return (
     <>
       <button
         type="button"
-        className="rw-open ask"
+        onKeyDown={closeOnEscape}
+        className="rw-open light ask"
         aria-expanded={open}
         title="Do you know the real cause by now? Say if the report had it right"
         onClick={() => {
@@ -311,7 +313,7 @@ export function ReportFeedback({
           className="rw-pop"
           role="dialog"
           aria-label={askText(agent)}
-          onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
+          onKeyDown={closeOnEscape}
         >
           <div className="fbq-h">
             <h2>{askText(agent)}</h2>

@@ -691,8 +691,11 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .rw-doc iframe { display: block; width: 100%; height: 100%; border: 0; }
 .rw-main .banner-old { flex: 0 0 auto; border-width: 0 0 1px; border-radius: 0; }
 .rw-gone { display: flex; justify-content: space-between; gap: 16px; }
-.rw-open { position: absolute; right: 26px; bottom: 22px; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 18px; border: 1px solid rgba(255, 255, 255, .35); border-radius: 999px; background: var(--ink); color: #fff; font: 600 14px "IBM Plex Sans", sans-serif; cursor: pointer; box-shadow: 0 4px 16px rgba(0, 0, 0, .28); }
+.rw-pills { position: absolute; right: 26px; bottom: 22px; display: flex; gap: 10px; z-index: 1; }
+.rw-open { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 18px; border: 1px solid rgba(255, 255, 255, .35); border-radius: 999px; background: var(--ink); color: #fff; font: 600 14px "IBM Plex Sans", sans-serif; cursor: pointer; box-shadow: 0 4px 16px rgba(0, 0, 0, .28); }
 .rw-open:hover { background: #000; }
+.rw-open.light { background: #fff; color: var(--ink); border-color: #8a8a8a; text-decoration: none; }
+.rw-open.light:hover { background: #f3f3f3; }
 .rw-open:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
 .rw-newer { background: var(--red); border-radius: 999px; padding: 1px 9px; font-size: 12px; }
 .rw-side { flex: 0 0 400px; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: #fff; }
@@ -1529,6 +1532,44 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
   .gm-tiles span { font-size: 11.5px; letter-spacing: -.01em; }
 }
 
+/* --- Post a report's summary to its ticket ----------------------------------------------- */
+.pt-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.pt-st { align-self: stretch; margin: 4px 0 0; padding-top: 9px; border-top: 1px solid #e4e4e4; display: flex; gap: 8px; font-size: 13.5px; line-height: 1.5; color: var(--muted-2); }
+.pt-st b { color: var(--ink); font-weight: 600; }
+.pt-st > svg { flex: 0 0 auto; margin-top: 2px; color: var(--ok); }
+.pt-st > span { min-width: 0; overflow-wrap: anywhere; }
+.pt-st .elk { margin-left: 4px; text-decoration: underline; white-space: nowrap; }
+.pt-back { justify-content: center; }
+.tdlg.pt { max-width: 980px; }
+.tdlg.pt:focus { outline: none; }
+.pt-load { padding: 28px 22px; min-height: 160px; }
+.pt-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 330px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); overflow: hidden; }
+.pt-l { padding: 16px 22px; display: flex; flex-direction: column; gap: 16px; min-height: 0; overflow-y: auto; }
+.pt-l > * { flex: 0 0 auto; }
+.pt-r { padding: 16px 22px 18px; border-left: 1px solid #e4e4e4; background: #f3f3f3; display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; }
+.pt-f { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.pt-f legend, .pt-n > span { padding: 0 0 6px; font-size: 15px; font-weight: 600; }
+.pt-n > span { padding: 0; }
+.pt-n small { font-weight: 400; font-size: 13px; color: var(--muted-2); }
+.pt-n textarea { height: 76px; resize: vertical; }
+.pt-ck { display: flex; align-items: flex-start; gap: 9px; font-size: 14.5px; line-height: 1.4; min-height: 24px; cursor: pointer; }
+.pt-ck input { margin: 2px 0 0; width: 16px; height: 16px; flex: 0 0 auto; accent-color: var(--ink); }
+.pt-ck.fix { color: var(--muted-2); cursor: default; }
+.pt-info { margin: 0; border: 1px solid #ecd9b0; border-radius: 3px; background: #fffaf2; padding: 9px 12px; font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.pt-info .elk { text-decoration: underline; white-space: nowrap; }
+.pt-who { margin: auto 0 0; font-size: 13px; line-height: 1.5; color: var(--muted-2); }
+.pt-cap { font-size: 13px; font-weight: 600; color: var(--muted-2); }
+.pt-prev { flex: 0 0 auto; background: #fff; border: 1px solid #d9d9d9; border-radius: 4px; padding: 16px 18px; }
+.pt-err { flex: 0 0 auto; border-top: 1px solid #f0caca; background: var(--fail-bg); color: #7d1515; padding: 10px 22px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; max-height: 30%; overflow-y: auto; }
+.pt-go { display: flex; gap: 10px; }
+.cm { display: flex; flex-direction: column; gap: 9px; font: 14px/1.55 system-ui, sans-serif; color: #1d2433; overflow-wrap: anywhere; }
+.cm p, .cm ul { margin: 0; }
+.cm p { white-space: pre-wrap; }
+.cm ul { padding-left: 20px; }
+.cm a { color: #0b57c2; }
+.cm code { font-size: 13px; }
+.cwho-l { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: #efefef; color: var(--ink); font-size: 12px; font-weight: 500; }
+
 /* ---------- Root cause feedback: the question, the button in a report, the results (F-46) ---------- */
 .fbq-back { justify-content: center; }
 .tdlg.fbq { max-width: 640px; outline: 0; }
@@ -1557,10 +1598,6 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .fb-toast span { overflow-wrap: anywhere; }
 .fb-toast button { flex: 0 0 auto; border: 0; background: none; color: #fff; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; padding: 4px 0; white-space: nowrap; }
 
-.rw-pills { position: absolute; right: 26px; bottom: 22px; display: flex; gap: 10px; }
-.rw-pills .rw-open { position: static; }
-.rw-open.ask { background: #fff; color: var(--ink); border-color: #8a8a8a; }
-.rw-open.ask:hover { background: #f3f3f3; }
 .rw-open.ask svg { color: var(--ok); }
 .rw-pop { position: absolute; right: 0; bottom: 52px; width: 400px; max-height: calc(100vh - 100px); background: #fff; border: 1px solid #cfcfcf; border-radius: 4px; box-shadow: 0 14px 40px rgba(0, 0, 0, .24); display: flex; flex-direction: column; }
 .rw-pop .fbq-h { padding: 14px 16px 0; }

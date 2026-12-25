@@ -200,6 +200,9 @@ and would let nobody in.
 **From 0.17 or newer back to 0.16, with company sign-in on:** people keep signing in, but roles by name don't exist there, so the passwords of
 the LUMINA Admin and of the projects count again. Whoever you blocked can get in again if the backup below is older than that.
 
+**From 0.27 or newer back to an older one:** it starts on the newer database with `LUMINA_ALLOW_NEWER_SCHEMA=true` in the config
+file. Comments that LUMINA posted stay in the tickets; the older release doesn't show who posted them.
+
 **From 0.23 or newer back to 0.22:** it starts on the newer database with `LUMINA_ALLOW_NEWER_SCHEMA=true` in the config file, and
 files that were added to an investigation stay there. Let the running investigations finish first: a file that the agent hasn't
 read yet stays unread in 0.22.

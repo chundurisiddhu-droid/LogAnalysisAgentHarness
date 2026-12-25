@@ -10,6 +10,7 @@ names.
 import html
 import json
 import re
+from collections.abc import Sequence
 from html.parser import HTMLParser
 from typing import IO, Any
 
@@ -18,17 +19,21 @@ import httpx
 from lumina.trackers.base import (
     AttachmentData,
     CommentData,
+    CommentUnsure,
     ConnectionConfig,
     LoginRefused,
+    PostedComment,
     Progress,
     TicketData,
     TicketNotFound,
     TrackerError,
+    comment_failed,
     explain_http,
     http_client,
     parse_time,
     stream_to,
 )
+from lumina.trackers.comments import Block, to_html
 
 OSLC_HEADERS = {"OSLC-Core-Version": "2.0", "Accept": "application/json"}
 ATTACHMENT_LINK = "rtc_cm:com.ibm.team.workitem.linktype.attachment.attachment"
@@ -47,6 +52,15 @@ AUTH_REQUIRED = "x-com-ibm-team-repository-web-auth-msg"
 CONTENT_PATH = "/resource/content/"
 REASON_BYTES = 64 * 1024
 REASON_CHARS = 300
+RDF_XML = "application/rdf+xml"
+COMMENT = """<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+    xmlns:dcterms="http://purl.org/dc/terms/">
+  <rdf:Description rdf:about="{about}">
+    <rdf:type rdf:resource="http://open-services.net/ns/core#Comment"/>
+    <dcterms:description rdf:parseType="Literal">{text}</dcterms:description>
+  </rdf:Description>
+</rdf:RDF>
+"""
 
 
 class _Text(HTMLParser):
@@ -255,10 +269,9 @@ class RtcAdapter:
                     content_url=_address(a.get("rtc_cm:content")) or resource,
                 )
             )
-        base = self.config.base_url.rstrip("/")
         return TicketData(
             key=key,
-            url=f"{base}/resource/itemName/com.ibm.team.workitem.WorkItem/{key}",
+            url=self._work_item_url(key),
             summary=html_to_text(data.get(p["title"])),
             description=html_to_text(data.get(p["description"])),
             status=_title(data.get(p["state"])),
@@ -269,6 +282,10 @@ class RtcAdapter:
             comments=comments,
             attachments=attachments,
         )
+
+    def _work_item_url(self, key: str) -> str:
+        base = self.config.base_url.rstrip("/")
+        return f"{base}/resource/itemName/com.ibm.team.workitem.WorkItem/{key}"
 
     def _file_url(self, url: str) -> str:
         """The address of the file itself. When the work item gave only the address of the
@@ -308,3 +325,71 @@ class RtcAdapter:
         response = self._get("/authenticated/identity", "the service account")
         who = self._json(response, "the identity check").get("userId") or self.config.username
         return f"Connected to RTC as {who}."
+
+    # --- Comments -----------------------------------------------------------------------------
+
+    def add_comment(self, key: str, blocks: Sequence[Block]) -> PostedComment:
+        """As the Python library rtcclient does it, which is used with real servers: the list of
+        comments says how many there are, and the new one is posted next to it."""
+        base = self.config.base_url.rstrip("/")
+        comments = f"{base}/oslc/workitems/{key}/{self.props['comments']}"
+        self._login()
+        try:
+            listed = self.client.get(comments, headers={"Accept": "text/xml"})
+        except httpx.HTTPError as exc:
+            raise explain_http(exc, f"the comments of work item {key}") from exc
+        self._check(listed, f"work item {key}")
+        count = re.search(r"totalCount=\"(\d+)\"", listed.text)
+        about = f"{comments}/{count[1] if count else 0}"
+        headers = {
+            "OSLC-Core-Version": "2.0",
+            "Content-Type": RDF_XML,
+            "Accept": RDF_XML,
+            "Referer": self._work_item_url(key),
+        }
+        if etag := listed.headers.get("etag"):
+            headers["If-Match"] = etag  # somebody else's comment at this moment: 412
+        content = COMMENT.format(about=html.escape(about), text=to_html(blocks)).encode()
+        # Some servers may know only the list's own address. "Not there" wrote nothing, so a
+        # second try is safe.
+        for address in (f"{comments}/oslc:comment", comments):
+            try:
+                response = self.client.post(
+                    address, content=content, headers=headers, follow_redirects=False
+                )
+            except httpx.HTTPError as exc:
+                raise comment_failed(exc, "RTC") from exc
+            if response.status_code not in (404, 405):
+                break
+        self._check_comment(response, key)
+        place = response.headers.get("location") or (about if count else "")
+        return PostedComment(place.rstrip("/").rsplit("/", 1)[-1], self._work_item_url(key))
+
+    def _check_comment(self, response: httpx.Response, key: str) -> None:
+        status = response.status_code
+        if response.headers.get(AUTH_REQUIRED) or status == 401:
+            # Not LoginRefused: it has just let the account read the comments, so tickets still
+            # come in.
+            raise TrackerError(
+                "RTC asks for a login before it takes the comment. Check in LUMINA Admin if the "
+                "service account may write."
+            )
+        if status == 412:
+            raise TrackerError("Someone else changed the work item at this moment. Try again.")
+        if 400 <= status < 500:
+            raise TrackerError(
+                _reason(response) or f"The service account may not add comments to {key}."
+            )
+        if 300 <= status < 400:
+            raise TrackerError(
+                f"RTC answered with another address ({status}). Is the address in LUMINA Admin "
+                "right?"
+            )
+        if status not in (200, 201):
+            said = _reason(response)
+            raise CommentUnsure(f"RTC answered {status}" + (f": {said}" if said else "."))
+        if status == 200 and "html" in response.headers.get("content-type", ""):
+            raise CommentUnsure("RTC answered with a web page.")
+
+    def comment_check(self, prefixes: list[str]) -> str:
+        return "RTC does not say in advance if it may add comments. The first one shows it."

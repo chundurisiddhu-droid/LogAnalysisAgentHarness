@@ -155,6 +155,9 @@ describe("The button in a report", () => {
   it("asks at any time and shows the person's own answer afterwards", async () => {
     const answer = await show([saved({ version: 1 })]); // that one is about version 1
     fireEvent.click(button("Was this right?"));
+    fireEvent.keyDown(button("Was this right?"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(button("Was this right?"));
     const box = screen.getByRole("dialog", { name: "Was the root cause right?" });
     expect(within(box).queryByRole("button", { name: "Don't know yet" })).toBeNull();
     fireEvent.click(button("Partly"));

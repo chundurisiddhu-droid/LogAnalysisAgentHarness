@@ -122,6 +122,24 @@ team's format.
 - *Was this right?*, left of *Review*, asks if the root cause was right, for when the real one is known. Only admins see the answers
   ([07](07-lumina-admin.md#root-cause-feedback)). It changes nothing in the report; to have the agent correct it, use *Review*.
 
+## Posting the summary to the ticket
+
+*Added in release 0.27.0; the LUMINA Admin [switches it on](07-lumina-admin.md#jira-and-rtc).* On the card of the latest report in the
+conversation, and next to *Review* on the report's page, there is **Post to Jira** or **Post to RTC**. It opens the finished comment.
+Nothing goes out before you press *Post to* and the ticket's number there.
+
+- **The comment** has the root cause with its label, what happened, the next steps, the link to the report, and who posted it. For a
+  *Hypothesis* it also says how to confirm it, and asks for the logs that are missing. It says that an AI agent wrote it.
+- **You can** leave out the next steps and the question for logs, and put a note on top. *Copy text* takes the same text along for
+  a ticket you want to write in yourself.
+- **Afterwards** the card says who posted it and when, with a link to the ticket. A newer report can be posted too, and says that it
+  replaces the earlier one.
+- Everyone who can open the ticket can read the comment, and Jira or RTC may e-mail it to those who follow the ticket.
+- The link leads to LUMINA, so it works for people who can reach LUMINA. If the investigation is deleted, the comment stays and its link
+  stops working.
+
+The rules, and what happens when the server refuses: [06](06-ticket-sources.md#comments-that-lumina-writes).
+
 ## Review
 
 Behind *Review* an engineer can change the label of the root cause, a finding, an alternative or an event of the fault tree, say why,
@@ -130,5 +148,5 @@ and add a comment. *Send to agent* starts the next turn: the agent checks the re
 
 ## Not built
 
-PDF files, links that expire or can be revoked, posting a summary to Jira or RTC, comments that aren't meant for
+PDF files, links that expire or can be revoked, comments that aren't meant for
 the agent.

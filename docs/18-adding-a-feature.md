@@ -404,6 +404,6 @@ Things a new feature may run into. None is a secret defect; they wait for a deci
 - `metadata.include_tools` in a skill is checked, but doesn't limit tools yet.
 - Tool arguments over 400 characters are cut in the trace.
 - Not built (phase 9 and later): the set of known bugs to measure the agent with, PDF export, a
-  dashboard of numbers, automatic clean-up, Windows, restricted tickets, posting back to the ticket.
+  dashboard of numbers, automatic clean-up, Windows, restricted tickets.
 - Choices that Claude made and Siddhu has not confirmed are marked in [14](14-roadmap.md). Treat them
   as open: they may change, but not by accident.
