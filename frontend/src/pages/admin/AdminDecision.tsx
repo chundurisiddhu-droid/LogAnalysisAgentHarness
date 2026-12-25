@@ -15,7 +15,7 @@ import { fmtWhen } from "../../format";
 import { useAsync } from "../../useAsync";
 
 const TOOL_TEXT: Record<string, string> = { scripts: "run_python and project scripts" };
-const MODE_TEXT: Record<DecisionMode, string> = {
+export const MODE_TEXT: Record<DecisionMode, string> = {
   off: "Off",
   watch: "Watch only",
   on: "On, hides results",
@@ -30,7 +30,7 @@ const SHOW_TEXT: [OutputCheckFilter, string][] = [
 
 const num = (n: number) => n.toLocaleString();
 
-/** /admin/decision-model: the small model that reads tool results before the agent does. */
+/** /admin/models/decision: the small model that reads tool results before the agent does. */
 export function AdminDecision() {
   const state = useAsync(decisionApi.get);
   const models = useAsync(adminApi.models);
@@ -65,12 +65,9 @@ export function AdminDecision() {
 
   return (
     <>
-      <div className="adm-head">
-        <div>
-          <h1>Decision model</h1>
-          <p>A small model that reads big tool results before the agent does, and leaves out the ones that don't help.</p>
-        </div>
-      </div>
+      <p className="lead">
+        A small model that reads big tool results before the agent does, and leaves out the ones that don't help.
+      </p>
       {state.error && <div className="error">{state.error}</div>}
       {form && state.data && (
         <div className="dm">

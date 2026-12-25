@@ -336,7 +336,7 @@ def parse(files: dict[str, str], ctx: CheckContext | None = None) -> Bundle:
             problems.append(
                 Problem(
                     sub.path,
-                    f"there is no enabled model '{sub.model}' (see Models and limits); "
+                    f"there is no enabled model '{sub.model}' (see the page Models); "
                     "until there is, it runs with the investigation's model",
                     "warning",
                 )

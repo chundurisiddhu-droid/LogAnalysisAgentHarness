@@ -125,7 +125,7 @@ def proxy_model(
 ) -> BaseChatModel:
     if not cfg.base_url:
         raise ProxyNotConfigured(
-            "The LLM proxy is not set up yet. The LUMINA Admin sets it under Models and limits."
+            "The LLM proxy is not set up yet. The LUMINA Admin sets it under Models, LLM proxy."
         )
     if not key:
         raise ProxyNotConfigured("The LLM proxy has no key yet. The LUMINA Admin sets it.")

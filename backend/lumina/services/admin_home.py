@@ -29,6 +29,8 @@ from lumina.models import (
 from lumina.services import deletion, graph_updates, investigations, trackers
 
 DAYS = 30
+# Something doesn't work, someone waits, or something is not finished. In this order.
+LEVELS = ["fail", "warn", "info"]
 LOW_DISK_SHARE, LOW_DISK_BYTES = 0.05, 5 * 1024**3
 
 
@@ -37,7 +39,7 @@ class Need:
     """Something a LUMINA Admin should do. The web app has the words for each ``kind``."""
 
     kind: str
-    level: str  # fail: something doesn't work | warn: someone waits | info: not finished
+    level: str  # one of LEVELS
     project_key: str | None = None
     project_name: str | None = None
     name: str = ""  # of the connection
@@ -117,6 +119,7 @@ def home(db: Session, settings: Settings) -> Home:
             if p.tracker_id is None
         ),
     ]
+    out.needs.sort(key=lambda n: LEVELS.index(n.level))
     return out
 
 

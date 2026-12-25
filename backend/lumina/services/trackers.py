@@ -285,7 +285,7 @@ def adapter_for(settings: Settings, project: Project) -> TrackerAdapter:
     if project.tracker is None:
         raise Conflict(
             f"{project.name} has no {LABELS[project.tracker_type]} connection yet. The LUMINA "
-            "Admin chooses one under Projects, Edit. You can still start with your own files."
+            "Admin chooses one on the project's page. You can still start with your own files."
         )
     return _adapter(settings, project.tracker)
 
