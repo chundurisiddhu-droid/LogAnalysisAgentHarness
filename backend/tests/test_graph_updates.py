@@ -48,6 +48,15 @@ def changed(n: int = 1, drop_logs: bool = False, graphify: str | None = None) ->
     return data
 
 
+def built_in(folder: str) -> dict:
+    """The sample graph, built from the same code in another folder."""
+    data = graph_data()
+    for e in data["links"]:
+        if e["relation"] == "PRINTS_LOG":
+            e["metadata"]["file"] = f"{folder}/{e['source_file']}"
+    return data
+
+
 @pytest.fixture
 def box(client, admin_headers, project, settings, run_jobs):
     """Switches it on, and plays the job that puts graphs into the project's folder."""
@@ -192,6 +201,9 @@ def test_the_same_code_gets_no_version(box, settings, project) -> None:
     assert [p.name for p in (settings.data_dir / "graphs" / project["id"]).iterdir()] == [v1["id"]]
     # Another commit and another file, but not one node, link, log statement or file differs.
     page = box.came(zipped(graph_data(built_at_commit="a" * 40)), {"code_date": "2026-12-25"})
+    assert states(page) == [(1, "live")]
+    # Built in another folder: Graphify writes that folder into every log edge.
+    page = box.came(zipped(built_in("/other/place")))
     assert states(page) == [(1, "live")]
     # Built for another release: it is kept, because reports name the release.
     page = box.came(info={**INFO, "software_version": "24.12.5"})

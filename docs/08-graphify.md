@@ -71,6 +71,8 @@ function/method node ──PRINTS_LOG──▶ log node
   in one function are merged into one node, joined by ` | `.
 - **Edge**: `relation: "PRINTS_LOG"`, `confidence: "EXTRACTED"`,
   `source_location: "L<first line>"`, `metadata: {file, lang, lines: [all line numbers]}`.
+  `metadata.file` is the whole path on the machine that built the graph, so LUMINA takes the edge's `source_file`, which is the
+  path within the project.
 - `PRINTS_LOG` edges are left out of community clustering and "god node" ranking, so log calls don't distort the graph's structure.
 
 **Why this matters for LUMINA**

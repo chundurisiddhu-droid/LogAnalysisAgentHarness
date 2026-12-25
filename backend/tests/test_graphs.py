@@ -90,6 +90,8 @@ def test_index_reads_the_sample(tmp_path: Path) -> None:
     stmts = g.statements_of(g.node(ON_WAKE))
     assert [(s.line, s.level) for s in stmts] == [(17, "I"), (19, "W")]
     assert stmts[1].ref == f"graph:{ON_WAKE}:L19"
+    # The path within the project, not the one on the machine that built the graph.
+    assert stmts[0].file == "app/src/main/java/com/example/tcu/uplink/UplinkScheduler.java"
 
 
 def test_locate_log_line_frame_and_names(tmp_path: Path) -> None:
