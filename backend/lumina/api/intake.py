@@ -1,6 +1,7 @@
 """Routes for starting an investigation: tickets, attachments, uploads, investigations."""
 
 import uuid
+from collections.abc import Sequence
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Request, status
@@ -28,6 +29,7 @@ from lumina.models import (
     StoredFile,
     Ticket,
     TicketAttachment,
+    TicketPost,
     Turn,
     Upload,
 )
@@ -53,6 +55,7 @@ from lumina.schemas import (
     RunOut,
     TicketFetch,
     TicketOut,
+    TicketPostOut,
     TurnOut,
     UploadCreate,
     UploadOut,
@@ -65,9 +68,12 @@ from lumina.services import (
     projects,
     runs,
     stored_files,
+    ticket_posts,
     tickets,
+    trackers,
     uploads,
 )
+from lumina.trackers.comments import by_lumina
 
 router = APIRouter(prefix="/api/v1", tags=["intake"])
 
@@ -165,7 +171,7 @@ def _ticket_out(db: Db, ticket: Ticket) -> TicketOut:
         reporter=ticket.reporter,
         created=ticket.created,
         fetched_at=ticket.fetched_at,
-        comments=[CommentOut(**c) for c in ticket.comments],
+        comments=[CommentOut(**c, by_lumina=by_lumina(c["body"])) for c in ticket.comments],
         attachments=[_attachment_out(a, rules) for a in ticket.attachments if a.present],
         investigations=[_brief(db, i) for i in previous],
     )
@@ -419,7 +425,20 @@ def _test_fields(db: Db, inv: Investigation) -> dict[str, Any]:
     }
 
 
-def report_brief(report: Report, views: int = 0) -> ReportBrief:
+def ticket_post_out(post: TicketPost) -> TicketPostOut:
+    return TicketPostOut(
+        state=ticket_posts.state_of(post),
+        tracker=trackers.LABELS[post.tracker_type],
+        ticket_key=post.ticket_key,
+        url=post.url if post.url.startswith("http") else "",
+        posted_by=post.posted_by,
+        posted_at=post.created_at,
+    )
+
+
+def report_brief(
+    report: Report, views: int = 0, post_to: str = "", posted: TicketPost | None = None
+) -> ReportBrief:
     return ReportBrief(
         version=report.version,
         created_at=report.created_at,
@@ -432,13 +451,23 @@ def report_brief(report: Report, views: int = 0) -> ReportBrief:
         summary=report.summary,
         views=views,
         graph_label=report.graph_label,
+        post_to=post_to,
+        posted=ticket_post_out(posted) if posted else None,
     )
 
 
-def report_briefs(db: Db, inv: Investigation) -> list[ReportBrief]:
-    items = reports.list_reports(db, inv)
-    counts = reports.view_counts(db, [r.id for r in items])
-    return [report_brief(r, counts.get(r.id, 0)) for r in items]
+def report_briefs(
+    db: Db, inv: Investigation, items: Sequence[Report] | None = None
+) -> list[ReportBrief]:
+    """All report versions, or only ``items``."""
+    items = reports.list_reports(db, inv) if items is None else items
+    ids = [r.id for r in items]
+    counts = reports.view_counts(db, ids)
+    post_to = ticket_posts.post_to(db, inv, items)
+    posts = ticket_posts.posts_of(db, ids)
+    return [
+        report_brief(r, counts.get(r.id, 0), post_to.get(r.id, ""), posts.get(r.id)) for r in items
+    ]
 
 
 def _question_out(q: Question | None) -> QuestionOut | None:

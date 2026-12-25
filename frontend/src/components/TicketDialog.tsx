@@ -407,6 +407,11 @@ export function TicketDialog({
                           <div style={{ paddingTop: 5 }}>
                             <div className="cwho">
                               {c.author || "Unknown"} <span className="muted">· {fmtDate(c.created)}</span>
+                              {c.by_lumina && (
+                                <span className="cwho-l" title="LUMINA posted the summary of an earlier report. It is no new observation.">
+                                  Summary from LUMINA
+                                </span>
+                              )}
                             </div>
                             <div className="cbody">{c.body}</div>
                           </div>

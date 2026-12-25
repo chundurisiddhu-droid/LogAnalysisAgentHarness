@@ -37,6 +37,7 @@ function TrackerForm({
   const [verifyTls, setVerifyTls] = useState(tracker?.verify_tls ?? true);
   const [caBundle, setCaBundle] = useState(tracker?.ca_bundle ?? "");
   const [timeout, setTimeoutS] = useState(tracker?.timeout_seconds ?? 60);
+  const [post, setPost] = useState(tracker?.post_summaries ?? false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const jira = type === "jira";
@@ -62,6 +63,7 @@ function TrackerForm({
       verify_tls: verifyTls,
       ca_bundle: caBundle,
       timeout_seconds: timeout,
+      post_summaries: post,
     };
     try {
       onDone(
@@ -207,6 +209,18 @@ function TrackerForm({
             </label>
           </>
         )}
+        <label className={`choice${post ? " on" : ""}`}>
+          <input type="checkbox" checked={post} onChange={(e) => setPost(e.target.checked)} />
+          <span>
+            People can post report summaries to tickets
+            <small>
+              LUMINA writes them as comments, with this service account. It needs the right to add comments.{" "}
+              {jira
+                ? "For Jira, Save and test checks this."
+                : "RTC shows this only when the first comment is posted."}
+            </small>
+          </span>
+        </label>
         {error && <div className="error">{error}</div>}
         <div className="dlg-actions">
           <button type="button" className="btn" onClick={onClose}>
@@ -336,6 +350,7 @@ export function AdminTrackers() {
               <th scope="col">Address</th>
               <th scope="col">Service account</th>
               <th scope="col">Used by</th>
+              <th scope="col">Post summaries</th>
               <th scope="col">State</th>
               <th scope="col">
                 <span className="sr">Actions</span>
@@ -358,6 +373,7 @@ export function AdminTrackers() {
                 <td className="long">
                   <UsedBy t={t} />
                 </td>
+                <td>{t.post_summaries ? "On" : <span className="muted">Off</span>}</td>
                 <td className="long">
                   <State t={t} />
                 </td>
@@ -396,7 +412,7 @@ export function AdminTrackers() {
             ))}
             {trackers.data?.length === 0 && (
               <tr>
-                <td colSpan={7} className="muted" style={{ padding: 24, textAlign: "center" }}>
+                <td colSpan={8} className="muted" style={{ padding: 24, textAlign: "center" }}>
                   No connections yet. Add your Jira or RTC server, or a demo one to try LUMINA.
                 </td>
               </tr>

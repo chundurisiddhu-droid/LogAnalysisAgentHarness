@@ -93,6 +93,7 @@ describe("the search box", () => {
     expect(names("limits")).toContain("Long investigations");
     expect(names("jira password")).toContain("Jira and RTC logins");
     expect(names("disk")).toEqual(["Storage"]);
+    expect(names("post summary")).toContain("Post summaries to tickets");
     expect(names("   ")).toEqual([]);
   });
 

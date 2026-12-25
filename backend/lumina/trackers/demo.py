@@ -12,6 +12,7 @@ import random
 import tarfile
 import zipfile
 import zlib
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from typing import IO
@@ -20,10 +21,12 @@ from lumina.trackers.base import (
     AttachmentData,
     CommentData,
     ConnectionConfig,
+    PostedComment,
     Progress,
     TicketData,
     TicketNotFound,
 )
+from lumina.trackers.comments import Block
 
 TOPICS = [
     (
@@ -272,3 +275,9 @@ class DemoAdapter:
 
     def test_connection(self) -> str:
         return "Demo tracker: made-up tickets, no server needed."
+
+    def add_comment(self, key: str, blocks: Sequence[Block]) -> PostedComment:
+        return PostedComment("", f"demo://{key}")  # goes nowhere: a demo ticket never changes
+
+    def comment_check(self, prefixes: list[str]) -> str:
+        return "A comment to a demo ticket goes nowhere."
