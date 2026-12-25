@@ -4,7 +4,7 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.25.0** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.27.0** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
@@ -145,7 +145,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.25.0                                   # the version in the zip's name
+V=0.27.0                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -256,7 +256,7 @@ environment variable with the same name wins over the file.
 |---------|---------|--------------|
 | `LUMINA_DATABASE_URL` | local `lumina` | PostgreSQL 16, always starting with `postgresql+psycopg://` |
 | `LUMINA_ADMIN_PASSWORD` | empty | The password of the first LUMINA Admin, whose ID is `admin`; 10 characters or more. Used only while no LUMINA Admin has an ID. Remove it after step 8 |
-| `LUMINA_PUBLIC_URL` | empty | The address people open, for links in MCP answers. Empty: taken from each request |
+| `LUMINA_PUBLIC_URL` | empty | The address people open, for links in MCP answers and in comments that LUMINA posts to tickets. Empty: taken from each request |
 | `LUMINA_MIGRATE_ON_START` | `true` | Update the database schema at start, after a backup |
 | `LUMINA_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
 | `LUMINA_LOG_FILE_MB`, `LUMINA_LOG_FILES_KEPT` | 20, 20 | Size of `logs/lumina.log` before a new one starts, and how many older ones stay |
@@ -592,6 +592,12 @@ api -d "{\"key\":\"ABC\",\"name\":\"Project name\",\"tracker_id\":\"$T\",\"ticke
 | Jira Data Center | the address people open | `bearer` | empty | personal access token |
 | RTC / EWM | usually ends in `/ccm` | `form` (Jazz login), `basic` or `bearer` | the account | its password or token |
 
+**Summaries in tickets** are off. To let people post a report's summary as a comment
+([06](06-ticket-sources.md#comments-that-lumina-writes)), the service account needs the right to add comments, and
+`LUMINA_PUBLIC_URL` must be the address people open, because the comment links to the report. Ask the person first; then
+`api -X PATCH -d '{"post_summaries":true}' $B/admin/trackers/$T` and test the connection again. Post the first one to a ticket that was
+made for trying things out. *[not tried]*
+
 **[not tried]** Jira has not been tried against a real server. From a real RTC, tickets were read, but no
 attachment downloaded yet. **Check** more than the
 test button: fetch a real ticket that has comments and a zip of logs, in the browser under *New
@@ -884,6 +890,7 @@ key still works.
 | RHEL itself: packages, SELinux, firewall, the systemd units | The same steps on another Linux, without SELinux and systemd | `ausearch -m avc`, paths |
 | A real model through the company's proxy (F-26) | A made-up proxy in both API styles, and a scripted model | tool calls over many turns, cost field, long answers cut by a gateway, how good the reports are |
 | Real Jira (S1) | Made-up servers in the tests | login type, big attachments |
+| Posting a summary to a real Jira or RTC | Made-up servers | the right to add comments; in RTC, bold text and links in the comment |
 | Attachments from a real RTC (S2). Reading its tickets has worked | Made-up servers in the tests | a 400 for each attachment, big attachments |
 | A real code graph (S3) | Graphify output for made-up code | size, time, warnings of the checks |
 | New code graphs by themselves, with the team's job | A second user on the same machine and a small script | step 11, rights of the job's user |

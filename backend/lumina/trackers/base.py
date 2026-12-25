@@ -1,12 +1,14 @@
 """What every tracker adapter provides (docs/06-ticket-sources.md)."""
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import IO, Any, Protocol
 
 import httpx
+
+from lumina.trackers.comments import Block
 
 
 class TrackerError(Exception):
@@ -15,6 +17,10 @@ class TrackerError(Exception):
 
 class TicketNotFound(TrackerError):
     pass
+
+
+class CommentUnsure(TrackerError):
+    """The comment went out, but no clear answer came back: it may be in the ticket or not."""
 
 
 @dataclass
@@ -60,6 +66,12 @@ class TicketData:
 
 
 @dataclass
+class PostedComment:
+    id: str  # empty when the tracker didn't say
+    url: str
+
+
+@dataclass
 class ConnectionConfig:
     """A project's tracker settings, with the secret already decrypted."""
 
@@ -85,6 +97,16 @@ class TrackerAdapter(Protocol):
     def download(self, attachment: AttachmentData, out: IO[bytes], progress: Progress) -> int: ...
 
     def test_connection(self) -> str: ...
+
+    def add_comment(self, key: str, blocks: Sequence[Block]) -> PostedComment:
+        """Write a comment to a ticket, once. :class:`CommentUnsure` when nobody can say whether
+        it arrived; any other error means that nothing was written."""
+        ...
+
+    def comment_check(self, prefixes: list[str]) -> str:
+        """What the server says in advance about the right to add comments. Raises when the
+        service account doesn't have it."""
+        ...
 
     def close(self) -> None: ...
 
@@ -170,3 +192,16 @@ def explain_http(exc: Exception, what: str) -> TrackerError:
     if isinstance(exc, httpx.TimeoutException):
         return TrackerError(f"The tracker didn't answer in time for {what}.")
     return TrackerError(f"Talking to the tracker failed for {what} ({type(exc).__name__}: {exc}).")
+
+
+def comment_failed(exc: httpx.HTTPError, name: str) -> TrackerError:
+    """The request that writes a comment got no answer. Did the tracker see it?"""
+    if isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout | httpx.PoolTimeout):
+        return explain_http(exc, "the comment")
+    if isinstance(exc, httpx.TimeoutException):
+        return CommentUnsure(f"{name} didn't answer in time.")
+    return CommentUnsure(f"The connection to {name} broke ({type(exc).__name__}).")
+
+
+def and_list(names: list[str]) -> str:
+    return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)

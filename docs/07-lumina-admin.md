@@ -1,6 +1,6 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.25.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.27.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages
@@ -78,6 +78,10 @@ entered once. A project only chooses one, so a new password is typed in one plac
 - **Two logins on the same server** (for example because an account may not see every project) are two connections.
 - **A project** chooses its connection when it is created, under *Edit*, or on its page *Tickets and files*. There a Jira
   project can also say which ticket keys are its own. *Connect later* is possible: people can then only use their own files.
+- **People can post report summaries to tickets** (since 0.27.0, off at first): LUMINA then writes comments with this service
+  account, one each time a person presses *Post*. The account needs the right to add comments. *Save and test* asks Jira for it, in
+  the ticket prefixes of the projects that use the connection; RTC shows it only with the first comment. What is posted:
+  [06](06-ticket-sources.md#comments-that-lumina-writes).
 - **Demo** is a connection without a server: made-up tickets with generated logs.
 - **Delete** works only when no project uses the connection. Whether it is Jira or RTC can't be changed afterwards.
 

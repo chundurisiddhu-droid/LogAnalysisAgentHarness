@@ -30,6 +30,7 @@ FIELDS = (
     "ca_bundle",
     "timeout_seconds",
     "extra",
+    "post_summaries",
 )
 # When one of these or the secret changes, the login from before is out of date.
 LOGIN = ("mode", "base_url", "auth_type", "username")
@@ -243,20 +244,30 @@ def adapter_for(settings: Settings, project: Project) -> TrackerAdapter:
     return _adapter(settings, project.tracker)
 
 
+def _prefixes(db: Session, tracker: Tracker) -> list[str]:
+    """The ticket prefixes of the projects that use the connection, for Jira its project keys."""
+    users = projects_by_tracker(db).get(tracker.id, [])
+    return sorted({prefix for project in users for prefix in project.ticket_prefixes or []})
+
+
 def test_tracker(
     db: Session, settings: Settings, tracker_id: uuid.UUID, admin: AdminContext
 ) -> tuple[bool, str]:
-    """Sign in to the server once. Says whether it worked, and what the server said."""
+    """Sign in to the server once, and ask for the right to add comments if people may post
+    summaries. Says whether it worked, and what the server said."""
     tracker = get_tracker(db, tracker_id)
+    message = ""
     try:
         adapter = _adapter(settings, tracker)
         try:
             message = adapter.test_connection()
+            if tracker.post_summaries:
+                message += " " + adapter.comment_check(_prefixes(db, tracker))
         finally:
             adapter.close()
         ok = True
     except (LuminaError, TrackerError) as exc:
-        message, ok = str(exc), False
+        message, ok = f"{message} {exc}".strip(), False
     _record(
         db,
         admin,

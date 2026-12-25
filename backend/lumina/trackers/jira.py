@@ -5,6 +5,7 @@ REST API version 3. Data Center: secret = a personal access token (``bearer``), 
 version 2. Both are set per project in LUMINA Admin (F-13).
 """
 
+from collections.abc import Sequence
 from typing import IO, Any
 
 import httpx
@@ -12,16 +13,21 @@ import httpx
 from lumina.trackers.base import (
     AttachmentData,
     CommentData,
+    CommentUnsure,
     ConnectionConfig,
+    PostedComment,
     Progress,
     TicketData,
     TicketNotFound,
     TrackerError,
+    and_list,
+    comment_failed,
     explain_http,
     http_client,
     parse_time,
     stream_to,
 )
+from lumina.trackers.comments import Block, to_adf, to_wiki
 
 FIELDS = "summary,description,status,priority,components,reporter,created,attachment,comment"
 
@@ -86,6 +92,23 @@ def _name(person: Any) -> str:
     if not isinstance(person, dict):
         return ""
     return str(person.get("displayName") or person.get("name") or "")
+
+
+def _said(response: httpx.Response) -> str:
+    """What Jira itself says about a refusal."""
+    try:
+        data = response.json()
+    except ValueError:
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    errors = data.get("errors")
+    said = [
+        *(data.get("errorMessages") or []),
+        *(errors.values() if isinstance(errors, dict) else []),
+    ]
+    text = " ".join(" ".join(str(s) for s in said).split())
+    return text if len(text) <= 300 else text[:300].rstrip() + "…"
 
 
 class JiraAdapter:
@@ -198,3 +221,64 @@ class JiraAdapter:
         me = self._get("/myself", "the service account")
         name = me.get("displayName") or me.get("emailAddress") or me.get("name") or "?"
         return f"Connected to Jira as {name} (REST API v{self.version})."
+
+    # --- Comments -------------------------------------------------------------------------
+
+    def add_comment(self, key: str, blocks: Sequence[Block]) -> PostedComment:
+        body = to_adf(blocks) if self.version == "3" else to_wiki(blocks)
+        try:
+            # A redirect would turn this into a harmless GET, which then looks like a success.
+            response = self.client.post(
+                f"/rest/api/{self.version}/issue/{key}/comment",
+                json={"body": body},
+                follow_redirects=False,
+            )
+        except httpx.HTTPError as exc:
+            raise comment_failed(exc, "Jira") from exc
+        said = _said(response)
+        if response.status_code in (400, 403, 404, 413):
+            raise TrackerError(
+                said or f"The service account may not add comments to {key}, or can't see it."
+            )
+        if 300 <= response.status_code < 500:
+            self._check(response, "the comment")
+            raise TrackerError(
+                f"Jira answered with another address ({response.status_code}). Is the address in "
+                "LUMINA Admin right?"
+            )
+        if response.status_code != 201:
+            raise CommentUnsure(
+                f"Jira answered {response.status_code}" + (f": {said}" if said else ".")
+            )
+        try:
+            comment_id = str(response.json().get("id") or "")
+        except (ValueError, AttributeError):
+            comment_id = ""
+        url = f"{self.config.base_url.rstrip('/')}/browse/{key}"
+        return PostedComment(
+            comment_id, f"{url}?focusedCommentId={comment_id}" if comment_id else url
+        )
+
+    def comment_check(self, prefixes: list[str]) -> str:
+        if not prefixes:
+            return (
+                "No project with ticket prefixes uses this connection, so LUMINA can't ask if it "
+                "may add comments."
+            )
+        may_not = []
+        for prefix in prefixes:
+            data = self._get(
+                "/mypermissions",
+                f"the project {prefix}",
+                projectKey=prefix,
+                permissions="ADD_COMMENTS",
+            )
+            right = (data.get("permissions") or {}).get("ADD_COMMENTS") or {}
+            if not right.get("havePermission"):
+                may_not.append(prefix)
+        if may_not:
+            raise TrackerError(
+                f"It may not add comments in {and_list(may_not)}. Give the service account the "
+                "permission “Add comments” there."
+            )
+        return f"It may add comments in {and_list(prefixes)}."

@@ -16,6 +16,7 @@ import {
 } from "../api";
 import { LabelChip } from "../components/LabelChip";
 import { LogPanel } from "../components/LogPanel";
+import { DoneIcon, PostDialog, UpIcon } from "../components/PostToTicket";
 import { ReportFrame } from "../components/ReportFrame";
 import { copyText } from "../copyText";
 import { fmtDate, fmtWhen } from "../format";
@@ -36,6 +37,7 @@ export function ReportPage() {
   const [viewsTick, setViewsTick] = useState(0);
   const [open, setOpen] = useState(false);
   const [sent, setSent] = useState(false);
+  const [posting, setPosting] = useState(false);
   const [log, setLog] = useState<LogPlace | null>(null);
   const [logGone, setLogGone] = useState(false);
   const onLog = useCallback(({ place, here }: LogClick) => {
@@ -140,16 +142,30 @@ export function ReportPage() {
             />
           )}
           {!open && (
-            <button
-              className="rw-open"
-              onClick={() => setOpen(true)}
-              title="Review this report, see other versions, download it"
-            >
-              Review{newer && <span className="rw-newer">v{latest} is newer</span>}
-            </button>
+            <div className="rw-pills">
+              <PostPill report={r} onClick={() => setPosting(true)} />
+              <button
+                className="rw-open"
+                onClick={() => setOpen(true)}
+                title="Review this report, see other versions, download it"
+              >
+                Review{newer && <span className="rw-newer">v{latest} is newer</span>}
+              </button>
+            </div>
           )}
         </div>
         {log && <LogPanel id={id} place={log} close={() => setLog(null)} />}
+        {posting && (
+          <PostDialog
+            id={id}
+            version={r.version}
+            onClose={() => setPosting(false)}
+            onPosted={() => {
+              setPosting(false);
+              report.reload();
+            }}
+          />
+        )}
       </main>
       {/* Stays in the page when it is closed, so a half-written review isn't lost. */}
       <aside className="rw-side" aria-label="Review" hidden={!open}>
@@ -213,6 +229,40 @@ export function ReportPage() {
         <Views id={id} version={r.version} tick={viewsTick} />
       </aside>
     </div>
+  );
+}
+
+/** Post the summary to the ticket, or where it is in the ticket. */
+function PostPill({ report, onClick }: { report: Report; onClick: () => void }) {
+  const post = report.posted;
+  const done = post && post.state !== "unsure";
+  const text = done ? (
+    <>
+      <DoneIcon size={17} />
+      Posted to {post.tracker}
+    </>
+  ) : (
+    <>
+      <UpIcon size={16} />
+      Post to {report.post_to}
+    </>
+  );
+  if (report.post_to) {
+    const title = done
+      ? `Posted by ${post.posted_by}, ${fmtWhen(post.posted_at)}`
+      : `Adds the summary to the ${report.post_to} ticket as a comment. You see it first.`;
+    return (
+      <button className="rw-open light" onClick={onClick} title={title}>
+        {text}
+      </button>
+    );
+  }
+  // An older version, or the switch is off by now: only where it is.
+  if (!done || !post.url) return null;
+  return (
+    <a className="rw-open light" href={post.url} target="_blank" rel="noreferrer">
+      {text}
+    </a>
   );
 }
 

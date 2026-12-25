@@ -9,7 +9,7 @@ import { AdminTrackers } from "./pages/admin/AdminTrackers";
 
 const tracker = (id: string, name: string, over: Partial<Tracker> = {}): Tracker => ({
   id, name, tracker_type: "rtc", mode: "live", base_url: "https://rtc.example.com/ccm", auth_type: "form",
-  username: "bot", has_secret: true, api_version: "", verify_tls: true, ca_bundle: "", timeout_seconds: 60,
+  username: "bot", has_secret: true, api_version: "", verify_tls: true, ca_bundle: "", timeout_seconds: 60, post_summaries: false,
   updated_by: "Ana", updated_at: "2026-12-24T09:00:00Z", projects: [], ...over,
 });
 const rtc = tracker("t1", "Cluster RTC", { projects: [{ id: "x1", key: "SUZ", name: "Suzuka" }] });
@@ -69,6 +69,18 @@ describe("the page Jira and RTC", () => {
     expect(create.mock.calls[0][0]).toMatchObject({
       name: "Second RTC", tracker_type: "rtc", auth_type: "form", username: "bot", secret: "made-up", api_version: "",
     });
+  });
+
+  it("lets people post summaries once the admin switches it on", async () => {
+    const update = vi.spyOn(trackersApi, "update").mockResolvedValue(rtc);
+    show("/admin/trackers");
+    fireEvent.click((await screen.findAllByRole("button", { name: "Edit" }))[0]);
+    const box = within(screen.getByRole("dialog")).getByLabelText(/^People can post report summaries/);
+    expect((box as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole("button", { name: "Save and test" }));
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(update.mock.calls[0][1]).toMatchObject({ post_summaries: true });
   });
 
   it("keeps the stored password when nothing is typed, and says who uses the connection", async () => {
