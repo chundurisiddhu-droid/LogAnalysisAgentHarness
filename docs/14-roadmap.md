@@ -505,13 +505,15 @@ logo while the points write the name. Then the logo goes to its place on the pag
 | the start page again on the same day, or any other address | nothing. A shared link doesn't use up the first time |
 | anything, on a computer set to show less motion | nothing |
 
-- A click or any key ends it, and the key still does its work: a letter lands in the name box.
+- A click or any key ends it, and the key still does its work: a letter lands in the name box. Since 0.19.1 not a key that
+  was pressed before and is still held down (Enter in the address bar), and not Alt, Ctrl, Shift or the Windows key alone.
 - Code: `frontend/src/opening/` (`when.ts` the rules, `full.ts` what moves when, `codeGraph.ts` the graph and the letters,
   `LogoDrawing.tsx` the logo as shapes). It draws itself, with no video, no package and nothing from the internet. If anything in it fails,
   LUMINA opens without it. Test: `frontend/src/opening.test.tsx`. Nothing changes on the server.
 - It lies over whatever page comes first and finds the logo there (`.welcome-brand`, `.ps-brand`), so a sign-in page
   only needs one of these classes around its logo.
-- The day is remembered in the browser (`localStorage`, `lumina.opening`). To see the full opening again, delete that entry.
+- The day is remembered in the browser (`localStorage`, `lumina.opening`), since 0.19.1 when it is on the screen: before, a
+  page that the browser loaded ahead and nobody saw used it up. To see the full opening again, delete that entry.
 - The red line in the logo said "ERRON". It says "ERROR" now, in every size of the picture.
 - Proposed here, not confirmed by Siddhu yet: when it plays, and the small one.
 - Not tried: a slow office computer or a remote desktop. If it isn't smooth there, it takes longer rather than skipping.

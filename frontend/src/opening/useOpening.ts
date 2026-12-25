@@ -19,17 +19,24 @@ export function useFonts(): boolean {
   return ready;
 }
 
-/** A click or any key ends an opening. The key still does its work, so a letter lands in the name box. */
+/** Alone they do nothing: Alt+Tab to another window is no wish to end it, and Shift comes before a letter. */
+const HELD_WITH_ANOTHER = ["Alt", "AltGraph", "Control", "Meta", "Shift"];
+
+/** A click or any key ends an opening. The key still does its work, so a letter lands in the name box.
+ * A key that repeats was pressed before: Enter in the address bar, still held down when the page is there. */
 export function useSkip(skip: () => void) {
   const latest = useRef(skip);
   latest.current = skip;
   useEffect(() => {
-    const go = () => latest.current();
-    window.addEventListener("keydown", go, true);
-    window.addEventListener("mousedown", go, true);
+    const key = (e: KeyboardEvent) => {
+      if (!e.repeat && !HELD_WITH_ANOTHER.includes(e.key)) latest.current();
+    };
+    const click = () => latest.current();
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("mousedown", click, true);
     return () => {
-      window.removeEventListener("keydown", go, true);
-      window.removeEventListener("mousedown", go, true);
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("mousedown", click, true);
     };
   }, []);
 }

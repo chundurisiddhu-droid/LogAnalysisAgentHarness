@@ -91,7 +91,7 @@ describe("opening LUMINA", () => {
     await waitFor(() => expect(overlay()).toBeTruthy()); // once it is known that no company sign-in is needed
     expect(overlay()!.getAttribute("aria-hidden")).toBe("true");
     await waitFor(() => expect(document.documentElement.className).toBe("opening-on"));
-    expect(localStorage.getItem(KEY)).toBe(today()); // a reload now doesn't show it again
+    await waitFor(() => expect(localStorage.getItem(KEY)).toBe(today())); // a reload now doesn't show it again
 
     const box = screen.getByLabelText(/Your name/);
     expect(document.activeElement).toBe(box); // the key that ends it is typed here
@@ -103,6 +103,29 @@ describe("opening LUMINA", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue to LUMINA" }));
     expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeTruthy();
     expect(overlay()).toBeNull();
+  });
+
+  it("is still to come when the browser only loaded the page ahead", async () => {
+    // Such a page, or one in a tab in the background, runs but gets no frames.
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => frames.push(f));
+    localStorage.setItem("lumina.userName", "Sam Example");
+    render(<App />);
+    await waitFor(() => expect(document.documentElement.className).toBe("opening-on"));
+    expect(localStorage.getItem(KEY)).toBeNull();
+
+    act(() => frames.splice(0).forEach((f) => f(performance.now()))); // now someone looks at it
+    expect(localStorage.getItem(KEY)).toBe(today());
+  });
+
+  it("goes on when Alt is pressed for another window, or Enter is still held down", async () => {
+    render(<App />);
+    await waitFor(() => expect(document.documentElement.className).toBe("opening-on"));
+    fireEvent.keyDown(document.body, { key: "Alt" });
+    fireEvent.keyDown(document.body, { key: "Enter", repeat: true });
+    expect(document.documentElement.className).toBe("opening-on");
+    fireEvent.keyDown(document.body, { key: "Enter" });
+    expect(document.documentElement.className).toBe("");
   });
 
   it("ends with a click, which presses nothing below it", async () => {
