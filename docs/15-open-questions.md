@@ -65,7 +65,7 @@ can't build that part without it.
 | A-7 | Can several users run analyses of the **same ticket at the same time**? | Concurrency | No: second user joins the running one |  ✅ **Answered:** yes, but tell the user explicitly that an analysis is already running. |
 | A-8 | Max acceptable duration and cost per analysis? | Budgets | 15 min, configurable |  ✅ **Answered:** no duration or cost limit. See F-19. |
 | A-9 | Should the agent use other LUMINA analyses (similar past bugs) as knowledge? | Quality, privacy | Yes, within visible projects, later phase |  ✅ **Answered:** not in v1, possible in future. |
-| A-10 | Who may cancel a run: only the starter, or anyone? | Permissions | Starter + project admin |  ✅ **Answered:** the starter and the project admin. |
+| A-10 | Who may cancel a run: only the starter, or anyone? | Permissions | Starter + project admin |  ✅ **Answered:** the starter and the project admin. Since 0.25.0 the same people can redirect the working agent, or stop it and get a report ([09](09-analysis-engine.md#redirecting-the-agent)). |
 | A-11 | Output language: English only? | Prompts, report | English |  ✅ **Answered:** English or German. See F-20. |
 | A-12 | Where should "what was supposed to happen" come from: ticket fields, requirements docs, specs in the graph, or AGENTS.md? | Report quality | Ticket + AGENTS.md + graph docs |  ✅ **Answered:** from the ticket, or from extra information the user types when starting the investigation. |
 

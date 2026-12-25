@@ -150,7 +150,7 @@ describe("While LUMINA works, who started it", () => {
   it("doesn't have to wait for a sub-agent", async () => {
     const live = await open([...atWork().slice(0, 2), ev("tool_call", { n: 2, name: "task", args: {} }), message()]);
     expect(screen.getByText("Not read yet.").parentElement?.textContent).toBe(
-      "Not read yet. LUMINA reads this when its sub-agent is done. It has worked for 1 min.",
+      "Not read yet. LUMINA reads this when its sub-agent is done. It has worked for less than a minute.",
     );
     const hurry = vi.spyOn(api, "dontWait").mockResolvedValue(done);
     fireEvent.click(button("Don't wait"));
@@ -179,7 +179,9 @@ describe("While LUMINA works, who started it", () => {
     live(ev("cancel_requested", { by: "Ana" }, null));
     await waitFor(() => expect(button("Cancelling…").disabled).toBe(true));
     expect(screen.getByText("LUMINA ends after this step…")).toBeTruthy();
-    // What is written now is for the next turn.
+    // What is written now is for the next turn, and so is what LUMINA hasn't read.
+    live(message());
+    expect(await screen.findByText(/LUMINA reads this when it works again\./)).toBeTruthy();
     no("Stop and write report");
     expect(screen.getByLabelText("Model for the next turn")).toBeTruthy();
   });

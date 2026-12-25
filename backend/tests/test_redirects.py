@@ -468,9 +468,8 @@ def test_the_demo_model_stops_with_a_report(client, run_jobs, settings, demo, db
     assert got["status"] == "completed", got["status_detail"]
     assert got["report_version"] == 1 and got["root_cause_label"] == "hypothesis"
     card = next(e["data"] for e in events(client, inv["id"]) if e["kind"] == "report")
-    assert (
-        card["stopped_by"] == "Test User" and "Read around the first error." in card["not_checked"]
-    )
+    assert card["stopped_by"] == "Test User"
+    assert "Look for other traces of it in the same file." in card["not_checked"]
     # The mark for the agent stays in its draft: a later report still says why.
     root = settings.data_dir / "investigations" / inv["id"]
     draft = json.loads((root / "notes/report-draft.json").read_text())
@@ -485,7 +484,8 @@ def test_the_demo_model_changes_direction(client, run_jobs, settings, demo):
     read = next(i for i, e in enumerate(evts) if e["kind"] == "redirect_state")
     plan = next(e["data"]["todos"] for e in evts[read:] if e["kind"] == "plan")
     assert "Look for: Look at the heartbeat before the crash." in [t["content"] for t in plan]
-    assert "Read around the first error" not in [t["content"] for t in plan]
+    assert "Look for other traces of it in the same file" not in [t["content"] for t in plan]
+    assert plan[0] == {"content": "List the inputs and their time ranges", "status": "completed"}
     assert get(client, inv)["status"] == "waiting"  # it asks its question, as always
 
 

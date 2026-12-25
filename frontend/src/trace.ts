@@ -204,6 +204,8 @@ const BY_PEOPLE = new Set(["redirect", "redirect_state"]);
 /** Someone redirected the agent: the plan that it had until then. */
 interface Turned {
   old: PlanItem[];
+  /** The agent has written its plan since. */
+  answered: boolean;
   note: string;
   before: Turned | null;
 }
@@ -336,14 +338,22 @@ export function buildFeed(events: TraceEvent[]): Feed {
         } else if (d.state === "read") {
           it.state = "read";
           it.after = Number(d.after ?? 0);
-          closeBlocks(e.turn_id, e.created_at);
-          continued.add(e.turn_id);
+          // A turn that begins with it has done nothing yet: its block comes after the message.
+          const now = items.findIndex((x) => x.type === "activity" && x.turnId === e.turn_id && !x.done);
+          const b = items[now];
+          if (b?.type === "activity" && !b.rows.length && !b.modelCalls) {
+            items.splice(now, 1);
+          } else if (b) {
+            closeBlocks(e.turn_id, e.created_at);
+            continued.add(e.turn_id);
+          }
           settle((x) => x === it);
           if (it.kind === "stop") run = { ...run, stop: "read" };
           says = run.stop !== "read"; // after a Stop it has nothing to tell but the report
           turnedIn = e.turn_id;
           turned = {
             old: plan,
+            answered: false,
             before: turned,
             note: it.kind === "stop" ? `Changed when ${it.author} pressed Stop` : `Changed after ${it.author}'s message`,
           };
@@ -434,6 +444,13 @@ export function buildFeed(events: TraceEvent[]): Feed {
       }
       case "plan":
         plan = d.todos ?? [];
+        if (turned && !turned.answered) {
+          // What it ticks off now was done before the message.
+          const done = new Set(plan.filter((p) => p.status === "completed").map((p) => p.content));
+          const before: Turned = turned;
+          const old = before.old.map((p) => (done.has(p.content) ? { ...p, status: "completed" } : p));
+          turned = { ...before, old, answered: true };
+        }
         break;
       case "question": {
         closeBlocks(e.turn_id, e.created_at);

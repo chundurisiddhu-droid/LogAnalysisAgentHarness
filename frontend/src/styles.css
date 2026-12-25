@@ -544,11 +544,11 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 
 /* Redirecting the agent while it works: a message, or Stop, that waits for its current step. */
 .msg.rd-wait { border: 1px dashed #9a9a9a; background: #fff; }
-.rd-st { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 9px; padding-top: 8px; border-top: 1px solid #e4e4e4; font-size: 13px; line-height: 1.45; color: var(--muted-2); }
+.rd-st { display: flex; align-items: center; gap: 8px; margin-top: 9px; padding-top: 8px; border-top: 1px solid #e4e4e4; font-size: 13px; line-height: 1.45; color: var(--muted-2); }
 .rd-st b { font-weight: 600; color: var(--warn); }
 .rd-st svg { flex: 0 0 auto; color: var(--warn); }
 .rd-st.ok svg { color: var(--ok); }
-.rd-st > span:nth-child(2) { flex: 1 1 220px; min-width: 0; }
+.rd-st > span:nth-child(2) { flex: 1 1 auto; min-width: 0; }
 .rd-b { flex: 0 0 auto; display: flex; gap: 6px; margin-left: 8px; }
 .rd-b .ebtn { min-height: 30px; font-size: 13px; padding: 0 10px; }
 .rd-ask { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 600; }

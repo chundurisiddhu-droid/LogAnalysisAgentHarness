@@ -62,7 +62,7 @@ print it with the filter `links` or `evidence`.
 | `alternatives[]` | `id`, `hypothesis`, `label`, `evidence_for[]`, `evidence_against[]`, `would_decide` |
 | `next_steps[]` | `action`, `owner`, `priority` (`P1` to `P3`, or none), `validation` |
 | `verification` | `steps[]` (`step`, `expected`), `notes` |
-| `gaps[]`, `assumptions[]` | `missing`, `would_decide`; text |
+| `gaps[]`, `assumptions[]` | `missing`, `would_decide`, `stopped_by` (since 0.25.0: who stopped the search before this was checked, or empty; `missing` says it too, so an older template shows it as well); text |
 | `evidence[]` | Everything the report cites, copied: `n`, `id`, `ref`, `name`, `kind` (`lines`, `tool`, `code`, `engineer`), `lines[]` (`no`, `text`), `cut`, `tool`, `text`, `code` |
 | `fault_tree` | Only in RCA + FTA and FTA: `top`, `events[]` (`id`, `title`, `label`, `label_text`, `gate_text`, `refs`, `reasoning`, `suspect`, `root_cause`, …), `cut_sets[]` (`id`, `order`, `status_text`, `events[]`), `undecided[]`, `review`, `conflicts[]`, `svg`, `data` (the tree in the team's fault-tree format, for your own viewer) |
 

@@ -1,6 +1,6 @@
 # 10 – Reports & sharing
 
-**As built, release 0.24.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
+**As built, release 0.25.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
 layout; your own HTML template can replace it ([19](19-report-template.md)).
 
 The agent fills a fixed set of sections with checked data; LUMINA makes the HTML from it. An investigation
@@ -50,7 +50,7 @@ The templates are in `backend/lumina/reports/template.py`: `lumina-rca` (version
 | Alternative hypotheses | Other causes that were checked: ruled out with evidence, or still open and what would decide it | |
 | Recommended next steps | Actions, who owns them, priority P1 to P3, how to tell that it worked | ✔ |
 | Verification plan | How to prove the cause and the fix, step by step | ✔ |
-| Gaps | What is missing, and what it would decide | |
+| Gaps | What is missing, and what it would decide. Also what wasn't checked because someone stopped the search ([09](09-analysis-engine.md#redirecting-the-agent)), with their name | |
 | Assumptions | What the agent assumed, for example instead of asking | |
 
 LUMINA adds the header and the **appendix**: inputs, agent setup versions, template, graph version, model, tokens and

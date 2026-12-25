@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.24.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.25.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -63,9 +63,13 @@ For the web app. `callback` is the address that the company's sign-in service se
 | POST | `/investigations/{id}/messages` | Continue: `{text, model_id, files}`. `files` are picks like at the start, `{source, id, member, gap}`, for files to add ([06](06-ticket-sources.md#adding-files-later)). `gap` is optional: the text of an item in `missing`. `text` may be empty when there are files |
 | GET | `/investigations/{id}/start` | How far the start is: step (`space`, `ticket`, `logs`, `index`, `graph`, `agent`, `done`), bytes done and in total, the file, the place in the queue. Small, for asking once a second. An investigation has the same in `start`; null before 0.18.0 and for test runs |
 | POST | `/investigations/{id}/retry` | Run a failed or cancelled turn again. Answers `null` instead of a turn when the files weren't ready: they are prepared again first |
-| POST | `/investigations/{id}/cancel` | Stop, from the first second on (who started it, or the LUMINA Admin) |
+| POST | `/investigations/{id}/cancel` | Cancel, from the first second on (who started it, or the LUMINA Admin). There is no report |
+| POST | `/investigations/{id}/redirects` | A message for the working agent: `{text}`. It reads it after its current step ([09](09-analysis-engine.md#redirecting-the-agent)). Answers `{redirect, turn}`: `redirect` waits for the agent, or, when the agent doesn't work any more, `turn` is the next turn. This and the next three: who started it, or the LUMINA Admin |
+| POST | `/investigations/{id}/stop` | Stop searching after the current step and write the report with what is there |
+| POST | `/investigations/{id}/redirects/{rid}/take-back` | Take a message or a Stop back, as long as the agent hasn't read it (then 409) |
+| POST | `/investigations/{id}/redirects/{rid}/dont-wait` | Stop the sub-agents at work, so that the agent reads it soon |
 | POST | `/investigations/{id}/questions/{qid}/answer` | Answer the agent's question: `{answers, skipped, files}`. `files` as in a message; they can be the whole answer |
-| GET | `/investigations/{id}/events?after=` | The trace since a number |
+| GET | `/investigations/{id}/events?after=` | The trace since a number. A redirect is `redirect` (`id`, `kind`: `message` or `stop`, `author`, `text`, `turn`) and then `redirect_state` for each thing that happens to it (`id`, `state`: `read` with `after`, the last step before it; `taken_back`, `next_turn`, `not_needed`, `dont_wait`) |
 | GET | `/investigations/{id}/stream?after=` | The same, live (**server-sent events**). Holds a connection: the web app closes it in a tab in the background |
 | GET | `/investigations/{id}/usage`, `/notes`, `/workspace?path=`, `/workspace/file?path=` | Cost, notes, files |
 | GET | `/investigations/{id}/log?path=&first=&count=` | Lines of a text file of the investigation, from line `first` on (up to 1,000), with the number of lines and the time of the first and last one. Reads only that part, so it is quick in a file of any size |

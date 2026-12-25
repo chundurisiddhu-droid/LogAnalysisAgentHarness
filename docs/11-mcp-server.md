@@ -87,9 +87,10 @@ Behind a reverse proxy, pass `/mcp` through without buffering, keep the
 | `start_investigation` | project, ticket, description, attachments, uploads, files (picks; default the suggested files), comments (`none`, `all` or ids), request, agent (`rca` / `rca_fta` / `fta`; only `fta` can start without files: `attachments=[]`), model, mode (`ask` / `new`), wait_seconds | `started` with the id and link, or `already_investigated` with the earlier ones, or `files_not_ready` |
 | `get_status` | investigation id, after, wait_seconds (up to 60) | status, turns (with who and via), the agent's messages, plan, reports, compactions and errors since `after`, the last reply when done, the next call to make |
 | `get_report` | investigation id, version (0 = latest), full | root cause and label, summary, next steps, what is missing (`gaps`), the items a review can relabel, the fault tree's size and JSON link, the report link; `full` adds the whole content |
-| `send_message` | investigation id, text, uploads, attachments, files (picks; default the suggested files), gap, model, wait_seconds | the new turn; the agent works on it and updates the report. With files: which ones were added, or `files_not_ready` ([below](#adding-files-to-an-investigation)) |
+| `send_message` | investigation id, text, uploads, attachments, files (picks; default the suggested files), gap, model, now, wait_seconds | the new turn; the agent works on it and updates the report. With files: which ones were added, or `files_not_ready` ([below](#adding-files-to-an-investigation)). With `now` the working agent reads it after its current step ([below](#redirecting-the-working-agent)) |
+| `stop_and_report` | investigation id | `stopping`: the agent stops searching after its current step and writes the report with what it has (only the person who started it) |
 | `review_report` | investigation id, version, changes (`item`, `label`, `why`; for fault-tree events also `disposition`, `notes`), comment | the new turn; the agent checks the review against the evidence and writes the next version |
-| `cancel_investigation` | investigation id | turns cancelled (only the person who started it) |
+| `cancel_investigation` | investigation id | turns cancelled, without a report (only the person who started it) |
 | `add_fta` | investigation id | the new turn; RCA becomes RCA + FTA (one way) |
 | `search_investigations` | text, project, status, label, started_by, days, limit | matching investigations with links |
 | `ask_code` | project, question, investigation id (optional: filter its log files), wait_seconds (up to 60) | the answer in sentences with numbered code (name, file and line, log texts), the links between them, and the log lines that fit; or a question id to ask again with. See [08](08-graphify.md#ask-the-code) |
@@ -146,6 +147,18 @@ cause, and `available`, which counts what there is of each part. The parts:
   its result in short, and the items a review can relabel. `get_investigation` is for
   looking back: it finds the investigation by ticket and adds the cited lines and the
   work behind the report.
+
+### Redirecting the working agent
+
+*Added in release 0.25.0.* The rules are those of the web app ([09](09-analysis-engine.md#redirecting-the-agent)): only the person who
+started the investigation, which is the key's person.
+
+- **`send_message` with `now=true`** reaches the agent between two of its steps, and it goes on in the new direction. The answer is
+  `waiting`; when the agent doesn't work any more, the message starts the next turn as without `now` and the answer is `sent`. It takes
+  text only: files and another model come with a new turn.
+- **`stop_and_report`** ends the search. `get_status` then shows the report, and `gaps` in `get_report` says what wasn't checked.
+- `get_status` shows both as `redirect`, and when the agent has read it as `redirect_state` with `read`.
+- Taking a message back works only in the web app.
 
 ### Adding files to an investigation
 

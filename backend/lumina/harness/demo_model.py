@@ -26,13 +26,15 @@ from lumina.reports import template
 PRICE_PER_1K_IN = Decimal("0.0025")
 PRICE_PER_1K_OUT = Decimal("0.01")
 SLOW_SECONDS = 4.0  # for each model call of a demo model with the deployment name "demo-slow"
-PLAN = (
-    "List the inputs and their time ranges",
-    "Group the warnings and errors",
-    "Read around the first error",
-    "Write notes",
-    "Reply with what was found",
-)
+# The plan, and the tool that does each step of it.
+PLAN = {
+    "List the inputs and their time ranges": "log_inventory",
+    "Group the warnings and errors": "error_groups",
+    "Read around the first error": "log_lines",
+    "Look for other traces of it in the same file": "log_search",
+    "Write notes": "write_file",
+    "Reply with what was found": "",
+}
 _LOC = re.compile(r"\((/inputs/[^()\s]+):(\d+)\)")
 
 
@@ -540,9 +542,12 @@ def _said(m: HumanMessage) -> str:
 
 
 def _plan(turn: list[BaseMessage]) -> list[dict[str, str]]:
-    """The plan as it is now."""
-    plans = [a["todos"] for name, a, _ in demo_fta.pairs(turn) if name == "write_todos"]
-    return plans[-1] if plans else [{"content": text, "status": "pending"} for text in PLAN]
+    """The plan as it is now, with what is done."""
+    calls = demo_fta.pairs(turn)
+    done = {name for name, _, _ in calls}
+    plans = [a["todos"] for name, a, _ in calls if name == "write_todos"]
+    plan = plans[-1] if plans else [{"content": text, "status": "pending"} for text in PLAN]
+    return [{**t, "status": "completed"} if PLAN.get(t["content"]) in done else t for t in plan]
 
 
 def _not_checked(turn: list[BaseMessage], stopped: HumanMessage) -> list[dict[str, Any]]:
@@ -550,7 +555,7 @@ def _not_checked(turn: list[BaseMessage], stopped: HumanMessage) -> list[dict[st
     left = [t["content"] for t in _plan(turn[: turn.index(stopped)]) if t["status"] != "completed"]
     return [
         {
-            "missing": f"{text}.",
+            "missing": f"{text.rstrip('.')}.",
             "would_decide": "The demo model can't tell; a real one says what this could show.",
             "not_checked": True,
         }

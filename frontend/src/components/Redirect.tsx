@@ -51,13 +51,15 @@ export function Since({ at, before = "" }: { at: string; before?: string }) {
 }
 
 function SubAgentSince({ at }: { at: string }) {
-  return <>It has worked for {Math.max(1, Math.round(useSeconds(at) / 60))} min.</>;
+  const minutes = Math.floor(useSeconds(at) / 60);
+  return <>It has worked for {minutes ? `${minutes} min` : "less than a minute"}.</>;
 }
 
 /** When the agent gets it. */
 function When({ item, run }: { item: RedirectItem; run: Run }) {
   const verb = item.kind === "stop" ? "LUMINA stops" : "LUMINA reads this";
-  if (run.turnId === null) return <>{verb} when it works again.</>;
+  if (run.cancelling && item.kind === "stop") return <>This turn is being cancelled, so there is no report.</>;
+  if (run.turnId === null || run.cancelling) return <>{verb} when it works again.</>;
   if (run.subSince && item.dontWait) return <>The sub-agent is stopping. {verb} right after that.</>;
   if (run.subSince) {
     return (
@@ -94,7 +96,9 @@ export function RedirectMessage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const stop = item.kind === "stop";
-  const waiting = item.state === "waiting";
+  // A Stop is for the turn at work only: when that has ended, there is nothing left to stop.
+  const state = stop && item.state === "waiting" && run.turnId === null ? "not_needed" : item.state;
+  const waiting = state === "waiting";
   const press = async (call: () => Promise<unknown>, then?: () => void) => {
     setBusy(true);
     setError(null);
@@ -134,7 +138,7 @@ export function RedirectMessage({
           </span>
           {mine && (
             <span className="rd-b">
-              {run.turnId !== null && run.subSince && !item.dontWait && (
+              {run.subSince && !run.cancelling && !item.dontWait && (
                 <button
                   type="button"
                   className="ebtn"
@@ -157,10 +161,10 @@ export function RedirectMessage({
           )}
         </div>
       ) : (
-        <div className={item.state === "read" ? "rd-st ok" : "rd-st"}>
-          {item.state === "read" ? <Check /> : <Clock />}
+        <div className={state === "read" ? "rd-st ok" : "rd-st"}>
+          {state === "read" ? <Check /> : <Clock />}
           <span>
-            {item.state === "not_needed"
+            {state === "not_needed"
               ? "Not needed: this turn ended before LUMINA had to stop."
               : stop
                 ? `LUMINA stopped searching${after}.`

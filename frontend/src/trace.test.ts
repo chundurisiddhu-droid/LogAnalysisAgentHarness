@@ -213,6 +213,18 @@ describe("redirecting the agent while it works", () => {
       "in_progress Search the audio logs",
       "pending Write the report",
     ]);
+    // What the agent ticks off with its first plan after the message was done before it.
+    const late = [...events.slice(0, -1), plan(["List the inputs", "completed"], ["Search the Bluetooth logs", "completed"], ["Search the audio logs", "pending"])];
+    expect(flat(late)).toEqual([
+      "completed List the inputs",
+      "completed Search the Bluetooth logs",
+      "dropped Write the report",
+      "Changed after Ana's message",
+      "pending Search the audio logs",
+    ]);
+    // Later ones stay where they are.
+    late.push(plan(["List the inputs", "completed"], ["Search the Bluetooth logs", "completed"], ["Search the audio logs", "completed"]));
+    expect(flat(late).slice(-2)).toEqual(["Changed after Ana's message", "completed Search the audio logs"]);
     events.push(
       ev("redirect", { id: "r2", kind: "stop", author: "Ana", text: "", turn: 1 }, 5),
       ev("redirect_state", { id: "r2", kind: "stop", state: "read", after: 6 }, 5),
@@ -266,6 +278,17 @@ describe("redirecting the agent while it works", () => {
     expect(failed.items.map((x) => x.type)).toEqual(["activity", "end", "redirect"]);
     expect(failed.items[2]).toMatchObject({ state: "waiting" });
     expect(failed.run.turnId).toBeNull();
+    // The next turn reads it before it does anything: nothing stands before it, and nothing is "continued".
+    const again = buildFeed([
+      ...start(),
+      says(),
+      ev("turn_finished", { number: 1, status: "failed", error: "x" }, 5),
+      ev("turn_started", { number: 2, model: "m", kind: "retry" }, 6),
+      ev("redirect_state", { id: "r1", kind: "message", state: "read", after: 2 }, 6),
+      ev("tool_call", { n: 3, name: "log_search", args: {} }, 6),
+    ]);
+    expect(again.items.map((x) => x.type)).toEqual(["activity", "end", "redirect", "activity"]);
+    expect(again.items[3]).toMatchObject({ turnNumber: 2, continued: false });
     const late = buildFeed([...start(), says({ kind: "stop" }), state("not_needed", { kind: "stop" }), ev("turn_finished", { number: 1, status: "done" }, 5)]);
     expect(late.items[1]).toMatchObject({ type: "redirect", state: "not_needed" });
   });

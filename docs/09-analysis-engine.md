@@ -147,7 +147,8 @@ tracing internal** (M-4), and let users and admins see the **full trace** (AD-6)
 - A **turn** starts when someone starts the session, sends a chat message, or
   uploads new files. The turn runs until the agent gives its chat reply.
 - Turns in one session run **one at a time**; new messages wait in the
-  session's queue (F-18). Different sessions run in parallel, 6 at most (NF-2).
+  session's queue (F-18), except those of the starter and admins, which the working agent reads
+  between two steps ([Redirecting the agent](#redirecting-the-agent)). Different sessions run in parallel, 6 at most (NF-2).
 - A turn that **pauses on a question** saves its checkpoint and frees the worker
   slot. The answer puts the turn back in the queue, and it resumes where it stopped.
 - Each turn uses the **current** agent config, graph version and model, and
@@ -182,6 +183,7 @@ agent = create_deep_agent(
     subagents=builtin_subagents() + atype.subagents + cfg.subagents,   # project sub-agents from Admin (F-12)
     middleware=[
         LuminaCompaction(cfg.context, ws, ledger),         # replaces Deep Agents' default summarisation
+        LuminaRedirect(session),                           # messages and Stop while it works
         usage_and_cost_tracker(session), event_recorder(session),
     ],
     backend=FilesystemBackend(root_dir=ws.root, virtual_mode=True),
@@ -707,6 +709,35 @@ Its prompt says that nobody can answer during this turn, so it picks the most
 likely reading, says so in its reply and lists it under *assumptions* in the
 report. If an MCP client opens a session that is waiting for an answer from a
 UI turn, LUMINA returns "waiting for an answer in the LUMINA UI" with the link.
+
+## Redirecting the agent
+
+*Built in release 0.25.0* (`harness/redirects.py`, `LuminaRedirect` and `LuminaHurry` in `harness/middleware.py`, table `redirects`).
+
+The person who started an investigation, or an admin, can tell the working agent something: **a message**, or **Stop and write
+report**. Neither ends the turn. The agent keeps its context, its notes and everything it has found.
+
+| | Message | Stop and write report | Cancel turn |
+|---|---------|-----------------------|-------------|
+| When | after the current step | after the current step | after the current step |
+| Then | the agent says what it changes, updates its plan and goes on | no more searches; it writes the report with what it has | the turn ends |
+| Report | as always | yes, with a list of what wasn't checked and who stopped it | none |
+
+- **After the current step** means before the next call of the model: a tool or a model call that runs can't be broken off. The page shows
+  the step and how long it has taken. Until the agent has read it, it can be taken back.
+- **A sub-agent at work:** the main agent waits for it, and that can take minutes. *Don't wait* tells the sub-agents to stop searching and
+  to hand in what they have; after three more calls of their model at most they end.
+- **After a Stop** LUMINA refuses every tool that searches, `ask_user`, and all sub-agents except the reviewer, which a fault tree needs
+  (`AFTER_STOP`). Notes, plan, `read_file`, `log_lines`, the fault-tree tools and the report tools go on working. A fault-tree event that wasn't checked
+  becomes *No data*. The labels follow the same rules as always: a stop proves nothing and rules nothing out.
+- **What wasn't checked** is in the report's gaps with `not_checked`; LUMINA turns that into the name of the person who
+  stopped it. It isn't something that a person could add, so it doesn't stand in the list of missing files.
+- **Nothing gets lost.** Is the agent done before it has read a message, the message starts the next turn. Did the turn fail, or was it cancelled,
+  the next turn reads it. After a restart of LUMINA in the middle, the agent gets a message again that its saved state doesn't have.
+- **A compaction** keeps these messages word for word, like all messages of people, and one that has just come stays the last thing that the agent reads.
+- **Everyone else** can write as before; the agent reads it after the turn (F-18). The same goes for **messages with files**: files are never put in
+  place under the working agent.
+- Over MCP: [11](11-mcp-server.md#redirecting-the-working-agent). To try it without an LLM: a *Demo* model with the deployment `demo-slow`.
 
 ## Model, tokens and cost
 
