@@ -17,18 +17,18 @@ from decimal import Decimal
 from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
 from langgraph.errors import GraphBubbleUp
 from langgraph.types import Command
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from lumina.harness import llm, output, trace
+from lumina.harness import llm, output, prompt, redirects, trace
 from lumina.harness.config import HarnessConfig
 from lumina.harness.decision import Decider
 from lumina.harness.logindex import LogQueryError
 from lumina.harness.tools import ToolContext, undecodable
-from lumina.models import Turn
+from lumina.models import RedirectKind, Turn
 
 log = logging.getLogger("lumina.harness")
 
@@ -42,6 +42,33 @@ NARROW = {
     "run_python": "print less, and write big results to files in $LUMINA_OUT",
     "fault_tree_view": "one event's branch",
 }
+# What still works once someone stopped the search: notes, plan, reading, report and fault tree.
+AFTER_STOP = frozenset(
+    {
+        "read_file",
+        "ls",
+        "log_lines",
+        "write_file",
+        "edit_file",
+        "write_todos",
+        "compact_context",
+        "report_fill_section",
+        "report_clear_section",
+        "submit_report",
+        "fault_tree_view",
+        "fault_tree_add_event",
+        "fault_tree_update_event",
+        "fault_tree_set_status",
+        "fault_tree_remove_event",
+        "fault_tree_set_path",
+        "merge_results",
+    }
+)
+REVIEWER = "reviewer"  # a report with a fault tree still needs its review
+# A sub-agent that nobody waits for any more: it can only hand in what it has, in a few calls.
+HURRY = "lumina-dont-wait"
+HURRY_TOOLS = frozenset({"branch_result", "review_result", "write_file", "edit_file"})
+HURRY_CALLS = 3
 MEDIA_ERROR = (
     "Error: this is an image or another media file, too big for LUMINA to show you. Nothing in "
     "it counts as checked: ask the engineers what it shows, or list it under gaps."
@@ -73,6 +100,10 @@ class TurnState:
     turn_start: bool = True
     # The decision model, which checks tool results before the agent gets them.
     decider: Decider | None = None
+    # Who stopped the search in this turn, once the agent has read it.
+    stopped_by: str = ""
+    # RCA + FTA and FTA: its report has a fault tree.
+    fault_tree: bool = False
     _cancelled_by: str | None = None
     _plan: list[Any] = field(default_factory=list)
 
@@ -360,3 +391,117 @@ class LuminaTrace(AgentMiddleware):
         except (LogQueryError, sqlite3.Error):
             kinds = {}
         return undecodable(path, kinds.get(path))
+
+
+class LuminaRedirect(AgentMiddleware):
+    """Gives the working agent what people tell it (harness/redirects.py): before a model call, so
+    after the step it was in. Once someone stopped the search, only what the report needs works."""
+
+    name = "LuminaRedirect"
+
+    def __init__(self, state: TurnState) -> None:
+        super().__init__()
+        self.state = state
+
+    def before_model(self, state: Any, runtime: Any) -> dict[str, Any] | None:
+        st = self.state
+        st.check_cancel()  # a cancelled turn reads nothing more: the next one does
+        have = {m.id for m in state["messages"] if isinstance(m, HumanMessage) and m.id}
+        new = redirects.unread(st.sessions, st.turn_id, have)
+        out: list[AnyMessage] = []
+        for r in new:
+            if r.kind == RedirectKind.stop:
+                st.stopped_by = r.sent_by
+                text = prompt.stop(r.sent_by, st.fault_tree)
+            else:
+                text = prompt.redirect(r.sent_by, r.text, bool(st.stopped_by))
+            out.append(HumanMessage(content=text, id=redirects.message_id(r)))
+        return {"messages": out} if out else None
+
+    def wrap_tool_call(self, request: Any, handler: Callable[[Any], Any]) -> Any:
+        st = self.state
+        call = request.tool_call
+        name, args = call.get("name") or "", call.get("args") or {}
+        if name == "ask_user":  # nobody wants to be asked who has just pressed Stop
+            by = st.stopped_by or redirects.stop_asked(st.sessions, st.turn_id)
+        else:
+            by = st.stopped_by
+        review = name == "task" and args.get("subagent_type") == REVIEWER
+        if by and name not in AFTER_STOP and not review:
+            return _refuse(
+                st,
+                call,
+                f"Error: {by} stopped the search, so {name} doesn't work any more in this turn. "
+                "Write the report with what you have.",
+                "main",
+            )
+        return handler(request)
+
+
+class LuminaHurry(AgentMiddleware):
+    """In a sub-agent: when people don't want to wait for it any more, it hands in what it has."""
+
+    name = "LuminaHurry"
+
+    def __init__(self, state: TurnState, agent_name: str) -> None:
+        super().__init__()
+        self.state = state
+        self.agent_name = agent_name
+
+    def before_model(self, state: Any, runtime: Any) -> dict[str, Any] | None:
+        st = self.state
+        if _hurried(state["messages"]) is not None:
+            return None
+        if not redirects.hurry(st.sessions, st.turn_id):
+            return None
+        return {"messages": [HumanMessage(content=prompt.HURRY, id=HURRY)]}
+
+    def wrap_model_call(self, request: Any, handler: Callable[[Any], Any]) -> Any:
+        response = handler(request)
+        since = _hurried(request.messages)
+        if since is None or sum(isinstance(m, AIMessage) for m in since) + 1 < HURRY_CALLS:
+            return response
+        for m in getattr(response, "result", None) or []:
+            if isinstance(m, AIMessage) and m.tool_calls:  # it goes on: this is its last word
+                m.tool_calls, m.invalid_tool_calls = [], []
+                m.additional_kwargs.pop("tool_calls", None)
+                m.content = _text(m).strip() or _so_far(request.messages)
+        return response
+
+    def wrap_tool_call(self, request: Any, handler: Callable[[Any], Any]) -> Any:
+        call = request.tool_call
+        state = getattr(request, "state", None) or {}
+        name = call.get("name") or ""
+        if _hurried(state.get("messages") or []) is not None and name not in HURRY_TOOLS:
+            text = (
+                f"Error: you were stopped, so {name} doesn't work any more. End with your result."
+            )
+            return _refuse(self.state, call, text, self.agent_name)
+        return handler(request)
+
+
+def _hurried(messages: list[AnyMessage]) -> list[AnyMessage] | None:
+    """The messages since the sub-agent was told to stop; None when it wasn't."""
+    at = next((i for i, m in enumerate(messages) if getattr(m, "id", None) == HURRY), None)
+    return None if at is None else messages[at + 1 :]
+
+
+def _so_far(messages: list[AnyMessage]) -> str:
+    """For the main agent, when a stopped sub-agent says nothing: what it had looked at."""
+    calls = [output.number_of(str(m.content)) for m in messages if isinstance(m, ToolMessage)]
+    seen = ", ".join(f"#{n}" for n in calls if n)
+    return "Status: partial. This sub-agent was stopped before it wrote a result. " + (
+        f"Its tool calls: {seen} (full results in /history/tool-results/<n>.txt)."
+        if seen
+        else "It had not looked at anything yet."
+    )
+
+
+def _refuse(st: TurnState, call: dict[str, Any], text: str, agent_name: str) -> ToolMessage:
+    number = record_refused(st, call, text, agent_name)
+    return ToolMessage(
+        content=output.numbered(number, text),
+        tool_call_id=call.get("id") or "",
+        name=call.get("name") or "",
+        status="error",
+    )

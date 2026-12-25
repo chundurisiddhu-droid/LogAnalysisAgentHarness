@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, Literal
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from lumina.errors import Invalid, NotFound
@@ -27,6 +27,9 @@ from lumina.models import (
     Investigation,
     InvestigationFile,
     Project,
+    Redirect,
+    RedirectKind,
+    RedirectState,
     Report,
     Ticket,
     TrackerType,
@@ -50,7 +53,15 @@ RESULT = 300  # characters of a step's result
 FAULT_TREE = "notes/fault-tree.json"
 
 LINK = re.compile(r"/investigations/(?P<id>[0-9a-fA-F-]{36})(?:/report/(?P<version>\d+))?")
-CHAT_EVENTS = ("message", "question", "answer", "report", "agent_changed", "turn_finished")
+CHAT_EVENTS = (
+    "message",
+    "redirect",
+    "question",
+    "answer",
+    "report",
+    "agent_changed",
+    "turn_finished",
+)
 # Which report sections come first when the evidence takes several pages.
 EVIDENCE_ORDER = ("root_cause", "failure_point", "log_evidence", "expected_actual", "findings")
 
@@ -296,10 +307,22 @@ def _turn_numbers(db: Session, inv: Investigation) -> dict[int, int]:
 
 def _chat_where(inv: Investigation) -> Any:
     ended_badly = Event.data["status"].as_string().in_(("failed", "cancelled"))
+    # Not what was taken back, nor what became a message of the next turn.
+    counts = (
+        Event.data["id"]
+        .as_string()
+        .in_(
+            select(cast(Redirect.id, String)).where(
+                Redirect.investigation_id == inv.id,
+                Redirect.state.in_((RedirectState.waiting, RedirectState.read)),
+            )
+        )
+    )
     return (
         Event.investigation_id == inv.id,
         Event.kind.in_(CHAT_EVENTS),
         or_(Event.kind != "turn_finished", ended_badly),
+        or_(Event.kind != "redirect", counts),
     )
 
 
@@ -319,6 +342,10 @@ def _chat_items(db: Session, inv: Investigation) -> list[dict[str, Any]]:
             item["text"] = _short(d.get("text"), MAX_MESSAGE)
             if d.get("files"):
                 item["files"] = [f["path"] for f in d["files"] if "path" in f]
+        elif e.kind == "redirect":  # while the agent worked
+            item["from"] = d.get("author", "")
+            stop = d.get("kind") == RedirectKind.stop
+            item["text"] = "Stop and write the report." if stop else _short(d["text"], MAX_MESSAGE)
         elif e.kind == "question":
             items = d.get("questions") or []
             asked[str(d.get("id"))] = items

@@ -506,6 +506,47 @@ def chat_message(author: str, text: str) -> str:
     return f"{author} wrote:\n\n{text}" if text else f"{author} added files, without a message."
 
 
+REDIRECT = """
+[LUMINA] You got this between two of your steps: it counts from now on. Keep what you have found. \
+First say in one or two sentences what you change, or why nothing changes. Then update your plan \
+with write_todos: keep the finished items, take out what isn't needed any more and add what is \
+new. Go on from there."""
+
+REDIRECT_AFTER_STOP = """
+[LUMINA] The search stays stopped. Take this into account in the report."""
+
+STOP = """[LUMINA] {who} stopped the search: write the report now, with what you have. Searches, \
+sub-agents and questions don't work any more in this turn. Your notes, the plan, read_file, \
+log_lines and the report tools do.
+- Take what you did not finish out of the plan. Start nothing new.
+- Fill the report from your findings and notes, then submit it. The labels stay honest: what isn't \
+proven is a Hypothesis, and what you didn't look at rules nothing out.
+- List in gaps what you would have looked at next and didn't, one item each, with "not_checked": \
+true. missing says what was not checked, would_decide what it could show.
+- Is there a report already, and nothing has changed since? Then don't submit it again: say in \
+your reply where you are and what you did not check."""
+
+STOP_FAULT_TREE = """
+- Fault tree: label the events you haven't checked No data, with would_decide. The reviewer \
+sub-agent still works: submit_report needs its review."""
+
+HURRY = """[LUMINA] Nobody waits for this job any more: stop here. Searches don't work any more. \
+Hand in what you have now, with branch_result or review_result if you have one of them, and end \
+with your result: the findings so far with their labels and evidence, status partial, and what you \
+did not check."""
+
+
+def redirect(who: str, text: str, stopped: bool) -> str:
+    """A message that someone wrote while the agent works. ``stopped``: the search was stopped
+    before."""
+    return chat_message(who, text) + "\n" + (REDIRECT_AFTER_STOP if stopped else REDIRECT)
+
+
+def stop(who: str, fault_tree: bool) -> str:
+    """Someone wants the report now."""
+    return STOP.replace("{who}", who) + (STOP_FAULT_TREE if fault_tree else "")
+
+
 CONTINUE = "Continue the investigation where it stopped."
 SHOWN_NEW = 60  # files named in the note
 

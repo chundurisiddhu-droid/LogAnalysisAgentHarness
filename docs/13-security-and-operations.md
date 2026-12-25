@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.24.0. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.25.0. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what

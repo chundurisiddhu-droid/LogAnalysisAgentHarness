@@ -158,9 +158,10 @@ def proxy_model(
 
 def make_model(model: LlmModel, cfg: ProxyConfig, key: str | None) -> BaseChatModel:
     if model.provider == ModelProvider.demo:
-        from lumina.harness.demo_model import DemoModel  # noqa: PLC0415
+        from lumina.harness.demo_model import SLOW_SECONDS, DemoModel  # noqa: PLC0415
 
-        demo = DemoModel(model_name=model.name)
+        slow = "slow" in model.deployment.lower()
+        demo = DemoModel(model_name=model.name, seconds=SLOW_SECONDS if slow else 0)
         demo.profile = {"max_input_tokens": model.context_window}
         return demo
     return proxy_model(model, cfg, key)

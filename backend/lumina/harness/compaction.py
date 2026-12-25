@@ -212,25 +212,25 @@ class LuminaCompaction(AgentMiddleware):
             # compaction that kept only the new message).
             return handler(request.override(messages=messages))
 
+        # What people just wrote stays the last thing the agent reads.
+        keep = _new_messages(messages)
         if now is not None:
             return self._compact(
-                request, handler, messages, tokens, "agent", now.get("handoff"), due
+                request, handler, messages, tokens, "agent", now.get("handoff"), due, keep
             )
-        if first and tokens >= self.soft and messages and isinstance(messages[-1], HumanMessage):
+        if first and tokens >= self.soft and keep:
             # A new turn over the soft limit: compact before any work is in flight.
-            return self._compact(
-                request, handler, messages, tokens, "turn start", None, due, keep=1
-            )
+            return self._compact(request, handler, messages, tokens, "turn start", None, due, keep)
         update: dict[str, Any] = {}
         if due is not None:
             calls = int(due.get("calls") or 0) + 1
             if calls > self.grace or tokens >= self.hard:
-                return self._compact(request, handler, messages, tokens, "hard", None, due)
+                return self._compact(request, handler, messages, tokens, "hard", None, due, keep)
             due = {**due, "calls": calls, "tokens": tokens}
             update[DUE_KEY] = due
         elif tokens >= self.soft:
             if tokens >= self.hard:
-                return self._compact(request, handler, messages, tokens, "hard", None, None)
+                return self._compact(request, handler, messages, tokens, "hard", None, None, keep)
             due = {"calls": 1, "tokens": tokens}
             update[DUE_KEY] = due
             self.st.event(
@@ -374,6 +374,16 @@ class LuminaCompaction(AgentMiddleware):
             record_call(st, "compaction", answer, int((time.monotonic() - started) * 1000))
         reply = _text(answer) if isinstance(answer, AIMessage) else str(answer)
         return _append_notes(st.root, reply, number)
+
+
+def _new_messages(messages: list[AnyMessage]) -> int:
+    """How many messages of people stand at the end: the agent hasn't acted on them yet."""
+    count = 0
+    for m in reversed(messages):
+        if not (isinstance(m, HumanMessage) and str(m.id or "").startswith("turn-")):
+            break
+        count += 1
+    return count
 
 
 def _with_update(response: Any, update: dict[str, Any]) -> Any:

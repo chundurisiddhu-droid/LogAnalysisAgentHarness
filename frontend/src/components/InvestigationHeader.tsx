@@ -6,7 +6,9 @@ import { useShell } from "./AppShell";
 import { useDeleteInvestigation } from "./DeleteInvestigation";
 import { GraphLine } from "./GraphLine";
 import { StatusChip } from "./InvestigationsTable";
+import type { Run } from "../trace";
 import { Menu } from "./Menu";
+import { CancelDialog, useMayRedirect } from "./Redirect";
 import { ReportLink } from "./ReportLink";
 import { ShellHeader } from "./ShellHeader";
 
@@ -15,11 +17,14 @@ const ACTIVE = new Set(["queued", "running", "waiting"]);
 interface Action {
   label: string;
   title?: string;
+  disabled?: boolean;
   run: () => void;
 }
 
 /** What can be done with the run now: cancel it, try it again, or add a fault tree. */
-function useRunActions(inv: Investigation, reload: () => void) {
+function useRunActions(inv: Investigation, now: Run, reload: () => void) {
+  const mayRedirect = useMayRedirect(inv);
+  const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const run = async (fn: () => Promise<unknown>) => {
@@ -35,8 +40,15 @@ function useRunActions(inv: Investigation, reload: () => void) {
     }
   };
   const actions: Action[] = [];
-  if (ACTIVE.has(inv.status)) {
-    actions.push({ label: "Cancel turn", run: () => run(() => api.cancel(inv.id)) });
+  if (inv.status === "running" && now.cancelling) {
+    actions.push({ label: "Cancelling…", disabled: true, run: () => undefined });
+  } else if (ACTIVE.has(inv.status)) {
+    actions.push({
+      label: "Cancel turn",
+      title: "Ends this turn without a report",
+      // Only while it works is there something to lose. Who may not cancel gets the reason at once.
+      run: () => (inv.status === "running" && mayRedirect ? setAsking(true) : run(() => api.cancel(inv.id))),
+    });
   } else if (inv.status === "preparing") {
     actions.push({ label: "Cancel", run: () => run(() => api.cancel(inv.id)) });
   }
@@ -61,13 +73,27 @@ function useRunActions(inv: Investigation, reload: () => void) {
       },
     });
   }
-  return { actions, busy, error };
+  const dialog = asking && inv.status === "running" && (
+    <CancelDialog
+      onClose={() => setAsking(false)}
+      onStop={() => {
+        setAsking(false);
+        if (!now.stop) run(() => api.stopAndReport(inv.id));
+      }}
+      onCancel={() => {
+        setAsking(false);
+        run(() => api.cancel(inv.id));
+      }}
+    />
+  );
+  return { actions, busy, error, dialog };
 }
 
 /** The one row on top of an investigation (Siddhu, 23 Dec: the conversation gets the height).
  * Title, status, report and the run's buttons are in it; what is needed less often is in "…". */
 export function InvestigationHeader({
   inv,
+  run,
   reload,
   starting,
   panel,
@@ -75,6 +101,8 @@ export function InvestigationHeader({
   onDeleted,
 }: {
   inv: Investigation;
+  /** What the agent does now. */
+  run: Run;
   reload: () => void;
   /** The start screen is shown: it has the status and the buttons itself. */
   starting: boolean;
@@ -83,7 +111,7 @@ export function InvestigationHeader({
   onDeleted: (mode: DeleteMode) => void;
 }) {
   const { sidebar, toggleSidebar } = useShell();
-  const { actions: all, busy, error } = useRunActions(inv, reload);
+  const { actions: all, busy, error, dialog } = useRunActions(inv, run, reload);
   const actions = starting ? [] : all;
   const del = useDeleteInvestigation(inv, onDeleted);
   const source = inv.ticket_key ?? (inv.file_count ? "Local files" : "No ticket");
@@ -113,7 +141,7 @@ export function InvestigationHeader({
           </ReportLink>
         )}
         {actions.map((a) => (
-          <button key={a.label} type="button" className="ebtn roomy" disabled={busy} title={a.title} onClick={a.run}>
+          <button key={a.label} type="button" className="ebtn roomy" disabled={busy || a.disabled} title={a.title} onClick={a.run}>
             {a.label}
           </button>
         ))}
@@ -146,7 +174,7 @@ export function InvestigationHeader({
         >
           {/* In a narrow window these leave the row, so they are here too. */}
           {actions.map((a) => (
-            <button key={a.label} type="button" className="mn-i tight" disabled={busy} title={a.title} onClick={a.run}>
+            <button key={a.label} type="button" className="mn-i tight" disabled={busy || a.disabled} title={a.title} onClick={a.run}>
               {a.label}
             </button>
           ))}
@@ -182,6 +210,7 @@ export function InvestigationHeader({
           {error}
         </div>
       )}
+      {dialog}
       {del.dialog}
     </>
   );

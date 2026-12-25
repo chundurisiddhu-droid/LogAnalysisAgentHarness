@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.24.0**. Where this page and the code differ, the code is right: fix the
+It describes release **0.25.0**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -117,6 +117,7 @@ backend/lumina/
   jobs.py         background jobs     harness/turns.py   the queue of agent turns
                   Files added to an investigation: services/added_files.py puts them in place as a turn begins
   harness/        the agent: runner, prompt, tools, middleware (trace, sizes), compaction, sandbox
+                  Messages and Stop for the working agent: harness/redirects.py, handed over in middleware.py
   reports/        sections, checks, own layout, uploaded templates      fta/     fault tree
   graphs/         code graph: checks, index, queries
                   "Ask the code": graphs/explore.py finds and follows, harness/codeask.py asks the model,
@@ -133,6 +134,7 @@ frontend/src/
   pages/, components/, styles.css
   logPlace.ts     citations: /inputs/<file>:<line>, and the addresses made from them. components/LogView.tsx shows a log,
                   LogLink.tsx makes links of citations, reportLinks.ts does it inside a report
+  components/Redirect.tsx   a message or Stop that waits for the working agent, and the question before a cancel
   mcpTools.ts, mcpClients.ts   the MCP guide's tools and connection steps (pages/McpGuide.tsx)
   opening/        the animation on the first visit, over any page; when.ts says when it plays
   starting/       the start screen of an investigation and its small card; flow.ts says what they show
@@ -150,7 +152,7 @@ What happens to an investigation: route `POST /investigations`, service `create`
 
 1. Change `models.py`. New columns are nullable or have a `server_default`.
 2. `cd backend && alembic revision --autogenerate -m "..."`, then edit it: the next number
-   (`0020`), a name like the others, a text on top that says what it is for and whether the
+   (`0022`), a name like the others, a text on top that says what it is for and whether the
    release before can still run on it. Index each foreign key that a delete follows.
 3. `alembic check` must find nothing more.
 4. Try it on a database from the release before, with data in it, not only on an empty one.
@@ -226,6 +228,7 @@ it is on, their company account has the role. So that a new feature works both w
    | `harness/middleware.py`: `NARROW` | how to ask for less when the result is too big |
    | `harness/config.py`: `CHECKABLE_TOOLS` | if the decision model should read its results |
    | `harness/compaction.py`: `ALLOWED_WHILE_DUE` | only if it must work while the agent saves its notes |
+   | `harness/middleware.py`: `AFTER_STOP`, `HURRY_TOOLS` | if it must still work after someone stopped the search, or in a sub-agent that nobody waits for: it saves, writes or submits. Searches are not in there |
    | `harness/prompt.py` | when to use it, in one or two lines |
    | `harness/demo_model.py` | so the demo shows it |
    | `frontend/src/trace.ts` | how the step reads on the page |
@@ -309,6 +312,7 @@ change, or old measurements count for the new ones.
 | **Started over MCP** | `ask_user` doesn't exist in that turn |
 | **RCA, RCA + FTA, and FTA** | All agents need it, or say why not. RCA can become RCA + FTA, never back. FTA stays FTA. A new agent type touches `AgentType`, the prompt, `builtin/`, the report template, the sample report, both layouts, MCP and the web app: see the pull request that added FTA (0.12.0) |
 | **No log files** (FTA only) | `/inputs/` holds only `ticket.md`, and the agent has no log tools and no log skill. Don't assume that an investigation has files: pass `logs=added_files.has_logs(db, inv.id, turn.number)` on, and don't name a tool in a prompt that the agent doesn't have. Someone can add a log later, and then it has them |
+| **Someone pressed Stop** (`TurnState.stopped_by`) | The turn goes on, but searches, questions and sub-agents (except the reviewer) are refused until its report is there |
 | **A turn that waits for an answer** | Holds no thread, and can wait for days, over a restart and an upgrade |
 | **No code graph, no sandbox, no decision model** | The normal state of a new install. The agent isn't told about what it doesn't have |
 

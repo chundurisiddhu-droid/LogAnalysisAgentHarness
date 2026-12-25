@@ -9,6 +9,7 @@ couldn't, and every reply says it is the demo.
 
 import json
 import re
+import time
 from decimal import Decimal
 from typing import Any
 
@@ -19,10 +20,21 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from lumina.harness import demo_ask, demo_fta, demo_fta_only
 from lumina.harness.demo_fta import result_text
 from lumina.harness.llm import PROVIDER
+from lumina.harness.middleware import HURRY
 from lumina.reports import template
 
 PRICE_PER_1K_IN = Decimal("0.0025")
 PRICE_PER_1K_OUT = Decimal("0.01")
+SLOW_SECONDS = 4.0  # for each model call of a demo model with the deployment name "demo-slow"
+# The plan, and the tool that does each step of it.
+PLAN = {
+    "List the inputs and their time ranges": "log_inventory",
+    "Group the warnings and errors": "error_groups",
+    "Read around the first error": "log_lines",
+    "Look for other traces of it in the same file": "log_search",
+    "Write notes": "write_file",
+    "Reply with what was found": "",
+}
 _LOC = re.compile(r"\((/inputs/[^()\s]+):(\d+)\)")
 
 
@@ -33,6 +45,7 @@ def _call(name: str, args: dict[str, Any], n: int) -> dict[str, Any]:
 class DemoModel(BaseChatModel):
     model_name: str = "Demo model"
     tool_names: list[str] = []
+    seconds: float = 0  # how long each call takes
 
     @property
     def _llm_type(self) -> str:
@@ -60,6 +73,7 @@ class DemoModel(BaseChatModel):
         run_manager: Any = None,
         **kwargs: Any,
     ) -> ChatResult:
+        time.sleep(self.seconds)
         reply = self._next(messages)
         text_in = sum(len(str(m.content)) for m in messages)
         text_out = len(str(reply.content)) + len(json.dumps([c["args"] for c in reply.tool_calls]))
@@ -76,7 +90,8 @@ class DemoModel(BaseChatModel):
     def _next(self, messages: list[BaseMessage]) -> AIMessage:
         # Only this turn's part of the conversation decides the next step.
         last_human = max(
-            (i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=0
+            (i for i, m in enumerate(messages) if isinstance(m, HumanMessage) and not _between(m)),
+            default=0,
         )
         # More than one message in a row when an earlier turn ended before the agent began.
         first_human = last_human
@@ -111,6 +126,18 @@ class DemoModel(BaseChatModel):
         )
         if role and not fta:  # LUMINA's own sub-agents of a fault tree
             return demo_fta.subagent_step(role, human, turn, n)
+        said = [m for m in turn if isinstance(m, HumanMessage) and _between(m)]
+        stopped = next((m for m in said if _STOPPED.match(str(m.content))), None)
+        if turn and turn[-1] in said:
+            return self._new_direction(said, stopped, turn, n)
+        if stopped is not None:
+            # No more searches: on to the report, with the ticket if there were none so far.
+            done |= {"error_groups", "log_lines", "log_search", "graph_locate", "ask_user"}
+            done |= {"write_todos", "write_file"}
+            if not _GROUP.search(results.get("error_groups", "")):
+                results["error_groups"] = (
+                    f"1 × [T] {_title(ticket)}\n  first the ticket ({TICKET_LINE})"
+                )
 
         if not first_turn:
             return self._follow_up(human, done, results, n, messages[: last_human + 1], turn)
@@ -118,11 +145,8 @@ class DemoModel(BaseChatModel):
             return demo_fta_only.step(self.tool_names, _title(ticket), turn, n)
         if "write_todos" not in done:
             plan = [
-                {"content": "List the inputs and their time ranges", "status": "in_progress"},
-                {"content": "Group the warnings and errors", "status": "pending"},
-                {"content": "Read around the first error", "status": "pending"},
-                {"content": "Write notes", "status": "pending"},
-                {"content": "Reply with what was found", "status": "pending"},
+                {"content": text, "status": "pending" if i else "in_progress"}
+                for i, text in enumerate(PLAN)
             ]
             return AIMessage(
                 content="Demo model: starting with a plan and the list of inputs.",
@@ -219,26 +243,18 @@ class DemoModel(BaseChatModel):
                     ),
                     _call(
                         "write_todos",
-                        {
-                            "todos": [
-                                {
-                                    "content": "List the inputs and their time ranges",
-                                    "status": "completed",
-                                },
-                                {"content": "Group the warnings and errors", "status": "completed"},
-                                {"content": "Read around the first error", "status": "completed"},
-                                {"content": "Write notes", "status": "completed"},
-                                {"content": "Reply with what was found", "status": "completed"},
-                            ]
-                        },
+                        {"todos": [{**t, "status": "completed"} for t in _plan(turn)]},
                         n,
                     ),
                 ],
             )
         rc_event = None
         if fta:
+            tools = self.tool_names
+            if stopped is not None and not demo_fta.checked(turn):
+                tools = [t for t in tools if t != "task"]  # branch-checker doesn't work any more
             step, rc_event = demo_fta.tree_step(
-                self.tool_names, _title(ticket), results.get("error_groups", ""), turn, n
+                tools, _title(ticket), results.get("error_groups", ""), turn, n
             )
             if step is not None:
                 return step
@@ -256,6 +272,8 @@ class DemoModel(BaseChatModel):
                 if "Template lumina-fta " in str(messages[0].content):  # FTA on its own
                     known = template.FTA.by_id
                     sections = {k: v for k, v in sections.items() if k in known}
+            if sections and stopped is not None:
+                sections["gaps"] = [*sections["gaps"], *_not_checked(turn, stopped)]
             if sections:
                 return AIMessage(
                     content="Demo model: filling the report template.",
@@ -291,6 +309,39 @@ class DemoModel(BaseChatModel):
                 "the failure fence and try to disprove its own explanation. Choose a model behind "
                 "the LLM proxy for a real investigation."
             )
+        )
+
+    def _new_direction(
+        self,
+        said: list[HumanMessage],
+        stopped: HumanMessage | None,
+        turn: list[BaseMessage],
+        n: int,
+    ) -> AIMessage:
+        """Someone wrote while it worked, or stopped the search: change the plan first."""
+        if "write_todos" not in self.tool_names:
+            return AIMessage(content="Demo model: I take it into account.")
+        plan = [t for t in _plan(turn) if t["status"] == "completed"]
+        if stopped is not None:
+            plan.append({"content": "Write the report with what is there", "status": "in_progress"})
+            return AIMessage(
+                content="Demo model: I stop searching and write the report with what I have.",
+                tool_calls=[_call("write_todos", {"todos": plan}, n)],
+            )
+        text = _said(said[-1])
+        plan += [
+            {"content": f"Look for: {text[:80]}", "status": "in_progress"},
+            {"content": "Write notes", "status": "pending"},
+            {"content": "Reply with what was found", "status": "pending"},
+        ]
+        calls = [_call("write_todos", {"todos": plan}, n)]
+        words = [re.escape(w) for w in re.findall(r"[A-Za-z]{4,}", text)][:6]
+        if "log_search" in self.tool_names and words:
+            calls.append(_call("log_search", {"pattern": "|".join(words)}, n))
+        return AIMessage(
+            content="**Demo model, no LLM.** I change direction and look for the words of your "
+            "message first. What I found so far stays in my notes.",
+            tool_calls=calls,
         )
 
     def _follow_up(
@@ -474,6 +525,43 @@ class DemoDecisionModel(BaseChatModel):
             response_metadata={"lumina_cost": str(cost.quantize(Decimal("0.000001")))},
         )
         return ChatResult(generations=[ChatGeneration(message=message)])
+
+
+TICKET_LINE = "/inputs/ticket.md:1"
+_STOPPED = re.compile(r"\[LUMINA\] .+ stopped the search:")
+
+
+def _between(m: BaseMessage) -> bool:
+    """Did it come while the agent worked (harness/redirects.py)? Then it starts no turn."""
+    return bool(re.match(r"turn-\d+-r-", m.id or "")) or m.id == HURRY
+
+
+def _said(m: HumanMessage) -> str:
+    """What the person wrote, without LUMINA's words around it."""
+    return str(m.content).split("wrote:", 1)[-1].split("[LUMINA]", 1)[0].strip()
+
+
+def _plan(turn: list[BaseMessage]) -> list[dict[str, str]]:
+    """The plan as it is now, with what is done."""
+    calls = demo_fta.pairs(turn)
+    done = {name for name, _, _ in calls}
+    plans = [a["todos"] for name, a, _ in calls if name == "write_todos"]
+    plan = plans[-1] if plans else [{"content": text, "status": "pending"} for text in PLAN]
+    return [{**t, "status": "completed"} if PLAN.get(t["content"]) in done else t for t in plan]
+
+
+def _not_checked(turn: list[BaseMessage], stopped: HumanMessage) -> list[dict[str, Any]]:
+    """The gaps that the stop left: what was still open in the plan."""
+    left = [t["content"] for t in _plan(turn[: turn.index(stopped)]) if t["status"] != "completed"]
+    return [
+        {
+            "missing": f"{text.rstrip('.')}.",
+            "would_decide": "The demo model can't tell; a real one says what this could show.",
+            "not_checked": True,
+        }
+        for text in left
+        if not text.startswith(("Write", "Reply"))
+    ]
 
 
 # LUMINA's note on files that were added (prompt.new_files).

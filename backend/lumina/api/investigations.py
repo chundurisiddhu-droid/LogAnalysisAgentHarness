@@ -19,7 +19,7 @@ from sqlalchemy import func, select
 from lumina import db as dbmod
 from lumina import identity
 from lumina.errors import Invalid, NotFound
-from lumina.harness import trace, turns
+from lumina.harness import redirects, trace, turns
 from lumina.identity import AppSettings, Db, OptionalAdmin, User
 from lumina.models import Investigation, ModelCall, Turn
 from lumina.schemas import (
@@ -28,7 +28,10 @@ from lumina.schemas import (
     EventOut,
     EventsOut,
     MessageIn,
+    RedirectIn,
+    RedirectOut,
     RetryIn,
+    SentOut,
     StartOut,
     StartStatusOut,
     TurnOut,
@@ -117,6 +120,52 @@ def answer(
 def cancel(investigation_id: uuid.UUID, user: User, admin: OptionalAdmin, db: Db) -> dict[str, int]:
     count = turns.cancel(db, _inv(db, investigation_id), user, is_admin=admin is not None)
     return {"turns": count}
+
+
+@router.post("/{investigation_id}/redirects", response_model=SentOut, status_code=201)
+def redirect(
+    investigation_id: uuid.UUID, body: RedirectIn, user: User, admin: OptionalAdmin, db: Db
+) -> SentOut:
+    """A message that the working agent reads after its current step."""
+    sent = redirects.send(db, _inv(db, investigation_id), user, admin is not None, body.text)
+    if isinstance(sent, Turn):
+        return SentOut(turn=TurnOut.model_validate(sent))
+    return SentOut(redirect=RedirectOut.model_validate(sent))
+
+
+@router.post("/{investigation_id}/stop", response_model=RedirectOut, status_code=201)
+def stop(investigation_id: uuid.UUID, user: User, admin: OptionalAdmin, db: Db) -> RedirectOut:
+    """Stop searching after the current step and write the report with what is there."""
+    r = redirects.stop(db, _inv(db, investigation_id), user, admin is not None)
+    return RedirectOut.model_validate(r)
+
+
+@router.post("/{investigation_id}/redirects/{redirect_id}/take-back", response_model=RedirectOut)
+def take_back(
+    investigation_id: uuid.UUID,
+    redirect_id: uuid.UUID,
+    user: User,
+    admin: OptionalAdmin,
+    db: Db,
+) -> RedirectOut:
+    """As long as the agent hasn't read it."""
+    inv = _inv(db, investigation_id)
+    r = redirects.take_back(db, inv, redirect_id, user, admin is not None)
+    return RedirectOut.model_validate(r)
+
+
+@router.post("/{investigation_id}/redirects/{redirect_id}/dont-wait", response_model=RedirectOut)
+def dont_wait(
+    investigation_id: uuid.UUID,
+    redirect_id: uuid.UUID,
+    user: User,
+    admin: OptionalAdmin,
+    db: Db,
+) -> RedirectOut:
+    """Stop the sub-agents at work, so that the agent reads it soon."""
+    inv = _inv(db, investigation_id)
+    r = redirects.dont_wait(db, inv, redirect_id, user, admin is not None)
+    return RedirectOut.model_validate(r)
 
 
 @router.get("/{investigation_id}/events", response_model=EventsOut)

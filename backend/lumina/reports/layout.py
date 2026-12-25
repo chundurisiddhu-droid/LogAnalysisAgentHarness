@@ -283,6 +283,12 @@ def view(
             **out["code_involved"],
             "steps": (excerpts.get(CODE_PATH) or {}).get("steps") or [],
         }
+    # Every template shows ``missing``, so what a stop left out is said there too.
+    out["gaps"] = [
+        {**g, "stopped_by": g.get("stopped_by", ""), "missing": f"{g['missing']} {why}".strip()}
+        for g in out["gaps"]
+        for why in [render.not_checked_text(g)]
+    ]
     url = m.ticket_url or ""
     out["fault_tree"] = tree
     out["fta"] = m.agent in WITH_FAULT_TREE

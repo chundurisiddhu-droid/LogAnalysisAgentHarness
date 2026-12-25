@@ -1,6 +1,6 @@
 # 05 – Data model
 
-**As built, release 0.24.0** (migration `0020`). The tables are in
+**As built, release 0.25.0** (migration `0021`). The tables are in
 `backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
 table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
 
@@ -56,6 +56,7 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 | `investigations` | Ticket or description, extra request, agent (`rca`, `rca_fta`, `fta`), model, status, who started it and how (web or MCP), totals of cost and tokens, last root cause and label, graph version, how far its start is (`start_progress`, null before 0.18.0 and for test runs), who deleted its log files and when |
 | `investigation_files` | Each input: where it came from, the path inside its archive, the path the agent sees, why it was suggested. For a file that was added later also: the turn it came with (`turn_id`), who added it and when, the missing item it is for (`gap`), and the turn in which the agent heard of it (`told_turn_id`; empty: the next turn takes care of it). All of this is empty for the files of the start |
 | `turns` | One run of the agent, from a message to its reply: number, kind (`start`, `message`, `retry`), channel (web or MCP), status, setup versions, error. This table is also the agent's queue |
+| `redirects` | What the starter or an admin told the working agent: a message (`message`) or Stop (`stop`), by whom, for which turn, and what became of it: `waiting`, `read`, `taken_back`, `next_turn` (the agent was done before it read it), `not_needed` (the same for a Stop). `dont_wait`: the sub-agents were told to stop for it ([09](09-analysis-engine.md#redirecting-the-agent)) |
 | `events` | The trace: every message, model call, tool call, result, plan and question in order |
 | `questions` | What the agent asked, and the answer |
 | `model_calls` | Tokens, cost and time of each call, also of sub-agents |

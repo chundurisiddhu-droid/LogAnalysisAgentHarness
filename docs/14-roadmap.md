@@ -91,8 +91,8 @@ start screen shows what LUMINA does until the agent works, and since 0.19.0 peop
 about a project's code. Since 0.20.0 each Jira or RTC login is entered once, and projects choose from them, and since
 0.20.1 investigations and reports open faster over a slow connection; 0.21.0 an ID and a password for each LUMINA
 Admin, Project Admin and Graph Manager. Since 0.22.0 LUMINA can take new code graphs from a folder by itself, which stays
-switched off for now, since 0.23.0 people can add files to an investigation that exists, and since 0.24.0 a click on a
-cited line opens the log at that line.
+switched off for now, since 0.23.0 people can add files to an investigation that exists, since 0.24.0 a click on a
+cited line opens the log at that line, and since 0.25.0 people can redirect the agent while it works, or stop it and get a report.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -727,3 +727,27 @@ full log." How it works: [10](10-reports-and-sharing.md#from-a-cited-line-to-the
   tool for it.
 - Proposed here, not confirmed by Siddhu yet: the log opens *below* the report, which keeps its width, and from the investigation page
   in a new tab; the search doesn't tell capital from small letters (A to Z); a line is cut after 4,000 characters.
+
+### Redirecting the agent while it works (between phases 8 and 9)
+
+**As built (25 Dec 2026, release 0.25.0, migration `0021`).** Siddhu saw it as a clickable design first ("Show me"), then: "implement it".
+It is number 11 of the ideas. How it works: [09](09-analysis-engine.md#redirecting-the-agent).
+
+- **A message reaches the working agent** after its current step. Until then the page shows what LUMINA does right now, and the message can be
+  taken back. After it, LUMINA says what it changes, and the plan shows what it dropped and what is new.
+- **Stop and write report** beside *Send*: no more searches, and a report with what is there. It lists what wasn't checked, and who stopped it.
+- **Cancel turn** still gives no report. It asks first now, and offers the report instead.
+- **A sub-agent at work** doesn't hold it up: *Don't wait*.
+- **Over MCP:** `send_message` with `now=true`, and `stop_and_report` ([11](11-mcp-server.md#redirecting-the-working-agent)).
+- Where it is: `harness/redirects.py`, `harness/middleware.py` (`LuminaRedirect`, `LuminaHurry`), `harness/prompt.py`, `reports/service.py`
+  (`_with_stop`), table `redirects`; `frontend/src/trace.ts`, `components/Redirect.tsx`. Tests: `backend/tests/test_redirects.py`,
+  `frontend/src/redirect.test.tsx`, `trace.test.ts`.
+- **Going back to 0.24 works:** the migration only adds a table. There the conversation doesn't show these messages.
+- **Tried:** an update from 0.24.0 with investigations that were done and that waited for an answer, then the whole way in a browser with the slow
+  demo model: messages, taking back, Stop from the box and from the cancel question, a sub-agent, a second person, cancel and *Try again*
+  with a message that wasn't read, a message with files; windows of 1536 x 730 and 1280 x 580.
+- **Not tried:** a real model. How well it changes direction, and how good a report is that it has to write early, matters most and is
+  the first thing to look at.
+- Proposed here, not confirmed by Siddhu yet: Stop also works in a locked project, because it only ends something; messages with files
+  wait for the next turn; after a Stop the reviewer still looks at a fault tree; a message that a cancelled or failed turn didn't read is for
+  the next turn; over MCP nothing can be taken back.

@@ -13,7 +13,7 @@ their own.
 - **LUMINA MCP**: the same capabilities as tools for AI assistants (Claude, IDE agents).
 - **LUMINA Admin**: setup (LLM proxy and models, Jira and RTC connections, projects, agent files and skills, Graphify graphs, MCP keys).
 
-> **Status:** release 0.24.0. Everything up to the MCP server (phases 1 to 8) is built: ticket intake, the
+> **Status:** release 0.25.0. Everything up to the MCP server (phases 1 to 8) is built: ticket intake, the
 > agent, reports, the Graphify code graph and questions about it in plain English, agent setup, RCA + FTA, FTA without logs, adding files to an investigation, deleting old investigations, and two things that are switched off: company sign-in (SSO), and taking new code graphs from a folder. **Next:**
 > setting it up on the company server. Not tried for real yet: the company's LLM proxy, Jira, attachments from RTC, a real code
 > graph, and the RHEL install itself. Then phase 9 (known bugs to measure with, go-live).
@@ -53,7 +53,8 @@ cd frontend && npm install && npm run dev                      # UI on :5173, fo
 
 Make the first LUMINA Admin login with `LUMINA_HOME=../lumina-home lumina set-admin-password` (in `backend/`), then sign in at `/admin` with the ID `admin`. Without Jira or RTC, add a
 **Demo** connection in LUMINA Admin, *Jira and RTC*, and choose it when you add a project. Without an LLM, add a model with the provider **Demo**: it shows the agent's steps,
-questions, notes, cost and report, with no LLM behind it.
+questions, notes, cost and report, with no LLM behind it. With the deployment name `demo-slow` it takes 4 seconds for each step, so that there is time to
+write to it or to stop it while it works.
 
 Tests: `pytest` in `backend/` (uses `LUMINA_TEST_DATABASE_URL`, default
 `postgresql+psycopg://lumina:lumina@localhost:5432/lumina_test`), and `npm test` in `frontend/`.

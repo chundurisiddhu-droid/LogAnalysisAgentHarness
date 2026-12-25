@@ -690,6 +690,29 @@ class MessageIn(BaseModel):
     files: list[AddedFileIn] = Field(default_factory=list, max_length=50_000)
 
 
+class RedirectIn(BaseModel):
+    """A message for the agent while it works."""
+
+    text: str = Field(max_length=20_000)
+
+
+class RedirectOut(Orm):
+    id: uuid.UUID
+    kind: str  # message | stop
+    state: str  # waiting | read | taken_back | next_turn | not_needed
+    text: str
+    sent_by: str
+    dont_wait: bool
+
+
+class SentOut(BaseModel):
+    """What became of a message for the working agent: it waits for the agent's next step, or, when
+    the agent doesn't work any more, it started the next turn."""
+
+    redirect: RedirectOut | None = None
+    turn: TurnOut | None = None
+
+
 class RetryIn(BaseModel):
     model_id: uuid.UUID | None = None
 

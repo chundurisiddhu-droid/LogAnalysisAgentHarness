@@ -557,7 +557,7 @@ def _section_body(sid: str, value: Any, refs: _Refs, agent: str = "rca") -> str:
         return _table(("Priority", "Action", "Owner", "How to tell it worked"), rows)
     if sid == "gaps":
         rows = "".join(
-            f"<tr><td>{text(g['missing'])}</td><td>{text(g['would_decide'])}</td></tr>"
+            f"<tr><td>{text(g['missing'])}{_stopped(g)}</td><td>{text(g['would_decide'])}</td></tr>"
             for g in value
         )
         heads = (
@@ -571,6 +571,17 @@ def _section_body(sid: str, value: Any, refs: _Refs, agent: str = "rca") -> str:
     if sid == "assumptions":
         return '<ul class="ev">' + "".join(f"<li>{text(a)}</li>" for a in value) + "</ul>"
     return f"<pre>{esc(value)}</pre>"
+
+
+def not_checked_text(gap: dict[str, Any]) -> str:
+    """Why this gap is there, when someone stopped the search before the agent looked at it."""
+    by = gap.get("stopped_by")
+    return f"Not checked, because {by} stopped the search." if by else ""
+
+
+def _stopped(gap: dict[str, Any]) -> str:
+    why = not_checked_text(gap)
+    return f'<div class="ft-small">{esc(why)}</div>' if why else ""
 
 
 def _ev_label(value: str) -> str:

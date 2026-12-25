@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from lumina import __version__
 from lumina.errors import Invalid, NotFound
 from lumina.fta import export
-from lumina.harness import trace, turns
+from lumina.harness import redirects, trace, turns
 from lumina.models import (
     Investigation,
     Report,
@@ -64,6 +64,7 @@ def make_version(
             select(Report).where(Report.investigation_id == inv.id, Report.turn_id == turn_id)
         )
         replaced = report is not None
+        content = _with_stop(db, inv, checked.content)
         if report is None:
             last = db.scalar(
                 select(func.max(Report.version)).where(Report.investigation_id == inv.id)
@@ -78,7 +79,7 @@ def make_version(
         report.model_name = turn.model_name
         report.template_id = checked.template_id
         report.template_version = checked.template_version
-        report.content = checked.content
+        report.content = content
         report.excerpts = checked.excerpts
         report.root_cause_label = rc["label"]
         report.root_cause = rc["statement"]
@@ -129,7 +130,7 @@ def make_version(
             ),
             graph_id=str(graph_version_id or ""),
         )
-        drawn = report_layouts.draw(db, checked.content, checked.excerpts, meta)
+        drawn = report_layouts.draw(db, content, checked.excerpts, meta)
         report.layout_id = drawn.layout_id
         report.layout_label = drawn.label
         report.scripts = drawn.scripts
@@ -158,6 +159,7 @@ def make_version(
                 "root_cause": render_short(report.root_cause),
                 "summary": render_short(report.summary, 600),
                 "replaced": replaced,
+                **_not_checked(content),
             },
         )
         db.commit()
@@ -165,6 +167,32 @@ def make_version(
         db.expunge(report)
     trace.notify()
     return report
+
+
+def _with_stop(db: Session, inv: Investigation, content: dict[str, Any]) -> dict[str, Any]:
+    """The gaps that are there because someone stopped the search say who. The others are plain
+    gaps: something the investigation doesn't have."""
+    gaps = []
+    by = ""
+    for gap in content.get("gaps") or []:
+        gap = dict(gap)
+        if gap.pop("not_checked", False):
+            by = by or redirects.last_stopped_by(db, inv.id)
+            if by:
+                gap["stopped_by"] = by
+        gaps.append(gap)
+    return {**content, "gaps": gaps} if gaps else content
+
+
+def _not_checked(content: dict[str, Any]) -> dict[str, Any]:
+    """For the report's card in the conversation: what a stop left out."""
+    gaps = [g for g in content.get("gaps") or [] if g.get("stopped_by")]
+    if not gaps:
+        return {}
+    return {
+        "stopped_by": gaps[0]["stopped_by"],
+        "not_checked": [render_short(g["missing"]) for g in gaps],
+    }
 
 
 def render_short(value: str, limit: int = 300) -> str:
