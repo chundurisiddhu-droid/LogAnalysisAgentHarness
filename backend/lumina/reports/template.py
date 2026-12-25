@@ -34,9 +34,9 @@ from pydantic import (
 from lumina.fta import tree as ft
 
 TEMPLATE_ID = "lumina-rca"
-TEMPLATE_VERSION = "3"
-RCA_FTA_TEMPLATE_VERSION = "2"
-FTA_TEMPLATE_VERSION = "1"
+TEMPLATE_VERSION = "4"
+RCA_FTA_TEMPLATE_VERSION = "3"
+FTA_TEMPLATE_VERSION = "2"
 
 Label = Literal["confirmed", "hypothesis", "ruled_out"]
 RootLabel = Literal["confirmed", "hypothesis"]
@@ -229,6 +229,8 @@ class Verification(_M):
 class Gap(_M):
     missing: Text
     would_decide: Text
+    # A log of a run that worked is missing: the web app offers to add one.
+    good_run: bool = False
     # Someone stopped the search before the agent looked at this. Not in the guidance: LUMINA tells
     # the agent when it happens (prompt.STOP), and puts in who it was (reports/service.py).
     not_checked: bool = False
@@ -539,7 +541,8 @@ SECTIONS: tuple[Section, ...] = (
         "Gaps",
         "gaps",
         False,
-        "Missing logs or data, and what each would decide.",
+        "Missing logs or data, and what each would decide. good_run: true when a log of the same "
+        "steps from a run that worked would decide it.",
         _list(Gap, 0),
         [{"missing": "...", "would_decide": "..."}],
     ),
@@ -710,7 +713,8 @@ _FTA: tuple[Section, ...] = (
         guidance="What would decide the open causes, the most useful first. missing: the log "
         "statement, component and level, the data or the test. would_decide: which events "
         "(E<n>) it decides, and what each outcome means. Required while a cause of the tree is "
-        "a hypothesis or has no data.",
+        "a hypothesis or has no data. good_run: true when a log of the same steps from a run that "
+        "worked would decide it.",
         example=[
             {
                 "missing": "Log of ConnMgr at level debug, the line 'reuse session'",

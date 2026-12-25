@@ -6,12 +6,14 @@ export function Dialog({
   onClose,
   children,
   wide = false,
+  className = "",
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   /** For wide content such as a diff. */
   wide?: boolean;
+  className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   // The latest onClose, so a parent that re-renders (a page that polls) doesn't move the
@@ -30,7 +32,7 @@ export function Dialog({
 
   return (
     <div className="dlg-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={wide ? "dlg wide" : "dlg"} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
+      <div className={`dlg${wide ? " wide" : ""} ${className}`.trim()} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
         <h2>{title}</h2>
         {children}
       </div>

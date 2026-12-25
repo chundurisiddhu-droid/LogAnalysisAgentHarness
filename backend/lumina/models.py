@@ -13,6 +13,7 @@ Report templates (22 Dec 2026): uploaded HTML templates, and which one a report 
 People (24 Dec 2026): for company sign-in later, and who is behind a recorded name.
 Ask the code (24 Dec 2026): questions about a project's code graph, and their answers.
 Logins (25 Dec 2026): an ID and a password for each LUMINA Admin, Project Admin and Graph Manager.
+Runs (25 Dec 2026): the same problem investigated again, and which run stands for all of them.
 Feedback (25 Dec 2026): what people say about a report's root cause once they know the real one.
 """
 
@@ -624,6 +625,7 @@ class Investigation(Base):
         Index("ix_investigations_project_ticket", "project_id", "ticket_key"),
         Index("ix_investigations_created", "created_at"),
         Index("ix_investigations_test_of", "test_of_id"),
+        Index("uq_investigations_run", "run_group_id", "run_number", unique=True),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -685,6 +687,17 @@ class Investigation(Base):
     test_config_version_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("agent_config_versions.id", ondelete="SET NULL"), nullable=True
     )
+    # Runs (services/runs.py): the same problem investigated again, often with another model. Each
+    # run is an investigation of its own; the group is the id of the first one. Empty: only one run.
+    run_group_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    run_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    # Of the runs of a group exactly one stands for all of them, in lists and on the dashboard.
+    run_stands: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
+    # What a later run got from the run it was started from: its id and number, the ticket's text,
+    # and what people had written in the chat. Not loaded with lists: it can be long.
+    run_from: Mapped[Any | None] = mapped_column(JsonType, nullable=True, deferred=True)
     # Where it was started: the web app ("ui") or an MCP client ("mcp", phase 8). The first
     # turn of an MCP investigation runs without questions, like every MCP turn.
     started_via: Mapped[str] = mapped_column(
@@ -751,6 +764,14 @@ class InvestigationFile(Base):
     # The turn in which the agent was told about it. Empty on an added file: not yet.
     told_turn_id: Mapped[int | None] = mapped_column(
         ForeignKey("turns.id", ondelete="SET NULL"), nullable=True
+    )
+    # A log of the same steps from a run that worked (services/good_runs.py), and what the agent
+    # was told about it last.
+    good_run: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    told_good_run: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
     )
 
     investigation: Mapped[Investigation] = relationship(back_populates="files")

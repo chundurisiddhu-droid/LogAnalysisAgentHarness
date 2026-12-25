@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type DeleteMode, type DeletePlan, type InvestigationBrief } from "../api";
 import { count, fmtBytes } from "../format";
 import { useIsAdmin } from "../identity";
+import { statusOf } from "../runs";
 import { Dialog } from "./Dialog";
 
 const WORKING = new Set(["preparing", "queued", "running"]);
@@ -10,6 +11,7 @@ const WORKING = new Set(["preparing", "queued", "running"]);
 export function DeleteDialog({
   title,
   load,
+  scope,
   filesGone = false,
   remove,
   onClose,
@@ -17,6 +19,8 @@ export function DeleteDialog({
   title: string;
   /** What deleting would free, and what is in the way. */
   load: () => Promise<DeletePlan>;
+  /** For an investigation with several runs: all of them, or one. */
+  scope?: { runs: number; number: number; only: boolean; setOnly: (only: boolean) => void };
   /** The files are deleted already, so only "everything" is left. */
   filesGone?: boolean;
   /** Deletes, and reports how far it is. ``stopped`` turns true when Stop is pressed. */
@@ -35,8 +39,11 @@ export function DeleteDialog({
   const stop = useRef(false);
   const [stopping, setStopping] = useState(false);
 
+  const only = scope?.only;
   useEffect(() => {
     let live = true;
+    setPlan(null);
+    setError(null);
     load().then(
       (p) => live && setPlan(p),
       (e: Error) => live && setError(e.message),
@@ -44,9 +51,10 @@ export function DeleteDialog({
     return () => {
       live = false;
     };
-    // The plan is for the selection the dialog was opened with.
+    // The plan is for the selection the dialog was opened with, and for the runs chosen in it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [only]);
+  useEffect(() => setMode(filesGone ? "all" : "files"), [filesGone]);
 
   async function go() {
     setBusy(true);
@@ -64,8 +72,19 @@ export function DeleteDialog({
 
   const n = plan?.investigations ?? 0;
   const several = n + (plan?.skipped.length ?? 0) > 1;
+  const manyReports = several || (plan?.runs ?? 0) > 0;
   return (
     <Dialog title={title} onClose={() => !busy && onClose()}>
+      {scope && (
+        <div className="del-scope" role="group" aria-label="Which runs">
+          <button type="button" aria-pressed={scope.only} disabled={busy} onClick={() => scope.setOnly(true)}>
+            Only run {scope.number}
+          </button>
+          <button type="button" aria-pressed={!scope.only} disabled={busy} onClick={() => scope.setOnly(false)}>
+            All {scope.runs} runs
+          </button>
+        </div>
+      )}
       {!plan && !error && <p className="muted">Working out how much this frees…</p>}
       {plan && n > 0 && (
         <div className="del-choices" role="radiogroup" aria-label="What to delete">
@@ -78,14 +97,16 @@ export function DeleteDialog({
               onChange={() => setMode("files")}
             />
             <span>
-              <strong>Delete the log files, keep the {several ? "reports" : "report"}</strong>
+              <strong>Delete the log files, keep the {manyReports ? "reports" : "report"}</strong>
               {!filesGone && <> · frees {fmtBytes(plan.files_bytes)}</>}
               <small>
                 {filesGone
                   ? "The log files are deleted already."
                   : several
                     ? "The reports, conversations and notes stay, and report links keep working. These investigations can't be continued after that."
-                    : "The report, the conversation and the notes stay, and report links keep working. The investigation can't be continued after that."}
+                    : `The ${manyReports ? "reports, conversations" : "report, the conversation"} and the notes stay, and report links keep working. ${
+                        scope?.only ? `Run ${scope.number}` : "The investigation"
+                      } can't be continued after that.`}
               </small>
             </span>
           </label>
@@ -110,6 +131,7 @@ export function DeleteDialog({
           </label>
           <p className="del-note">
             There is no undo.
+            {(plan.runs ?? 0) > 0 && several && ` ${count(plan.runs ?? 0, "more run")} of them ${plan.runs === 1 ? "goes" : "go"} too.`}
             {plan.test_runs > 0 &&
               ` ${count(plan.test_runs, "test run")} made from ${several ? "them" : "it"} ${
                 plan.test_runs === 1 ? "goes" : "go"
@@ -187,35 +209,44 @@ export function SkippedList({
 }
 
 /** Why this person can't delete the investigation now; null if they can. The server decides. */
-export function whyNotDelete(inv: InvestigationBrief, admin: boolean): string | null {
+export function whyNotDelete(inv: InvestigationBrief, admin: boolean, status = statusOf(inv)): string | null {
   if (!admin && !inv.mine) {
     return `Only ${inv.started_by}, who started it, or the LUMINA Admin can delete it.`;
   }
-  if (WORKING.has(inv.status)) return "It is still working. Cancel it first.";
+  if (WORKING.has(status)) return "It is still working. Cancel it first.";
   return null;
 }
 
 /** Deleting one investigation: why this person can't, what opens the dialog, and the dialog. */
-export function useDeleteInvestigation(inv: InvestigationBrief, onDeleted: (mode: DeleteMode) => void) {
+export function useDeleteInvestigation(
+  inv: InvestigationBrief,
+  onDeleted: (mode: DeleteMode, onlyRun: boolean) => void,
+  /** On the page of a run, that run is meant; in a list, where they are one row, all of them. */
+  ofOneRun = false,
+) {
   const admin = useIsAdmin();
   const [open, setOpen] = useState(false);
+  const [one, setOnly] = useState(ofOneRun);
+  const runs = inv.run_group?.count ?? 1;
+  const only = runs > 1 && one;
   const dialog = open && (
     <DeleteDialog
       title={`Delete ${inv.ticket_key ? `${inv.ticket_key}: ` : ""}${inv.title}?`}
-      load={() => api.deletePlan(inv.id)}
-      filesGone={Boolean(inv.files_deleted_at)}
+      load={() => api.deletePlan(inv.id, only)}
+      scope={runs > 1 ? { runs, number: inv.run_number ?? 1, only, setOnly } : undefined}
+      filesGone={Boolean(inv.files_deleted_at) && (runs === 1 || only)}
       remove={async (mode) => {
-        const done = await api.deleteInvestigation(inv.id, mode);
+        const done = await api.deleteInvestigation(inv.id, mode, only);
         if (!done.investigations) {
           throw new Error(done.skipped[0]?.reason ?? "It could not be deleted.");
         }
         setOpen(false);
-        onDeleted(mode);
+        onDeleted(mode, only);
       }}
       onClose={() => setOpen(false)}
     />
   );
-  return { why: whyNotDelete(inv, admin), ask: () => setOpen(true), dialog };
+  return { why: whyNotDelete(inv, admin, ofOneRun ? inv.status : undefined), ask: () => setOpen(true), dialog };
 }
 
 /** Delete in a list: a small link, and nothing for investigations this person can't delete. */

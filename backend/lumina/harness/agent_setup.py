@@ -22,7 +22,15 @@ from lumina.harness import fta_tools, prompt, sandbox
 from lumina.harness.middleware import LuminaHurry, LuminaTrace, TurnState
 from lumina.harness.tools import ToolContext
 
-LOG_TOOLS = ("log_inventory", "log_search", "log_slice", "error_groups", "stacktraces", "log_lines")
+LOG_TOOLS = (
+    "log_inventory",
+    "log_search",
+    "log_slice",
+    "error_groups",
+    "stacktraces",
+    "log_lines",
+    "compare_runs",  # only when people marked a good run
+)
 GRAPH_TOOLS = (
     "graph_explore",
     "graph_locate",
@@ -353,7 +361,9 @@ def subagent_specs(
     for name, (_scope, sub) in sorted(subagents(setup).items()):
         wanted = sub.tools if sub.tools is not None else [*DEFAULT_SUBAGENT_TOOLS, *script_names]
         chosen = [by_name[t] for t in wanted if t in by_name]
-        missing = [t for t in wanted if t not in by_name and t not in bb.FILE_TOOLS and sub.tools]
+        # compare_runs is there only with a good run: nothing to miss without one.
+        known = {*by_name, *bb.FILE_TOOLS, "compare_runs"}
+        missing = [t for t in wanted if t not in known and sub.tools]
         lines, pinned = skill_lines(setup, only=sub.skills)
         chat, chat_name, note = model_for(sub.model)
         if note:

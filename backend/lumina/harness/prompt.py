@@ -172,6 +172,28 @@ makes the next version, or lists what to fix.
 {template}
 """
 
+GOOD_RUN = """
+# The good run
+People marked at least one log as a good run ("good run" in log_inventory): the same steps, from a \
+run that worked. It shows what should have happened, and nothing about the failure itself.
+- The log tools leave a good run out unless you name it in files.
+- Compare as soon as you know where the failure is. Find the last step that surely went well in \
+both logs, and give compare_runs its line in each. It lists what is different after it, without \
+the lines that come all the time in both.
+- Most differences have nothing to do with the bug: another user action, another service, a \
+busier system, other software. Go through them from the first one on. Read the lines around it \
+in both logs, and with a code graph the code that prints them: does it lead to the symptom?
+- Then call compare_findings: the first difference that matters, what follows from it, and what \
+you set aside and why. The engineers see it with both logs side by side, and LUMINA copies it \
+into the report. There is no section for you to fill.
+- A difference is evidence: cite the line of each log in the findings and the root cause (in a \
+fault tree: source good_run_diff). It can make a cause Confirmed when the lines show the step \
+that went wrong. A line that only one log has proves nothing on its own.
+- The good run may be from another day, device or software version. Say so when it matters.
+- When the logs don't fit together (the step isn't in the good run, or it ends too early), say \
+why with skip_good_run and go on without it. List in gaps what a good run has to show, with \
+"good_run": true. submit_report asks for one of the two."""
+
 NO_LOG_INPUTS = "- There are no log files in this investigation: /inputs/ has only the ticket."
 
 NO_LOGS = """
@@ -343,9 +365,11 @@ def system_prompt(
     setup: str = "",
     checks: str = "",
     logs: bool = True,
+    good_run: bool = False,
 ) -> str:
     """``checks``: what the agent is told about the decision model (harness/decision.py).
-    ``logs``: whether the investigation has log files (only FTA can do without)."""
+    ``logs``: whether the investigation has log files (only FTA can do without).
+    ``good_run``: whether one of them is from a run that worked."""
     fta = agent == "fta"
     base = "".join(
         (
@@ -367,6 +391,8 @@ def system_prompt(
         parts.append(GRAPH_RULES if logs else GRAPH_RULES_NO_LOGS)
     else:
         parts.append(NO_GRAPH if logs else NO_GRAPH_NO_LOGS)
+    if good_run:
+        parts.append(GOOD_RUN)
     if not logs:
         parts.append(NO_LOGS)
         parts.append(NO_LOGS_ASK if ui else NO_LOGS_NO_ASK)
@@ -478,6 +504,9 @@ def with_note(text: str, note: str) -> str:
     return f"[LUMINA] {note}\n\n{text}" if note else text
 
 
+GOOD = "a good run: it worked there"
+
+
 def start_message(root: Path, started_by: str) -> str:
     """The first message of an investigation: the ticket, the user's request, the inputs."""
     inputs = root / "inputs"
@@ -490,8 +519,9 @@ def start_message(root: Path, started_by: str) -> str:
     manifest = inputs / "manifest.json"
     if manifest.is_file():
         for item in json.loads(manifest.read_text(encoding="utf-8")):
+            good = f", {GOOD}" if item.get("good_run") else ""
             listing.append(
-                f"- /inputs/{item['path']} ({item['size']:,} bytes, from {item['from']})"
+                f"- /inputs/{item['path']} ({item['size']:,} bytes, from {item['from']}{good})"
             )
     files = "\n".join(listing[:300]) or "- (none: this investigation has no log files)"
     if len(listing) > 300:
@@ -567,6 +597,37 @@ FIRST_LOGS = """
 the evidence rules for logs count. Place the failure fence (fault_tree_set_path), then check \
 every event of the fault tree against the logs: many Hypothesis and No data events can be \
 decided now."""
+
+
+def good_run_marks(good: list[str], not_any_more: list[str], report: bool) -> str:
+    """LUMINA's note when people marked files that the agent has already, or took a mark away."""
+    lines = []
+    if good:
+        lines.append(
+            "[LUMINA] Marked as a good run: "
+            + _named(good)
+            + ". It is a log of the same steps from a run that worked. Look at what you took from "
+            "it so far with that in mind, then compare the log with the problem with it "
+            "(compare_runs, compare_findings)."
+        )
+    if not_any_more:
+        lines.append(
+            "[LUMINA] Not a good run any more: "
+            + _named(not_any_more)
+            + ". It shows the run with the problem like the other files, and comparisons with it "
+            "don't go into the report any more. Check what you built on them."
+        )
+    if lines and report:
+        lines.append(
+            "When something changes, update those sections of the report and submit the next "
+            "version."
+        )
+    return "\n".join(lines)
+
+
+def _named(paths: list[str]) -> str:
+    more = f" and {len(paths) - 20} more" if len(paths) > 20 else ""
+    return ", ".join(paths[:20]) + more
 
 
 def new_files(files: list[tuple[str, str, str | None]], *, first_logs: bool, report: bool) -> str:

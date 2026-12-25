@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { AGENT_LABELS, type InvestigationBrief, type InvestigationStatus } from "../api";
 import { fmtBytes, fmtWhen } from "../format";
+import { openId, runsText, startOf, statusOf } from "../runs";
 import { DeleteInvestigation } from "./DeleteInvestigation";
 import { LabelChip } from "./LabelChip";
 import { ReportLink } from "./ReportLink";
@@ -64,28 +65,37 @@ export function InvestigationsTable({
           {items.map((i) => (
             <tr key={i.id}>
               <th scope="row">
-                <Link to={`/investigations/${i.id}`} className="inv-link">
-                  <span className="mono">{i.ticket_key ?? "Local"}</span>
+                <Link to={`/investigations/${openId(i)}`} className="inv-link">
+                  <span className="mono">
+                    {i.ticket_key ?? "Local"}
+                    {i.run_group && (
+                      <span className="ra-tag" title="Investigated more than once, for example with another model">
+                        {runsText(i)}
+                      </span>
+                    )}
+                  </span>
                   <span>{i.title}</span>
                 </Link>
               </th>
               <td>
-                <StatusChip status={i.status} />
+                <StatusChip status={statusOf(i)} />
               </td>
               <td className="rc-cell">
                 {i.root_cause_label && i.report_version ? (
                   <ReportLink id={i.id} version={i.report_version} className="rc-link">
                     <LabelChip label={i.root_cause_label} />
                     <span title={i.root_cause ?? ""}>{i.root_cause}</span>
-                    <span className="mono muted">v{i.report_version}</span>
+                    <span className="mono muted nowrap">
+                      {i.run_group ? `run ${i.run_number}` : `v${i.report_version}`}
+                    </span>
                   </ReportLink>
                 ) : (
                   <span className="muted">No report yet</span>
                 )}
               </td>
               {showProject && <td className="long">{i.project_name}</td>}
-              <td className="long">{i.started_by}</td>
-              <td className="mono nowrap when">{fmtWhen(i.created_at)}</td>
+              <td className="long">{startOf(i).by}</td>
+              <td className="mono nowrap when">{fmtWhen(startOf(i).at)}</td>
               <td>
                 <span className="tag-ag">{AGENT_LABELS[i.agent]}</span>
               </td>

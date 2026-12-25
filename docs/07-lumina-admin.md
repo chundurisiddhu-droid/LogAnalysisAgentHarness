@@ -167,6 +167,7 @@ really was, which people can leave empty. It asks:
 - one person at most once a day;
 - after *Skip* never again about that investigation, after *Don't know yet* again in a week, and about one investigation at most three times
   in all. Closing the question or the page counts as asked, without a reply;
+- when an investigation was [run again](09-analysis-engine.md#run-again), about the run whose report is used;
 - not about test runs, investigations that are running, and deleted projects, and not when someone has started to fill in the form already.
 
 **In the report.** *Was this right?* next to *Review* is there at any time and for everyone, not only for who started it. Afterwards it shows
@@ -180,6 +181,8 @@ that a Project Admin can see what the skills are missing. LUMINA itself changes 
 Good to know:
 
 - While company sign-in is off, *who started it* is a typed name. Two people who type the same name are one person here.
+- When an investigation was run again with another model, each run's report has its own button and answers, and each run with an answer
+  counts: one model can be right where the other is wrong.
 - Deleting an investigation with everything deletes its answers too, so the numbers go down. Deleting only its log files keeps them.
 - Nothing of it is in the audit log or available over MCP.
 

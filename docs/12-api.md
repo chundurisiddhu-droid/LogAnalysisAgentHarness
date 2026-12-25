@@ -56,11 +56,11 @@ For the web app. `callback` is the address that the company's sign-in service se
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| POST | `/investigations` | Start one: `{project_key, ticket_id, description, additional_request, agent, model_id, comment_ids, files}`. `agent` is `rca`, `rca_fta` or `fta`; `files` may be empty only for `fta` |
+| POST | `/investigations` | Start one: `{project_key, ticket_id, description, additional_request, agent, model_id, comment_ids, files}`. `agent` is `rca`, `rca_fta` or `fta`; `files` may be empty only for `fta`. A file is `{source, id, member, good_run}`; `good_run` marks a log of a run that worked ([06](06-ticket-sources.md#good-runs)) |
 | GET | `/investigations` | List: `project`, `ticket`, `active`, `limit` |
 | GET | `/investigations/search` | `q`, `project`, `agent`, `status`, `label`, `started_by`, `days`, `limit`, `offset` |
-| GET | `/investigations/{id}` | One, with its turns, reports and open question. `mine`, here and in the lists: the caller started it. A file in `files` that was added later has `turn_number`, `added_by`, `added_at`, `gap` (the missing item it is for) and `waiting` (the agent doesn't have it yet). `missing` is what the latest report says is missing, each with the files that were added for it |
-| POST | `/investigations/{id}/messages` | Continue: `{text, model_id, files}`. `files` are picks like at the start, `{source, id, member, gap}`, for files to add ([06](06-ticket-sources.md#adding-files-later)). `gap` is optional: the text of an item in `missing`. `text` may be empty when there are files |
+| GET | `/investigations/{id}` | One, with its turns, reports and open question. `mine`, here and in the lists: the caller started it. A file in `files` that was added later has `turn_number`, `added_by`, `added_at`, `gap` (the missing item it is for) and `waiting` (the agent doesn't have it yet). `good_run` says if it is a good run. `missing` is what the latest report says is missing, each with the files that were added for it. `run_number`, and with several [runs](09-analysis-engine.md#run-again) `runs` (all of them; `stands`: the lists show it) and `run_from`. In the lists an investigation with several runs is one row with `run_group` |
+| POST | `/investigations/{id}/messages` | Continue: `{text, model_id, files}`. `files` are picks like at the start, `{source, id, member, gap, good_run}`, for files to add ([06](06-ticket-sources.md#adding-files-later)). `gap` is optional: the text of an item in `missing`. `text` may be empty when there are files |
 | GET | `/investigations/{id}/start` | How far the start is: step (`space`, `ticket`, `logs`, `index`, `graph`, `agent`, `done`), bytes done and in total, the file, the place in the queue. Small, for asking once a second. An investigation has the same in `start`; null before 0.18.0 and for test runs |
 | POST | `/investigations/{id}/retry` | Run a failed or cancelled turn again. Answers `null` instead of a turn when the files weren't ready: they are prepared again first |
 | POST | `/investigations/{id}/cancel` | Cancel, from the first second on (who started it, or the LUMINA Admin). There is no report |
@@ -75,15 +75,23 @@ For the web app. `callback` is the address that the company's sign-in service se
 | GET | `/investigations/{id}/log?path=&first=&count=` | Lines of a text file of the investigation, from line `first` on (up to 1,000), with the number of lines and the time of the first and last one. Reads only that part, so it is quick in a file of any size |
 | GET | `/investigations/{id}/log/find?path=&text=&near=` | The numbers of the lines with this text, up to 1,000 before line `near` and 2,000 from it on, and how many there are |
 | GET | `/investigations/{id}/log/time?path=&at=&near=` | The first line at or after a time. What `at` leaves out (year, day, which boot) is that of line `near` |
+| PUT | `/investigations/{id}/good-run` | Mark files as a good run, or take the mark away: `{paths, good_run}`. The agent hears of it with its next turn |
+| GET | `/investigations/{id}/good-run` | What the agent found when it compared, one item for each pair of logs |
+| GET | `/investigations/{id}/good-run/compare?good=&problem=` | Both logs side by side, lined up at these two lines (`/inputs/<file>:<line>`): the rows, and the numbered differences. `before` and `after` in seconds, `only` a regular expression. Needs no model and changes nothing |
+| GET | `/investigations/{id}/good-run/lines?zero=&first=&count=` | Lines that a comparison left out (up to 1,000), with their times from line `zero` |
 | POST | `/investigations/{id}/add-fta` | RCA becomes RCA + FTA. Refused for FTA, which has a tree already |
 | GET | `/investigations/{id}/fault-tree` | The current fault tree |
+| GET | `/investigations/{id}/runs/plan` | The number of the next run, and `said`: what people wrote that it would get. Changes nothing |
+| POST | `/investigations/{id}/runs` | Run it again from the start, for everyone: `{model_id, with_chat}`. Answers the new investigation |
+| POST | `/investigations/{id}/runs/use` | From now on the lists and the dashboard show this run. It needs a report |
+| GET | `/investigations/{id}/compare?left=&right=` | Two [reports side by side](10-reports-and-sharing.md#comparing-two-reports). `left` and `right` are run and version (`2.1`) or a run (`2`: its latest); without them the first run and this one |
 
 ## Reports
 
 | Method | Path | Purpose |
 |--------|------|---------|
 | GET | `/investigations/{id}/reports`, `/reports/{v}` | Versions; one version as data |
-| GET | `/investigations/{id}/reports/{v}/html?download=` | The HTML file |
+| GET | `/investigations/{id}/reports/{v}/html?download=&own=` | The HTML file. `own`: in LUMINA's own layout, whatever template drew it |
 | GET | `/investigations/{id}/reports/{v}/fault-tree.json` | The fault tree in the team's format |
 | GET | `/investigations/{id}/reports/{v}/views` | Who opened it |
 | POST | `/investigations/{id}/reports/{v}/review` | Send a review; the agent's next turn works on it |
@@ -92,6 +100,7 @@ For the web app. `callback` is the address that the company's sign-in service se
 
 People share the page `/investigations/<id>/report/<v>`, or a place in a log: `/investigations/<id>/log?at=/inputs/<file>:<line>`
 (or `:<first>-<last>`). `/investigations/<id>?ask=/inputs/<file>:<line>` opens the investigation with these lines in the message box.
+Both logs side by side: `/investigations/<id>/good-run?good=/inputs/<file>:<line>&problem=/inputs/<file>:<line>`.
 
 ## Root cause feedback
 
@@ -128,8 +137,8 @@ files) or `all` (everything).
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/investigations/{id}/delete-plan` | How much each mode would free; changes nothing |
-| DELETE | `/investigations/{id}?mode=files\|all` | Delete, for who started it or the LUMINA Admin |
+| GET | `/investigations/{id}/delete-plan?only_run=` | How much each mode would free; changes nothing |
+| DELETE | `/investigations/{id}?mode=files\|all&only_run=` | Delete, for who started it or the LUMINA Admin: all its runs, or with `only_run=true` just this one |
 | GET | `/admin/storage` | Disk space, stored files, and those no investigation uses |
 | DELETE | `/admin/storage/unused` | Delete downloads and uploads that no investigation uses |
 | GET | `/admin/storage/investigations` | List with sizes; `project_id`, `q`, `older_than_days`, `kept`, `sort`, `limit`, `offset`. `ids` has every match, up to 5,000 |

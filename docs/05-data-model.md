@@ -20,6 +20,7 @@ Investigation 1─* Turn 1─* Event, ModelCall, Question, OutputCheck
 Investigation 1─* Report 1─* ReportView, FeedbackAnswer      (v1, v2, …)
 Investigation 1─0..1 FeedbackQuestion        (was the root cause right?)
 Investigation 0..1─* Investigation           (test runs, test_of_id)
+Investigation 0..1─* Investigation           (runs of the same problem, run_group_id)
 Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 ```
 
@@ -54,8 +55,8 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 | `tickets`, `ticket_attachments` | The last fetched state of a ticket; each attachment and its download |
 | `uploads` | Files from someone's PC, sent in pieces |
 | `stored_files` | One row per different file in `data/files`, and whether LUMINA has looked inside |
-| `investigations` | Ticket or description, extra request, agent (`rca`, `rca_fta`, `fta`), model, status, who started it and how (web or MCP), totals of cost and tokens, last root cause and label, graph version, how far its start is (`start_progress`, null before 0.18.0 and for test runs), who deleted its log files and when |
-| `investigation_files` | Each input: where it came from, the path inside its archive, the path the agent sees, why it was suggested. For a file that was added later also: the turn it came with (`turn_id`), who added it and when, the missing item it is for (`gap`), and the turn in which the agent heard of it (`told_turn_id`; empty: the next turn takes care of it). All of this is empty for the files of the start |
+| `investigations` | Ticket or description, extra request, agent (`rca`, `rca_fta`, `fta`), model, status, who started it and how (web or MCP), totals of cost and tokens, last root cause and label, graph version, how far its start is (`start_progress`, null before 0.18.0 and for test runs), who deleted its log files and when. When it was [run again](09-analysis-engine.md#run-again): `run_group_id` (the id of the first run; empty as long as there is only one), `run_number`, `run_stands` (exactly one run of a group stands for it in lists and on the dashboard), and `run_from` (what a later run got from the one it was started from: its id and number, the ticket's text, what people had written) |
+| `investigation_files` | Each input: where it came from, the path inside its archive, the path the agent sees, why it was suggested. For a file that was added later also: the turn it came with (`turn_id`), who added it and when, the missing item it is for (`gap`), and the turn in which the agent heard of it (`told_turn_id`; empty: the next turn takes care of it). All of this is empty for the files of the start. `good_run`: a log of a run that worked, and `told_good_run`: what the agent heard last about that ([06](06-ticket-sources.md#good-runs)) |
 | `turns` | One run of the agent, from a message to its reply: number, kind (`start`, `message`, `retry`), channel (web or MCP), status, setup versions, error. This table is also the agent's queue |
 | `redirects` | What the starter or an admin told the working agent: a message (`message`) or Stop (`stop`), by whom, for which turn, and what became of it: `waiting`, `read`, `taken_back`, `next_turn` (the agent was done before it read it), `not_needed` (the same for a Stop). `dont_wait`: the sub-agents were told to stop for it ([09](09-analysis-engine.md#redirecting-the-agent)) |
 | `events` | The trace: every message, model call, tool call, result, plan and question in order |
@@ -104,5 +105,5 @@ themselves are in the central folder ([04](04-architecture.md#what-is-stored-whe
 ## Has this ticket been investigated before?
 
 LUMINA looks for investigations with the same project and ticket key (a link is turned into the key first,
-upper and lower case don't matter). Test runs and deleted investigations don't count. An investigation
+upper and lower case don't matter). Test runs and deleted investigations don't count, and the runs of one investigation count once. An investigation
 without a ticket is never a repeat.

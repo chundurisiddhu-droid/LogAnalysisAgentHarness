@@ -94,7 +94,7 @@ because a log was missing.
 **In the web app**, on the investigation's page:
 
 - **"+" in the message box**, or drop the files on the conversation. They wait above the message until someone sends it. The
-  message may be empty, but it is the place to say what the files are ("a good run from bench 3").
+  message may be empty, but it is the place to say what the files are ("from bench 3, second try").
 - **Attachments of the ticket**, from the same "+". LUMINA asks Jira or RTC again, ticks the logs that were attached since the
   investigation started, and shows which files the investigation has already.
 - **What's missing:** the latest report names the information that would decide an open point. Its card shows them with a button
@@ -126,6 +126,28 @@ because a log was missing.
 Over MCP: `send_message` with `uploads` or `attachments` ([11](11-mcp-server.md#adding-files-to-an-investigation)). Where it is:
 `services/added_files.py`, `harness/logindex.py` (`grow`), `frontend/src/useAddFiles.tsx`, `components/AddedFiles.tsx`.
 
+## Good runs
+
+*As built in release 0.29.0.* A **good run** is a log of the same steps from a run that worked. People mark it, and the agent looks for
+the first place where the log with the problem differs ([09](09-analysis-engine.md#comparing-with-a-good-run)). This helps most with
+bugs that happen only sometimes. Without a good run nothing is different from before.
+
+**Marking one in the web app:**
+
+- **New investigation:** every ticked file has a button *Good run*, and *Add good run* takes a file from your PC and marks it at once.
+- **Later:** *A good run* under "+" in the message box, the *Files* panel (also to take a mark away), or *Add good run* next to an item in
+  the list of what is missing, when the agent says that a good run would decide it.
+
+**Rules:**
+
+- The mark is on the file. The file keeps its place and its name, so notes and reports still open their lines.
+- Everyone may set it and take it away, as everyone may add files. The conversation says who did.
+- At least one log must be left that shows the problem. Several good runs are fine: the agent uses the one that fits best.
+- The agent hears of a change with its next turn. A turn that is at work goes on with the marks it started with.
+- Not in a locked project, and not after the investigation's log files were deleted.
+
+Over MCP: `good_runs` ([11](11-mcp-server.md#a-good-run)). Where it is: `services/good_runs.py`, `frontend/src/components/GoodRun.tsx`.
+
 ## Comments that LUMINA writes
 
 *Built in release 0.27.0 (F-43), switched off at first.* A person can post the summary of a report to its ticket, so that people who don't
@@ -139,7 +161,8 @@ The LUMINA Admin switches it on for each connection ([07](07-lumina-admin.md#jir
 - Anyone who can open the investigation can post. The ticket shows LUMINA's service account as the author, so the comment
   names the person. The audit log has a line for each comment, without its text; the text is kept with the report.
 - **Once per report version.** Who opens the dialog again sees who posted it, and can still post it again. Only the latest
-  version can be posted. If the summary of an earlier one is in the ticket, the new comment says that it replaces it. LUMINA never
+  version can be posted. If the summary of an earlier one is in the ticket, the new comment says that it replaces it. That counts for each
+  [run](09-analysis-engine.md#run-again) of an investigation; the comment of a second run names the run and its model, and mentions the other one. LUMINA never
   changes or deletes a comment.
 - **Not** for an investigation without a ticket, a test run of an agent setup, a locked or deleted project, while the agent still
   works on that report, and when the ticket came from another server than the one the project uses now: there the same key
@@ -164,6 +187,7 @@ look in the ticket first. A redirect counts as a refusal, because following it w
 
 Where it is: `services/ticket_posts.py` (rules and text), `trackers/comments.py` (the three forms), `add_comment` in each adapter, table
 `ticket_posts`; `frontend/src/components/PostToTicket.tsx`. **Not tried** on a real Jira or RTC yet.
+
 
 ## Safe extraction (all sources)
 

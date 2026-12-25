@@ -107,7 +107,7 @@ def test_graph_tools_and_code_involved(client, run_jobs, admin_headers, project,
     assert "com.example" not in callers and "src/main" not in callers
 
     report = client.get(f"/api/v1/investigations/{inv['id']}/reports/0").json()
-    assert report["template_version"] == "3"
+    assert report["template_version"] == "4"
     assert report["graph_label"].startswith("v1 · code date 2026-12-12")
     page = client.get(f"/api/v1/investigations/{inv['id']}/reports/1/html", headers=USER).text
     assert (

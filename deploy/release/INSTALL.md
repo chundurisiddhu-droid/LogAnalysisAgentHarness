@@ -200,6 +200,13 @@ and would let nobody in.
 **From 0.17 or newer back to 0.16, with company sign-in on:** people keep signing in, but roles by name don't exist there, so the passwords of
 the LUMINA Admin and of the projects count again. Whoever you blocked can get in again if the backup below is older than that.
 
+**From 0.29 or newer back to an older one:** it starts on the newer database with `LUMINA_ALLOW_NEWER_SCHEMA=true` in the config file. A log
+that was marked as a good run is an ordinary log there, and the agent takes its lines for lines of the failure. So don't continue an
+investigation with a good run there.
+
+**From 0.28 or newer back to an older one:** it starts on the newer database with `LUMINA_ALLOW_NEWER_SCHEMA=true` in the config
+file. An investigation that was run again shows there as several, one for each run, and the dashboard counts each.
+
 **From 0.27 or newer back to an older one:** it starts on the newer database with `LUMINA_ALLOW_NEWER_SCHEMA=true` in the config
 file. Comments that LUMINA posted stay in the tickets; the older release doesn't show who posted them.
 

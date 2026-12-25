@@ -55,6 +55,8 @@ AFTER_STOP = frozenset(
         "report_fill_section",
         "report_clear_section",
         "submit_report",
+        "compare_findings",
+        "skip_good_run",
         "fault_tree_view",
         "fault_tree_add_event",
         "fault_tree_update_event",

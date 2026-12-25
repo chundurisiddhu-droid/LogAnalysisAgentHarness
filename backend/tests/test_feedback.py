@@ -307,6 +307,25 @@ def test_the_numbers(client, made, admin_headers):
     assert "percent" not in str(r)
 
 
+def test_of_several_runs_it_asks_about_the_one_people_use(client, made, admin_headers, db):
+    first, second = made(ticket="SUZ-7"), made(ticket="SUZ-7", days=4, model_name="Model B")
+    for run, number, stands in ((first, 1, True), (second, 2, False)):
+        inv = db.get(Investigation, uuid.UUID(run))
+        inv.run_group_id, inv.run_number, inv.run_stands = uuid.UUID(first), number, stands
+    db.commit()
+    assert client.get(ASK, headers=USER).json()["investigation_id"] == first
+
+    # The other run has the button in its report, and counts once someone has used it.
+    numbers = client.get(f"{RESULTS}/all", headers=admin_headers).json()["results"]
+    assert (numbers["reports"], numbers["not_asked"]) == (1, 1)
+    body = {"version": 1, "verdict": "right", "comment": "", "place": "report"}
+    address = f"/api/v1/investigations/{second}/feedback"
+    assert client.put(address, json=body, headers=BEN).status_code == 200
+    numbers = client.get(f"{RESULTS}/all", headers=admin_headers).json()["results"]
+    assert (numbers["reports"], numbers["right"], numbers["not_asked"]) == (2, 1, 1)
+    assert [m["name"] for m in numbers["by"]["model"]] == ["Model B"]
+
+
 def test_the_chart_shows_the_last_six_months_with_the_empty_ones(client, made, admin_headers, db):
     assert numbers(client, admin_headers)["months"] == []
     for made_at in ("2026-01-31", "2026-08-01", "2026-06-15", "2025-12-20"):

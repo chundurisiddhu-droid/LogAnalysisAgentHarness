@@ -30,8 +30,8 @@ the report, the banner about earlier investigations, the dashboard or MCP result
 
 ## Report sections
 
-The templates are in `backend/lumina/reports/template.py`: `lumina-rca` (version 3), `lumina-rca-fta` (version 2) and
-`lumina-fta` (version 1, [below](#fta-reports)). They decide what a report says, not how it looks. For RCA and RCA + FTA:
+The templates are in `backend/lumina/reports/template.py`: `lumina-rca` (version 4), `lumina-rca-fta` (version 3) and
+`lumina-fta` (version 2, [below](#fta-reports)). They decide what a report says, not how it looks. For RCA and RCA + FTA:
 
 | Section | Content | Required |
 |---------|---------|:--------:|
@@ -56,6 +56,19 @@ The templates are in `backend/lumina/reports/template.py`: `lumina-rca` (version
 LUMINA adds the header and the **appendix**: inputs, agent setup versions, template, graph version, model, tokens and
 cost. For RCA + FTA and FTA it also adds the expected path, the fault tree, its events and cut sets
 ([16](16-analysis-types.md#reports)).
+
+### Compared with the good run
+
+*Since release 0.29.0.* When a log was compared with a [good run](09-analysis-engine.md#comparing-with-a-good-run), the report has this section after the
+root cause, in all three kinds of reports. The agent doesn't write it: LUMINA copies what the agent found. It has
+
+- one or two sentences on the first difference and what it leads to;
+- a table of the steps, with the time in each log from the step where both are lined up, and the first difference marked;
+- what follows from it, what was set aside and why, and how many differences nobody looked at.
+
+Every line of it is cited and copied like other evidence, so the section stays readable after the logs are deleted. In LUMINA, *Open both logs side by
+side* leads to the page that shows them; a downloaded report doesn't have this link. If a mark is taken away, the next version of the report no longer has the comparison.
+A template of yours needs a few lines for it ([19](19-report-template.md)).
 
 ### FTA reports
 
@@ -134,6 +147,8 @@ Nothing goes out before you press *Post to* and the ticket's number there.
   a ticket you want to write in yourself.
 - **Afterwards** the card says who posted it and when, with a link to the ticket. A newer report can be posted too, and says that it
   replaces the earlier one.
+- **With several [runs](09-analysis-engine.md#run-again)** each run's report can be posted. The comment says which run and model it is from, and
+  that another comment has the summary of the other run. It doesn't say which one is right.
 - Everyone who can open the ticket can read the comment, and Jira or RTC may e-mail it to those who follow the ticket.
 - The link leads to LUMINA, so it works for people who can reach LUMINA. If the investigation is deleted, the comment stays and its link
   stops working.
@@ -145,6 +160,37 @@ The rules, and what happens when the server refuses: [06](06-ticket-sources.md#c
 Behind *Review* an engineer can change the label of the root cause, a finding, an alternative or an event of the fault tree, say why,
 and add a comment. *Send to agent* starts the next turn: the agent checks the review against the evidence, takes it up as
 `engineer: …`, and writes the next version.
+
+## Comparing two reports
+
+*Built in release 0.28.0* (`services/comparison.py`, `reports/compare.py`, `pages/ComparePage.tsx`). An investigation that was
+[run again](09-analysis-engine.md#run-again) with another model has two reports or more. *Compare with run 1* on the report's card, or *Compare runs* in the
+menu of the runs, puts two of them side by side, in one of two ways:
+
+- **Point by point:** root cause, what the good run showed (if there was one), failure point, findings, other causes checked, fault tree, code involved, next steps. What both have stands in one
+  row; what only one has is beside an empty, hatched field. *Only differences* leaves out the rows that are the same.
+- **Whole reports:** both reports next to each other, each with its own scroll bar. They are always in LUMINA's own layout, because a template made for a
+  whole window doesn't fit into half of one. *Open report* opens the report as it was made.
+
+**What belongs together** is found by what the reports cite, without a model:
+
+| | A pair when |
+|---|-------------|
+| Findings, other causes checked | they cite the same log line, or have the same title word for word |
+| Causes in the fault trees | the same, or they cite the same code |
+| Comparisons with a good run | they are of the same two logs. *The same first difference*: the two cite a line in common for it |
+
+- **Lines of the ticket don't count** for this: most findings could cite them. When there is a choice, the two with the most lines in common are a pair.
+- **It can miss a pair:** two findings that say the same and cite different lines stand apart. The page says how it pairs.
+- **LUMINA doesn't say which report is right**, and there is no score: only what both have, what only one has, and where the labels differ. A log line or a
+  function that both reports cite has a grey background.
+- **On top** it says what the two runs had in common (ticket, agent, files, code graph, agent setup, chat messages) and what differs, so that a difference isn't put down to the
+  model when it came from a file that was added.
+- The choice boxes offer every version of every run, so two versions of one run can be compared too.
+- **Use this report** makes that run the one that stands for the investigation in lists and on the dashboard. Everyone can, and it can be changed again.
+- It works when the log files are deleted, because it reads only the reports.
+
+The page's address names what is compared: `/investigations/<id>/compare?left=1.1&right=2.1` (run and version).
 
 ## Not built
 

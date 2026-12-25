@@ -30,7 +30,7 @@ from lumina.config import Settings
 from lumina.files import archives
 from lumina.harness import turns
 from lumina.models import Investigation, InvestigationFile, Question, Report, Ticket, Turn
-from lumina.services import investigations
+from lumina.services import good_runs, investigations
 from lumina.services.investigations import FilePick, workspace
 from lumina.services.people import Caller
 
@@ -95,6 +95,7 @@ def _attach(
             row.turn_id = turn.id
             row.added_by, row.added_by_id, row.added_at = by.name, by.person_id, now
             row.gap = r.gap.strip() or None
+        good_runs.check([*have, *rows])
         inv.files.extend(rows)
         inv.input_bytes = sum(f.size for f in inv.files)
         return [as_event(row) for row in rows[:SHOWN]] + (
@@ -106,8 +107,12 @@ def _attach(
 
 def as_event(f: InvestigationFile) -> dict[str, Any]:
     """An added file in the trace."""
-    out = {"path": f"/inputs/{f.input_path}", "size": f.size}
-    return {**out, "gap": f.gap} if f.gap else out
+    out: dict[str, Any] = {"path": f"/inputs/{f.input_path}", "size": f.size}
+    if f.gap:
+        out["gap"] = f.gap
+    if f.good_run:
+        out["good_run"] = True
+    return out
 
 
 # --- Which files a turn has ------------------------------------------------------------------
@@ -283,6 +288,7 @@ class Missing:
     missing: str
     would_decide: str
     files: list[InvestigationFile]
+    good_run: bool = False  # a log of a run that worked is missing
 
 
 def missing(db: Session, inv: Investigation) -> list[Missing]:
@@ -302,5 +308,6 @@ def missing(db: Session, inv: Investigation) -> list[Missing]:
         text = str(g.get("missing") or "").strip()
         if text and not g.get("stopped_by"):
             files = [f for f in inv.files if f.gap == text]
-            out.append(Missing(text, str(g.get("would_decide") or "").strip(), files))
+            decide = str(g.get("would_decide") or "").strip()
+            out.append(Missing(text, decide, files, bool(g.get("good_run"))))
     return out

@@ -196,6 +196,42 @@ export interface InvestigationBrief {
   /** Set once its log files are deleted: it can be read, but not continued. */
   files_deleted_at?: string | null;
   files_deleted_by?: string | null;
+  run_number?: number;
+  /** Only when it was run more than once: a list shows all its runs as one row. */
+  run_group?: RunGroup | null;
+}
+
+/** The runs of an investigation, in a list. */
+export interface RunGroup {
+  count: number;
+  ids: string[];
+  /** The first run. */
+  started_by: string;
+  started_at: string;
+  /** The newest run that is at work now. */
+  active_id: string | null;
+  active_status: InvestigationStatus | null;
+}
+
+/** One run of an investigation. */
+export interface InvestigationRun {
+  id: string;
+  number: number;
+  model_name: string;
+  started_by: string;
+  created_at: string;
+  status: InvestigationStatus;
+  report_version: number | null;
+  root_cause_label: RootLabel | null;
+  /** The lists and the dashboard show this one. */
+  stands: boolean;
+}
+
+/** What another run would get. */
+export interface RunPlan {
+  number: number;
+  /** What people wrote; `question`: of the agent, that it answers. */
+  said: { run: number; author: string; at: string; text: string; question: string }[];
 }
 
 export interface InvestigationFile {
@@ -213,6 +249,8 @@ export interface InvestigationFile {
   gap: string | null;
   /** Added, but the agent hasn't got it yet: it works, or its turn was cancelled. */
   waiting: boolean;
+  /** A log of a run that worked: LUMINA compares the other logs with it. */
+  good_run: boolean;
 }
 
 /** Something the latest report says is missing, and the paths of what was added for it. */
@@ -220,6 +258,8 @@ export interface Missing {
   missing: string;
   would_decide: string;
   files: string[];
+  /** What is missing is a log of a run that worked. */
+  good_run: boolean;
 }
 
 /** A file to add: one from the ticket or an upload; `gap` is the missing item it is for. */
@@ -228,6 +268,7 @@ export interface FilePick {
   id: string;
   member: string;
   gap?: string;
+  good_run?: boolean;
 }
 
 export interface Investigation extends InvestigationBrief {
@@ -242,6 +283,10 @@ export interface Investigation extends InvestigationBrief {
   turns: Turn[];
   question: QuestionCard | null;
   reports: ReportBrief[];
+  /** All its runs, this one too. */
+  runs?: InvestigationRun[];
+  /** What a later run was started from, and how many messages from there it got. */
+  run_from?: { id: string; number: number; said: number } | null;
   /** The code graph its turns use (the one that was live when it started). */
   graph: GraphBrief | null;
   /** A test run of an agent setup: the investigation it copies, and what it tests. */
@@ -357,6 +402,71 @@ export interface TicketCommentChoice {
   ask_for_logs: boolean;
   /** It was posted already, and the person wants it once more. */
   again: boolean;
+}
+
+/** A citation in a comparison; `both`: the other report cites it too. */
+export interface Cite {
+  ref: string;
+  text: string;
+  kind: "line" | "code" | "other";
+  both: boolean;
+}
+
+/** What one report says in a row of a comparison. */
+export interface CompareCell {
+  label: EventLabel | "";
+  id: string;
+  title: string;
+  where: string;
+  text: string;
+  refs: Cite[];
+  parts: { title: string; points: { text: string; refs: Cite[]; note: string }[] }[];
+}
+
+export interface CompareRow {
+  left: CompareCell | null;
+  right: CompareCell | null;
+  /** In words; "left" or "right" when only that report has it. */
+  tag: string;
+  same: boolean;
+}
+
+export interface CompareSide {
+  id: string;
+  run: number;
+  version: number;
+  model_name: string;
+  agent: AgentType;
+  label: RootLabel;
+  created_at: string;
+  requested_by: string;
+  seconds: number;
+  cost: number;
+  cost_missing: boolean;
+  stands: boolean;
+  files_deleted: boolean;
+}
+
+export type ComparePart = "ticket" | "model" | "agent" | "files" | "code_graph" | "agent_setup" | "messages";
+
+export interface CompareCount {
+  both: number;
+  left: number;
+  right: number;
+}
+
+/** Two reports of one investigation. */
+export interface Comparison {
+  choices: { run: number; version: number; model_name: string; label: RootLabel }[];
+  left: CompareSide;
+  right: CompareSide;
+  same: ComparePart[];
+  differs: ComparePart[];
+  sections: { id: string; title: string; rows: CompareRow[] }[];
+  findings: CompareCount;
+  lines: CompareCount;
+  /** Of the fault trees. */
+  causes: CompareCount | null;
 }
 
 export interface ReviewItem {
@@ -668,12 +778,6 @@ export interface Upload {
   kind: "file" | "archive" | null;
   unpacked_size: number;
   chunk_size: number;
-}
-
-export interface FilePick {
-  source: "attachment" | "upload";
-  id: string;
-  member: string;
 }
 
 export interface Limits {
@@ -1190,6 +1294,18 @@ export const api = {
     return request<InvestigationBrief[]>("GET", `/investigations?${q}`);
   },
   investigation: (id: string) => request<Investigation>("GET", `/investigations/${id}`),
+  runPlan: (id: string) => request<RunPlan>("GET", `/investigations/${id}/runs/plan`),
+  runAgain: (id: string, modelId: string | null, withChat: boolean) =>
+    request<Investigation>("POST", `/investigations/${id}/runs`, { model_id: modelId, with_chat: withChat }),
+  /** The lists and the dashboard show this run from now on. */
+  pickRun: (id: string) => request<Investigation>("POST", `/investigations/${id}/runs/use`),
+  /** Two reports, named by run and version: "2.1". */
+  compare: (id: string, left: string | null, right: string | null) => {
+    const q = new URLSearchParams();
+    if (left) q.set("left", left);
+    if (right) q.set("right", right);
+    return request<Comparison>("GET", `/investigations/${id}/compare?${q}`);
+  },
   startStatus: (id: string) => request<StartStatus>("GET", `/investigations/${id}/start`),
   search: (p: SearchParams) => {
     const q = new URLSearchParams();
@@ -1220,6 +1336,10 @@ export const api = {
     (
       await send("GET", `/investigations/${id}/reports/${version}/html${download ? "?download=true" : ""}`)
     ).text(),
+
+  /** The same report in LUMINA's own layout, which fits half a window. It has no scripts. */
+  reportOwnLayout: async (id: string, version: number): Promise<string> =>
+    (await send("GET", `/investigations/${id}/reports/${version}/html?own=true`)).text(),
 
   events: (id: string, after = 0) =>
     request<{ events: TraceEvent[]; last_id: number }>(
@@ -1252,10 +1372,17 @@ export const api = {
   // Sends the admin token too when signed in to LUMINA Admin (admins may cancel any run).
   cancel: (id: string) =>
     request<{ turns: number }>("POST", `/investigations/${id}/cancel`, undefined, true),
-  deletePlan: (id: string) => request<DeletePlan>("GET", `/investigations/${id}/delete-plan`),
+  /** `onlyRun`: this run, and not the other runs of the same investigation. */
+  deletePlan: (id: string, onlyRun = false) =>
+    request<DeletePlan>("GET", `/investigations/${id}/delete-plan${onlyRun ? "?only_run=true" : ""}`),
   // Like Cancel: for who started it, and with the admin token for the LUMINA Admin.
-  deleteInvestigation: (id: string, mode: DeleteMode) =>
-    request<DeleteResult>("DELETE", `/investigations/${id}?mode=${mode}`, undefined, true),
+  deleteInvestigation: (id: string, mode: DeleteMode, onlyRun = false) =>
+    request<DeleteResult>(
+      "DELETE",
+      `/investigations/${id}?mode=${mode}${onlyRun ? "&only_run=true" : ""}`,
+      undefined,
+      true,
+    ),
   usage: (id: string) => request<Usage>("GET", `/investigations/${id}/usage`),
   notes: (id: string) => request<WorkspaceFile[]>("GET", `/investigations/${id}/notes`),
   faultTree: (id: string) => request<FaultTreeOut>("GET", `/investigations/${id}/fault-tree`),
@@ -1321,6 +1448,125 @@ export const logApi = {
   /** The first line at or after a time, on the day line ``near`` is from. */
   time: (id: string, path: string, at: string, near: number) =>
     logCall<{ line: number }>(id, "/time", path, { at, near }),
+};
+
+// -- a log compared with a good run (backend: harness/compare.py and good_run.py) ---------------------
+
+/** What kind of difference: another order, only with the problem, only in the good run, sooner or later,
+ * or much more often. */
+export type DifferenceKind = "order" | "problem" | "good" | "time" | "often";
+
+/** A line of a log; `at`: seconds from the line where both logs are lined up. */
+export interface PlacedLine {
+  line: number;
+  at: number | null;
+  ref: string;
+  note?: string;
+}
+
+/** A difference as the agent sees it. */
+export interface FoundDifference {
+  title: string;
+  /** What each log shows, or why it is set aside. Differences that nobody looked at have none. */
+  why?: string;
+  kind: DifferenceKind | "";
+  good: PlacedLine[];
+  problem: PlacedLine[];
+}
+
+/** What the agent says about a log and the good run. */
+export interface GoodRunFound {
+  good: { path: string; line: number };
+  problem: { path: string; line: number };
+  before: number;
+  after: number;
+  only: string;
+  lined_up_at: string;
+  summary: string;
+  steps: {
+    step: string;
+    good: PlacedLine | null;
+    problem: PlacedLine | null;
+    first: boolean;
+    good_note?: string;
+    problem_note?: string;
+  }[];
+  first: FoundDifference | null;
+  follows: FoundDifference[];
+  set_aside: FoundDifference[];
+  /** How many it didn't look at; only some of them are listed. */
+  not_looked: number;
+  not_looked_at: FoundDifference[];
+}
+
+export interface TwoLogsLine {
+  line: number;
+  at: number | null;
+  level: string;
+  text: string;
+}
+
+export interface TwoLogsSide {
+  path: string;
+  /** The line where the logs are lined up, and its time as the log has it. */
+  line: number;
+  starts: string;
+  /** Lines of the whole file, and the first and last that were compared. */
+  lines: number;
+  first: number;
+  last: number;
+}
+
+export interface TwoLogsRow {
+  what: "same" | "good" | "problem" | "gap";
+  good: TwoLogsLine | null;
+  problem: TwoLogsLine | null;
+  /** Where the other log has this line. */
+  other: TwoLogsLine | null;
+  /** Lines that were left out here: the first and the last. */
+  good_gap: [number, number] | null;
+  problem_gap: [number, number] | null;
+  /** Only lines that come all the time in both logs. */
+  often: boolean;
+  difference: string;
+}
+
+export interface TwoLogs {
+  good: TwoLogsSide;
+  problem: TwoLogsSide;
+  /** Seconds after the lined-up line where the comparison ends; null when a log has no times. */
+  until: number | null;
+  often: number;
+  notes: string[];
+  rows: TwoLogsRow[];
+  differences: { id: string; kind: DifferenceKind; note: string; good: number[]; problem: number[]; title: string }[];
+}
+
+/** How much is compared around the line where the logs are lined up. */
+export interface TwoLogsAround {
+  before?: number;
+  after?: number;
+  only?: string;
+}
+
+export const goodRunApi = {
+  /** Mark files as a good run, or take the mark away. The agent hears of it with its next turn. */
+  mark: (id: string, paths: string[], good: boolean) =>
+    request<void>("PUT", `/investigations/${id}/good-run`, { paths, good_run: good }),
+  /** What the agent said, the latest last. */
+  found: (id: string) => request<{ comparisons: GoodRunFound[] }>("GET", `/investigations/${id}/good-run`),
+  /** Both logs side by side; `good` and `problem` are the same step in both: /inputs/<file>:<line>. */
+  compare: (id: string, good: string, problem: string, around: TwoLogsAround = {}) => {
+    const q = new URLSearchParams({ good, problem });
+    for (const [key, value] of Object.entries(around)) if (value !== undefined && value !== "") q.set(key, String(value));
+    return request<TwoLogs>("GET", `/investigations/${id}/good-run/compare?${q}`);
+  },
+  /** Lines that the comparison left out, with their times from line `zero`. */
+  lines: (id: string, zero: string, first: number, count: number) =>
+    request<TwoLogsLine[]>(
+      "GET",
+      `/investigations/${id}/good-run/lines?${new URLSearchParams({ zero, first: String(first), count: String(count) })}`,
+    ),
 };
 
 export const trackersApi = {
@@ -1964,6 +2210,8 @@ export interface DeleteSkipped {
 
 export interface DeletePlan {
   investigations: number;
+  /** Other runs of these investigations, which go too. */
+  runs?: number;
   test_runs: number;
   reports: number;
   files_bytes: number;
@@ -2001,6 +2249,8 @@ export interface StorageInvestigation {
   status: InvestigationStatus;
   report_version: number | null;
   root_cause_label: RootLabel | null;
+  /** 1: it was never run again. */
+  runs?: number;
   test_runs: number;
   bytes: number;
   files_deleted_at: string | null;

@@ -12,11 +12,11 @@ import {
   type TreeNode,
 } from "../api";
 import { count, fmtBytes, fmtDate, minutesAgo } from "../format";
+import { isAtWork, openId, statusOf } from "../runs";
 import { FileTreeView, defaultTicks, leaves, pickKey } from "./FileTree";
 import { LabelChip } from "./LabelChip";
 import { ReportLink } from "./ReportLink";
 
-export const ACTIVE = new Set(["preparing", "queued", "running", "waiting"]);
 
 /** How the banner names an investigation that hasn't finished. */
 const RUN_WORDS: Record<string, string> = {
@@ -123,8 +123,8 @@ export function InvestigatedBefore({
   items: InvestigationBrief[];
   compact?: boolean;
 }) {
-  const running = items.filter((i) => ACTIVE.has(i.status));
-  const done = items.filter((i) => !ACTIVE.has(i.status));
+  const running = items.filter((i) => isAtWork(statusOf(i)));
+  const done = items.filter((i) => !isAtWork(i.status));
   if (!items.length) return null;
   const last = done.find((i) => i.report_version) ?? done[0];
   return (
@@ -153,8 +153,9 @@ export function InvestigatedBefore({
       )}
       {running.map((r) => (
         <span key={r.id} className="run">
-          {RUN_WORDS[r.status] ?? "Running now"}: {r.started_by}, started{" "}
-          {minutesAgo(r.created_at)}. <Link to={`/investigations/${r.id}`}>Watch</Link>
+          {RUN_WORDS[statusOf(r)] ?? "Running now"}:{" "}
+          {r.run_group ? "another run of it" : `${r.started_by}, started ${minutesAgo(r.created_at)}`}.{" "}
+          <Link to={`/investigations/${openId(r)}`}>Watch</Link>
         </span>
       ))}
     </div>

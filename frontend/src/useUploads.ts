@@ -15,6 +15,8 @@ export interface LocalUpload {
   tree?: FileTree;
   /** The missing item of the report it is for. */
   gap?: string;
+  /** Someone chose it as a log of a run that worked. */
+  good?: boolean;
 }
 
 /** What a file that isn't ready is doing. */
@@ -71,13 +73,13 @@ export function useUploads(projectKey: string | undefined) {
     return () => window.clearInterval(timer);
   }, [waiting, items]);
 
-  function add(files: FileList | File[], gap?: string) {
+  function add(files: FileList | File[], gap?: string, good = false) {
     if (!projectKey) return;
     for (const file of Array.from(files)) {
       const localId = `l${nextLocal++}`;
       setItems((all) => [
         ...all,
-        { localId, name: file.name, size: file.size, sent: 0, state: "uploading", error: "", gap },
+        { localId, name: file.name, size: file.size, sent: 0, state: "uploading", error: "", gap, good },
       ]);
       const update = (patch: Partial<LocalUpload>) =>
         setItems((all) => all.map((u) => (u.localId === localId ? { ...u, ...patch } : u)));

@@ -340,6 +340,37 @@ def test_a_newer_report_replaces_the_older_one(client, case, db):
 # --- When it doesn't work -------------------------------------------------------------------
 
 
+def test_the_comment_says_which_run_it_is_from(client, case, db):
+    """Two runs of one investigation can find different causes, and people without LUMINA read
+    both in the ticket."""
+    inv = db.get(Investigation, uuid.UUID(case()))
+    comment(client, str(inv.id), next_steps=True)
+    second = Investigation(
+        project_id=inv.project_id,
+        ticket_id=inv.ticket_id,
+        ticket_key=inv.ticket_key,
+        title=inv.title,
+        description=inv.description,
+        agent="rca",
+        model_name="Model B",
+        status="completed",
+        started_by="Ben",
+        run_group_id=inv.id,
+        run_number=2,
+        run_stands=False,
+    )
+    inv.run_group_id = inv.id
+    db.add(second)
+    db.flush()
+    add_report(db, second, 1).model_name = "Model B"
+    db.commit()
+    draft = comment(client, str(second.id))
+    text = "\n".join(text_of(draft))
+    assert "This is run 2. Another comment has the summary of run 1." in text
+    assert "(LUMINA, run 2 with Model B, report v1)" in text
+    assert draft["replaces"] is None
+
+
 def connection_state(client, admin_headers) -> dict:
     [connection] = client.get("/api/v1/admin/trackers", headers=admin_headers).json()
     return connection["state"]

@@ -35,7 +35,7 @@ from lumina.models import (
     TrackerType,
     Turn,
 )
-from lumina.reports import template
+from lumina.reports import good_run, template
 from lumina.reports.checks import CODE_PATH, walk_refs
 from lumina.services import investigations
 from lumina.trackers.base import TrackerError, parse_ref
@@ -87,7 +87,8 @@ def find(
     """The investigation meant by an id, a LUMINA link, or a ticket's key or link; the other
     investigations of the same ticket; and the report version a link names (else 0).
 
-    A ticket can have several: the newest one with a report is meant, else the newest."""
+    A ticket can have several: the newest one with a report is meant, else the newest. Of the runs
+    of one investigation, the one that stands for it (services/runs.py)."""
     ref = ref.strip()
     link = LINK.search(ref)
     version = int(link["version"] or 0) if link else 0
@@ -123,6 +124,9 @@ def find(
         raise Invalid(f"{ref} was investigated in several projects ({', '.join(keys)}): pass one.")
     found.sort(key=lambda i: i.created_at, reverse=True)
     inv = next((i for i in found if i.report_version), found[0])
+    if inv.run_group_id is not None:
+        runs = [i for i in found if i.run_group_id == inv.run_group_id and i.report_version]
+        inv = next((i for i in runs if i.run_stands), inv)
     return inv, [i for i in found if i.id != inv.id], 0
 
 
@@ -177,6 +181,8 @@ def _report_items(report: Report) -> list[tuple[str, Any]]:
     content = report.content or {}
     known = [s.id for s in template.by_template_id(report.template_id).sections]
     order = [k for k in known if k in content] + [k for k in content if k not in known]
+    if (found := good_run.brief(content.get(good_run.KEY))) is not None:
+        content = {**content, good_run.KEY: found}
     return [(k, content[k]) for k in order if k != "fault_tree"]
 
 
@@ -200,6 +206,8 @@ def _cited_by(report: Report) -> dict[str, list[str]]:
         elif key == "alternatives":
             for a in content[key]:
                 cite(a, f"alternative:{a['id']}")
+        elif key == good_run.KEY:
+            cite({"refs": good_run.refs_of(content[key])}, key)
         else:
             cite(content[key], key)
     tree = (content.get("fault_tree") or {}).get("tree") or {}
@@ -296,6 +304,8 @@ def _file_items(db: Session, inv: Investigation) -> list[dict[str, Any]]:
             item |= {"added_by": f.added_by, "added_in_turn": numbers.get(f.turn_id)}
             if f.gap:
                 item["for_gap"] = f.gap
+        if f.good_run:
+            item["good_run"] = True
         out.append(item)
     return out
 

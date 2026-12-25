@@ -5,7 +5,8 @@ investigation, about the last one they started. Anyone can also answer in the re
 Only LUMINA Admins, and the Project Admins of the project, see what people answered.
 
 Of an investigation the last answer counts, and the report version it was given for. The results are
-numbers of investigations, never percentages.
+numbers of investigations, never percentages. When one was run again with another model, each run's
+report can be right or wrong, so each counts; LUMINA itself asks only about the one people use.
 """
 
 import uuid
@@ -78,6 +79,7 @@ def question(db: Session, who: Caller) -> tuple[Investigation, Report] | None:
         .where(
             mine,
             Investigation.test_run.is_(False),
+            Investigation.run_stands.is_(True),  # of several runs, the one people use
             Investigation.status.not_in(ACTIVE),  # someone is still at it
             Report.created_at <= now - REPORT_AGE,
             Project.deleted_at.is_(None),
@@ -275,7 +277,8 @@ def _last_answer() -> Any:
 
 def _with_reports(f: Filters, last: Any, *columns: Any) -> Select:
     """Every investigation with a report, its last answer if it has one, and the report version
-    that counts: the one that answer is about, else the latest."""
+    that counts: the one that answer is about, else the latest. Another run of an investigation
+    is in it only with an answer, because LUMINA never asks about it."""
     counts = or_(
         Report.id == last.report_id,
         and_(last.id.is_(None), Report.version == Investigation.report_version),
@@ -286,7 +289,11 @@ def _with_reports(f: Filters, last: Any, *columns: Any) -> Select:
         .join(Project, Project.id == Investigation.project_id)
         .outerjoin(last, last.investigation_id == Investigation.id)
         .join(Report, and_(Report.investigation_id == Investigation.id, counts))
-        .where(Investigation.test_run.is_(False), Project.deleted_at.is_(None))
+        .where(
+            Investigation.test_run.is_(False),
+            Project.deleted_at.is_(None),
+            or_(Investigation.run_stands.is_(True), last.id.is_not(None)),
+        )
     )
     if f.project_id is not None:
         query = query.where(Investigation.project_id == f.project_id)

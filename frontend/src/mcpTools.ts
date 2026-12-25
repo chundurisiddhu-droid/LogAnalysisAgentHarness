@@ -52,7 +52,7 @@ export const TOOL_GROUPS: { title: string; note: string; tools: GuideTool[] }[] 
       },
       {
         name: "start_investigation",
-        does: "Starts RCA, RCA + FTA, or FTA. If the ticket was investigated before, it shows you those investigations first.",
+        does: "Starts RCA, RCA + FTA, or FTA. If the ticket was investigated before, it shows you those investigations first. With a log of a run that worked, the agent looks for the first place where the two differ.",
       },
       { name: "get_status", does: "Says how far it is: the plan, the agent's messages, reports and errors." },
       {
@@ -67,7 +67,7 @@ export const TOOL_GROUPS: { title: string; note: string; tools: GuideTool[] }[] 
     tools: [
       {
         name: "send_message",
-        does: "Asks a follow-up question, tells the agent something it didn't know, or adds log files that were missing. While the agent works, it reads this after its turn, or, if you want to redirect it, after its current step.",
+        does: "Asks a follow-up question, tells the agent something it didn't know, or adds log files that were missing, also a log of a run that worked. While the agent works, it reads this after its turn, or, if you want to redirect it, after its current step.",
       },
       {
         name: "stop_and_report",

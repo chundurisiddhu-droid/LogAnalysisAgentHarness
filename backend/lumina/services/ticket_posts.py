@@ -163,12 +163,27 @@ def _head(report: Report) -> str:
 
 
 def _parts(
-    report: Report, missing: Sequence[str], replaces: int | None, link: str, by: str
+    report: Report,
+    missing: Sequence[str],
+    replaces: int | None,
+    link: str,
+    by: str,
+    run: int | None = None,
+    other_runs: Sequence[int] = (),
 ) -> list[Part]:
+    """``run``: which one it is, when the investigation was run again. ``other_runs``: those whose
+    summary is in the ticket too. LUMINA doesn't say which one is right."""
     content: dict[str, Any] = report.content
     main = [_bold(_head(report))]
     if replaces:
         text = f"This replaces the summary of report v{replaces}."
+        main.append(Block("text", ((Span(text),),)))
+    if other_runs:
+        numbers = " and ".join(f"run {n}" for n in other_runs)
+        text = (
+            f"LUMINA investigated this ticket more than once. This is run {run}. Another comment "
+            f"has the summary of {numbers}."
+        )
         main.append(Block("text", ((Span(text),),)))
     main += _paragraphs(report.root_cause)
     main += _paragraphs(report.summary)
@@ -187,9 +202,10 @@ def _parts(
         ask = _bold("Please add to this ticket, if you have it")
         parts += [Part(ASK_FOR_LOGS, ask), Part(ASK_FOR_LOGS, _items(missing))]
 
+    which = f"run {run} with {report.model_name}, " if run else ""
     more_line = (
         Span("Open the full report", href=link),
-        Span(f" (LUMINA, report v{report.version})"),
+        Span(f" (LUMINA, {which}report v{report.version})"),
     )
     foot = Span(f"{by} posted this from LUMINA. {FOOT}")
     return [*parts, Part(MAIN, Block("text", (more_line,))), Part(MAIN, Block("text", ((foot,),)))]
@@ -208,6 +224,27 @@ def _replaces(db: Session, report: Report, key: str) -> int | None:
         )
         .order_by(Report.version.desc())
         .limit(1)
+    )
+
+
+def _other_runs(db: Session, inv: Investigation, key: str) -> list[int]:
+    """The other runs of the investigation whose summary is in the ticket."""
+    if inv.run_group_id is None:
+        return []
+    return list(
+        db.scalars(
+            select(Investigation.run_number)
+            .join(Report, Report.investigation_id == Investigation.id)
+            .join(TicketPost, TicketPost.report_id == Report.id)
+            .where(
+                Investigation.run_group_id == inv.run_group_id,
+                Investigation.id != inv.id,
+                TicketPost.ticket_key == key,
+                TicketPost.state == POSTED,
+            )
+            .distinct()
+            .order_by(Investigation.run_number)
+        )
     )
 
 
@@ -237,7 +274,15 @@ def draft(
     return Draft(
         tracker=tracker,
         ticket=ticket,
-        parts=_parts(report, missing, replaces, link, by.name),
+        parts=_parts(
+            report,
+            missing,
+            replaces,
+            link,
+            by.name,
+            run=inv.run_number if inv.run_group_id else None,
+            other_runs=_other_runs(db, inv, ticket.key),
+        ),
         replaces=replaces,
         posted=posts_of(db, [report.id]).get(report.id),
     )

@@ -128,7 +128,11 @@ def _used(db: Session) -> dict[Any, tuple[int, int]]:
     inv = Investigation
     who = func.coalesce(cast(inv.started_by_id, Text), func.lower(inv.started_by))
     rows = db.execute(
-        select(inv.project_id, func.count(inv.id), func.count(func.distinct(who)))
+        select(
+            inv.project_id,
+            func.count(func.distinct(investigations.WHOLE)),
+            func.count(func.distinct(who)),
+        )
         .where(inv.test_run.is_(False), inv.created_at >= _ago(DAYS))
         .group_by(inv.project_id)
     )
@@ -136,11 +140,11 @@ def _used(db: Session) -> dict[Any, tuple[int, int]]:
 
 
 def _now(db: Session) -> tuple[int, int]:
-    inv = Investigation
+    inv, whole = Investigation, investigations.WHOLE
     week, running = db.execute(
         select(
-            func.count(case((inv.created_at >= _ago(7), 1))),
-            func.count(case((inv.status.in_(investigations.ACTIVE), 1))),
+            func.count(func.distinct(case((inv.created_at >= _ago(7), whole)))),
+            func.count(func.distinct(case((inv.status.in_(investigations.ACTIVE), whole)))),
         )
         .join(Project, Project.id == inv.project_id)
         .where(inv.test_run.is_(False), Project.deleted_at.is_(None))

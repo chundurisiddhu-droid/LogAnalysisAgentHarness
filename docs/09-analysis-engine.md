@@ -205,7 +205,7 @@ The built-in `execute` (shell) tool stays **off**. Code runs only through
 /inputs/attachments/…         downloaded attachments (read-only, cached per ticket)
 /inputs/extracted/…           files the user ticked inside archives (read-only)
 /inputs/uploads/…             files from someone's PC, also those added later (as built: no folder per turn; the trace says when)
-/inputs/reference/…           good-run (ideal) logs the user marked as reference (read-only)
+                              as built, a good run has no folder of its own: it is a mark on the file (0.29.0)
 /inputs/logs.sqlite           log index: records, boot sessions, clock domains, signatures, full-text search
 /config/…                     AGENTS.md files (read-only)
 /skills/…                     skills (read-only)
@@ -232,7 +232,7 @@ The workspace is stored with the session, so every turn, and every later
 | Sub-agents (built-in) | `task` | See below |
 | Skills (built-in) | Skill list in the prompt; the agent opens a skill's `SKILL.md` with `read_file` | See [Skills](#skills) |
 | Logs | `log_inventory`, `log_search` (regex, time window, context lines), `log_slice` (merge files by time), `error_groups` (normalised signatures + counts), `stacktraces`, `log_lines` (exact lines for citations) | Outputs are capped; logs are never loaded whole |
-| Good-run comparison | `compare_runs` (failure log vs. a good-run reference log: which expected events are missing, late or different) | Only when the user marked a reference log at intake |
+| Good run | `compare_runs` (two logs lined up at the same step: what is different after it), `compare_findings` (the agent's reading of it), `skip_good_run` (why a good run doesn't fit) | Only when people marked a file as a good run, see [below](#comparing-with-a-good-run) |
 | Graph | `graph_explore`, `graph_tree`, `graph_search`, `graph_node`, `graph_neighbors`, `graph_path`, `graph_locate`, `graph_community` | Built in phase 5 (H7), see [08](08-graphify.md#as-built-phase-5-21-dec-2026). `graph_tree(path)` lists one folder on demand (G-10). `graph_explore` (0.19.0) takes several phrases at once, follows calls, callers or both for up to 6 steps, also through interfaces, finds the way from one place to another, and counts for each log text it shows how many lines the logs have ([08](08-graphify.md#ask-the-code)). Only when the project has a live graph; the investigation keeps the version it started with |
 | Python | `run_python` | Runs a script in the sandbox |
 | Project tools | One tool per approved project script (for example `decode_dlt`) | From each script's manifest |
@@ -353,6 +353,40 @@ shorter window, fewer files or a higher min_level.
 - **Previews count toward the context.** With about 3,000 tokens per big
   result, the agent should narrow its searches rather than run many broad ones;
   the system prompt says so, and compaction (below) handles the rest.
+
+### Comparing with a good run
+
+*As built in release 0.29.0.* When people marked a log as a good run ([06](06-ticket-sources.md#good-runs)), the agent gets three more tools
+and a part in its prompt. The other log tools leave a good run out unless the agent names the file, so that lines of a run that worked
+never pass for lines of the failure.
+
+**`compare_runs(good, problem, seconds=60, seconds_before=1, only=…)`** compares without a model:
+
+1. The agent finds the last step that surely went well in both logs, such as the user's action, and gives its line in each. From there on, times
+   count from that line in both.
+2. Lines are compared by what they say, without numbers, ids and times in them. Kinds of lines that come all the time in both logs are left out.
+3. What remains different gets a number (`D1`, `D2`, …) and a kind: another order, only with the problem, only in the good run, later or
+   earlier, or much more often. The result says how many lines were compared, how many are the same, and what was left out.
+
+It reads at most 40,000 lines of each log after the step and compares at most 3,000 of them. A log without times is compared by order alone. When it can't
+line up or had to leave something out, the result says so. The same call gives the same result.
+
+**`compare_findings`** takes what the agent makes of it, after it read the lines and the code: the first difference that matters, what follows from
+it, what it set aside and why, and 3 to 8 steps with their lines in both logs. LUMINA reads the times from the logs itself. Differences
+that the agent names nowhere are listed as *Not looked at*. The result is `/notes/good-run.json`; people see it at once, and it goes into the
+report ([10](10-reports-and-sharing.md#compared-with-the-good-run)). **`skip_good_run`** says why a good run can't be compared, for example
+because the step isn't in it. `submit_report` asks for one of the two for each investigation with a good run, unless someone stopped the search.
+
+**What it proves:** a difference is evidence with a line in each log. It can make a cause *Confirmed* when the lines show the step that went wrong. A line that
+only one of the logs has proves nothing on its own, as everywhere in LUMINA.
+
+**What people see:** a card in the conversation with the first difference, the panel *Good run* with all of them, and *Open side by side*: a page with
+both logs, times counted from the step, and the numbered differences to jump between. Long parts that are the same are folded. *Line up by hand* takes another
+step: click its line in both logs, and LUMINA compares again. That is for looking only, it changes nothing in the investigation. *Ask about this*
+puts the lines of both logs into the message box.
+
+Sub-agents have `compare_runs` too (`branch-checker`), but only the main agent says what it means. Where it is: `harness/compare.py` (the
+comparison), `harness/good_run.py` (the tools), `services/two_logs.py` (the page), `frontend/src/pages/GoodRunPage.tsx`, `goodRunRows.ts`.
 
 ### Decision model
 
@@ -738,6 +772,33 @@ report**. Neither ends the turn. The agent keeps its context, its notes and ever
 - **Everyone else** can write as before; the agent reads it after the turn (F-18). The same goes for **messages with files**: files are never put in
   place under the working agent.
 - Over MCP: [11](11-mcp-server.md#redirecting-the-working-agent). To try it without an LLM: a *Demo* model with the deployment `demo-slow`.
+
+## Run again
+
+*Built in release 0.28.0* (`services/runs.py`, columns `run_*` of `investigations`).
+
+The same problem can be investigated again, usually with another model, and the two reports compared
+([10](10-reports-and-sharing.md#comparing-two-reports)). Each **run** is an investigation of its own, with its own conversation, notes, reports
+and cost. So everything that works for an investigation works for a run: messages, files, reviews, Add FTA, MCP.
+
+| The new run gets | It doesn't get |
+|------------------|----------------|
+| the ticket's text and comments as the earlier run had them, the description and the extra request | the earlier run's report, findings and fault tree |
+| all of its files, also those added later, and which of them are good runs. They are linked, not downloaded again | its notes, its plan and its scripts |
+| the same agent (RCA, RCA + FTA, FTA) and the same code graph version | its conversation, and what LUMINA wrote in it |
+| what people wrote in the chat, if the box is ticked (it is at first): messages, and answers to the agent's questions, with name, time and question | reviews of the earlier report, because they speak of its findings |
+
+It is meant as a second answer, not as an echo. What people wrote stands at the end of `ticket.md`, under "What people wrote earlier", with
+the note that the findings of the earlier investigation are left out on purpose. The agent setup is the current one, as for every turn.
+
+- **Who and when:** everyone, also someone who didn't start the first run. There can be a third run, and one with the same model again.
+  Not when the log files are deleted, not while the files are still being prepared, not in a locked project, and not from a test run.
+- **From which run:** the one whose page is open. Someone who added a file to run 1 and wants it in the new run starts from run 1.
+- **Which run stands for the investigation** (`run_stands`): the first one, until someone presses *Use this report* on another. Everyone can.
+  The lists have one row per investigation with "2 runs" and the root cause of that run; the dashboard counts the investigation once and adds up
+  the cost of all runs. While a run works, the row shows its status and opens it.
+- **In the trace:** `run_started` in the run that it was started from (`id`, `number`, `by`, `model`), and `run_used` in the one that was chosen.
+- **Deleting** one run or all: [13](13-security-and-operations.md#freeing-the-disk).
 
 ## Model, tokens and cost
 
