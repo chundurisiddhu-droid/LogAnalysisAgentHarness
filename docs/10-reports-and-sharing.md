@@ -145,6 +145,8 @@ Nothing goes out before you press *Post to* and the ticket's number there.
   a ticket you want to write in yourself.
 - **Afterwards** the card says who posted it and when, with a link to the ticket. A newer report can be posted too, and says that it
   replaces the earlier one.
+- **With several [runs](09-analysis-engine.md#run-again)** each run's report can be posted. The comment says which run and model it is from, and
+  that another comment has the summary of the other run. It doesn't say which one is right.
 - Everyone who can open the ticket can read the comment, and Jira or RTC may e-mail it to those who follow the ticket.
 - The link leads to LUMINA, so it works for people who can reach LUMINA. If the investigation is deleted, the comment stays and its link
   stops working.
