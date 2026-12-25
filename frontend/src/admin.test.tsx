@@ -112,7 +112,7 @@ describe("the search box", () => {
   it("goes there with Enter", async () => {
     open("/admin");
     fireEvent.change(await screen.findByLabelText("Find a page or a setting"), { target: { value: "suzuka people" } });
-    expect(screen.getByRole("link", { name: /^Suzuka: people/ })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: /^Suzuka: people/ })).toBeTruthy();
     fireEvent.submit(screen.getByLabelText("Find a page or a setting").closest("form")!);
     await waitFor(() => expect(at()).toBe("/admin/projects/SUZ/people"));
     expect(screen.getByLabelText("Find a page or a setting")).toHaveProperty("value", "");
@@ -126,7 +126,8 @@ describe("what needs someone", () => {
     expect(badge(page("/admin/trackers"), home.needs)).toBe(1);
     expect(badge(page("/admin/projects"), home.needs)).toBe(0);
     open("/admin");
-    expect((await (await menu()).findByRole("link", { name: /^Python scripts/ })).textContent).toBe("Python scripts3");
+    const scripts = await (await menu()).findByRole("link", { name: /^Python scripts/ });
+    await waitFor(() => expect(scripts.textContent).toBe("Python scripts3")); // the number comes after the menu
   });
 
   it("is said in words, with a button that goes to the right place", async () => {
