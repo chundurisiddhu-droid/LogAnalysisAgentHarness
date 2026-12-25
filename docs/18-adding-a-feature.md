@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.21.0**. Where this page and the code differ, the code is right: fix the
+It describes release **0.22.0**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -145,7 +145,7 @@ What happens to an investigation: route `POST /investigations`, service `create`
 
 1. Change `models.py`. New columns are nullable or have a `server_default`.
 2. `cd backend && alembic revision --autogenerate -m "..."`, then edit it: the next number
-   (`0018`), a name like the others, a text on top that says what it is for and whether the
+   (`0019`), a name like the others, a text on top that says what it is for and whether the
    release before can still run on it. Index each foreign key that a delete follows.
 3. `alembic check` must find nothing more.
 4. Try it on a database from the release before, with data in it, not only on an empty one.
@@ -177,17 +177,21 @@ What happens to an investigation: route `POST /investigations`, service `create`
 ### Who is calling
 
 Company sign-in (SSO) is there, switched off until Siddhu needs it ([13](13-security-and-operations.md#company-sign-in-sso)).
-When it is on, people have roles by name instead of passwords. So that a new feature works with it:
+While it is off, LUMINA Admins, Project Admins and Graph Managers have an ID and a password each (F-40, `services/logins.py`); when
+it is on, their company account has the role. So that a new feature works both ways:
 
 - **A new router goes into the list in `main.py`**, behind `identity.caller`. `tests/test_identity.py` switches sign-in
-  on and fails for every route that still answers. Only the `open_router` in `public.py`, `admin.py` and `sign_in.py` are open
+  on and fails for every route that still answers. Only the `open_router` in `public.py`, `admin.py`, `sign_in.py` and `logins.py` are open
   to anyone.
 - **"Is this mine?"** is `people.started(inv, who)` in `services/people.py`, and the field `mine` for the web app. Never
   compare names: two people can have the same one, and anyone can type one.
-- **"May they?"** is `Admin`, `OptionalAdmin` or `OptionalSignIn` in the route (`identity.py`). They look at the person's
-  roles first and then at a password's token, so don't read the token yourself. A project's role comes from `{key}` or `{scope}` in
-  the path: a new route for a Project Admin needs one of these names. Say no with `not_allowed()`, which doesn't ask people for a
-  password that opens nothing. In the web app it is `useIsAdmin()`, never "is there a token?".
+- **"May they?"** is `Admin`, `OptionalAdmin` or `OptionalSignIn` in the route (`identity.py`). They look at the
+  roles of the company account first and then at those of the login, so don't read the token yourself. Roles are read at each
+  request; never keep them. A project's role comes from `{key}` or `{scope}` in
+  the path: a new route for a Project Admin needs one of these names. Say no with `not_allowed()`, which doesn't ask people for an
+  ID that opens nothing. In the web app it is `useIsAdmin()`, never "is there a login?".
+- **Someone with a login is a person too:** `AdminContext.actor` is their name, or the typed name for a shared ID. Don't build
+  anything that only works with a shared ID; they go away.
 - **Something that stays open for long** holds one of the six connections that a browser keeps to LUMINA for all its tabs. Close
   it while `document.hidden`, as `useTrace.ts` does, or a few open tabs stop everything. It also has to ask again whether the person may still see it, as the live steps do
   (`still_allowed` in `api/investigations.py`).

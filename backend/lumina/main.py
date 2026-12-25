@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 from starlette.routing import Route
 
-from lumina import __version__, admin_auth, db, jobs, logs, migrate, releases
+from lumina import __version__, db, jobs, logs, migrate, releases
 from lumina.api import (
     admin,
     agentsetup,
@@ -20,6 +20,7 @@ from lumina.api import (
     graphs,
     intake,
     investigations,
+    logins,
     people,
     public,
     report_layouts,
@@ -28,13 +29,14 @@ from lumina.api import (
     storage,
 )
 from lumina.config import Settings, get_settings
-from lumina.errors import LuminaError
+from lumina.errors import Invalid, LuminaError
 from lumina.harness import turns
 from lumina.home import ensure_layout
 from lumina.identity import caller
 from lumina.mcp import server as mcp_server
 from lumina.services import code_questions as code_question_service
 from lumina.services import deletion, graph_updates
+from lumina.services import logins as login_service
 
 log = logging.getLogger("lumina")
 
@@ -84,18 +86,22 @@ def _start_up(settings: Settings) -> _Running:
             f"{state.head}. Run `lumina migrate` (it makes a backup first)."
         )
 
-    # 3. Record the release, set the first admin password, start the heartbeat.
+    # 3. Record the release, make the first login, start the heartbeat.
     with sessions() as session:
         releases.record_start(session, state.current)
         try:
-            if admin_auth.ensure_initial_password(session, settings.admin_password):
-                log.info("LUMINA Admin password set from LUMINA_ADMIN_PASSWORD.")
-        except admin_auth.PasswordTooShort as exc:
+            if login_service.ensure_first(session, settings.admin_password):
+                log.info(
+                    "Login %s made for LUMINA Admin, with LUMINA_ADMIN_PASSWORD.",
+                    login_service.FIRST_ID,
+                )
+        except Invalid as exc:
             session.rollback()
             log.error("LUMINA_ADMIN_PASSWORD was not used: %s", exc)
-        if not admin_auth.password_is_set(session):
+        if not login_service.an_admin_exists(session):
             log.warning(
-                "No LUMINA Admin password is set. Run `lumina set-admin-password` on the server."
+                "Nobody can sign in to LUMINA Admin yet. Run `lumina set-admin-password` on the "
+                "server."
             )
     heartbeat = releases.Heartbeat(sessions, settings.heartbeat_seconds)
     heartbeat.start()
@@ -198,6 +204,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(public.open_router)
     app.include_router(admin.open_router)
     app.include_router(sign_in.open_router)
+    app.include_router(logins.open_router)
     api = APIRouter(dependencies=[Depends(caller)])
     for module in (
         public,
@@ -212,6 +219,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         code_questions,
         admin,
         sign_in,
+        logins,
         people,
     ):
         api.include_router(module.router)

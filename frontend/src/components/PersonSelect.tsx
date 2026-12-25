@@ -1,6 +1,6 @@
 import type { Person } from "../api";
 
-/** Pick someone who has signed in. Two people can have the same name, so the e-mail is there too. */
+/** Pick someone. Two people can have the same name, so the e-mail or the ID is there too. */
 export function PersonSelect({
   people,
   value,
@@ -22,7 +22,7 @@ export function PersonSelect({
       {names.map((p) => (
         <option key={p.id} value={p.id}>
           {p.name}
-          {p.email && ` (${p.email})`}
+          {(p.email || p.login) && ` (${p.email || p.login?.login_id})`}
         </option>
       ))}
     </select>

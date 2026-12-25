@@ -227,8 +227,12 @@ h2 { margin: 0; font-size: 15px; }
 .adm-login header { padding: 16px 32px; display: flex; justify-content: space-between; align-items: center; }
 .adm-login header a { color: #9db0ff; font-size: 14px; }
 .adm-login .wrap { flex: 1; display: flex; align-items: center; justify-content: center; padding: 32px; }
-.adm-login form, .adm-login .wrap > section { width: 100%; max-width: 500px; background: #fff; border-radius: 16px; padding: 36px; display: flex; flex-direction: column; gap: 20px; }
-.adm-login h1 { font-size: 22px; }
+.adm-login .wrap > section { width: 100%; max-width: 500px; background: #fff; border-radius: 16px; padding: 36px; display: flex; flex-direction: column; gap: 20px; }
+.adm-login .login { display: flex; flex-direction: column; gap: 18px; }
+.adm-login h1 { font-size: 22px; overflow-wrap: anywhere; }
+.adm-login .gate-pages a { color: #3451d1; }
+.gate-other { justify-content: center; }
+.gate-pages { margin: 4px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
 .adm-login p { margin: 2px 0 0; font-size: 14px; color: #566074; }
 .adm-login .field input { border: 1px solid #c9ceda; border-radius: 10px; padding: 12px 14px; font-size: 16px; min-height: 48px; outline-color: #3451d1; }
 .adm-login .go { display: flex; justify-content: center; align-items: center; background: #3451d1; color: #fff; border: 0; font-weight: 600; font-size: 16px; border-radius: 10px; min-height: 48px; cursor: pointer; }
@@ -405,7 +409,7 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .inv-text p { margin: 0; font-size: 14px; line-height: 1.55; white-space: pre-wrap; }
 
 /* admin: project setup */
-.setup-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; flex: 1 1 auto; min-height: 0; }
+.setup-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; flex: 1 1 auto; min-height: 340px; }
 .setup-card { min-height: 0; }
 .setup-card h2 { display: flex; gap: 8px; align-items: center; }
 .setup-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 4px; }
@@ -720,7 +724,7 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .gm-bar { height: 6px; background: #e3e6ec; border-radius: 99px; overflow: hidden; }
 .gm-bar > div { height: 100%; background: var(--indigo); border-radius: 99px; }
 
-/* graphs that come in by themselves (F-40) */
+/* graphs that come in by themselves (F-41) */
 .adm:has(> .gm-main > .gu) { min-height: 720px; }
 .gu { flex: 0 0 auto; gap: 8px; padding: 12px 18px; border-left: 4px solid #c3c9d6; }
 .gu-ok { border-left-color: #58a76f; }
@@ -752,10 +756,6 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .gcard { flex: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 24px; align-items: center; }
 .gcard p { margin: 2px 0 0; font-size: 13.5px; }
 .gcard .btn { white-space: nowrap; }
-.gcard-r { display: flex; gap: 8px; align-items: flex-end; }
-.gcard-r .field { flex: 1 1 auto; font-size: 13.5px; }
-.gcard-r .field input { min-height: 38px; padding: 6px 10px; font-size: 13.5px; }
-.gcard-msg { grid-column: 1 / -1; font-size: 13.5px; }
 
 /* engineer screens: the code graph line */
 .graph-line { display: inline-flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
@@ -952,6 +952,13 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .ppl-off { margin: 0; padding: 10px 14px; border-radius: 10px; background: #fff0dc; color: #6b3400; font-size: 13.5px; }
 .ppl-off a { color: inherit; font-weight: 600; }
 .ppl-find { display: flex; gap: 14px; }
+.ppl-hand { margin: 0; font-size: 14px; line-height: 1.5; }
+.ppl-pw { display: flex; gap: 8px; align-items: flex-end; }
+.ppl-pw .field { flex: 1 1 auto; }
+.ppl-pw .btn { min-height: 44px; white-space: nowrap; }
+.ppl-dlg .choice { margin-bottom: 6px; }
+.pw-form { max-width: 460px; gap: 14px; }
+.pw-done { white-space: normal; align-self: flex-start; }
 .ppl-find .field { flex: 0 0 310px; font-size: 13px; }
 .ppl-sub { font-size: 12.5px; font-weight: 400; margin: 2px 0 0; }
 .ppl-more { margin: 0; font-size: 13px; }
@@ -968,6 +975,7 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .ppl-line select, .ppl-link select { min-height: 38px; padding: 6px 10px; border: 1px solid #c9ceda; border-radius: 10px; background: #fff; font-family: Inter, sans-serif; font-size: 13.5px; outline-color: var(--indigo); }
 .ppl-find .field input, .ppl-find .field select, .roles-add .field select { min-height: 38px; padding: 6px 10px; font-size: 13.5px; }
 .ppl-block { border: 1px solid #f0c4c4; background: #fff8f8; border-radius: 10px; padding: 12px 14px; font-size: 13.5px; line-height: 1.5; }
+.ppl-sub + .ppl-block { margin-top: 10px; }
 .ppl-block p { margin: 0 0 8px; }
 .ppl-end { align-items: center; font-size: 13px; }
 .adm-login .note .lk { min-height: 0; padding: 0; }
@@ -975,6 +983,7 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .roles { flex: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 24px; align-items: start; }
 .roles h2 { font-size: 16px; margin: 0; }
 .roles p { margin: 2px 0 0; font-size: 13.5px; }
+.roles-list { max-height: 210px; overflow-y: auto; padding-right: 4px; }
 .roles-add { display: grid; grid-template-columns: minmax(0, 1fr) 150px auto; gap: 8px; align-items: end; }
 .roles-add .field { font-size: 13.5px; min-width: 0; }
 .roles-add select { width: 100%; }

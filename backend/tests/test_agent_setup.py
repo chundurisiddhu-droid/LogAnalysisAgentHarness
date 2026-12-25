@@ -6,7 +6,7 @@ import zipfile
 
 import pytest
 from agent_helpers import call, events, run_turns, start
-from conftest import USER
+from conftest import USER, add_person
 from langchain_core.messages import AIMessage
 
 from lumina.agentsetup import bundle as bb
@@ -77,18 +77,8 @@ def publish(client, headers, scope, note=""):
 
 @pytest.fixture
 def pa_headers(client, admin_headers, project):
-    """A Project Admin sign-in for SUZ."""
-    r = client.put(
-        f"/api/v1/admin/projects/{project['id']}/admin-password",
-        json={"password": "project-admin-1"},
-        headers=admin_headers,
-    )
-    assert r.status_code == 204, r.text
-    r = client.post(
-        "/api/v1/projects/SUZ/manage/sign-in", json={"password": "project-admin-1"}, headers=USER
-    )
-    assert r.status_code == 200, r.text
-    return {**USER, "Authorization": f"Bearer {r.json()['access']['token']}"}
+    """Pia, Project Admin of SUZ."""
+    return add_person(client, admin_headers, "Pia", "pia", (project, "project_admin"))["headers"]
 
 
 # -- bundle rules ------------------------------------------------------------------------------
@@ -165,44 +155,23 @@ def test_global_setup_needs_the_admin(client, admin_headers, pa_headers):
     assert r.status_code == 403
 
 
-def test_project_admin_sign_in(client, admin_headers, project):
+def test_project_admin_sign_in(client, admin_headers, pa_headers, project):
     page = client.get("/api/v1/agent-setup/SUZ", headers=USER).json()
-    assert page["password_set"] is False and page["access"] is None
-    assert (
-        client.post(
-            "/api/v1/projects/SUZ/manage/sign-in", json={"password": "nope"}, headers=USER
-        ).status_code
-        == 401
-    )
-    client.put(
-        f"/api/v1/admin/projects/{project['id']}/admin-password",
-        json={"password": "project-admin-1"},
-        headers=admin_headers,
-    )
-    r = client.post(
-        "/api/v1/projects/SUZ/manage/sign-in", json={"password": "project-admin-1"}, headers=USER
-    )
-    assert r.status_code == 200
-    token = r.json()["access"]["token"]
-    headers = {**USER, "Authorization": f"Bearer {token}"}
-    assert r.json()["access"]["role"] == "project_admin"
-    assert r.json()["access"]["can_approve"] is False
+    assert page["access"] is None and page["signed_in_as"] is None
+    page = client.get("/api/v1/agent-setup/SUZ", headers=pa_headers).json()
+    assert page["access"]["role"] == "project_admin" and page["access"]["actor"] == "Pia"
+    assert page["access"]["can_approve"] is False
     # The same sign-in opens the project's graph page, but not LUMINA Admin.
-    graphs = client.get("/api/v1/projects/SUZ/graphs", headers=headers).json()
+    graphs = client.get("/api/v1/projects/SUZ/graphs", headers=pa_headers).json()
     assert graphs["access"]["role"] == "project_admin"
-    assert client.get("/api/v1/admin/projects", headers=headers).status_code == 403
-    admin_view = client.get(f"/api/v1/admin/projects/{project['id']}", headers=admin_headers)
-    assert admin_view.json()["admin_password_set"] is True
-    # A new password ends the sign-in.
-    client.put(
-        f"/api/v1/admin/projects/{project['id']}/admin-password",
-        json={"password": "project-admin-2"},
-        headers=admin_headers,
-    )
-    assert client.get("/api/v1/agent-setup/SUZ", headers=headers).json()["access"] is None
-    audit = client.get("/api/v1/admin/audit", headers=admin_headers).json()["events"]
-    assert any(e["action"] == "project_admin.sign_in" for e in audit)
-    assert not any("project-admin-1" in str(e) for e in audit)
+    assert client.get("/api/v1/admin/projects", headers=pa_headers).status_code == 403
+    # A Graph Manager is signed in, but this isn't for them.
+    gustav = add_person(client, admin_headers, "Gustav", "gustav", (project, "graph_manager"))
+    page = client.get("/api/v1/agent-setup/SUZ", headers=gustav["headers"]).json()
+    assert page["access"] is None and page["signed_in_as"] == "Gustav"
+    path = "/api/v1/agent-setup/SUZ/file?path=AGENTS.md"
+    refused = client.get(path, headers=gustav["headers"])
+    assert refused.status_code == 403 and "Project Admin of this project" in refused.text
 
 
 def test_draft_publish_rollback_diff(client, admin_headers, pa_headers):

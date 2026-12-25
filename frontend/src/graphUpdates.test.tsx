@@ -33,7 +33,7 @@ let page: Page;
 beforeEach(() => {
   setCompany(null);
   page = {
-    project_key: "SUZ", project_name: "Suzuka", password_set: true,
+    project_key: "SUZ", project_name: "Suzuka", signed_in_as: null, shared_ids: [],
     access: {
       role: "graph_manager", actor: "Ana", project_key: "SUZ", expires_at: "", can_delete: false,
       can_override: false, by_password: true,

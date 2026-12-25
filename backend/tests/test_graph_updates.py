@@ -1,4 +1,4 @@
-"""Code graphs that come in by themselves (F-40): the switch, the folder, taking a file, going live
+"""Code graphs that come in by themselves (F-41): the switch, the folder, taking a file, going live
 or waiting, the same code again, staying on a version, and what a stop in the middle leaves."""
 
 import io
@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from agent_helpers import graph_bytes, graph_data, upload_graph
+from conftest import add_person
 from sqlalchemy import select, update
 
 from lumina.db import get_sessionmaker
@@ -128,14 +129,9 @@ def test_off_until_the_admin_switches_it_on(client, admin_headers, project, sett
 
 
 def test_only_the_admin_has_the_switch(client, admin_headers, project) -> None:
-    client.put(
-        f"/api/v1/admin/projects/{project['id']}/graph-password",
-        json={"password": "graphs are great"},
-        headers=admin_headers,
-    )
     user = {"X-Lumina-User": "Priya"}
-    r = client.post(f"{PAGE}/sign-in", json={"password": "graphs are great"}, headers=user)
-    manager = {**user, "Authorization": f"Bearer {r.json()['token']}"}
+    priya = add_person(client, admin_headers, "Priya", "priya", (project, "graph_manager"))
+    manager = priya["headers"]
     client.put(ADMIN, json={"on": True}, headers=admin_headers)
     assert client.get(ADMIN, headers=manager).status_code == 403
     assert client.put(ADMIN, json={"on": False}, headers=manager).status_code == 403

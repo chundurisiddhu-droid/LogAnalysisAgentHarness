@@ -13,7 +13,7 @@ import { AdminProjectSetup } from "./pages/admin/AdminProjectSetup";
 
 const person = (id: string, name: string, over: Partial<Person> = {}): Person => ({
   id, name, email: `${id}@example.com`, created_at: "2026-12-24T09:00:00Z", last_sign_in_at: "2026-12-24T09:00:00Z",
-  signed_in: false, blocked_at: null, blocked_by: "", admin: false, roles: [], typed_names: [], mcp_keys: 0, ...over,
+  signed_in: false, blocked_at: null, blocked_by: "", company: true, login: null, admin: false, roles: [], typed_names: [], mcp_keys: 0, ...over,
 });
 const suz = { id: "x1", key: "SUZ", name: "Suzuka", graph: null, tracker_type: "jira", tracker: null, ticket_prefixes: [] } as unknown as AdminProject;
 const clu = { id: "x2", key: "CLU", name: "Cluster", graph: null } as AdminProject;
@@ -90,7 +90,7 @@ describe("the page People", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Change Asha Rao" }));
     fireEvent.click(screen.getByRole("button", { name: "Block…" }));
     expect(block).not.toHaveBeenCalled();
-    expect(screen.getByText(/If they know the password of LUMINA Admin/)).toBeTruthy();
+    expect(screen.getByText(/Everyone who is signed in with a shared ID has to sign in again/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Block Asha Rao" }));
     await waitFor(() => expect(block).toHaveBeenCalledWith("p1"));
     fireEvent.click(await screen.findByRole("button", { name: "Done" }));
@@ -112,11 +112,10 @@ describe("the page People", () => {
     await waitFor(() => expect(link).toHaveBeenCalledWith("p1", "ravi"));
   });
 
-  it("says that roles don't count yet while company sign-in is off", async () => {
-    people = { people: [], total: 0, typed_names: [], sign_in_on: false };
+  it("says that company accounts open nothing yet while company sign-in is off", async () => {
+    people = { ...people, sign_in_on: false };
     show("/admin/people");
-    expect(await screen.findByText(/is not on\. Roles given here count from the day it/)).toBeTruthy();
-    expect(screen.getByText(/^Nobody yet/)).toBeTruthy();
+    expect(await screen.findByText(/is not on\. Until it is, the roles of company/)).toBeTruthy();
   });
 });
 
@@ -127,7 +126,7 @@ describe("a project with company sign-in on", () => {
     vi.spyOn(adminApi, "fileRules").mockReturnValue(new Promise(() => {}));
   });
 
-  it("has people with roles in the place of its passwords", async () => {
+  it("offers people with a company account", async () => {
     setCompany({ name: "Meera Iyer", email: "", admin: true, address: "", ended: false });
     const setRole = vi.spyOn(peopleApi, "setRole").mockResolvedValue(person("p0", "Meera Iyer"));
     show("/admin/projects/x1");
@@ -140,22 +139,14 @@ describe("a project with company sign-in on", () => {
     await waitFor(() => expect(setRole).toHaveBeenCalledWith("p0", "x1", "graph_manager"));
   });
 
-  it("keeps the passwords while people type a name", async () => {
-    setCompany(null);
-    show("/admin/projects/x1");
-    expect(await screen.findByLabelText("Graph Manager password")).toBeTruthy();
-    expect(screen.getByLabelText("Project Admin password")).toBeTruthy();
-    expect(screen.queryByText("Who looks after it")).toBeNull();
-  });
-
   it("tells someone without a role who gives it, and asks for no password", async () => {
     setCompany({ name: "Asha Rao", email: "", admin: false, address: "", ended: false });
     vi.spyOn(graphApi, "page").mockResolvedValue({
-      project_key: "SUZ", project_name: "Suzuka", password_set: true, access: null, versions: [], updates: null,
+      project_key: "SUZ", project_name: "Suzuka", access: null, signed_in_as: null, shared_ids: [], versions: [], updates: null,
     } as GraphPageData);
     vi.spyOn(setupApi, "page").mockResolvedValue({
-      project_key: "SUZ", project_name: "Suzuka", password_set: true, access: null,
-    } as SetupPage);
+      project_key: "SUZ", project_name: "Suzuka", access: null, signed_in_as: null, shared_ids: [],
+    } as unknown as SetupPage);
     for (const path of ["/graphs/SUZ", "/manage/SUZ"]) {
       show(path);
       expect(await screen.findByText(/A LUMINA Admin gives you the role/), path).toBeTruthy();

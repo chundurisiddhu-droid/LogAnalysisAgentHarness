@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from agent_helpers import graph_bytes, graph_data, start, upload_graph
-from conftest import USER
+from conftest import USER, add_person
 
 from lumina.db import get_sessionmaker
 from lumina.graphs import graphmd, index, logcalls, reader
@@ -155,18 +155,10 @@ def test_broken_and_odd_inputs(tmp_path: Path) -> None:
 # -- versions over the API ---------------------------------------------------------------
 
 
-def manager(client, admin_headers, project, password: str = "graph manager pass") -> dict:
-    r = client.put(
-        f"/api/v1/admin/projects/{project['id']}/graph-password",
-        json={"password": password},
-        headers=admin_headers,
-    )
-    assert r.status_code == 204, r.text
-    r = client.post(
-        "/api/v1/projects/SUZ/graphs/sign-in", json={"password": password}, headers=USER
-    )
-    assert r.status_code == 200, r.text
-    return {**USER, "Authorization": f"Bearer {r.json()['token']}"}
+def manager(client, admin_headers, project) -> dict:
+    """Gustav, Graph Manager of the project."""
+    person = add_person(client, admin_headers, "Gustav", "gustav", (project, "graph_manager"))
+    return person["headers"]
 
 
 def check(version: dict, name: str) -> dict:
@@ -181,7 +173,7 @@ def test_upload_checks_and_goes_live(client, run_jobs, admin_headers, project, s
     assert v1["status"] == "live" and v1["result"] == "pass", v1["checks"]
     assert check(v1, "Graphify build")["result"] == "pass"
     assert check(v1, "Log statements")["detail"].startswith("9 log statements")
-    assert v1["built_at_commit"].startswith("49e4eb8") and v1["live_by"] == "Test User"
+    assert v1["built_at_commit"].startswith("49e4eb8") and v1["live_by"] == "Gustav"
     folder = settings.data_dir / "graphs" / project["id"] / v1["id"]
     assert sorted(p.name for p in folder.iterdir()) == ["graph.json.gz", "graph.md", "graph.sqlite"]
     md = client.get(f"/api/v1/projects/SUZ/graphs/{v1['id']}/graph.md", headers=gm).text
@@ -267,42 +259,24 @@ def test_zip_uploads(client, run_jobs, admin_headers, project, files, message) -
 def test_graph_manager_sign_in_is_limited(client, admin_headers, project) -> None:
     gm = manager(client, admin_headers, project)
     assert client.get("/api/v1/admin/projects", headers=gm).status_code == 403
-    other = client.post(
+    client.post(
         "/api/v1/admin/projects",
         json={"key": "CLU", "name": "Cluster", "tracker_type": "rtc"},
         headers=admin_headers,
-    ).json()
-    assert client.get("/api/v1/projects/CLU/graphs", headers=gm).json()["access"] is None
-    r = client.post(
-        "/api/v1/projects/CLU/graphs",
-        json={"filename": "graph.json", "size": 10, "code_date": "2026-12-01",
-              "software_version": "1"},
-        headers=gm,
-    )  # fmt: skip
-    assert r.status_code == 403
-    assert (
-        client.post(
-            "/api/v1/projects/CLU/graphs/sign-in", json={"password": "x"}, headers=USER
-        ).status_code
-        == 401
     )
-    # A new password ends the old sign-ins.
-    client.put(
-        f"/api/v1/admin/projects/{project['id']}/graph-password",
-        json={"password": "another long one"},
-        headers=admin_headers,
-    )
-    assert client.get("/api/v1/projects/SUZ/graphs", headers=gm).json()["access"] is None
-    assert other["key"] == "CLU"
-    p = client.get(f"/api/v1/admin/projects/{project['id']}", headers=admin_headers).json()
-    assert p["graph_password_set"] is True
-    # Signing out ends the sign-in on the server too; the LUMINA Admin's sign-out is elsewhere.
-    gm = manager(client, admin_headers, project, password="another long one")
-    assert client.get("/api/v1/projects/SUZ/graphs", headers=gm).json()["access"]
-    assert client.post("/api/v1/projects/SUZ/graphs/sign-out", headers=gm).status_code == 204
-    assert client.get("/api/v1/projects/SUZ/graphs", headers=gm).json()["access"] is None
-    client.post("/api/v1/projects/SUZ/graphs/sign-out", headers=admin_headers)
-    assert client.get("/api/v1/projects/SUZ/graphs", headers=admin_headers).json()["access"]
+    here = client.get("/api/v1/projects/SUZ/graphs", headers=gm).json()["access"]
+    assert (here["role"], here["actor"], here["can_delete"]) == ("graph_manager", "Gustav", False)
+    page = client.get("/api/v1/projects/CLU/graphs", headers=gm).json()
+    assert page["access"] is None and page["signed_in_as"] == "Gustav"
+    new = {"filename": "graph.json", "size": 10, "code_date": "2026-12-01", "software_version": "1"}
+    refused = client.post("/api/v1/projects/CLU/graphs", json=new, headers=gm)
+    assert refused.status_code == 403 and "no role in this project" in refused.text
+    refused = client.post("/api/v1/projects/CLU/graphs", json=new, headers=USER)
+    assert refused.status_code == 401
+    # Signing out ends the sign-in on the server too.
+    assert client.post("/api/v1/auth/logout", headers=gm).status_code == 204
+    page = client.get("/api/v1/projects/SUZ/graphs", headers=gm).json()
+    assert page["access"] is None and page["signed_in_as"] is None
 
 
 def test_investigation_keeps_its_graph(client, run_jobs, admin_headers, project, settings) -> None:

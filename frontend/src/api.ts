@@ -1,17 +1,10 @@
 // Small client for the LUMINA REST API (/api/v1).
-// Every request carries the typed name, or the cookie of the company sign-in when that is on; admin
-// requests also carry the LUMINA Admin token, and a project's graph page the LUMINA Admin's or its
-// Graph Manager's.
+// Every request carries the typed name, or the cookie of the company sign-in when that is on. The
+// requests of LUMINA Admin and of a project's graph and agent setup pages also carry the sign-in with
+// an ID and a password.
 
 import { askCompany, signedInAgain, signInMissing } from "./companySignIn";
-import {
-  getAdminToken,
-  getCompany,
-  getGraphToken,
-  getUserName,
-  setAdminToken,
-  setGraphToken,
-} from "./identity";
+import { getCompany, getLogin, getUserName, setLogin, type Login } from "./identity";
 
 export type TrackerType = "jira" | "rtc";
 export type AgentType = "rca" | "rca_fta" | "fta";
@@ -43,9 +36,6 @@ export interface AdminProject extends Project {
   /** The Jira or RTC connection its tickets come from. */
   tracker: { id: string; name: string; mode: "live" | "demo" } | null;
   ticket_prefixes: string[];
-  graph_password_set: boolean;
-  /** The Project Admin's password (phase 6). */
-  admin_password_set: boolean;
   deleted_at: string | null;
   keep_reports: boolean | null;
   created_by: string;
@@ -86,12 +76,14 @@ export interface AuditPage {
 }
 
 export interface AdminSession {
-  token?: string | null;
   role: string;
   actor: string;
   expires_at: string;
-  /** Else the person has the role by name (company sign-in). */
+  /** Signed in with an ID and a password, else with a company account. */
   by_password: boolean;
+  login_id: string | null;
+  /** Several people use this login. */
+  shared: boolean;
 }
 
 // --- Phase 2: tickets, uploads, investigations ---------------------------------------------
@@ -704,7 +696,6 @@ export interface GraphAccess {
   can_delete: boolean;
   can_override: boolean;
   by_password: boolean;
-  token?: string | null;
 }
 
 /** A graph that came in by itself, and what LUMINA did with it ("" while it is checked). */
@@ -730,7 +721,7 @@ export type GraphUpdateState =
   | "quiet"
   | "ok";
 
-/** How a project stands with the graphs that come in by themselves (F-40). */
+/** How a project stands with the graphs that come in by themselves (F-41). */
 export interface GraphUpdates {
   state: GraphUpdateState;
   folder: string;
@@ -773,8 +764,11 @@ export interface GraphUpdatesAdmin {
 export interface GraphPage {
   project_key: string;
   project_name: string;
-  password_set: boolean;
   access: GraphAccess | null;
+  /** Someone signed in whose roles don't open this page. */
+  signed_in_as: string | null;
+  /** The shared logins that open it, as long as there are any. */
+  shared_ids: string[];
   versions: GraphVersion[];
   /** Null while the LUMINA Admin hasn't switched it on. */
   updates: GraphUpdates | null;
@@ -812,37 +806,11 @@ function detailText(detail: unknown): string {
   return "Something went wrong.";
 }
 
-/** Which sign-in a request carries: none, the LUMINA Admin's, or the one a project's graph
- * page uses (see graphSignIn). */
-type Auth = boolean | { graph: string };
-
-interface SignIn {
-  token: string | null;
-  /** Forget the token after the server says it is no longer valid. */
-  forget: () => void;
-}
-
-/** A project's graph page (and its agent setup page) uses the LUMINA Admin's sign-in when
- * there is one (it may do more), otherwise the project's own sign-in: its Graph Manager's or
- * its Project Admin's (one slot per project). */
-export function graphSignIn(projectKey: string): SignIn & { admin: boolean } {
-  const admin = getAdminToken();
-  if (admin) return { token: admin, admin: true, forget: () => setAdminToken(null) };
-  return {
-    token: getGraphToken(projectKey),
-    admin: false,
-    forget: () => setGraphToken(projectKey, null),
-  };
-}
-
-function signIn(auth: Auth): SignIn | null {
-  if (auth && auth !== true) return graphSignIn(auth.graph);
+/** Whether a request carries the sign-in with an ID and a password. */
+function loginToken(auth: boolean): string | undefined {
   const company = getCompany();
-  // With the password alone (the company sign-in is down), it has to open every route.
-  if (auth || (company && !company.name)) {
-    return { token: getAdminToken(), forget: () => setAdminToken(null) };
-  }
-  return null;
+  // With that sign-in alone (the company sign-in is down), it has to open every route.
+  return auth || (company && !company.name) ? getLogin()?.token : undefined;
 }
 
 /** Every request goes through here: it says who is calling, and turns an error into a sentence.
@@ -851,7 +819,7 @@ function signIn(auth: Auth): SignIn | null {
 async function send(
   method: string,
   path: string,
-  o: { body?: BodyInit; type?: string; accept?: string; auth?: Auth; failed?: string } = {},
+  o: { body?: BodyInit; type?: string; accept?: string; auth?: boolean; failed?: string } = {},
 ): Promise<Response> {
   await signedInAgain();
   const headers: Record<string, string> = { "X-Lumina-Web": "1" };
@@ -859,13 +827,13 @@ async function send(
   if (o.type) headers["Content-Type"] = o.type;
   const name = getUserName();
   if (name) headers["X-Lumina-User"] = encodeURIComponent(name);
-  const who = signIn(o.auth ?? false);
-  if (who?.token) headers.Authorization = `Bearer ${who.token}`;
+  const token = loginToken(o.auth ?? false);
+  if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(`/api/v1${path}`, { method, headers, body: o.body });
   if (res.ok) return res;
   if (res.status === 401) {
     if (res.headers.get("X-Lumina-Sign-In") && (await signInMissing())) return send(method, path, o);
-    if (who?.token) who.forget();
+    if (token) setLogin(null);
     else if (getCompany()?.admin) void askCompany(); // someone took the role away
   }
   const data = await res.json().catch(() => ({}));
@@ -875,7 +843,7 @@ async function send(
 // While someone has to sign in again, a page that asks every few seconds waits only once.
 const waiting = new Map<string, Promise<unknown>>();
 
-async function request<T>(method: string, path: string, body?: unknown, auth: Auth = false): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, auth = false): Promise<T> {
   async function ask(): Promise<T> {
     const res = await send(method, path, {
       auth,
@@ -893,11 +861,11 @@ async function request<T>(method: string, path: string, body?: unknown, auth: Au
 }
 
 /** Send raw bytes (an upload chunk). Network errors throw a TypeError, like fetch. */
-async function putBytes<T>(path: string, data: Blob, auth: Auth = false): Promise<T> {
+async function putBytes<T>(path: string, data: Blob, auth = false): Promise<T> {
   return sendBytes<T>("PUT", path, data, auth);
 }
 
-async function sendBytes<T>(method: string, path: string, data: Blob, auth: Auth = false): Promise<T> {
+async function sendBytes<T>(method: string, path: string, data: Blob, auth = false): Promise<T> {
   const res = await send(method, path, {
     auth,
     accept: "application/json",
@@ -1177,13 +1145,31 @@ export const trackersApi = {
     request<{ ok: boolean; message: string }>("POST", `/admin/trackers/${id}/test`, undefined, true),
 };
 
-export const adminApi = {
-  status: () => request<{ password_set: boolean }>("GET", "/admin/status"),
-  signIn: (password: string) => request<AdminSession>("POST", "/admin/sign-in", { password }),
-  session: () => request<AdminSession>("GET", "/admin/session", undefined, true),
-  signOut: () => request<void>("POST", "/admin/sign-out", undefined, true),
+/** Signing in with an ID and a password: one sign-in for everything that the person's roles open. */
+export const loginApi = {
+  /** Keeps the sign-in for this tab. False: they have to choose a password of their own first, so
+   * ask again with ``new_password``. */
+  signIn: async (login_id: string, password: string, new_password?: string): Promise<boolean> => {
+    const { must_change, token, ...who } = await request<
+      Omit<Login, "token"> & { must_change: boolean; token: string | null }
+    >("POST", "/auth/login", { login_id, password, new_password });
+    if (must_change || !token) return false;
+    setLogin({ ...who, token });
+    return true;
+  },
+  signOut: async () => {
+    await request<void>("POST", "/auth/logout", undefined, true).catch(() => undefined);
+    setLogin(null);
+  },
+  /** This sign-in goes on, every other one with the same login ends. */
   changePassword: (current_password: string, new_password: string) =>
-    request<void>("POST", "/admin/password", { current_password, new_password }, true),
+    request<void>("POST", "/auth/password", { current_password, new_password }, true),
+};
+
+export const adminApi = {
+  /** Is there a LUMINA Admin's login, and which of them are shared? */
+  status: () => request<{ has_login: boolean; shared_ids: string[] }>("GET", "/admin/status"),
+  session: () => request<AdminSession>("GET", "/admin/session", undefined, true),
 
   projects: (includeDeleted = false) =>
     request<AdminProject[]>(
@@ -1276,21 +1262,9 @@ export const adminApi = {
 
 const g = (key: string) => `/projects/${encodeURIComponent(key)}/graphs`;
 
-/** A project's code graph page (phase 5): its Graph Manager or the LUMINA Admin. */
+/** A project's code graph page (phase 5): its Graph Manager, its Project Admin or a LUMINA Admin. */
 export const graphApi = {
-  page: (key: string) => request<GraphPage>("GET", g(key), undefined, { graph: key }),
-  /** Graph Manager sign-in; the token is kept for this project in this tab. */
-  signIn: async (key: string, password: string) => {
-    const access = await request<GraphAccess>("POST", `${g(key)}/sign-in`, { password });
-    setGraphToken(key, access.token ?? null);
-    return access;
-  },
-  signOut: async (key: string) => {
-    await request<void>("POST", `${g(key)}/sign-out`, undefined, { graph: key }).catch(
-      () => undefined,
-    );
-    setGraphToken(key, null);
-  },
+  page: (key: string) => request<GraphPage>("GET", g(key), undefined, true),
   create: (
     key: string,
     body: {
@@ -1301,39 +1275,36 @@ export const graphApi = {
       notes: string;
       make_live_if_pass: boolean;
     },
-  ) => request<GraphVersion>("POST", g(key), body, { graph: key }),
+  ) => request<GraphVersion>("POST", g(key), body, true),
   version: (key: string, id: string) =>
-    request<GraphVersion>("GET", `${g(key)}/${id}`, undefined, { graph: key }),
+    request<GraphVersion>("GET", `${g(key)}/${id}`, undefined, true),
   putChunk: (key: string, id: string, offset: number, data: Blob) =>
-    putBytes<GraphVersion>(`${g(key)}/${id}/content?offset=${offset}`, data, { graph: key }),
+    putBytes<GraphVersion>(`${g(key)}/${id}/content?offset=${offset}`, data, true),
   complete: (key: string, id: string) =>
-    request<GraphVersion>("POST", `${g(key)}/${id}/complete`, undefined, { graph: key }),
+    request<GraphVersion>("POST", `${g(key)}/${id}/complete`, undefined, true),
   graphMd: async (key: string, id: string): Promise<string> =>
-    (await send("GET", `${g(key)}/${id}/graph.md`, { auth: { graph: key } })).text(),
+    (await send("GET", `${g(key)}/${id}/graph.md`, { auth: true })).text(),
   setNotes: (key: string, id: string, notes: string) =>
-    request<GraphVersion>("PUT", `${g(key)}/${id}/notes`, { notes }, { graph: key }),
+    request<GraphVersion>("PUT", `${g(key)}/${id}/notes`, { notes }, true),
   /** `hold`: stay on this version (true) or let the next new graph go live (false). */
   makeLive: (key: string, id: string, confirmWarnings: boolean, overrideReason = "", hold?: boolean) =>
     request<GraphVersion>(
       "POST",
       `${g(key)}/${id}/live`,
       { confirm_warnings: confirmWarnings, override_reason: overrideReason, hold: hold ?? null },
-      { graph: key },
+      true,
     ),
   /** The graphs that come in by themselves: change what the project says about them. */
   setUpdates: (key: string, body: { hold?: boolean; quiet_days?: number; settled_number?: number }) =>
-    request<GraphUpdates>("PUT", `${g(key)}/updates`, body, { graph: key }),
+    request<GraphUpdates>("PUT", `${g(key)}/updates`, body, true),
   /** Look into the project's folder for a new graph now. */
-  look: (key: string) => request<GraphUpdates>("POST", `${g(key)}/look`, undefined, { graph: key }),
+  look: (key: string) => request<GraphUpdates>("POST", `${g(key)}/look`, undefined, true),
   /** LUMINA Admin: the switch, and how every project stands. */
   updates: () => request<GraphUpdatesAdmin>("GET", "/admin/graph-updates", undefined, true),
   switchUpdates: (on: boolean) =>
     request<GraphUpdatesAdmin>("PUT", "/admin/graph-updates", { on }, true),
   remove: (key: string, id: string) =>
-    request<GraphVersion>("DELETE", `${g(key)}/${id}`, undefined, { graph: key }),
-  /** LUMINA Admin: set the project's Graph Manager password, or turn it off with null. */
-  setPassword: (projectId: string, password: string | null) =>
-    request<void>("PUT", `/admin/projects/${projectId}/graph-password`, { password }, true),
+    request<GraphVersion>("DELETE", `${g(key)}/${id}`, undefined, true),
 };
 
 // --- Phase 6: agent setup, script approvals, the Python sandbox ------------------------------
@@ -1411,7 +1382,6 @@ export interface SetupAccess {
   expires_at: string;
   can_approve: boolean;
   by_password: boolean;
-  token?: string | null;
 }
 
 export interface SetupTestRun {
@@ -1436,8 +1406,11 @@ export interface SetupPage {
   scope: "global" | "project";
   project_key: string | null;
   project_name: string | null;
-  password_set: boolean;
   access: SetupAccess | null;
+  /** Someone signed in whose roles don't open this page. */
+  signed_in_as: string | null;
+  /** The shared logins that open it, as long as there are any. */
+  shared_ids: string[];
   live_number: number | null;
   has_draft: boolean;
   draft_base: number | null;
@@ -1505,57 +1478,56 @@ export type SetupScope = string;
 
 const sp = (scope: SetupScope) =>
   `/agent-setup/${scope === "global" ? "global" : encodeURIComponent(scope)}`;
-const who = (scope: SetupScope): Auth => (scope === "global" ? true : { graph: scope });
 
 export const setupApi = {
-  page: (scope: SetupScope) => request<SetupPage>("GET", sp(scope), undefined, who(scope)),
+  page: (scope: SetupScope) => request<SetupPage>("GET", sp(scope), undefined, true),
   file: (scope: SetupScope, path: string, which = "draft") =>
     request<SetupFileText>(
       "GET",
       `${sp(scope)}/file?${new URLSearchParams({ path, which })}`,
       undefined,
-      who(scope),
+      true,
     ),
   saveFile: (scope: SetupScope, path: string, content: string) =>
     request<SetupPage>(
       "PUT",
       `${sp(scope)}/draft/file?${new URLSearchParams({ path })}`,
       { content },
-      who(scope),
+      true,
     ),
   remove: (scope: SetupScope, path: string) =>
     request<SetupPage>(
       "DELETE",
       `${sp(scope)}/draft/file?${new URLSearchParams({ path })}`,
       undefined,
-      who(scope),
+      true,
     ),
   /** A zip (into prefix), or one text file at path. */
   upload: (scope: SetupScope, data: Blob, opts: { path?: string; prefix?: string }) => {
     const q = new URLSearchParams();
     if (opts.path) q.set("path", opts.path);
     if (opts.prefix) q.set("prefix", opts.prefix);
-    return sendBytes<SetupPage>("POST", `${sp(scope)}/draft/upload?${q}`, data, who(scope));
+    return sendBytes<SetupPage>("POST", `${sp(scope)}/draft/upload?${q}`, data, true);
   },
   discard: (scope: SetupScope) =>
-    request<SetupPage>("POST", `${sp(scope)}/draft/discard`, undefined, who(scope)),
+    request<SetupPage>("POST", `${sp(scope)}/draft/discard`, undefined, true),
   draftFrom: (scope: SetupScope, number: number) =>
-    request<SetupPage>("POST", `${sp(scope)}/draft/from/${number}`, undefined, who(scope)),
+    request<SetupPage>("POST", `${sp(scope)}/draft/from/${number}`, undefined, true),
   publish: (scope: SetupScope, note: string) =>
-    request<SetupPage>("POST", `${sp(scope)}/publish`, { note }, who(scope)),
+    request<SetupPage>("POST", `${sp(scope)}/publish`, { note }, true),
   makeLive: (scope: SetupScope, number: number) =>
-    request<SetupPage>("POST", `${sp(scope)}/versions/${number}/live`, undefined, who(scope)),
+    request<SetupPage>("POST", `${sp(scope)}/versions/${number}/live`, undefined, true),
   diff: (scope: SetupScope, old: string, next: string) =>
     request<SetupDiff>(
       "GET",
       `${sp(scope)}/diff?${new URLSearchParams({ old, new: next })}`,
       undefined,
-      who(scope),
+      true,
     ),
   /** The files as a zip, downloaded by the browser. */
   download: async (scope: SetupScope, which: string) => {
     const res = await send("GET", `${sp(scope)}/download?which=${encodeURIComponent(which)}`, {
-      auth: who(scope),
+      auth: true,
       failed: "The download failed.",
     });
     const url = URL.createObjectURL(await res.blob());
@@ -1570,37 +1542,15 @@ export const setupApi = {
       "GET",
       `${sp(scope)}/investigations?${new URLSearchParams({ q })}`,
       undefined,
-      who(scope),
+      true,
     ),
   startTestRun: (scope: SetupScope, investigationId: string, source: string) =>
     request<SetupTestRun>(
       "POST",
       `${sp(scope)}/test-runs`,
       { investigation_id: investigationId, source },
-      who(scope),
+      true,
     ),
-  /** Project Admin sign-in; the token is kept for this project in this tab. */
-  signIn: async (key: string, password: string) => {
-    const page = await request<SetupPage>(
-      "POST",
-      `/projects/${encodeURIComponent(key)}/manage/sign-in`,
-      { password },
-    );
-    setGraphToken(key, page.access?.token ?? null);
-    return page;
-  },
-  signOut: async (key: string) => {
-    await request<void>(
-      "POST",
-      `/projects/${encodeURIComponent(key)}/manage/sign-out`,
-      undefined,
-      { graph: key },
-    ).catch(() => undefined);
-    setGraphToken(key, null);
-  },
-  /** LUMINA Admin: set the project's Project Admin password, or turn it off with null. */
-  setPassword: (projectId: string, password: string | null) =>
-    request<void>("PUT", `/admin/projects/${projectId}/admin-password`, { password }, true),
 };
 
 export const scriptsApi = {
@@ -1939,7 +1889,7 @@ export const signInApi = {
   tryIt: () => request<{ url: string }>("POST", "/admin/company-sign-in/try", undefined, true),
 };
 
-// --- People and their roles (company sign-in) ------------------------------------------------------
+// --- People: their roles, and their logins or company accounts ------------------------------
 
 export type ProjectRoleName = "project_admin" | "graph_manager";
 export const ROLE_LABELS: Record<ProjectRoleName, string> = {
@@ -1956,7 +1906,17 @@ export interface ProjectRole {
   given_at: string;
 }
 
-/** Someone who signed in with their company account. */
+/** The ID that someone signs in with; their password is only known to them. */
+export interface PersonLogin {
+  login_id: string;
+  shared: boolean;
+  /** They still have the first password that a LUMINA Admin made. */
+  must_change: boolean;
+  created_by: string;
+  created_at: string;
+}
+
+/** Someone with a login, or who signed in with their company account. */
 export interface Person {
   id: string;
   name: string;
@@ -1967,6 +1927,9 @@ export interface Person {
   signed_in: boolean;
   blocked_at: string | null;
   blocked_by: string;
+  /** They signed in with a company account, else a LUMINA Admin added them. */
+  company: boolean;
+  login: PersonLogin | null;
   admin: boolean;
   roles: ProjectRole[];
   typed_names: string[];
@@ -2002,6 +1965,18 @@ export const peopleApi = {
     if (params.limit) q.set("limit", String(params.limit));
     return request<People>("GET", `/admin/people?${q}`, undefined, true);
   },
+  /** Someone new, with a first password. They choose their own when they sign in. */
+  add: (body: {
+    name: string;
+    login_id: string;
+    password: string;
+    admin: boolean;
+    roles: { project_id: string; role: ProjectRoleName }[];
+  }) => request<Person>("POST", "/admin/people", body, true),
+  /** A new first password, for someone who forgot theirs. Their sign-ins end. */
+  setPassword: (id: string, password: string) =>
+    request<Person>("PUT", `${person(id)}/password`, { password }, true),
+  removeLogin: (id: string) => request<void>("DELETE", `${person(id)}/login`, undefined, true),
   /** One role per project, and LUMINA Admin without a project. null takes it away. */
   setAdmin: (id: string, admin: boolean) =>
     request<Person>("PUT", `${person(id)}/role`, { role: admin ? "lumina_admin" : null }, true),

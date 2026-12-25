@@ -1,22 +1,21 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { setupApi, type SetupPage } from "./api";
+import type { SetupPage } from "./api";
 import { AgentSetup, nameFor } from "./components/AgentSetup";
-import { getGraphToken, setGraphToken } from "./identity";
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  setGraphToken("SUZ", null);
 });
 
 const page = (over: Partial<SetupPage> = {}): SetupPage => ({
   scope: "project",
   project_key: "SUZ",
   project_name: "Suzuka",
-  password_set: true,
   access: { role: "project_admin", actor: "Bench tester", project_key: "SUZ", expires_at: "", can_approve: false, by_password: true },
+  signed_in_as: null,
+  shared_ids: [],
   live_number: 1,
   has_draft: true,
   draft_base: 1,
@@ -97,14 +96,5 @@ describe("agent setup editor", () => {
     const put = fetch.mock.calls.find(([, init]) => init?.method === "PUT");
     expect(String(put?.[0])).toContain("/agent-setup/SUZ/draft/file?path=AGENTS.md");
     expect(JSON.parse(String(put?.[1]?.body))).toEqual({ content: "# Rules\n- UTC\n" });
-  });
-
-  it("keeps the Project Admin's sign-in for this project only", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      json(page({ access: { role: "project_admin", actor: "B", project_key: "SUZ", expires_at: "", can_approve: false, by_password: true, token: "pa-token" } })),
-    );
-    await setupApi.signIn("SUZ", "a long password");
-    expect(getGraphToken("SUZ")).toBe("pa-token");
-    expect(getGraphToken("CLU")).toBeNull();
   });
 });

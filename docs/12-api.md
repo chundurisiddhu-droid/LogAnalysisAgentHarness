@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.21.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.22.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -10,12 +10,12 @@ same as a page, but loads its viewer from the internet, so it stays empty on a c
 - **With [company sign-in](13-security-and-operations.md#company-sign-in-sso) on**, that header counts for nothing. The
   browser's cookie says who it is, and every change also needs the header `X-Lumina-Web` (any value), which another site
   can't send. Without a sign-in every route answers 401 with the header `X-Lumina-Sign-In: required`, except `/health`,
-  `/admin/status`, `/admin/sign-in` and `/auth/…`. A script can use a token from the
-  LUMINA Admin password; it opens the other routes too.
-- **Admin routes** also need `Authorization: Bearer <token>` from `POST /admin/sign-in`; it lasts 12 hours.
-  Graph Managers and Project Admins sign in at their project's own route and get a token for that project. With company
-  sign-in on, a person with the role needs no token, and the passwords and tokens of projects answer 403. `by_password` in the
-  answers says which of the two it is.
+  `/admin/status` and `/auth/…`. A script can use the token of a LUMINA Admin's ID and password; it opens the other
+  routes too.
+- **Admin routes** also need `Authorization: Bearer <token>` from `POST /auth/login`; it lasts 12 hours and opens what the
+  person's roles allow at that moment: LUMINA Admin, or the code graph and agent setup of their projects. With company
+  sign-in on, a person with the role needs no token, and only the token of a LUMINA Admin still opens something. `by_password` in
+  the answers says which of the two it is.
 - **Errors:** a 4xx status and `{"detail": "a sentence for the person"}`. Every answer has `X-Request-Id`, which
   finds its lines in LUMINA's log.
 - Examples with `curl`: [17](17-setup-guide.md#8-sign-in-to-lumina-admin-and-try-it-without-an-llm).
@@ -112,14 +112,21 @@ files) or `all` (everything).
 | POST | `/admin/storage/investigations/plan` | `{ids}`: what deleting them together frees, and which can't be deleted and why |
 | POST | `/admin/storage/investigations/delete` | `{ids, mode}`, up to 50 at a time; what can't be deleted is in `skipped` |
 
+## Signing in with an ID and a password
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| POST | `/auth/login` | `{login_id, password}` gives a token, the name and the roles. After a first password the answer is `must_change: true` without a token: send `new_password` as well. A shared ID needs `X-Lumina-User`. 401 for a wrong ID or password, 429 after 10 wrong ones in 15 minutes for one ID |
+| POST | `/auth/logout` | End this sign-in |
+| POST | `/auth/password` | `{current_password, new_password}`: one's own. This sign-in goes on, the others end |
+
 ## Code graphs
 
 For the project's Graph Manager, its Project Admin or the LUMINA Admin.
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| POST | `/projects/{key}/graphs/sign-in`, `/sign-out` | With the Graph Manager's password |
-| GET, POST | `/projects/{key}/graphs` | Versions; start an upload `{filename, size, code_date, software_version, notes, make_live_if_pass}` |
+| GET, POST | `/projects/{key}/graphs` | Versions, and who you are here (`access`, or `signed_in_as` for someone without a role in this project); start an upload `{filename, size, code_date, software_version, notes, make_live_if_pass}` |
 | PUT | `/projects/{key}/graphs/{vid}/content?offset=` | Send a piece; then `POST …/complete` starts the checks |
 | GET | `/projects/{key}/graphs/{vid}`, `/graph.md` | Checks and counts; the map the agent reads |
 | POST | `/projects/{key}/graphs/{vid}/live` | Make it live, also an older one (roll back). `hold` true: stay on it; false: the next new graph may go live by itself |
@@ -133,7 +140,6 @@ For the project's Graph Manager, its Project Admin or the LUMINA Admin.
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| POST | `/projects/{key}/manage/sign-in`, `/sign-out` | With the Project Admin's password |
 | GET | `/agent-setup/{scope}` | Draft, versions, what the agent gets, problems |
 | GET | `/agent-setup/{scope}/file?path=&which=`, `/diff?old=&new=`, `/download?which=` | Read, compare, download |
 | PUT, DELETE | `/agent-setup/{scope}/draft/file?path=` | Change the draft |
@@ -145,8 +151,7 @@ For the project's Graph Manager, its Project Admin or the LUMINA Admin.
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/admin/status` | Is a password set |
-| POST | `/admin/sign-in`, `/sign-out`, `/password` | `{password}` gives a token; change the password |
+| GET | `/admin/status` | Can a LUMINA Admin sign in with an ID, and which of those IDs are shared |
 | GET | `/admin/session` | Whose token, until when |
 | GET, POST | `/admin/projects` | List; create `{key, name, description, tracker_id, ticket_prefixes, default_agent, default_model_id}`. Without a connection yet: `tracker_type` (`jira`, `rtc`) in place of `tracker_id` |
 | GET, PATCH, DELETE | `/admin/projects/{id}` | One project; `PATCH {tracker_id}` or `{clear_tracker: true}` changes its connection; `DELETE ?keep_reports=true\|false` |
@@ -155,7 +160,6 @@ For the project's Graph Manager, its Project Admin or the LUMINA Admin.
 | GET, PUT | `/admin/graph-updates` | New code graphs by themselves: `{on}`, and how every project stands |
 | POST | `/admin/projects/{id}/lock`, `/unlock` | Stop and allow new work |
 | GET, PUT, DELETE | `/admin/projects/{id}/file-rules` | Which files are ticked; `DELETE` goes back to the defaults |
-| PUT | `/admin/projects/{id}/graph-password`, `/admin-password` | Passwords of the Graph Manager and Project Admin |
 | GET, POST, PATCH | `/admin/models`, `/admin/models/{id}` | Models and their limits |
 | GET, PUT | `/admin/llm-proxy` | LLM proxy; the key is write-only, **a field left out goes back to its default**. `POST …/test` `{model_id}` |
 | GET, PUT | `/admin/harness` | Sizes of tool results, calls before compaction |
@@ -169,7 +173,9 @@ For the project's Graph Manager, its Project Admin or the LUMINA Admin.
 | GET | `/admin/report-layouts/preview?agent=&number=&small=` | A made-up report in a template |
 | GET, DELETE | `/admin/report-layouts/{n}/file`, `/admin/report-layouts/{n}` | Download; delete one that isn't live |
 | GET, POST | `/admin/mcp-keys`, `/admin/mcp-keys/{id}/revoke` | MCP keys; a new key `{person_id, note}` is shown once (`user_name` instead of `person_id` while company sign-in is off). `state`: `active`, `asleep`, `blocked`, `revoked`; `works_until` |
-| GET | `/admin/people?q=&project_id=&limit=` | People who signed in, with their roles; typed names that belong to nobody |
+| GET | `/admin/people?q=&project_id=&limit=` | People with their roles, and their `login` (ID) or `company` account; typed names that belong to nobody |
+| POST | `/admin/people` | Someone new: `{name, login_id, password, admin, roles: [{project_id, role}]}`, with a first password |
+| PUT, DELETE | `/admin/people/{id}/password`, `/admin/people/{id}/login` | A new first password `{password}`; the ID opens nothing any more |
 | PUT | `/admin/people/{id}/role` | `{project_id, role}`: `project_admin`, `graph_manager` or null; without a project `lumina_admin` or null |
 | POST | `/admin/people/{id}/block`, `/unblock` | Sign them out and keep them out; let them in again |
 | POST, DELETE | `/admin/people/{id}/typed-names` | `{name}` belongs to this person; `DELETE ?name=` undoes it |

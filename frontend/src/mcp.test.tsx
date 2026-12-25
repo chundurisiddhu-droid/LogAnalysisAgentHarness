@@ -72,7 +72,7 @@ describe("MCP keys with company sign-in on", () => {
     setCompany({ name: "Meera Iyer", email: "", admin: true, address: "", ended: false });
     const person = (id: string, name: string, over: Partial<Person> = {}): Person => ({
       id, name, email: `${id}@example.com`, created_at: "", last_sign_in_at: null, signed_in: false,
-      blocked_at: null, blocked_by: "", admin: false, roles: [], typed_names: [], mcp_keys: 0, ...over,
+      blocked_at: null, blocked_by: "", company: true, login: null, admin: false, roles: [], typed_names: [], mcp_keys: 0, ...over,
     });
     vi.spyOn(peopleApi, "list").mockResolvedValue({
       people: [person("p1", "Asha Rao"), person("p2", "Ravi K", { blocked_at: "2026-12-24T10:00:00Z" })],

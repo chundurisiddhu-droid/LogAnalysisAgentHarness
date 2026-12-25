@@ -13,7 +13,7 @@ workers) was dropped on 18 Dec 2026; why is in [14](14-roadmap.md#build-stack).
 | **RCA, FTA** | Root cause analysis; fault tree analysis, together with RCA or on its own ([16](16-analysis-types.md)) |
 | **Agent setup** | A project's `AGENTS.md`, skills, sub-agents, docs and scripts, in versions |
 | **Code graph** | What [Graphify](08-graphify.md) makes of the source code: functions, calls, and the log statements in them |
-| **LUMINA Admin, Project Admin, Graph Manager** | The three roles, each with a password, or people by name when company sign-in is on ([07](07-lumina-admin.md#permissions)) |
+| **LUMINA Admin, Project Admin, Graph Manager** | The three roles. Any number of people can have each; they sign in with an ID and a password of their own, or with their company account when company sign-in is on ([07](07-lumina-admin.md#permissions)) |
 | **LLM proxy** | The company's gateway to the models. LUMINA knows no other way to a model |
 | **Central folder** | `LUMINA_HOME`, where all data is |
 

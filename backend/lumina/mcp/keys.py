@@ -24,7 +24,7 @@ from lumina.errors import Conflict, Invalid, NotFound
 from lumina.identity import AdminContext, clean_name
 from lumina.models import McpKey, Person, TypedName
 from lumina.security import token_hash
-from lumina.services import people, sign_in
+from lumina.services import logins, people, sign_in
 from lumina.services.people import Caller
 from lumina.services.sign_in import SignInConfig
 
@@ -123,6 +123,8 @@ def create_key(
             raise NotFound("That person doesn't exist.")
         if person.blocked_at is not None:
             raise Conflict(f"{person.name} is blocked.")
+        if person.issuer == logins.ISSUER and people.sign_in_required(db):
+            raise Invalid(f"{person.name} has no company account. Choose someone who does.")
         name = person.name
     elif people.sign_in_required(db):
         raise Invalid("Choose the person. They are in the list after they signed in once.")

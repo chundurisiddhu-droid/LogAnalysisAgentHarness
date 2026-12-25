@@ -36,7 +36,7 @@ function Off({ data, busy, onSwitch }: { data: GraphUpdatesAdmin; busy: boolean;
   );
 }
 
-/** /admin/graph-updates: the code graphs that come in by themselves (F-40): the switch, and how every
+/** /admin/graph-updates: the code graphs that come in by themselves (F-41): the switch, and how every
  * project stands. */
 export function AdminGraphUpdates() {
   const [data, setData] = useState<GraphUpdatesAdmin | null>(null);

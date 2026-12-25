@@ -4,7 +4,7 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.21.0** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.22.0** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
@@ -27,7 +27,8 @@ the agent.
 - **Code** is in `/opt/lumina/releases/lumina-<version>/`; `/opt/lumina/current` points to
   the one that runs. **All data** is in the central folder `/srv/lumina`.
 - LUMINA has **no login**: people type their name. Whoever can open the page can read every
-  investigation. It belongs on the internal network only. Only LUMINA Admin has a password.
+  investigation. It belongs on the internal network only. Only LUMINA Admins, and the
+  Project Admins and Graph Managers of projects, sign in, each with an ID and a password.
   Company sign-in (SSO) can be switched on later ([16](#16-company-sign-in-optional)).
 - LUMINA speaks plain HTTP. nginx in front of it does HTTPS.
 
@@ -144,7 +145,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.21.0                                   # the version in the zip's name
+V=0.22.0                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -243,7 +244,7 @@ sudo -u lumina LUMINA_HOME=/srv/lumina /opt/lumina/current/venv/bin/lumina statu
 ```
 
 `status` shows the release, the config file as *found*, and the database as *empty, needs
-0015*. If the file belongs to root, `chown lumina:lumina` it; LUMINA can't read it otherwise.
+0019*. If the file belongs to root, `chown lumina:lumina` it; LUMINA can't read it otherwise.
 
 ### All settings
 
@@ -254,7 +255,7 @@ environment variable with the same name wins over the file.
 | Setting | Default | What it does |
 |---------|---------|--------------|
 | `LUMINA_DATABASE_URL` | local `lumina` | PostgreSQL 16, always starting with `postgresql+psycopg://` |
-| `LUMINA_ADMIN_PASSWORD` | empty | The first LUMINA Admin password, 10 characters or more. Used once, when none is stored yet. Remove it after step 8 |
+| `LUMINA_ADMIN_PASSWORD` | empty | The password of the first LUMINA Admin, whose ID is `admin`; 10 characters or more. Used only while no LUMINA Admin has an ID. Remove it after step 8 |
 | `LUMINA_PUBLIC_URL` | empty | The address people open, for links in MCP answers. Empty: taken from each request |
 | `LUMINA_MIGRATE_ON_START` | `true` | Update the database schema at start, after a backup |
 | `LUMINA_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
@@ -400,14 +401,15 @@ with `curl` as here. These helpers keep the secrets out of the command line:
 ```bash
 URL=https://lumina.example.com; B=$URL/api/v1
 printf 'X-Lumina-User: LUMINA%%20setup\n' > headers       # the name in the audit log
-jq -n --rawfile p admin-password '{password: ($p | rtrimstr("\n"))}' |
-  curl -sS -H @headers -H 'Content-Type: application/json' -d @- $B/admin/sign-in > session.json
+jq -n --rawfile p admin-password '{login_id: "admin", password: ($p | rtrimstr("\n"))}' |
+  curl -sS -H @headers -H 'Content-Type: application/json' -d @- $B/auth/login > session.json
 printf 'Authorization: Bearer %s\n' "$(jq -r .token session.json)" >> headers; rm session.json
 api() { curl -sS -H @headers -H 'Content-Type: application/json' "$@"; echo; }
 api $B/admin/session                                       # who you are, and until when
 ```
 
-The sign-in lasts 12 hours. After 10 wrong passwords it is blocked for 15 minutes.
+In the browser, sign in with the ID `admin` and that password. The sign-in lasts 12 hours. After 10 wrong passwords
+the ID is blocked for 15 minutes. `admin` is only for the setup: people get IDs of their own in step 13.
 
 **Take the first password out of the env file now.** It is stored (hashed) in the database, and
 the file `admin-password` stays until step 15:
@@ -417,7 +419,7 @@ sed -i '/^LUMINA_ADMIN_PASSWORD=/d' /srv/lumina/config/lumina.env
 ```
 
 Forgot it later? `sudo -u lumina LUMINA_HOME=/srv/lumina /opt/lumina/current/venv/bin/lumina
-set-admin-password` on the server sets a new one.
+set-admin-password` on the server sets a new one for the ID `admin`.
 
 **Run a whole investigation with the demo model and the demo tracker.** Nothing leaves the
 server, and it proves the database, files, workers, nginx and MCP:
@@ -615,7 +617,7 @@ investigation*, and compare it with the tracker: text, comments, attachments and
 ## 11. Code graph (optional)
 
 Per project, **[not tried]** with a real graph. In the browser: the project in LUMINA Admin,
-*Code graph*, or give a Graph Manager a password there and the page `/graphs/<KEY>`. Upload the
+*Code graph*, or make someone its Graph Manager there and send them to `/graphs/<KEY>`. Upload the
 zip with `graph.json`, enter the date and version of the code, read the checks, make it live.
 Only the pinned Graphify build is accepted ([08](08-graphify.md#as-built-phase-5-21-dec-2026)).
 Real graphs are confidential: they stay on this server.
@@ -696,14 +698,17 @@ Then in LUMINA Admin, *Python sandbox*: engine **Podman**, image `localhost/lumi
 ## 13. Let people and their AI assistants in
 
 - **People** open the address and type their name. Nothing to set up.
+- **LUMINA Admins:** LUMINA Admin, *People*, *Add a person*, for each of them; two are better than one. LUMINA shows the text
+  to send them once. They choose their own password when they first sign in, so do that together. The ID
+  `admin`, marked *Shared*, goes in step 15.
 - **AI assistants:** in LUMINA Admin, *MCP keys*, one key per person. The page shows the command
   for Claude Code. Each key is shown once; give it to its person, not to a group. Send them the guide
   too: `https://<server>/guide/mcp`, *MCP guide* in the header of the web app.
 - **The team's report look** (optional): LUMINA Admin, *Report template*. A person gives you the prepared
   HTML file; upload it, look at the preview, make it live ([19](19-report-template.md)). Without it,
   reports have LUMINA's own layout.
-- **Project Admins and Graph Managers** (optional): each project has a password for each, in
-  LUMINA Admin (with company sign-in on, they are people with a role, step 16). The Project Admin writes the project's `AGENTS.md`, skills and scripts at
+- **Project Admins and Graph Managers** (optional): added on the same page, as many for each project as it needs. The
+  Project Admin writes the project's `AGENTS.md`, skills and scripts at
   `/manage/<KEY>`. A good `AGENTS.md` helps the agent more than anything else here; see the
   [sample](samples/project-config/AGENTS.md).
 
@@ -791,8 +796,8 @@ which shows that `secret.key` fits. *`Peer authentication failed`:* the local ru
 2. **Remove the setup check:** in LUMINA Admin, delete its investigations under *Storage*,
    the project `TRY`, the connection *Demo tickets* and the demo model, or keep the demo model switched off. Revoke the key:
    `api -X POST $B/admin/mcp-keys/$MCP_KEY_ID/revoke`.
-3. **Pass on the admin password** the way the person asked, then have them change it in LUMINA
-   Admin, *Admin password*. That also ends your own sign-in.
+3. **Hand over LUMINA Admin.** The person signs in with their own ID (step 13) and removes the ID `admin` on the page
+   *People*. That also ends your own sign-in. Until that is done, whoever knows its password can change everything.
 4. **Delete the secrets of the setup:** after the person confirms they have what they need,
    `cd / && rm -rf /root/lumina-setup`. The database password stays in `lumina.env`.
 5. **Write the handover note** to `/srv/lumina/config/SETUP-NOTES.md` (owner `lumina`, mode 640).
@@ -841,15 +846,16 @@ LUMINA works without. It needs HTTPS (step 7), and what it does is in
 4. **Set *Test*, then *Try the sign-in*.** A person has to sign in with their own account. The page then shows the name that
    LUMINA was told. Is it a login name instead of a full name? Choose another field under *More settings*; the page lists
    the fields that came. Nothing has changed for anyone else yet.
-5. **Choose the LUMINA Admins.** *On* needs one, by name: press *Make … a LUMINA Admin* under the try. Do steps 4 and 5 with
-   everyone who will be LUMINA Admin; two are better than one. They are all on the page *People*.
+5. **Choose the LUMINA Admins.** *On* needs one with a company account: press *Make … a LUMINA Admin* under the try. Do steps 4 and 5 with
+   everyone who will be LUMINA Admin; two are better than one. They are all on the page *People*. One of them keeps an ID
+   and a password too, for the day the company sign-in is down.
 6. **Tell people, then set *On*.** Whoever is working is asked to sign in and keeps what they typed.
 7. **In the days after,** on the page *People*: people are listed once they have signed in. Give the Project Admins and Graph
-   Managers their role, because the projects' passwords open nothing any more. Under *Names that were typed*, say whose each
+   Managers their role again, for their company account, because their IDs open nothing any more. Under *Names that were typed*, say whose each
    name is; do it within 90 days for names with an MCP key, or make those people a new key.
 
 **Check:** a private browser window goes to the company's sign-in page and comes back with the person's full name on top.
-A LUMINA Admin opens `/admin` without a password.
+A LUMINA Admin opens `/admin` without an ID.
 `curl -sS https://lumina.example.com/api/v1/projects` answers *Sign in with your company account first*. An assistant with an MCP
 key still works.
 
@@ -858,7 +864,7 @@ key still works.
 - *The try fails:* the page says why. *"calls itself …":* enter that as the issuer.
 - *Nobody can get in:* `sudo -u lumina LUMINA_HOME=/srv/lumina /opt/lumina/current/venv/bin/lumina sign-in off`, at once and
   without a restart.
-- *Nobody is LUMINA Admin any more:* open `/admin`, *Use the password*, then *People*.
+- *Nobody is LUMINA Admin any more:* open `/admin`, *Use an ID and a password*, then *People*.
 - **Write down** in the handover note who to ask at IT, and when the secret or certificate **expires**.
 
 ## Looking after it

@@ -4,7 +4,7 @@ lumina init-home            create the central folder and its config file
 lumina status               release, central folder, database schema, running releases
 lumina migrate              back up the database, then bring its schema up to date
 lumina backup               back up the database now
-lumina set-admin-password   set or reset the LUMINA Admin password
+lumina set-admin-password   make or reset a login (ID and password) that opens LUMINA Admin
 lumina sign-in off          switch company sign-in off, when nobody can get in
 lumina serve                run LUMINA (API and web app)
 """
@@ -17,11 +17,12 @@ from pathlib import Path
 
 from sqlalchemy import inspect, select
 
-from lumina import __version__, admin_auth, db, logs, migrate, releases
+from lumina import __version__, db, logs, migrate, releases
 from lumina.config import config_file, load_settings
+from lumina.errors import Invalid
 from lumina.home import ensure_layout, write_config_template
 from lumina.models import ReleaseHeartbeat
-from lumina.services import sign_in
+from lumina.services import logins, sign_in
 
 
 def _settings(args: argparse.Namespace):
@@ -117,18 +118,21 @@ def _set_admin_password(args: argparse.Namespace) -> int:
     if args.password_stdin:
         password = sys.stdin.readline().rstrip("\n")
     else:
-        password = getpass.getpass("New LUMINA Admin password: ")
+        password = getpass.getpass(f"New password for the ID {args.id}: ")
         if getpass.getpass("Type it again: ") != password:
             print("The two passwords are different. Nothing changed.", file=sys.stderr)
             return 1
     with db.get_sessionmaker()() as session:
         try:
-            admin_auth.set_password(session, password, actor="server console")
-        except admin_auth.PasswordTooShort as exc:
+            login = logins.set_admin(
+                session, args.id, password, actor="server console", name=args.name
+            )
+        except Invalid as exc:
             print(exc, file=sys.stderr)
             return 1
         session.commit()
-    print("LUMINA Admin password saved. Every admin sign-in has ended.")
+        print(f"Saved. Sign in to LUMINA Admin with the ID {login.login_id} and this password.")
+        print("Earlier sign-ins with this ID have ended.")
     return 0
 
 
@@ -186,7 +190,9 @@ def main(argv: list[str] | None = None) -> int:
     p = add("migrate", _migrate, "Back up the database, then bring its schema up to date")
     p.add_argument("--no-backup", action="store_true", help="Skip the backup (not advised)")
     add("backup", _backup, "Back up the database into the central folder now")
-    p = add("set-admin-password", _set_admin_password, "Set or reset the LUMINA Admin password")
+    p = add("set-admin-password", _set_admin_password, "Make or reset a login for LUMINA Admin")
+    p.add_argument("--id", default=logins.FIRST_ID, help="The ID (default: %(default)s)")
+    p.add_argument("--name", help="The person's name, for a new ID")
     p.add_argument("--password-stdin", action="store_true", help="Read the password from stdin")
     p = add("sign-in", _sign_in, "Switch company sign-in (SSO) off")
     p.add_argument("position", choices=["off"], help="The other positions are in LUMINA Admin")

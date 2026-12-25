@@ -22,7 +22,7 @@ def record(
 ) -> AuditEvent:
     event = AuditEvent(
         actor=actor,
-        actor_id=people.person_id_of(db),
+        actor_id=people.actor_id_of(db),
         actor_role=actor_role,
         action=action,
         entity=entity,

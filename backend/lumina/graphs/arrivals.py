@@ -1,5 +1,5 @@
 """Graphs that came in by themselves: what came with them, and what happens after the checks
-(docs/08, F-40). Taking them from the folder is :mod:`lumina.services.graph_updates`.
+(docs/08, F-41). Taking them from the folder is :mod:`lumina.services.graph_updates`.
 
 A graph goes live without a person only when every check passes. The rules here are the ones a
 person applies when they upload a graph: is it newer than the live one, does what they know about

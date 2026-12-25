@@ -1,14 +1,14 @@
-"""Code graphs that come in by themselves (docs/08, F-40).
+"""Code graphs that come in by themselves (docs/08, F-41).
 
 ``graph_inboxes``: what a project says about them (stay on this graph, how long without a new one
 is too long). ``graph_arrivals``: every graph that came in and what LUMINA did with it.
 
-Only adds two tables, so a release that knows only 0017 can still run on it with
+Only adds two tables, so a release that knows only 0018 can still run on it with
 LUMINA_ALLOW_NEWER_SCHEMA=true (see docs/14-roadmap.md). Graphs that came in by themselves are
 ordinary versions there.
 
-Revision ID: 0018
-Revises: 0017
+Revision ID: 0019
+Revises: 0018
 Create Date: 2026-12-25
 """
 
@@ -18,8 +18,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0018"
-down_revision: str | None = "0017"
+revision: str = "0019"
+down_revision: str | None = "0018"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   adminApi,
   peopleApi,
@@ -9,14 +9,18 @@ import {
   type ProjectRoleName,
   type TypedName,
 } from "../../api";
+import { AddPerson, FirstPassword, HandOver, RoleOptions } from "../../components/AddPerson";
 import { Dialog } from "../../components/Dialog";
 import { PersonSelect } from "../../components/PersonSelect";
 import { count, fmtWhen } from "../../format";
+import { useLogin } from "../../identity";
+import { firstPassword, MIN_PASSWORD } from "../../passwords";
 import { useAsync } from "../../useAsync";
 
 const EVERYONE = 1000;
 
-/** /admin/people: who may do what, who is blocked, and whose a typed name is (company sign-in). */
+/** /admin/people: who may do what, with which login or company account; who is blocked; and with
+ * company sign-in, whose a typed name is. ``?add=1`` opens the form for someone new. */
 export function AdminPeople() {
   const [typing, setTyping] = useState("");
   const [q, setQ] = useState("");
@@ -24,6 +28,7 @@ export function AdminPeople() {
   const projects = useAsync(() => adminApi.projects());
   const found = useAsync(() => peopleApi.list({ q, project_id: projectId }), [q, projectId]);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [asked, setAsked] = useSearchParams();
 
   useEffect(() => {
     const later = setTimeout(() => setQ(typing.trim()), 250);
@@ -33,23 +38,35 @@ export function AdminPeople() {
   const data = found.data;
   const all = !q && !projectId;
   const open = data?.people.find((p) => p.id === openId);
+  // MCP keys and earlier names belong to people only once the company sign-in says who they are.
+  const company = Boolean(data && (data.sign_in_on || data.people.some((p) => p.company)));
   return (
     <>
       <div className="adm-head">
         <div>
           <h1>People</h1>
           <p>
-            Everyone who signed in with their company account: their roles, their earlier names, and who is
-            blocked.
+            Who looks after LUMINA and its projects. Several people can have the same role. Whoever only runs
+            investigations needs no ID.
           </p>
         </div>
+        <button className="btn pri" onClick={() => setAsked({ add: "1" })}>
+          Add a person
+        </button>
       </div>
       <div className="adm-scroll">
-        {data && !data.sign_in_on && (
+        {data?.sign_in_on ? (
           <p className="ppl-off">
-            <Link to="/admin/sign-in">Company sign-in</Link> is not on. Roles given here count from the day it
-            is; until then the passwords do.
+            <Link to="/admin/sign-in">Company sign-in</Link> is on, so roles count for company accounts. An ID
+            and a password only open LUMINA for a LUMINA Admin, for the day the company sign-in is down.
           </p>
+        ) : (
+          company && (
+            <p className="ppl-off">
+              <Link to="/admin/sign-in">Company sign-in</Link> is not on. Until it is, the roles of company
+              accounts open nothing: people need an ID and a password.
+            </p>
+          )
         )}
         <div className="ppl-find">
           <label className="field">
@@ -58,7 +75,7 @@ export function AdminPeople() {
               type="search"
               value={typing}
               onChange={(e) => setTyping(e.target.value)}
-              placeholder="Name, e-mail or earlier name"
+              placeholder={company ? "Name, ID, e-mail or earlier name" : "Name or ID"}
             />
           </label>
           <label className="field">
@@ -82,9 +99,11 @@ export function AdminPeople() {
                   <th scope="col">Person</th>
                   <th scope="col">Roles</th>
                   <th scope="col">Signed in</th>
-                  <th scope="col" className="num">
-                    MCP keys
-                  </th>
+                  {company && (
+                    <th scope="col" className="num">
+                      MCP keys
+                    </th>
+                  )}
                   <th scope="col">
                     <span className="sr">Actions</span>
                   </th>
@@ -92,14 +111,12 @@ export function AdminPeople() {
               </thead>
               <tbody>
                 {data.people.map((p) => (
-                  <Row key={p.id} p={p} onOpen={() => setOpenId(p.id)} />
+                  <Row key={p.id} p={p} on={data.sign_in_on} company={company} onOpen={() => setOpenId(p.id)} />
                 ))}
                 {data.people.length === 0 && (
                   <tr>
                     <td colSpan={5} className="muted" style={{ padding: 18 }}>
-                      {all
-                        ? "Nobody yet. People are listed after they signed in for the first time. Whoever tries the sign-in on the page Company sign-in is listed too."
-                        : "Nobody fits."}
+                      {all ? "Nobody yet." : "Nobody fits."}
                     </td>
                   </tr>
                 )}
@@ -112,7 +129,7 @@ export function AdminPeople() {
             The first {data.people.length} of {count(data.total, "person", "people")}. Search to find the others.
           </p>
         )}
-        {data && all && data.typed_names.length > 0 && (
+        {data && company && all && data.typed_names.length > 0 && (
           <TypedNames names={data.typed_names} onDone={found.reload} />
         )}
       </div>
@@ -124,20 +141,35 @@ export function AdminPeople() {
           onClose={() => setOpenId(null)}
         />
       )}
+      {asked.has("add") && projects.data && (
+        <AddPerson
+          projects={projects.data}
+          projectId={asked.get("project") ?? undefined}
+          onDone={found.reload}
+          onClose={() => setAsked({}, { replace: true })}
+        />
+      )}
     </>
   );
 }
 
-function Row({ p, onOpen }: { p: Person; onOpen: () => void }) {
+function Row({ p, on, company, onOpen }: { p: Person; on: boolean; company: boolean; onOpen: () => void }) {
   return (
     <tr className={p.blocked_at ? "mk-revoked" : undefined}>
       <th scope="row" className="long wide" style={{ fontWeight: 600 }}>
         {p.name} {p.blocked_at && <span className="tag fail">Blocked</span>}
+        {p.login?.shared && <span className="tag warn">Shared</span>}
         <div className="muted ppl-sub">
+          {p.login && (
+            <>
+              ID <span className="mono">{p.login.login_id}</span>
+            </>
+          )}
+          {p.login && p.email && ", "}
           {p.email}
           {p.typed_names.length > 0 && (
             <>
-              {p.email && ", "}earlier: {p.typed_names.join(", ")}
+              {(p.login || p.email) && ", "}earlier: {p.typed_names.join(", ")}
             </>
           )}
         </div>
@@ -150,12 +182,21 @@ function Row({ p, onOpen }: { p: Person; onOpen: () => void }) {
           </div>
         ))}
         {!p.admin && p.roles.length === 0 && <span className="muted">None</span>}
+        {on && !p.company && !p.admin && <div className="muted ppl-sub">opens nothing now</div>}
       </td>
       <td>
-        {p.last_sign_in_at ? fmtWhen(p.last_sign_in_at) : <span className="muted">Only tried it</span>}
-        {p.signed_in && <div className="muted ppl-sub">still signed in</div>}
+        {p.last_sign_in_at ? (
+          fmtWhen(p.last_sign_in_at)
+        ) : (
+          <span className="muted">{p.company ? "Only tried it" : "Not yet"}</span>
+        )}
+        {p.signed_in ? (
+          <div className="muted ppl-sub">still signed in</div>
+        ) : (
+          p.login?.must_change && p.last_sign_in_at && <div className="muted ppl-sub">has a new password</div>
+        )}
       </td>
-      <td className="num">{p.mcp_keys}</td>
+      {company && <td className="num">{p.mcp_keys}</td>}
       <td>
         <button className="lk" onClick={onOpen} aria-label={`Change ${p.name}`}>
           Change
@@ -165,7 +206,109 @@ function Row({ p, onOpen }: { p: Person; onOpen: () => void }) {
   );
 }
 
-/** One person: roles, earlier names, blocking. Every change counts at once. */
+/** Someone's ID and password: a new first password when they forgot theirs, or none any more. */
+function LoginPart({ p, onDone, onGone }: { p: Person; onDone: () => void; onGone: () => void }) {
+  const mine = useLogin()?.login_id === p.login?.login_id;
+  const [step, setStep] = useState<"password" | "sent" | "remove" | null>(null);
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!p.login) return null;
+  const shared = p.login.shared;
+
+  async function run(change: () => Promise<unknown>, then: () => void) {
+    setBusy(true);
+    setError(null);
+    try {
+      await change();
+      then();
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="ppl-l">
+      <h3 id="ppl-l">ID and password</h3>
+      <div className="ppl-line">
+        <span className="ppl-what mono">{p.login.login_id}</span>
+        {!step &&
+          (mine ? (
+            <Link to="/admin/password">Change your password</Link>
+          ) : (
+            <>
+              <button
+                className="lk"
+                onClick={() => {
+                  setPassword(firstPassword());
+                  setStep("password");
+                }}
+              >
+                New password…
+              </button>
+              <button className="lk red" onClick={() => setStep("remove")}>
+                Remove…
+              </button>
+            </>
+          ))}
+      </div>
+      {shared && (
+        <p className="muted ppl-sub">
+          Several people know this password. It is from the time before everyone had their own ID. Once they do,
+          remove it.
+        </p>
+      )}
+      {step === "password" && (
+        <form
+          className="ppl-dlg"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(
+              () => peopleApi.setPassword(p.id, password),
+              () => setStep("sent"),
+            );
+          }}
+        >
+          <FirstPassword value={password} onChange={setPassword} />
+          <p className="muted ppl-sub">
+            The old password stops working and {shared ? "whoever uses it" : p.name} is signed out.
+          </p>
+          <div className="dlg-actions">
+            <button type="button" className="btn" onClick={() => setStep(null)}>
+              Cancel
+            </button>
+            <button type="submit" className="btn pri" disabled={busy || password.length < MIN_PASSWORD}>
+              Set this password
+            </button>
+          </div>
+        </form>
+      )}
+      {step === "sent" && <HandOver p={p} password={password} />}
+      {step === "remove" && (
+        <div className="ppl-block">
+          <p>
+            {shared ? "Whoever uses it" : p.name} is signed out at once, and this ID opens nothing any more.
+            {!p.company && " Its roles go too."} What was done with it stays in the audit log.
+          </p>
+          <div className="dlg-actions">
+            <button className="btn" onClick={() => setStep(null)}>
+              Cancel
+            </button>
+            <button className="btn pri" disabled={busy} onClick={() => void run(() => peopleApi.removeLogin(p.id), onGone)}>
+              Remove {p.login.login_id}
+            </button>
+          </div>
+        </div>
+      )}
+      {error && <div className="error">{error}</div>}
+    </section>
+  );
+}
+
+/** One person: login, roles, earlier names, blocking. Every change counts at once. */
 function PersonDialog({
   p,
   projects,
@@ -203,10 +346,11 @@ function PersonDialog({
     <Dialog title={p.name} onClose={onClose}>
       <div className="ppl-dlg">
         <p className="muted ppl-sub">
-          {p.email}
-          {p.email && p.last_sign_in_at && " · "}
-          {p.last_sign_in_at && `Last signed in: ${fmtWhen(p.last_sign_in_at)}`}
+          {p.email && `${p.email} · `}
+          {p.last_sign_in_at ? `Last signed in: ${fmtWhen(p.last_sign_in_at)}` : "Never signed in"}
+          {p.login?.created_by && ` · Added by ${p.login.created_by}`}
         </p>
+        <LoginPart p={p} onDone={onDone} onGone={onClose} />
         <label className={p.admin ? "choice on" : "choice"}>
           <input
             type="checkbox"
@@ -307,11 +451,12 @@ function PersonDialog({
         {asking ? (
           <div className="ppl-block">
             <p>
-              {p.name} is signed out at once and can't sign in again. Their MCP keys stop. What they did stays,
-              and you can let them in again.
+              {p.name} is signed out at once and can't sign in again. {p.company && "Their MCP keys stop. "}What
+              they did stays, and you can let them in again.
             </p>
             <p>
-              If they know the password of LUMINA Admin, <Link to="/admin/password">change it</Link> too.
+              Everyone who is signed in with a shared ID has to sign in again, in case it was them. If they know
+              such a password, change or remove that one too.
             </p>
             <div className="dlg-actions">
               <button className="btn" onClick={() => setAsking(false)}>
@@ -351,18 +496,6 @@ function PersonDialog({
         )}
       </div>
     </Dialog>
-  );
-}
-
-function RoleOptions() {
-  return (
-    <>
-      {(Object.keys(ROLE_LABELS) as ProjectRoleName[]).map((r) => (
-        <option key={r} value={r}>
-          {ROLE_LABELS[r]}
-        </option>
-      ))}
-    </>
   );
 }
 
@@ -424,7 +557,7 @@ function TypedNames({ names, onDone }: { names: TypedName[]; onDone: () => void 
               <td>
                 <span className="ppl-link">
                   <PersonSelect
-                    people={people.data?.people ?? []}
+                    people={(people.data?.people ?? []).filter((p) => p.company)}
                     label={`Who is ${n.name}?`}
                     value={picked[n.name] ?? ""}
                     onChange={(id) => setPicked({ ...picked, [n.name]: id })}

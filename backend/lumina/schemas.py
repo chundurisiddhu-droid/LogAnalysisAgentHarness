@@ -116,8 +116,6 @@ def _prefixes(value: Any) -> Any:
 class ProjectAdminOut(ProjectOut):
     tracker: TrackerRef | None = None  # the Jira or RTC connection its tickets come from
     ticket_prefixes: list[str] = []
-    graph_password_set: bool = False
-    admin_password_set: bool = False  # the Project Admin's password (phase 6)
     deleted_at: datetime | None
     keep_reports: bool | None
     created_by: str
@@ -172,24 +170,48 @@ class ProjectLock(BaseModel):
 
 
 class AdminStatus(BaseModel):
-    password_set: bool
-
-
-class AdminSignIn(BaseModel):
-    password: str = Field(min_length=1, max_length=500)
+    has_login: bool  # someone can sign in to LUMINA Admin
+    shared_ids: list[str]  # logins with a password from before 0.21, or set on the server
 
 
 class AdminSessionOut(BaseModel):
-    token: str | None = None
     role: str
     actor: str
     expires_at: datetime
-    by_password: bool = True  # else a person who has the role by name
+    by_password: bool = True  # else with a company account
+    login_id: str = ""
+    shared: bool = False  # several people use this login
 
 
-class AdminPasswordChange(BaseModel):
-    current_password: str = Field(min_length=1, max_length=500)
-    new_password: str = Field(min_length=1, max_length=500)
+class LoginIn(BaseModel):
+    login_id: str = Field(min_length=1, max_length=200)
+    password: str = Field(min_length=1, max_length=200)
+    # Only for someone who still has the first password that a LUMINA Admin made.
+    new_password: str | None = Field(default=None, max_length=200)
+
+
+class LoginRole(BaseModel):
+    project_key: str
+    project_name: str
+    role: Literal["project_admin", "graph_manager"]
+
+
+class LoginOut(BaseModel):
+    # True: the ID and password are right, but the person has to choose their own password.
+    # Send the same again with new_password. There is no token yet.
+    must_change: bool
+    token: str | None = None
+    expires_at: datetime | None = None
+    name: str
+    login_id: str
+    shared: bool
+    admin: bool
+    roles: list[LoginRole]
+
+
+class PasswordChange(BaseModel):
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=1, max_length=200)
 
 
 class AuditEventOut(Orm):
@@ -891,23 +913,14 @@ class GraphNotesIn(BaseModel):
     notes: str = Field(default="", max_length=20_000)
 
 
-class GraphSignIn(BaseModel):
-    password: str = Field(min_length=1, max_length=200)
-
-
-class GraphPasswordIn(BaseModel):
-    password: str | None = Field(default=None, max_length=200)
-
-
 class GraphAccessOut(BaseModel):
     role: str
     actor: str
     project_key: str
     expires_at: datetime
-    by_password: bool = True  # else a person who has the role by name
+    by_password: bool = True  # else with a company account
     can_delete: bool
     can_override: bool
-    token: str | None = None
 
 
 class GraphArrivalOut(Orm):
@@ -933,7 +946,7 @@ GraphUpdateState = Literal[
 
 
 class GraphUpdatesOut(BaseModel):
-    """How a project stands with the graphs that come in by themselves (docs/08, F-40)."""
+    """How a project stands with the graphs that come in by themselves (docs/08, F-41)."""
 
     state: GraphUpdateState
     folder: str
@@ -984,8 +997,9 @@ class GraphUpdatesSwitch(BaseModel):
 class GraphPage(BaseModel):
     project_key: str
     project_name: str
-    password_set: bool
     access: GraphAccessOut | None
+    signed_in_as: str | None = None  # someone without a role in this project
+    shared_ids: list[str] = []  # that open this page with a password from before 0.21
     versions: list[GraphVersionOut]
     updates: GraphUpdatesOut | None = None  # None: switched off, or not signed in
 
@@ -1070,9 +1084,8 @@ class SetupAccess(BaseModel):
     actor: str
     project_key: str | None
     expires_at: datetime
-    by_password: bool = True  # else a person who has the role by name
+    by_password: bool = True  # else with a company account
     can_approve: bool  # the LUMINA Admin approves scripts
-    token: str | None = None
 
 
 class SetupTestRunOut(BaseModel):
@@ -1097,8 +1110,9 @@ class SetupPage(BaseModel):
     scope: str  # global | project
     project_key: str | None = None
     project_name: str | None = None
-    password_set: bool = False  # the Project Admin password
     access: SetupAccess | None = None
+    signed_in_as: str | None = None  # someone without this role in this project
+    shared_ids: list[str] = []  # that open this page with a password from before 0.21
     live_number: int | None = None
     has_draft: bool = False
     draft_base: int | None = None
@@ -1151,10 +1165,6 @@ class SetupUploadOut(BaseModel):
 class SetupTestRunIn(BaseModel):
     investigation_id: uuid.UUID
     source: str = "draft"  # draft | live | <version number>
-
-
-class ProjectAdminSignIn(BaseModel):
-    password: str = Field(min_length=1, max_length=200)
 
 
 class ScriptApprovalOut(BaseModel):
@@ -1333,10 +1343,20 @@ class TypedNameOut(BaseModel):
     last_at: datetime | None
 
 
+class PersonLogin(BaseModel):
+    login_id: str
+    shared: bool  # several people use it: what they do is recorded under the typed name
+    must_change: bool  # they still have to sign in once and choose their own password
+    created_by: str
+    created_at: datetime
+
+
 class PersonOut(BaseModel):
     id: uuid.UUID
     name: str
     email: str
+    company: bool  # has a company account
+    login: PersonLogin | None  # an ID and a password
     created_at: datetime
     last_sign_in_at: datetime | None
     signed_in: bool  # right now, in some browser
@@ -1353,6 +1373,25 @@ class PeopleOut(BaseModel):
     total: int  # that fit the search; ``people`` holds the first of them
     typed_names: list[TypedNameOut]  # that belong to nobody yet
     sign_in_on: bool
+
+
+class ProjectRoleIn(BaseModel):
+    project_id: uuid.UUID
+    role: Literal["project_admin", "graph_manager"]
+
+
+class PersonIn(BaseModel):
+    """Someone new, with an ID and a first password. They choose their own when they sign in."""
+
+    name: str = Field(min_length=1, max_length=200)
+    login_id: str = Field(min_length=1, max_length=200)
+    password: str = Field(min_length=1, max_length=200)
+    admin: bool = False
+    roles: list[ProjectRoleIn] = Field(default_factory=list, max_length=200)
+
+
+class PersonPasswordIn(BaseModel):
+    password: str = Field(min_length=1, max_length=200)
 
 
 class PersonRoleIn(BaseModel):

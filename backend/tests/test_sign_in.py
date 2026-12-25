@@ -359,8 +359,9 @@ def test_trying_it_signs_nobody_in(browser, admin, company, db):
     admin.put(SETTINGS, json=VALUES)
     admin.post(f"{SETTINGS}/mode", json={"mode": "test"})
     try_it(admin, company)
-    asha = db.scalar(select(Person))  # so that she can be made LUMINA Admin
-    assert asha.name == "Asha Rao" and asha.last_sign_in_at is None
+    # She is known, so that she can be made LUMINA Admin.
+    asha = db.scalar(select(Person).where(Person.name == "Asha Rao"))
+    assert asha.last_sign_in_at is None
     assert db.scalar(select(SignIn)) is None and "__Host-lumina" not in admin.cookies
     b = browser()
     assert b.get(f"{AUTH}/session").json()["company"] is False
@@ -375,7 +376,7 @@ def test_trying_it_from_another_address_says_so(admin, company):
     assert r.status_code == 409 and f"Open LUMINA at {LUMINA}" in r.json()["detail"]
 
 
-def test_the_password_opens_lumina_admin_when_the_company_sign_in_is_down(
+def test_a_login_opens_lumina_admin_when_the_company_sign_in_is_down(
     browser, admin, company, admin_password, db
 ):
     switch_on(admin, company)
@@ -383,11 +384,13 @@ def test_the_password_opens_lumina_admin_when_the_company_sign_in_is_down(
     oidc.forget()
     b = browser()
     typed = {"X-Lumina-User": "Ana"}
-    wrong = b.post("/api/v1/admin/sign-in", json={"password": "x"}, headers=typed)
+    door, body = "/api/v1/auth/login", {"login_id": "admin", "password": admin_password}
+    wrong = b.post(door, json={**body, "password": "x"}, headers=typed)
     assert wrong.status_code == 401
-    r = b.post("/api/v1/admin/sign-in", json={"password": admin_password}, headers=typed)
-    assert r.json()["actor"] == "password only"  # not the name that was typed
+    r = b.post(door, json=body, headers=typed)
     token = {"Authorization": f"Bearer {r.json()['token']}"}
+    here = b.get("/api/v1/admin/session", headers=token).json()
+    assert here["actor"] == "password only"  # not the name that was typed
     assert b.get(SETTINGS, headers=token).json()["mode"] == "on"
     off = b.post(f"{SETTINGS}/mode", json={"mode": "off"}, headers=token)
     assert off.json()["mode"] == "off"

@@ -6,14 +6,13 @@ that header counts for nothing: a cookie says who signed in, and the name comes 
 company account. :func:`caller` is the one place that decides who is calling; ``main.py`` puts
 it in front of every API route except the few that must answer before anyone has signed in.
 
-LUMINA Admin pages also need a password (F-33), which gives a bearer token for
-``/api/v1/admin/*``. A project's Graph Manager has a password of its own (set by the LUMINA
-Admin) that opens only that project's graphs, and its Project Admin one that opens its agent
-setup and graphs (phase 6).
+LUMINA Admins, Project Admins and Graph Managers have an ID and a password as well (F-40,
+services/logins.py). Signing in gives a bearer token, and their roles say what it opens: LUMINA
+Admin, or the code graph and agent setup of their projects.
 
-With company sign-in on, people have these roles by name instead (services/people_admin.py). The
-passwords of the projects then open nothing. The one of the LUMINA Admin still does, for the day
-the company sign-in is down.
+With company sign-in on, people have these roles with their company account instead
+(services/people_admin.py). Of the logins, only those of LUMINA Admins then open something, for the
+day the company sign-in is down.
 """
 
 import uuid
@@ -24,23 +23,21 @@ from typing import Annotated
 from urllib.parse import unquote
 
 from fastapi import Depends, Header, HTTPException, Request, status
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from lumina.config import Settings
 from lumina.db import get_db, get_sessionmaker
-from lumina.models import AdminRole, AdminSession
-from lumina.security import token_hash
-from lumina.services import people, sign_in, uploads
+from lumina.models import AdminRole
+from lumina.services import logins, people, sign_in, uploads
 from lumina.services.people import Caller
 
 USER_HEADER = "X-Lumina-User"
 # The web app sends this with every request. A page of another site can make a browser send
 # LUMINA's cookie, but not this header, so it can't change anything in someone's name.
 WEB_HEADER = "X-Lumina-Web"
-# On a 401: company sign-in is needed (and not a password for LUMINA Admin or a project).
+# On a 401: company sign-in is needed (and not an ID and a password).
 SIGN_IN_HEADER = "X-Lumina-Sign-In"
-# Who is recorded when the LUMINA Admin gets in with the password alone.
+# Who is recorded when someone uses a shared login and hasn't signed in with a company account.
 PASSWORD_ONLY = "password only"
 MAX_NAME_LENGTH = 80
 
@@ -85,10 +82,10 @@ def _signed_in_caller(request: Request, db: Session, authorization: str | None) 
         request.app.state.settings, upload, request.query_params.get("key")
     ):
         return None
-    # The LUMINA Admin password still opens LUMINA when the company sign-in is down.
-    admin = signed_in(db, authorization)
-    if admin is not None and admin.role == AdminRole.lumina_admin:
-        return Caller(admin.actor)
+    # The login of a LUMINA Admin still opens LUMINA when the company sign-in is down.
+    here = logins.current(db, _bearer(authorization))
+    if here is not None and here.is_admin:
+        return Caller(here.session.actor_name)
     raise HTTPException(
         status.HTTP_401_UNAUTHORIZED,
         "Sign in with your company account first.",
@@ -103,19 +100,18 @@ def require_web(request: Request) -> None:
         )
 
 
-def password_caller(
+def login_caller(
     request: Request,
     x_lumina_user: Annotated[str | None, Header(alias=USER_HEADER)] = None,
-) -> Caller:
-    """Who enters the LUMINA Admin password. That must work without a company sign-in, so that
-    the LUMINA Admin can repair or switch off one that doesn't work."""
+) -> Caller | None:
+    """Who enters an ID and a password. That must work without a company sign-in, so that a
+    LUMINA Admin can repair or switch off one that doesn't work."""
     try:
-        who = caller(request, x_lumina_user)
+        return caller(request, x_lumina_user)
     except HTTPException as exc:
         if exc.status_code != status.HTTP_401_UNAUTHORIZED:
             raise
         return Caller(PASSWORD_ONLY)
-    return require_caller(who)
 
 
 OptionalCaller = Annotated[Caller | None, Depends(caller)]
@@ -146,42 +142,40 @@ def request_db(who: OptionalCaller) -> Iterator[Session]:
 class AdminContext:
     """Someone who may do more than everyone: which role, and in which project."""
 
-    session_id: str  # of the password's sign-in; "" for a person who has the role by name
-    role: str
+    role: str  # "" for someone who signed in and has no role in the project that was asked for
     actor: str
     expires_at: datetime
-    # Set for a Graph Manager or a Project Admin: the one project they manage.
+    # Set for a Graph Manager or a Project Admin: the project it is about.
     project_id: str | None = None
+    # The sign-in with an ID and a password. None for a person with a company account.
+    here: logins.Here | None = None
 
     @property
     def by_password(self) -> bool:
-        return bool(self.session_id)
+        return self.here is not None
 
 
-def signed_in(db: Session, authorization: str | None) -> AdminContext | None:
-    """Any valid sign-in with a password (LUMINA Admin, Project Admin or Graph Manager) from a
-    bearer token, else None."""
+def _bearer(authorization: str | None) -> str | None:
     if not authorization or not authorization.lower().startswith("bearer "):
         return None
-    token = authorization.split(" ", 1)[1].strip()
-    session = db.scalar(select(AdminSession).where(AdminSession.token_hash == token_hash(token)))
-    now = datetime.now(UTC)
-    if session is None or session.revoked_at is not None or session.expires_at <= now:
-        return None
-    if session.role != AdminRole.lumina_admin and people.sign_in_required(db):
-        return None  # a shared password of a project; people have the role by name now
+    return authorization.split(" ", 1)[1].strip()
+
+
+def _by_login(
+    db: Session, here: logins.Here, role: str, project_id: uuid.UUID | None = None
+) -> AdminContext:
+    people.set_login(db, None if here.login.shared else here.login.person_id)
     return AdminContext(
-        session_id=str(session.id),
-        role=session.role,
-        actor=session.actor_name,
-        expires_at=session.expires_at,
-        project_id=str(session.project_id) if session.project_id else None,
+        role=role,
+        actor=here.session.actor_name,
+        expires_at=here.session.expires_at,
+        project_id=str(project_id) if project_id else None,
+        here=here,
     )
 
 
 def _by_name(who: Caller, role: str, project_id: uuid.UUID | None = None) -> AdminContext:
     return AdminContext(
-        session_id="",
         role=role,
         actor=who.name,
         expires_at=who.signed_in_until or datetime.now(UTC),
@@ -193,33 +187,28 @@ def require_admin(
     db: Annotated[Session, Depends(request_db)],
     authorization: Annotated[str | None, Header()] = None,
 ) -> AdminContext:
-    """The LUMINA Admin: a person with that role, or whoever knows the password. A Graph
-    Manager's sign-in doesn't open LUMINA Admin."""
-    who = people.caller_of(db)
-    if who is not None and people.is_admin(who):
-        return _by_name(who, AdminRole.lumina_admin)
-    if not authorization or not authorization.lower().startswith("bearer "):
+    """A LUMINA Admin, by their company account or their login."""
+    admin = optional_admin(db, authorization)
+    if admin is not None:
+        return admin
+    token = _bearer(authorization)
+    if not token:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to LUMINA Admin first.")
-    ctx = signed_in(db, authorization)
-    if ctx is None:
-        raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED, "Your admin sign-in has ended. Sign in again."
-        )
-    if ctx.role != AdminRole.lumina_admin:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "This needs the LUMINA Admin password.")
-    return ctx
+    if logins.current(db, token) is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Your sign-in has ended. Sign in again.")
+    raise HTTPException(status.HTTP_403_FORBIDDEN, "This is for a LUMINA Admin.")
 
 
 def optional_admin(
     db: Annotated[Session, Depends(request_db)],
     authorization: Annotated[str | None, Header()] = None,
 ) -> AdminContext | None:
-    """The admin's sign-in when the request carries a valid one, else None."""
+    """The LUMINA Admin's sign-in when the request carries a valid one, else None."""
     who = people.caller_of(db)
     if who is not None and people.is_admin(who):
         return _by_name(who, AdminRole.lumina_admin)
-    ctx = signed_in(db, authorization)
-    return ctx if ctx is not None and ctx.role == AdminRole.lumina_admin else None
+    here = logins.current(db, _bearer(authorization))
+    return _by_login(db, here, AdminRole.lumina_admin) if here and here.is_admin else None
 
 
 def optional_sign_in(
@@ -227,27 +216,43 @@ def optional_sign_in(
     db: Annotated[Session, Depends(request_db)],
     authorization: Annotated[str | None, Header()] = None,
 ) -> AdminContext | None:
-    """The LUMINA Admin's, or a Project Admin's or Graph Manager's (the route checks of which
-    project), else None. A person's role is the one in the project that the path names."""
+    """The LUMINA Admin, or a Project Admin or Graph Manager with their role in the project that the
+    path names. None for someone who hasn't signed in."""
     admin = optional_admin(db, authorization)
     if admin is not None:
         return admin
+    key = request.path_params.get("key") or request.path_params.get("scope") or ""
     who = people.caller_of(db)
     if who is not None and who.person_id is not None:
-        key = request.path_params.get("key") or request.path_params.get("scope") or ""
-        found = people.role_in(db, who, key)
+        found = people.role_in(db, who.roles, key)
         return _by_name(who, found[1], found[0]) if found else None
-    return signed_in(db, authorization)
+    here = logins.current(db, _bearer(authorization))
+    if here is None:
+        return None
+    project_id, role = people.role_in(db, here.roles, key) or (None, "")
+    return _by_login(db, here, role, project_id)
 
 
-def not_allowed(db: Session, password_hint: str) -> HTTPException:
-    """What someone without the role is told. With company sign-in on, a password is no help."""
+def login_here(
+    db: Annotated[Session, Depends(request_db)],
+    authorization: Annotated[str | None, Header()] = None,
+) -> logins.Here:
+    """Whoever signed in with an ID and a password, whatever their role."""
+    here = logins.current(db, _bearer(authorization))
+    if here is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Your sign-in has ended. Sign in again.")
+    people.set_login(db, None if here.login.shared else here.login.person_id)
+    return here
+
+
+def not_allowed(db: Session, hint: str) -> HTTPException:
+    """What someone who hasn't signed in is told. With company sign-in on, an ID is no help."""
     if people.sign_in_required(db):
         return HTTPException(
             status.HTTP_403_FORBIDDEN,
             "You don't have a role for this. A LUMINA Admin gives it to you on the page People.",
         )
-    return HTTPException(status.HTTP_401_UNAUTHORIZED, password_hint)
+    return HTTPException(status.HTTP_401_UNAUTHORIZED, hint)
 
 
 def app_settings(request: Request) -> Settings:
@@ -257,11 +262,12 @@ def app_settings(request: Request) -> Settings:
 
 User = Annotated[Caller, Depends(require_caller)]
 UserName = Annotated[str, Depends(require_user)]  # where only the name is recorded
-PasswordCaller = Annotated[Caller, Depends(password_caller)]
+LoginCaller = Annotated[Caller | None, Depends(login_caller)]
 AppSettings = Annotated[Settings, Depends(app_settings)]
 Admin = Annotated[AdminContext, Depends(require_admin)]
 OptionalAdmin = Annotated[AdminContext | None, Depends(optional_admin)]
 OptionalSignIn = Annotated[AdminContext | None, Depends(optional_sign_in)]
+LoginHere = Annotated[logins.Here, Depends(login_here)]
 Db = Annotated[Session, Depends(request_db)]
 # For the routes that are open to everyone (``open_router``): they ask nobody who they are.
 OpenDb = Annotated[Session, Depends(get_db)]

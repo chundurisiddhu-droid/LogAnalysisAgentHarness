@@ -28,8 +28,8 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://lumina:lumina@localhost:5432/lumina"
 
-    # Used only on the very first start, when no LUMINA Admin password is stored yet.
-    # Afterwards the stored (hashed) password wins; change it with `lumina set-admin-password`.
+    # Used only while nobody can sign in to LUMINA Admin: it makes the login with the ID "admin".
+    # Afterwards the stored (hashed) password wins; reset it with `lumina set-admin-password`.
     admin_password: str | None = None
     admin_session_hours: int = 12
 
