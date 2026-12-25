@@ -429,7 +429,7 @@ class DemoModel(BaseChatModel):
                 )
             )
         if demo_good_run.NEW.search(human) and "compare_runs" in self.tool_names:
-            return self._new_good_run(done, results, n, history or [], turn or [])
+            return self._new_good_run(human, done, results, n, history or [], turn or [])
         if _NEW_FILE.search(human) and "log_inventory" in self.tool_names:
             return self._new_files(human, done, results, n, history or [], turn or [])
         if "read_file" not in done:
@@ -448,6 +448,7 @@ class DemoModel(BaseChatModel):
 
     def _new_good_run(
         self,
+        human: str,
         done: set[str],
         results: dict[str, str],
         n: int,
@@ -473,15 +474,17 @@ class DemoModel(BaseChatModel):
         sections = _last_sections(history)
         if "submit_report" in self.tool_names and "submit_report" not in done and sections:
             if "report_fill_section" not in done:
-                left = [g for g in sections.get("gaps") or [] if not g.get("good_run")]
+                filled = set(_FOR_GAP.findall(human))
+                gaps = sections.get("gaps") or []
+                left = [g for g in gaps if not g.get("good_run") and g["missing"] not in filled]
                 if "compare_findings" not in done:
                     left.append(demo_good_run.GAP)
                 elif "fault_tree_add_event" in self.tool_names and not left:
                     left = [demo_fta.CODE_GAP]
-                gaps = {"section": "gaps", "content": left}
+                fill = {"section": "gaps", "content": left}
                 return AIMessage(
                     content="Demo model: updating the report.",
-                    tool_calls=[_call("report_fill_section", gaps, n)],
+                    tool_calls=[_call("report_fill_section", fill, n)],
                 )
             fta = "fault_tree_add_event" in self.tool_names
             if fta and (review := demo_fta.review_step(self.tool_names, turn, n)):
