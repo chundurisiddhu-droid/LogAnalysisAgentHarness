@@ -8,6 +8,7 @@ import { SignedInPage, SignedOutPage, SignInPage } from "./pages/CompanySignIn";
 import { Opening } from "./opening/Opening";
 import { AskPage } from "./pages/AskPage";
 import { CodeAnswerPage } from "./pages/CodeAnswerPage";
+import { ComparePage } from "./pages/ComparePage";
 import { Dashboard } from "./pages/Dashboard";
 import { GraphPage } from "./pages/GraphPage";
 import { InvestigationPage } from "./pages/InvestigationPage";
@@ -88,6 +89,7 @@ function Pages() {
       <Route path="investigations/:id/report" element={<ReportPage />} />
       <Route path="investigations/:id/report/:version" element={<ReportPage />} />
       <Route path="investigations/:id/log" element={<LogPage />} />
+      <Route path="investigations/:id/compare" element={<ComparePage />} />
       <Route path="graphs/:key" element={<GraphPage />} />
       <Route path="manage/:key" element={<ManagePage />} />
       <Route path="admin" element={<AdminLayout />}>

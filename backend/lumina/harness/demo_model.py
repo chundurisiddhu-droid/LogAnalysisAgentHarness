@@ -274,8 +274,8 @@ class DemoModel(BaseChatModel):
                 if "Template lumina-fta " in str(messages[0].content):  # FTA on its own
                     known = template.FTA.by_id
                     sections = {k: v for k, v in sections.items() if k in known}
-            if sections and "compare_findings" in done and not fta:
-                sections["gaps"] = []  # there is a good run
+            if sections and "compare_findings" in done:  # there is a good run
+                sections["gaps"] = [demo_fta.CODE_GAP] if fta else []
             if sections and stopped is not None:
                 sections["gaps"] = [*sections["gaps"], *_not_checked(turn, stopped)]
             if sections:
@@ -474,8 +474,10 @@ class DemoModel(BaseChatModel):
         if "submit_report" in self.tool_names and "submit_report" not in done and sections:
             if "report_fill_section" not in done:
                 left = [g for g in sections.get("gaps") or [] if not g.get("good_run")]
-                if "compare_findings" not in done or "fault_tree_add_event" in self.tool_names:
+                if "compare_findings" not in done:
                     left.append(demo_good_run.GAP)
+                elif "fault_tree_add_event" in self.tool_names and not left:
+                    left = [demo_fta.CODE_GAP]
                 gaps = {"section": "gaps", "content": left}
                 return AIMessage(
                     content="Demo model: updating the report.",
@@ -518,13 +520,7 @@ class DemoModel(BaseChatModel):
             fta = "fault_tree_add_event" in self.tool_names
             if "report_fill_section" not in done:
                 if fta and not left:  # its report has to say what would decide the open causes
-                    left = [
-                        {
-                            "missing": "A log of the same scenario where it works.",
-                            "would_decide": "Whether the same lines also appear there.",
-                            "good_run": True,
-                        }
-                    ]
+                    left = [demo_good_run.GAP]
                 return AIMessage(
                     content="Demo model: taking what was missing out of the report.",
                     tool_calls=[

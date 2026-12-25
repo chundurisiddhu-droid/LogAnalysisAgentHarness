@@ -382,7 +382,6 @@ def _steps(
     if not 1 <= len(steps) <= 12:
         problems.append("steps: give 3 to 8 steps")
     out = []
-    marked = False
     for i, s in enumerate(steps):
         row: dict[str, Any] = {"step": s.step, "good": None, "problem": None, "first": False}
         if s.good is None and s.problem is None:
@@ -401,11 +400,20 @@ def _steps(
                 problems.append(f"steps.{i}.{side}: {place['path']} has no line {line}")
                 continue
             row[side] = _place(place["path"], found[0], note)
-            if first and not marked and any(x["line"] == line for x in first[side][:1]):
-                row["first"] = True
-        marked = marked or row["first"]
         out.append(row)
+    if first and (at := _first_step(out, first)) is not None:
+        out[at]["first"] = True
     return out
+
+
+def _first_step(steps: list[dict[str, Any]], first: dict[str, Any]) -> int | None:
+    """The step that shows the first difference: where the log with the problem has it earliest."""
+    for side in ("problem", "good"):
+        lines = {x["line"] for x in first[side]}
+        hits = [(s[side]["line"], i) for i, s in enumerate(steps) if s[side]]
+        if hits := [h for h in hits if h[0] in lines]:
+            return min(hits)[1]
+    return None
 
 
 # --- In the report -----------------------------------------------------------------------------

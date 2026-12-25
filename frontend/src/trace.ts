@@ -1,5 +1,6 @@
 // Turns the flat trace (events) into what the conversation shows.
-import type { TraceEvent } from "./api";
+import type { GoodRunFound, TraceEvent } from "./api";
+import { count } from "./format";
 
 /** What the decision model said about a tool result. */
 export interface Check {
@@ -64,6 +65,7 @@ export interface CameWith {
   size?: number;
   gap?: string;
   more?: number;
+  good_run?: boolean;
 }
 
 /** A message for the working agent, or Stop: the agent gets it between two of its steps. */
@@ -120,6 +122,8 @@ export type FeedItem =
       notChecked: string[];
       at: string;
     }
+  | { type: "compared"; key: string; found: GoodRunFound; turnId: number | null; at: string }
+  | { type: "not_compared"; key: string; path: string; reason: string; at: string }
   | { type: "note"; key: string; text: string; at: string };
 
 export interface PlanItem {
@@ -141,6 +145,8 @@ export interface Run {
   /** Stop was pressed (waiting), and the agent writes the report now (read). */
   stop: "" | "waiting" | "read";
   cancelling: boolean;
+  /** It compared a log with the good run, and hasn't said yet what that shows. */
+  comparing: boolean;
 }
 
 export interface Feed {
@@ -151,6 +157,8 @@ export interface Feed {
    * between that and what is new. */
   planRows: (PlanItem | { note: string })[];
   run: Run;
+  /** What the agent said about the good run last, one for each pair of logs. */
+  compared: GoodRunFound[];
   totals: { cost: number; cost_missing: boolean; input_tokens: number; output_tokens: number } | null;
 }
 
@@ -185,6 +193,13 @@ export function argSummary(name: string, args: Record<string, unknown>): string 
     parts.push(list(a.find));
     if (Array.isArray(a.to) && a.to.length) parts.push(`to ${list(a.to)}`);
     if (a.follow) parts.push(`· ${s(a.follow)}${a.steps ? `, ${s(a.steps)} steps` : ""}`);
+  } else if (name === "compare_runs") {
+    const place = (v: unknown) => s(v).split("/").pop();
+    parts.push(`${place(a.good)} with ${place(a.problem)}`);
+    if (a.seconds) parts.push(`· ${s(a.seconds)} s`);
+    if (a.only) parts.push(`· only /${s(a.only)}/`);
+  } else if (name === "compare_findings") {
+    parts.push(s(a.summary));
   } else if (name === "compact_context") {
     parts.push(s(a.handoff));
   } else {
@@ -238,9 +253,9 @@ export function buildFeed(events: TraceEvent[]): Feed {
     items.push(...read);
   };
   const running = new Map<number, ToolStep>();
-  let run: Run = { turnId: null, step: null, since: "", subSince: null, stop: "", cancelling: false };
+  let run: Run = { turnId: null, step: null, since: "", subSince: null, stop: "", cancelling: false, comparing: false };
   const idle = (turnId: number | null) => {
-    if (run.turnId === turnId) run = { ...run, turnId: null, stop: "", cancelling: false };
+    if (run.turnId === turnId) run = { ...run, turnId: null, stop: "", cancelling: false, comparing: false };
     running.clear();
   };
   let turned: Turned | null = null;
@@ -259,6 +274,7 @@ export function buildFeed(events: TraceEvent[]): Feed {
   };
   let plan: Feed["plan"] = [];
   let totals: Feed["totals"] = null;
+  const compared = new Map<string, GoodRunFound>();
 
   const continued = new Set<number | null>();
   const block = (e: TraceEvent): ActivityBlock => {
@@ -369,7 +385,7 @@ export function buildFeed(events: TraceEvent[]): Feed {
         settle((x) => unreadOf.get(x) === e.turn_id && x.type === "user");
         if (turnedIn !== e.turn_id) turned = null; // a new turn begins with the plan as it is
         says = false;
-        if (run.turnId !== e.turn_id) run = { ...run, turnId: e.turn_id, stop: "", cancelling: false };
+        if (run.turnId !== e.turn_id) run = { ...run, turnId: e.turn_id, stop: "", cancelling: false, comparing: false };
         running.clear();
         if (e.turn_id) turnNumbers.set(e.turn_id, d.number);
         const b = block(e);
@@ -440,6 +456,7 @@ export function buildFeed(events: TraceEvent[]): Feed {
         const step = steps.get(d.n);
         if (step) step.result = d;
         running.delete(d.n);
+        if (step?.name === "compare_runs" && !step.agent && !d.error) run = { ...run, comparing: true };
         break;
       }
       case "plan":
@@ -512,6 +529,35 @@ export function buildFeed(events: TraceEvent[]): Feed {
         items.push({ type: "note", key: `c${e.id}`, text: `${d.by} pressed Cancel.`, at: e.created_at });
         if (run.turnId !== null) run = { ...run, cancelling: true };
         break;
+      case "good_run": {
+        run = { ...run, comparing: false };
+        closeBlocks(e.turn_id, e.created_at);
+        continued.add(e.turn_id);
+        if (d.skipped) {
+          const { path, reason } = d.skipped as { path: string; reason: string };
+          for (const [key, c] of compared) if (c.good.path === path) compared.delete(key);
+          items.push({ type: "not_compared", key: `g${e.id}`, path, reason, at: e.created_at });
+          break;
+        }
+        const found = d as unknown as GoodRunFound;
+        const pair = `${found.good.path} ${found.problem.path}`;
+        // The agent corrected itself: the turn shows only what it said last.
+        const same = items.findIndex((x) => x.type === "compared" && x.turnId === e.turn_id && x.found === compared.get(pair));
+        if (same >= 0) items.splice(same, 1);
+        compared.delete(pair);
+        compared.set(pair, found);
+        items.push({ type: "compared", key: `g${e.id}`, found, turnId: e.turn_id, at: e.created_at });
+        break;
+      }
+      case "good_run_marked": {
+        const names = (d.files as string[]).slice(0, 3).map((p) => p.split("/").pop()).join(", ");
+        const which = d.count > 3 ? count(d.count, "file") : names;
+        const text = d.good_run
+          ? `${d.by} marked ${which} as a good run. LUMINA uses ${d.count === 1 ? "it" : "them"} from the next message on.`
+          : `${d.by} took the good run mark away from ${which}.`;
+        items.push({ type: "note", key: `g${e.id}`, text, at: e.created_at });
+        break;
+      }
       case "agent_changed":
         items.push({
           type: "note",
@@ -546,7 +592,7 @@ export function buildFeed(events: TraceEvent[]): Feed {
       subSince: now.find((s) => s.name === "task" && !s.agent)?.at ?? null,
     };
   }
-  return { items, plan, planRows: planRows(plan, turned), run, totals };
+  return { items, plan, planRows: planRows(plan, turned), run, compared: [...compared.values()], totals };
 }
 
 /** The chip of a result that the decision model hid or would hide; null for the others. */

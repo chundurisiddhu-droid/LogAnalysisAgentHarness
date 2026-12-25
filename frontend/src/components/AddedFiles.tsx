@@ -3,6 +3,7 @@ import type { Investigation, InvestigationFile, Missing } from "../api";
 import { count, fmtBytes } from "../format";
 import type { CameWith } from "../trace";
 import type { AddFiles } from "../useAddFiles";
+import { GoodRunChip, GoodRunMark, nameOf } from "./GoodRun";
 import { Menu } from "./Menu";
 
 const Plus = () => (
@@ -11,26 +12,25 @@ const Plus = () => (
   </svg>
 );
 
-/** The "+" of the message box: files from this computer, or attachments of the ticket. */
+/** The "+" of the message box: files from this computer, a good run, or attachments of the ticket. */
 export function AddButton({ add }: { add: AddFiles }) {
   if (!add.possible) return null;
-  if (!add.ticketKey) {
-    return (
-      <button type="button" className="plus" aria-label="Add files to the message" title="Add files to the message" onClick={() => add.upload()}>
-        <Plus />
-      </button>
-    );
-  }
   return (
     <Menu label="Add files to the message" className="plus" button={<Plus />}>
       <button type="button" className="mn-i" onClick={() => add.upload()}>
         Files from this computer
         <small className="muted">Logs or archives. You can also drop them on the page.</small>
       </button>
-      <button type="button" className="mn-i" onClick={() => add.fromTicket()}>
-        Attachments of {add.ticketKey}
-        <small className="muted">Also those added to the ticket since the start.</small>
+      <button type="button" className="mn-i" onClick={() => add.upload(undefined, true)}>
+        A good run
+        <small className="muted">A log of the same steps, from a run that worked.</small>
       </button>
+      {add.ticketKey && (
+        <button type="button" className="mn-i" onClick={() => add.fromTicket()}>
+          Attachments of {add.ticketKey}
+          <small className="muted">Also those added to the ticket since the start.</small>
+        </button>
+      )}
     </Menu>
   );
 }
@@ -66,6 +66,7 @@ export function FilesToSend({ add }: { add: AddFiles }) {
                 </small>
                 {s.gap && <small title={s.gap}>For: {s.gap}</small>}
               </span>
+              {!s.failed && <GoodRunMark name={s.name} on={s.good} onChange={s.setGood} />}
               <button type="button" className="rm" aria-label={`Take out ${s.name}`} title="Take out" onClick={s.remove}>
                 <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" />
@@ -78,8 +79,6 @@ export function FilesToSend({ add }: { add: AddFiles }) {
     </div>
   );
 }
-
-const nameOf = (path: string) => path.split("/").pop() ?? path;
 
 /** What is still true of a file that came with a message. */
 export type Known = Map<string, InvestigationFile>;
@@ -120,6 +119,7 @@ export function CameWithFiles({
           const text = (
             <>
               <span className="nm">{nameOf(f.path!)}</span> <small>{fmtBytes(f.size ?? 0)}</small>
+              {(now?.good_run ?? f.good_run) && <GoodRunChip />}
             </>
           );
           return (
@@ -193,11 +193,11 @@ export function MissingList({
               </div>
               {add.possible && (
                 <div className="miss-b">
-                  <button type="button" className="ebtn sm" onClick={() => add.upload(m.missing)}>
-                    Add files
+                  <button type="button" className="ebtn sm" onClick={() => add.upload(m.missing, m.good_run)}>
+                    {m.good_run ? "Add good run" : "Add files"}
                   </button>
                   {add.ticketKey && (
-                    <button type="button" className="elk" onClick={() => add.fromTicket(m.missing)}>
+                    <button type="button" className="elk" onClick={() => add.fromTicket(m.missing, m.good_run)}>
                       From {add.ticketKey}
                     </button>
                   )}

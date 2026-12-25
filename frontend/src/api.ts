@@ -175,6 +175,8 @@ export interface InvestigationFile {
   gap: string | null;
   /** Added, but the agent hasn't got it yet: it works, or its turn was cancelled. */
   waiting: boolean;
+  /** A log of a run that worked: LUMINA compares the other logs with it. */
+  good_run: boolean;
 }
 
 /** Something the latest report says is missing, and the paths of what was added for it. */
@@ -182,6 +184,8 @@ export interface Missing {
   missing: string;
   would_decide: string;
   files: string[];
+  /** What is missing is a log of a run that worked. */
+  good_run: boolean;
 }
 
 /** A file to add: one from the ticket or an upload; `gap` is the missing item it is for. */
@@ -190,6 +194,7 @@ export interface FilePick {
   id: string;
   member: string;
   gap?: string;
+  good_run?: boolean;
 }
 
 export interface Investigation extends InvestigationBrief {
@@ -580,12 +585,6 @@ export interface Upload {
   kind: "file" | "archive" | null;
   unpacked_size: number;
   chunk_size: number;
-}
-
-export interface FilePick {
-  source: "attachment" | "upload";
-  id: string;
-  member: string;
 }
 
 export interface Limits {
@@ -1224,6 +1223,125 @@ export const logApi = {
   /** The first line at or after a time, on the day line ``near`` is from. */
   time: (id: string, path: string, at: string, near: number) =>
     logCall<{ line: number }>(id, "/time", path, { at, near }),
+};
+
+// -- a log compared with a good run (backend: harness/compare.py and good_run.py) ---------------------
+
+/** What kind of difference: another order, only with the problem, only in the good run, sooner or later,
+ * or much more often. */
+export type DifferenceKind = "order" | "problem" | "good" | "time" | "often";
+
+/** A line of a log; `at`: seconds from the line where both logs are lined up. */
+export interface PlacedLine {
+  line: number;
+  at: number | null;
+  ref: string;
+  note?: string;
+}
+
+/** A difference as the agent sees it. */
+export interface FoundDifference {
+  title: string;
+  /** What each log shows, or why it is set aside. Differences that nobody looked at have none. */
+  why?: string;
+  kind: DifferenceKind | "";
+  good: PlacedLine[];
+  problem: PlacedLine[];
+}
+
+/** What the agent says about a log and the good run. */
+export interface GoodRunFound {
+  good: { path: string; line: number };
+  problem: { path: string; line: number };
+  before: number;
+  after: number;
+  only: string;
+  lined_up_at: string;
+  summary: string;
+  steps: {
+    step: string;
+    good: PlacedLine | null;
+    problem: PlacedLine | null;
+    first: boolean;
+    good_note?: string;
+    problem_note?: string;
+  }[];
+  first: FoundDifference | null;
+  follows: FoundDifference[];
+  set_aside: FoundDifference[];
+  /** How many it didn't look at; only some of them are listed. */
+  not_looked: number;
+  not_looked_at: FoundDifference[];
+}
+
+export interface CompareLine {
+  line: number;
+  at: number | null;
+  level: string;
+  text: string;
+}
+
+export interface CompareSide {
+  path: string;
+  /** The line where the logs are lined up, and its time as the log has it. */
+  line: number;
+  starts: string;
+  /** Lines of the whole file, and the first and last that were compared. */
+  lines: number;
+  first: number;
+  last: number;
+}
+
+export interface CompareRow {
+  what: "same" | "good" | "problem" | "gap";
+  good: CompareLine | null;
+  problem: CompareLine | null;
+  /** Where the other log has this line. */
+  other: CompareLine | null;
+  /** Lines that were left out here: the first and the last. */
+  good_gap: [number, number] | null;
+  problem_gap: [number, number] | null;
+  /** Only lines that come all the time in both logs. */
+  often: boolean;
+  difference: string;
+}
+
+export interface Compared {
+  good: CompareSide;
+  problem: CompareSide;
+  /** Seconds after the lined-up line where the comparison ends; null when a log has no times. */
+  until: number | null;
+  often: number;
+  notes: string[];
+  rows: CompareRow[];
+  differences: { id: string; kind: DifferenceKind; note: string; good: number[]; problem: number[]; title: string }[];
+}
+
+/** How much is compared around the line where the logs are lined up. */
+export interface CompareAround {
+  before?: number;
+  after?: number;
+  only?: string;
+}
+
+export const goodRunApi = {
+  /** Mark files as a good run, or take the mark away. The agent hears of it with its next turn. */
+  mark: (id: string, paths: string[], good: boolean) =>
+    request<void>("PUT", `/investigations/${id}/good-run`, { paths, good_run: good }),
+  /** What the agent said, the latest last. */
+  found: (id: string) => request<{ comparisons: GoodRunFound[] }>("GET", `/investigations/${id}/good-run`),
+  /** Both logs side by side; `good` and `problem` are the same step in both: /inputs/<file>:<line>. */
+  compare: (id: string, good: string, problem: string, around: CompareAround = {}) => {
+    const q = new URLSearchParams({ good, problem });
+    for (const [key, value] of Object.entries(around)) if (value !== undefined && value !== "") q.set(key, String(value));
+    return request<Compared>("GET", `/investigations/${id}/compare?${q}`);
+  },
+  /** Lines that the comparison left out, with their times from line `zero`. */
+  lines: (id: string, zero: string, first: number, count: number) =>
+    request<CompareLine[]>(
+      "GET",
+      `/investigations/${id}/compare/lines?${new URLSearchParams({ zero, first: String(first), count: String(count) })}`,
+    ),
 };
 
 export const trackersApi = {

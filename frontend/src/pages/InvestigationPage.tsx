@@ -11,6 +11,7 @@ import {
   type Known,
 } from "../components/AddedFiles";
 import { useShell } from "../components/AppShell";
+import { ComparedCard, filesText, GoodRunChip, GoodRunFiles, nameOf, NotComparedCard } from "../components/GoodRun";
 import { InvestigationHeader } from "../components/InvestigationHeader";
 import { LabelChip } from "../components/LabelChip";
 import { LogText } from "../components/LogLink";
@@ -52,6 +53,7 @@ const RELOAD_ON = new Set([
   "agent_changed",
   "files_deleted",
   "files_added",
+  "good_run_marked",
 ]);
 /** How many missing items the report's card in the conversation shows. */
 const MISSING_SHOWN = 3;
@@ -81,6 +83,8 @@ export function InvestigationPage() {
     if (e.kind === "model_call") setUsageVersion((v) => v + 1);
     if (e.kind === "fault_tree") setTreeVersion((v) => v + 1);
     if (e.kind === "files_added") setFilesVersion((v) => v + 1);
+    // What is new is shown, unless someone looks at something else than the plan.
+    if (e.kind === "good_run" && !e.data.skipped) setTab((t) => (t === "plan" ? "good" : t));
   };
   const trace = useTrace(id, onEvent);
   const feed = useMemo(() => buildFeed(trace.events), [trace.events]);
@@ -186,7 +190,7 @@ export function InvestigationPage() {
                   <div className="dock-m">
                     {i.file_count > 0 && !i.files_deleted_at ? (
                       <button type="button" title="Show the files in the side panel" onClick={() => showTab("files")}>
-                        <u>{count(i.file_count, "file")}</u>
+                        <u>{filesText(i.file_count, i.files.filter((f) => f.good_run).length, "file")}</u>
                       </button>
                     ) : (
                       <span>{i.files_deleted_at ? "log files deleted" : "no log files"}</span>
@@ -238,6 +242,7 @@ export function InvestigationPage() {
                   <>
                     <MissingList missing={i.missing} inv={i} add={add} />
                     <WaitingFiles inv={i} />
+                    <GoodRunFiles inv={i} possible={add.possible} reload={inv.reload} />
                   </>
                 }
               />
@@ -339,6 +344,7 @@ function Conversation({
             cause={CAUSE_LABELS[inv.agent]}
             known={known}
             openAdded={inv.files_deleted_at ? undefined : showFile}
+            addGoodRun={add.possible ? () => add.upload(undefined, true) : undefined}
             missing={
               it.type === "report" && it.version === inv.report_version && !inv.files_deleted_at ? (
                 <MissingList missing={inv.missing} inv={inv} add={add} limit={MISSING_SHOWN} showAll={showMissing} />
@@ -407,7 +413,7 @@ function useDrop(add: AddFiles) {
 /** "3 input files (1.2 MB, 2 ticket comments)", or that it started without logs (FTA). Files that were
  * added later stand with their message. */
 function inputsText(inv: Investigation) {
-  const files = inv.files.filter((f) => f.turn_number === null);
+  const files = inv.files.filter((f) => f.turn_number === null && !f.good_run);
   const size = files.reduce((s, f) => s + f.size, 0);
   const comments = inv.comment_ids.length ? count(inv.comment_ids.length, "ticket comment") : "";
   const extra = [files.length ? fmtBytes(size) : "", comments].filter(Boolean).join(", ");
@@ -415,6 +421,7 @@ function inputsText(inv: Investigation) {
 }
 
 function StartCard({ inv }: { inv: Investigation }) {
+  const good = inv.files.filter((f) => f.turn_number === null && f.good_run).map((f) => f.input_path);
   return (
     <div className="msg user start">
       <div className="msg-h">
@@ -433,6 +440,16 @@ function StartCard({ inv }: { inv: Investigation }) {
       )}
       <p className="muted msg-meta">
         {inputsText(inv)}
+        {good.length > 0 && (
+          <>
+            {" · "}
+            <GoodRunChip />{" "}
+            <span className="mono" title={good.slice(0, 50).join("\n")}>
+              {nameOf(good[0])}
+            </span>
+            {good.length > 1 && ` and ${good.length - 1} more`}
+          </>
+        )}
       </p>
     </div>
   );
@@ -448,7 +465,11 @@ function Working({ inv, run }: { inv: Investigation; run: Run }) {
         ? "LUMINA stops after this step, then writes the report…"
         : run.stop === "read"
           ? "LUMINA is writing the report with what it has…"
-          : "LUMINA is working…",
+          : run.step?.name === "compare_runs"
+            ? "LUMINA is comparing with the good run…"
+            : run.comparing
+              ? "LUMINA is looking at the differences…"
+              : "LUMINA is working…",
   };
   if (!text[inv.status]) return null;
   return (
@@ -474,6 +495,7 @@ function FeedRow({
   cause,
   known,
   openAdded,
+  addGoodRun,
   missing,
 }: {
   item: FeedItem;
@@ -487,6 +509,8 @@ function FeedRow({
   known: Known;
   /** Opens a file that came with a message; nothing once the files are deleted. */
   openAdded?: (path: string) => void;
+  /** Picks another good run; nothing when files can't be added. */
+  addGoodRun?: () => void;
   /** For the card of the latest report: what it says is missing. */
   missing: ReactNode;
 }) {
@@ -567,6 +591,10 @@ function FeedRow({
           {item.error || (item.status === "cancelled" ? "Cancelled." : "")}
         </div>
       );
+    case "compared":
+      return <ComparedCard id={id} found={item.found} />;
+    case "not_compared":
+      return <NotComparedCard item={item} onAdd={addGoodRun} />;
     case "note":
       return <div className="endnote">{item.text}</div>;
     case "report":
@@ -684,7 +712,7 @@ function Activity({
             const res = s.result;
             const ex = expanded.has(s.n);
             return (
-              <li key={`n${s.n}`} className={`act-tool${res?.error ? " err" : ""}${res ? "" : " run"}`}>
+              <li key={`n${s.n}`} className={`act-tool${res?.error ? " err" : ""}${res ? "" : " run"}${s.name.startsWith("compare_") ? " gr-tool" : ""}`}>
                 <button
                   className="act-tool-h"
                   aria-expanded={ex}
@@ -782,11 +810,11 @@ function Composer({
   const nothing = !text.trim() && !add.files.length;
   // "Ask about these lines" in a log comes here with the lines in the address.
   const [params, setParams] = useSearchParams();
-  const asked = params.get("ask");
+  const asked = params.getAll("ask").join("\n");
   useEffect(() => {
     if (!asked) return;
-    const place = parseCitation(asked);
-    if (place) setText((t) => t || `About ${placeText(place)}: `);
+    const places = asked.split("\n").map(parseCitation).filter((p) => p !== null);
+    if (places.length) setText((t) => t || `About ${places.map(placeText).join(" and ")}: `);
     box.current?.focus();
     setParams({}, { replace: true });
   }, [asked, setParams]);

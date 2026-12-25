@@ -17,6 +17,7 @@ from test_mcp import make_key
 from test_redirects import stop
 from test_reports import sections
 
+from lumina.harness import good_run
 from lumina.models import (
     Investigation,
     InvestigationFile,
@@ -437,6 +438,17 @@ def test_comparisons_that_are_refused(client, inv, model, settings, args, why):
     assert why in reply(client, inv)
 
 
+def test_the_step_of_the_first_difference():
+    def at(good, problem):
+        return {"good": good and {"line": good}, "problem": problem and {"line": problem}}
+
+    first = {"good": [{"line": 7}], "problem": [{"line": 90}, {"line": 40}]}
+    # Not the first line of the difference, but the one that comes first in the log.
+    assert good_run._first_step([at(5, 30), at(9, 90), at(7, 40)], first) == 2
+    assert good_run._first_step([at(5, 30), at(7, None)], first) == 1  # only in the good run
+    assert good_run._first_step([at(5, 30)], first) is None
+
+
 def test_the_agent_cannot_write_the_file_itself(client, inv, model, settings):
     write = call("write_file", {"file_path": "/notes/good-run.json", "content": "{}"})
     model.script = [AIMessage(content="", tool_calls=[write]), say_last]
@@ -516,8 +528,10 @@ def demo_model(client, admin_headers, project, monkeypatch):
 BROKEN = BAD_LOG.replace(b"W AudioRoute: still busy", b"E AudioRoute: still busy")
 
 
-def test_the_demo_model_compares(client, demo_model, run_jobs, settings):
-    inv = begin(client, run_jobs, ("bad.log", BROKEN, False), ("good.log", GOOD_LOG, True))
+@pytest.mark.parametrize("agent", ["rca", "rca_fta"])
+def test_the_demo_model_compares(client, demo_model, run_jobs, settings, agent):
+    files = ("bad.log", BROKEN, False), ("good.log", GOOD_LOG, True)
+    inv = begin(client, run_jobs, *files, agent=agent)
     run_turns(settings)
     if q := get(client, inv)["question"]:
         url = f"{API}/{inv['id']}/questions/{q['id']}/answer"
@@ -529,10 +543,12 @@ def test_the_demo_model_compares(client, demo_model, run_jobs, settings):
     assert "I compared the logs with the good run" in reply(client, inv)
     html = client.get(f"{API}/{inv['id']}/reports/1/html", headers=USER).text
     assert "Compared with the good run" in html
+    assert not [m for m in get(client, inv)["missing"] if m["good_run"]]
 
 
-def test_the_demo_model_with_a_good_run_added_later(client, demo_model, run_jobs, settings):
-    inv = begin(client, run_jobs, ("bad.log", BROKEN, False))
+@pytest.mark.parametrize("agent", ["rca", "rca_fta"])
+def test_the_demo_model_with_a_good_run_added_later(client, demo_model, run_jobs, settings, agent):
+    inv = begin(client, run_jobs, ("bad.log", BROKEN, False), agent=agent)
     run_turns(settings)
     if q := get(client, inv)["question"]:
         url = f"{API}/{inv['id']}/questions/{q['id']}/answer"
@@ -544,7 +560,8 @@ def test_the_demo_model_with_a_good_run_added_later(client, demo_model, run_jobs
     say(client, inv, "", [new])
     run_turns(settings)
     assert of_kind(client, inv, "good_run")[0]["first"]
-    assert get(client, inv)["report_version"] == 2 and get(client, inv)["missing"] == []
+    assert get(client, inv)["report_version"] == 2, reply(client, inv)
+    assert not [m for m in get(client, inv)["missing"] if m["good_run"]]
     # A log that has nothing to do with it.
     other = b"05-06 17:30:00.000  100   200 I kernel: hello\n" * 5
     new = pick(client, run_jobs, "other.log", other, good_run=True)
@@ -554,7 +571,8 @@ def test_the_demo_model_with_a_good_run_added_later(client, demo_model, run_jobs
     skipped = of_kind(client, inv, "good_run")[-1]["skipped"]
     assert skipped["path"].endswith("other.log")
     assert "The good run can't be compared" in reply(client, inv)
-    assert get(client, inv)["report_version"] == 3 and get(client, inv)["missing"][0]["good_run"]
+    assert get(client, inv)["report_version"] == 3
+    assert get(client, inv)["missing"][-1]["good_run"]
 
 
 def test_over_mcp(client, admin_headers, demo_model, run_jobs, settings):

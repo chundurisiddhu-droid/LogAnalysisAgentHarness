@@ -13,9 +13,10 @@ import {
 import { useShell } from "../components/AppShell";
 import { ChooseFiles } from "../components/ChooseFiles";
 import { KindIcon, leaves, parsePickKey, pickKey } from "../components/FileTree";
+import { GoodRunMark } from "../components/GoodRun";
 import { graphText } from "../components/GraphLine";
 import { InvestigatedBefore, TicketDialog, type TicketSelection } from "../components/TicketDialog";
-import { fmtBytes } from "../format";
+import { count, fmtBytes } from "../format";
 import { useUserName } from "../identity";
 import { startedHere } from "../starting/watch";
 import { useAsync } from "../useAsync";
@@ -41,6 +42,8 @@ interface Row {
   remove: () => void;
   status?: string;
   type?: TreeNode["type"];
+  /** It came with "Add good run". */
+  good?: boolean;
 }
 
 function pathTo(node: TreeNode, id: string, trail: string[] = []): string[] | null {
@@ -85,6 +88,8 @@ export function NewInvestigation() {
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const picksGood = useRef(false); // "Add good run" opened the file picker
+  const [marks, setMarks] = useState<Record<string, boolean>>({}); // "Good run" clicked, by the row's key
   const [dragging, setDragging] = useState(false);
 
   // A new project starts a new form: its own ticket, files, agent and model.
@@ -92,6 +97,7 @@ export function NewInvestigation() {
     setTicket(null);
     setSelection(null);
     mine.clear();
+    setMarks({});
     setFetchError(null);
     setError(null);
     if (project) setAgent(project.default_agent);
@@ -153,6 +159,7 @@ export function NewInvestigation() {
           name: u.name,
           from: "Your file",
           size: root.size,
+          good: u.good,
           status: root.locked ? root.why_text : undefined,
           remove: () => removeUpload(u),
         });
@@ -174,6 +181,7 @@ export function NewInvestigation() {
           name: leaf.name,
           from: ["Your file", ...(pathTo(root, leaf.id) ?? [u.name])].join(" › "),
           size: sizeOf(tree, leaf.id),
+          good: u.good,
           remove: () =>
             setUploadTicks((prev) => new Set([...prev].filter((k) => k !== key))),
         });
@@ -202,6 +210,10 @@ export function NewInvestigation() {
   }, [uploads, uploadTicks, ticket, selection]);
 
   const files = rows.filter((r) => !r.status && r.type !== "archive");
+  const isGood = (r: Row) => marks[r.key] ?? r.good ?? false;
+  const goodFiles = files.filter(isGood);
+  const others = files.length - goodFiles.length;
+  const onlyGood = files.length > 0 && !others;
   const totalBytes = files.reduce((s, r) => s + r.size, 0);
   const ownBytes = files.filter((r) => r.key.startsWith("upload|")).reduce((s, r) => s + r.size, 0);
   const lim: Limits | undefined = limits.data;
@@ -222,7 +234,7 @@ export function NewInvestigation() {
         agent,
         model_id: modelId || null,
         comment_ids: selection?.commentIds ?? [],
-        files: files.map((r) => parsePickKey(r.key)),
+        files: files.map((r) => ({ ...parsePickKey(r.key), ...(isGood(r) && { good_run: true }) })),
       });
       startedHere(inv.id);
       reloadInvestigations();
@@ -232,6 +244,50 @@ export function NewInvestigation() {
       setStarting(false);
     }
   }
+
+  const comparedWith =
+    others === 1
+      ? `compared with ${files.find((r) => !isGood(r))!.name}`
+      : others
+        ? `compared with the ${others} others`
+        : "nothing to compare with yet";
+  const pickFiles = (good: boolean) => {
+    picksGood.current = good;
+    fileInput.current?.click();
+  };
+  const fileRow = (r: Row, good: boolean) => (
+    <div role="listitem" className={`fr${r.type === "archive" ? " head" : ""}${good ? " gr-good" : ""}`} key={r.key}>
+      <KindIcon type={r.type ?? "file"} />
+      <span style={{ flex: "1 1 auto", minWidth: 0 }}>
+        <b title={r.name}>{r.name}</b>
+        <small title={r.from}>
+          <span>{r.from}</span>
+          <span>{` · ${fmtBytes(r.size)} · `}</span>
+          {r.status ? (
+            <span className={r.status.startsWith("Failed") ? "error" : "muted"} title={r.status}>
+              {r.status}
+            </span>
+          ) : r.type === "archive" ? (
+            <button type="button" className="elk" onClick={() => setChooseUpload(r.key.slice(4))}>
+              Choose files
+            </button>
+          ) : good ? (
+            <span>{comparedWith}</span>
+          ) : (
+            <span className="ok">Ready</span>
+          )}
+        </small>
+      </span>
+      {!r.status && r.type !== "archive" && (
+        <GoodRunMark name={r.name} on={good} onChange={(on) => setMarks((m) => ({ ...m, [r.key]: on }))} />
+      )}
+      <button type="button" className="rm" aria-label={`Remove ${r.name}`} title="Remove" onClick={r.remove}>
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" />
+        </svg>
+      </button>
+    </div>
+  );
 
   return (
     <main className="page narrow">
@@ -374,64 +430,46 @@ export function NewInvestigation() {
                 Log {!logsOptional && <i aria-hidden="true">*</i>}{" "}
                 <small>
                   {logsOptional && "optional for FTA · "}
-                  {files.length} {files.length === 1 ? "input" : "inputs"} selected · {fmtBytes(totalBytes)}
+                  {count(others, "input")}{" "}
+                  {goodFiles.length ? `+ ${count(goodFiles.length, "good run")}` : "selected"} · {fmtBytes(totalBytes)}
                 </small>
               </span>
-              <button
-                type="button"
-                className="mini"
-                onClick={() => fileInput.current?.click()}
-                disabled={!project || locked}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2" />
-                </svg>
-                Add files
-              </button>
+              <span className="gr-add">
+                {[false, true].map((good) => (
+                  <button
+                    key={String(good)}
+                    type="button"
+                    className="mini"
+                    title={good ? "A log of the same steps, from a run that worked" : undefined}
+                    onClick={() => pickFiles(good)}
+                    disabled={!project || locked}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2" />
+                    </svg>
+                    {good ? "Add good run" : "Add files"}
+                  </button>
+                ))}
+              </span>
               <input
                 ref={fileInput}
                 type="file"
                 multiple
                 hidden
                 onChange={(e) => {
-                  if (e.target.files) addFiles(e.target.files);
+                  if (e.target.files) addFiles(e.target.files, undefined, picksGood.current);
                   e.target.value = "";
                 }}
               />
             </div>
             <div role="list" aria-labelledby="loglbl" className="flist">
-              {rows.map((r) => (
-                <div role="listitem" className={`fr${r.type === "archive" ? " head" : ""}`} key={r.key}>
-                  <KindIcon type={r.type ?? "file"} />
-                  <span style={{ flex: "1 1 auto", minWidth: 0 }}>
-                    <b title={r.name}>{r.name}</b>
-                    <small title={r.from}>
-                      <span>{r.from}</span>
-                      <span>{` · ${fmtBytes(r.size)} · `}</span>
-                      {r.status ? (
-                        <span className={r.status.startsWith("Failed") ? "error" : "muted"} title={r.status}>
-                          {r.status}
-                        </span>
-                      ) : r.type === "archive" ? (
-                        <button
-                          type="button"
-                          className="elk"
-                          onClick={() => setChooseUpload(r.key.slice(4))}
-                        >
-                          Choose files
-                        </button>
-                      ) : (
-                        <span className="ok">Ready</span>
-                      )}
-                    </small>
-                  </span>
-                  <button type="button" className="rm" aria-label={`Remove ${r.name}`} title="Remove" onClick={r.remove}>
-                    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" />
-                    </svg>
-                  </button>
+              {rows.filter((r) => !goodFiles.includes(r)).map((r) => fileRow(r, false))}
+              {goodFiles.length > 0 && (
+                <div className="gr-gh">
+                  <b>Good run</b> It worked here. LUMINA compares the other logs with it.
                 </div>
-              ))}
+              )}
+              {goodFiles.map((r) => fileRow(r, true))}
               {!rows.length && (
                 <div className="muted pad">
                   {logsOptional
@@ -440,6 +478,23 @@ export function NewInvestigation() {
                 </div>
               )}
             </div>
+            {onlyGood ? (
+              <span className="error" role="alert">
+                Every file is marked as a good run. Add a log with the problem too.
+              </span>
+            ) : goodFiles.length > 0 ? (
+              <span className="gr-tip">
+                The good run can be from another day or another bench. If something was different in it, say so in the
+                additional request.
+              </span>
+            ) : (
+              files.length > 0 && (
+                <span className="gr-tip">
+                  Do you have a log where it worked? Mark it as <b>Good run</b>, and LUMINA looks for the first place
+                  where the two differ.
+                </span>
+              )
+            )}
             <div
               className={`drop${dragging ? " on" : ""}`}
               onDragOver={(e) => {
@@ -477,7 +532,11 @@ export function NewInvestigation() {
             <textarea
               id="req"
               className="fld"
-              placeholder="What should have happened, or where to look first"
+              placeholder={
+                goodFiles.length
+                  ? "What should have happened, where to look first, or what was different in the good run"
+                  : "What should have happened, or where to look first"
+              }
               style={{ minHeight: 64, flex: "1 1 auto" }}
               value={request}
               onChange={(e) => setRequest(e.target.value)}
@@ -497,6 +556,7 @@ export function NewInvestigation() {
                   starting ||
                   mine.busy ||
                   (!files.length && !logsOptional) ||
+                  onlyGood ||
                   !description.trim()
                 }
                 onClick={start}
