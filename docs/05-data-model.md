@@ -11,6 +11,7 @@ Project *─0..1 Tracker                       (a Jira or RTC connection, shared
 Project 1─* Ticket 1─* TicketAttachment ─┐
 Project 1─* Upload ──────────────────────┴─▶ StoredFile   (each different file once, by SHA-256)
 Project 1─* GraphVersion                     (one is live)
+Project 1─0..1 GraphInbox, 1─* GraphArrival  (graphs that come in by themselves)
 Project 1─0..1 AgentConfig 1─* AgentConfigVersion      (+ one global AgentConfig)
                 AgentConfig 1─* ScriptApproval
 Project 1─* Investigation *─0..1 Ticket
@@ -34,6 +35,8 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 | `agent_configs`, `agent_config_versions` | The draft and the published versions of a bundle: `AGENTS.md`, skills, sub-agents, docs, scripts. One global, one per project |
 | `script_approvals` | The LUMINA Admin's yes or no to one exact script (by SHA-256) |
 | `graph_versions` | One uploaded code graph: status, date and version of the code, checks, counts, comparison with the live one, who made it live. The row stays when the files are deleted |
+| `graph_inboxes` | What a project says about graphs that come in by themselves ([08](08-graphify.md#new-graphs-by-themselves)): stay on the live one (`hold`, who and when), the number up to which someone has read what was wrong, after how many days without a new graph to say so, when LUMINA looked last, why the last file couldn't be taken. No row: the defaults |
+| `graph_arrivals` | Every graph that came in by itself: file, size, what `graph-info.json` said, and what LUMINA did: `live`, `same` (the code of a version that is there already, so it got none of its own), `waiting`, `stopped`, `kept` |
 | `app_settings` | Settings for the whole instance as key and value: admin password (hashed), LLM proxy (key encrypted), limits, sandbox, decision model, company sign-in (secret encrypted) and its last try |
 | `admin_sessions`, `mcp_keys` | Sign-ins with a password, and MCP keys, both only as SHA-256. A key made while people sign in has its person (`person_id`) |
 | `audit_events` | Who changed what, with before and after |

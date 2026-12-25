@@ -1054,6 +1054,54 @@ class GraphVersion(Base):
     deleted_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
 
 
+class GraphInbox(Base):
+    """What a project says about the graphs that come in by themselves (docs/08, F-40). No row:
+    nothing said yet, so the defaults below."""
+
+    __tablename__ = "graph_inboxes"
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    # Someone went back to an older graph and wants to stay there: new graphs are kept and
+    # checked, but none goes live by itself.
+    hold: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    hold_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    hold_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Someone read what was wrong with the graphs up to this number and keeps the live one.
+    settled_number: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Say so when no graph came for this many days.
+    quiet_days: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    looked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Why the last file couldn't be taken ("" once one could).
+    problem: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+
+class GraphArrival(Base):
+    """A graph that came in by itself, and what LUMINA did with it."""
+
+    __tablename__ = "graph_arrivals"
+    __table_args__ = (Index("ix_graph_arrivals_project", "project_id", "id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    # None once the graph turned out to have the code of a version LUMINA has already.
+    version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("graph_versions.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    # The version it became, or the one it is the same as.
+    number: Mapped[int] = mapped_column(Integer, nullable=False)
+    filename: Mapped[str] = mapped_column(Text, nullable=False)
+    size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    # What graph-info.json said: commit, code_date, software_version, notes.
+    info: Mapped[Any] = mapped_column(JsonType, nullable=False, default=dict)
+    # "" while it is checked, then live | same | waiting | stopped | kept
+    outcome: Mapped[str] = mapped_column(String(16), nullable=False, default="")
+    arrived_at: Mapped[datetime] = _now_col()
+
+
 # -- phase 6: agent setup ------------------------------------------------------------------
 class AgentConfig(Base):
     """An agent setup bundle: the global one (``scope`` "global") or a project's (its id).

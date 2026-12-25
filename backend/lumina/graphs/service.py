@@ -3,6 +3,9 @@
 Who may do what: the LUMINA Admin everything; a project's Graph Manager upload, notes,
 make live and roll back on that project only. Deleting stays with the LUMINA Admin, and
 only the LUMINA Admin can make a version live when a check failed (with a reason).
+
+A graph can also come in by itself (docs/08, F-40): the same version, uploaded by "LUMINA" with
+the role "system". What differs is in :mod:`lumina.graphs.arrivals`.
 """
 
 import json
@@ -22,12 +25,13 @@ from sqlalchemy.orm import Session
 from lumina import audit, jobs
 from lumina.config import Settings
 from lumina.errors import Conflict, Forbidden, Invalid, NotFound
-from lumina.graphs import checks, graphmd, reader
+from lumina.graphs import arrivals, checks, graphmd, reader
 from lumina.graphs.index import Builder
 from lumina.graphs.query import GraphIndex
 from lumina.models import (
     AdminRole,
     AdminSession,
+    GraphArrival,
     GraphStatus,
     GraphVersion,
     Investigation,
@@ -232,7 +236,7 @@ def create(
         gb = settings.max_graph_upload_bytes / 1024**3
         raise Invalid(f"Graph uploads can be up to {gb:.0f} GB.")
     software_version = software_version.strip()
-    if not software_version:
+    if not software_version and role != arrivals.ROLE:
         raise Invalid("Give the software version the graph was built from.")
     # Lock the project row so two uploads don't take the same number.
     db.execute(select(Project.id).where(Project.id == project.id).with_for_update())
@@ -263,14 +267,17 @@ def create(
     path = folder(settings, version)
     path.mkdir(parents=True, exist_ok=True)
     (path / PART).touch()
+    came = arrivals.by_itself(version)
     audit.record(
         db,
         actor=actor,
         actor_role=role,
-        action="graph.upload_started",
+        action="graph.arrived" if came else "graph.upload_started",
         entity="graph_version",
         entity_id=str(version.id),
-        summary=f"Graph v{number} of {project.key} upload started ({name})",
+        summary=f"A graph of {project.key} came in by itself ({name})"
+        if came
+        else f"Graph v{number} of {project.key} upload started ({name})",
         after={
             "code_date": code_date.isoformat(),
             "software_version": version.software_version,
@@ -332,7 +339,16 @@ def _check_failed(ctx: jobs.JobContext, payload: dict[str, Any], error: str) -> 
             version.status = GraphStatus.failed
             version.error = error[:2000]
             version.progress = {}
+            came = arrivals.of_version(db, version)
+            if came is not None:
+                came.outcome = "stopped"
+                look_again(db, version)
             db.commit()
+
+
+def look_again(db: Session, version: GraphVersion) -> None:
+    """The next graph may be waiting in the project's folder: they are taken one at a time."""
+    jobs.enqueue(db, "graph_take", {"project_id": str(version.project_id)})
 
 
 def _finish_check(
@@ -340,12 +356,17 @@ def _finish_check(
     version_id: uuid.UUID,
     results: checks.Results,
     values: dict[str, Any],
+    same_as: int | None = None,
 ) -> None:
     with ctx.sessions() as db:
         version = db.get(GraphVersion, version_id)
         if version is None:
             return
         project = db.get(Project, version.project_id)
+        came = arrivals.of_version(db, version)
+        if came is not None and same_as is not None:
+            _drop_same(db, ctx.settings, version, came, same_as, project)
+            return
         version.status = GraphStatus.checked
         version.result = results.result
         version.checks = results.items
@@ -364,7 +385,13 @@ def _finish_check(
             summary=f"Graph v{version.number} of {project.key if project else '?'} checked: "
             f"{results.result}",
         )
-        if version.make_live_if_pass and results.result == "pass":
+        go = version.make_live_if_pass and results.result == "pass"
+        if came is not None:
+            go = go and arrivals.may_go_live(db, version, live(db, version.project_id))
+            waits = {"fail": "stopped", "warn": "waiting"}.get(results.result, "kept")
+            came.outcome = "live" if go else waits
+            look_again(db, version)
+        if go:
             make_live(
                 db,
                 ctx.settings,
@@ -374,6 +401,34 @@ def _finish_check(
                 automatic=True,
             )
         db.commit()
+
+
+def _drop_same(
+    db: Session,
+    settings: Settings,
+    version: GraphVersion,
+    came: GraphArrival,
+    same_as: int,
+    project: Project | None,
+) -> None:
+    """The graph has the code of a version that is here already, so it gets none of its own."""
+    path = folder(settings, version)
+    came.outcome, came.number, came.version_id = "same", same_as, None
+    look_again(db, version)
+    audit.record(
+        db,
+        actor=arrivals.ACTOR,
+        actor_role=arrivals.ROLE,
+        action="graph.same_code",
+        entity="project",
+        entity_id=str(version.project_id),
+        summary=f"The graph that came in for {project.key if project else '?'} has the same code "
+        f"as v{same_as}, so it isn't kept",
+    )
+    db.flush()
+    db.delete(version)
+    db.commit()
+    shutil.rmtree(path, ignore_errors=True)
 
 
 @jobs.handler("graph_check", on_failure=_check_failed)
@@ -390,6 +445,10 @@ def run_check(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
         current = live(db, version.project_id)
         live_index = index_path(settings, current) if current else None
         live_number = current.number if current else None
+        came = arrivals.of_version(db, version)
+        came_info = dict(came.info) if came is not None else None
+        code_date = version.code_date
+        live_code = (current.number, current.code_date) if current else None
         head_info = (
             project.name,
             version.number,
@@ -443,6 +502,7 @@ def run_check(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
     index.unlink(missing_ok=True)
     index.with_suffix(".building").rename(index)
     progress.set("Checking")
+    commit = first.built_at_commit or (came_info or {}).get("commit") or ""
     graphify_version = str(graph_meta.get("graphify_version") or "")
     results = checks.run(
         stats,
@@ -450,21 +510,56 @@ def run_check(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
         json_size=first.size,
         graphify_version=graphify_version,
         schema_version=graph_meta.get("schema_version"),
-        built_at_commit=first.built_at_commit,
+        built_at_commit=commit,
         new_index=index,
         live_index=live_index,
         live_number=live_number,
     )
     values = {
         "graphify_version": graphify_version[:40],
-        "built_at_commit": (first.built_at_commit or "")[:80],
+        "built_at_commit": commit[:80],
         "json_size": first.size,
         "sha256": first.sha256,
         "stats": _summary(stats.as_dict()),
     }
-    _write_map(base, head_info, values)
-    upload.unlink(missing_ok=True)
-    _finish_check(ctx, version_id, results, values)
+    same_as = None
+    if came_info is not None:
+        arrivals.add_checks(results, came_info, commit, code_date, live_code)
+        same_as = _same_code(ctx, version_id, results, first.sha256, live_number)
+    if same_as is None:
+        _write_map(base, head_info, values)
+        upload.unlink(missing_ok=True)
+    _finish_check(ctx, version_id, results, values, same_as)
+
+
+def _same_code(
+    ctx: jobs.JobContext,
+    version_id: uuid.UUID,
+    results: checks.Results,
+    sha256: str,
+    live_number: int | None,
+) -> int | None:
+    """The number of the version that has the same code as this graph, if it needs none of its
+    own: the newest one before it, live or waiting."""
+    with ctx.sessions() as db:
+        version = db.get(GraphVersion, version_id)
+        before = arrivals.newest_before(db, version) if version else None
+        if version is None or before is None:
+            return None
+        if not arrivals.nothing_new(results.result, version.software_version, before):
+            return None
+        number, sha_before = before.number, before.sha256
+        new_index = index_path(ctx.settings, version)
+        old_index = index_path(ctx.settings, before)
+    if sha256 == sha_before:
+        return number
+    if number == live_number and results.diff is not None:
+        diff = results.diff  # the checks compared the two already
+    elif old_index.is_file():
+        diff = checks.compare(new_index, old_index)
+    else:
+        return None
+    return number if arrivals.unchanged(diff) else None
 
 
 def _summary(stats: dict[str, Any]) -> dict[str, Any]:

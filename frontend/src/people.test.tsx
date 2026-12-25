@@ -151,7 +151,7 @@ describe("a project with company sign-in on", () => {
   it("tells someone without a role who gives it, and asks for no password", async () => {
     setCompany({ name: "Asha Rao", email: "", admin: false, address: "", ended: false });
     vi.spyOn(graphApi, "page").mockResolvedValue({
-      project_key: "SUZ", project_name: "Suzuka", password_set: true, access: null, versions: [],
+      project_key: "SUZ", project_name: "Suzuka", password_set: true, access: null, versions: [], updates: null,
     } as GraphPageData);
     vi.spyOn(setupApi, "page").mockResolvedValue({
       project_key: "SUZ", project_name: "Suzuka", password_set: true, access: null,

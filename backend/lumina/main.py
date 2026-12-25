@@ -34,7 +34,7 @@ from lumina.home import ensure_layout
 from lumina.identity import caller
 from lumina.mcp import server as mcp_server
 from lumina.services import code_questions as code_question_service
-from lumina.services import deletion
+from lumina.services import deletion, graph_updates
 
 log = logging.getLogger("lumina")
 
@@ -45,11 +45,17 @@ class _Running:
     """What the app starts and must stop again."""
 
     def __init__(
-        self, heartbeat: releases.Heartbeat, workers: jobs.Workers, agents: turns.TurnWorkers
+        self,
+        heartbeat: releases.Heartbeat,
+        workers: jobs.Workers,
+        agents: turns.TurnWorkers,
+        watcher: graph_updates.Watcher,
     ) -> None:
         self.heartbeat, self.workers, self.agents = heartbeat, workers, agents
+        self.watcher = watcher
 
     def stop(self) -> None:
+        self.watcher.stop()
         self.agents.stop()
         self.workers.stop()
         self.heartbeat.stop()
@@ -113,8 +119,12 @@ def _start_up(settings: Settings) -> _Running:
         log.warning("%s agent turns were interrupted and continue.", resumed)
     agents = turns.TurnWorkers(sessions, settings, settings.agent_workers)
     agents.start()
+
+    # 6. Look for new code graphs every few minutes, if LUMINA Admin has switched that on.
+    watcher = graph_updates.Watcher(sessions, settings)
+    watcher.start()
     log.info("LUMINA %s started. Central folder: %s", __version__, settings.home.resolve())
-    return _Running(heartbeat, workers, agents)
+    return _Running(heartbeat, workers, agents, watcher)
 
 
 def _mount_web(app: FastAPI, web_dir: Path) -> None:

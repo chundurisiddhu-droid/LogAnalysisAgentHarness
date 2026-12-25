@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.20.1. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.21.0. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -115,6 +115,7 @@ Admin and a Delete button for users).
 | Extracted files, log index, agent state, log lines found for questions about the code | `data/investigations/<id>` | someone deletes the investigation's log files, or the investigation |
 | Reports, conversation, steps, notes | database and `data/investigations/<id>` | someone deletes the investigation |
 | Code graphs | `data/graphs` and the database | the LUMINA Admin deletes the version |
+| A new graph that comes in by itself | `new-graphs/<KEY>`, written by another program on this server | LUMINA takes it: it moves the file and removes `graph-info.json`. A graph with the same code as the newest one isn't kept |
 | Audit log | database | always |
 | LUMINA's own log | `logs/` | newer entries replace it, at about 400 MB ([below](#finding-out-what-went-wrong)) |
 

@@ -244,6 +244,41 @@ Where the build differs from, or settles, the proposals above:
   for made-up code and PR #1875's log nodes as described above. Run the checks on
   a real graph before relying on it; graphs stay on the company server.
 
+## New graphs by themselves
+
+**Built in 0.21.0, switched off** until the LUMINA Admin turns it on (*New code graphs*). Siddhu's answers: F-40 in
+[15](15-open-questions.md). The team that builds the graphs has one job per project, on LUMINA's own server. At its end
+the job puts the graph into the project's folder, and LUMINA does the rest. Uploading by hand goes on working.
+
+**What the job does.** The folder is `new-graphs/<KEY>` in the central folder (or in `LUMINA_NEW_GRAPHS_DIR`):
+
+1. Write `graph-info.json`: `{ "commit": "4f1c9ab", "code_date": "2026-12-24", "software_version": "1.9.0" }`.
+2. Copy `graphify-out.zip` next to it under the name `graphify-out.zip.part`, readable for LUMINA.
+3. Rename it to `graphify-out.zip` when it is complete. `graph.json` on its own works too.
+
+**What LUMINA does.**
+
+- **Looks** every 10 minutes, and every minute while a file is still being copied or waits for its turn. A file is complete when it
+  has its final name, hasn't changed for a minute, and (a zip) has its end. Only ordinary `.zip` and `.json` files are taken; links
+  are never followed, because another program writes there.
+- **Takes** the file: moves it into `data/graphs/` as the next version, uploaded by "LUMINA". One at a time per project, the
+  oldest first. If LUMINA stops in the middle, it goes on at the next look.
+- **Checks** it like every upload, and two things more: the commit in `graph-info.json` must be the one in `graph.json`, and the
+  code must not be older than the live graph's. Both give a warning. A missing or wrong `graph-info.json` doesn't stop the graph:
+  then the code date is the day of the file and no software version is shown.
+- **Skips the same code.** When no node, link, log statement or file differs from the newest version, the graph isn't kept. The
+  list *What came in* still shows that it came. It is kept when it is for another software version, or passes checks that the
+  earlier one didn't pass.
+- **Makes it live** when every check passes. With a warning it waits for a person; with a failed check it is stopped. The old
+  graph stays live in both cases. A graph never replaces a newer one that a person made live in the meantime.
+
+**What people do**, on the project's graph page: read what is wrong and make the new graph live or keep the old one, copy a text for
+the team that built it, look for a new graph now, and choose after how many days without one LUMINA says so (3). Going back
+to an older graph asks whether to **stay** on it: new graphs are then kept and checked, but none goes live by itself until someone
+allows it again. LUMINA Admin lists every project with its state, and counts those that need someone.
+
+A locked project takes no graph; the files stay in its folder. Rights for the job's user: [17, step 11](17-setup-guide.md#new-code-graphs-by-themselves).
+
 ## Ask the code
 
 *Added in release 0.19.0 (Siddhu, 24 Dec 2026).* A question in plain English about a project's code, on the page *Ask the

@@ -63,6 +63,9 @@ class Settings(BaseSettings):
     # Code graphs (phase 5): the uploaded zip, and graph.json inside it once unzipped.
     max_graph_upload_bytes: int = 5 * 1024**3
     max_graph_json_bytes: int = 200 * 1024**3
+    # Where the job that builds the code graphs puts new ones, one folder per project. Empty:
+    # new-graphs in the central folder. Used only once LUMINA Admin has switched it on.
+    new_graphs_dir: Path | None = None
     # "Fetch details" reuses a ticket fetched less than this many seconds ago.
     ticket_cache_seconds: int = 300
     # The address people open LUMINA at (https://lumina.example.com), for links in MCP
@@ -76,6 +79,11 @@ class Settings(BaseSettings):
     log_file_mb: int = Field(default=20, ge=1)
     log_files_kept: int = Field(default=20, ge=1)
 
+    @field_validator("new_graphs_dir", mode="before")
+    @classmethod
+    def _none_if_empty(cls, value: object) -> object:
+        return value or None
+
     @field_validator("log_level", mode="before")
     @classmethod
     def _upper(cls, value: object) -> object:
@@ -88,6 +96,10 @@ class Settings(BaseSettings):
     @property
     def data_dir(self) -> Path:
         return self.home / "data"
+
+    @property
+    def incoming_graphs_dir(self) -> Path:
+        return self.new_graphs_dir or self.home / "new-graphs"
 
     @property
     def backups_dir(self) -> Path:

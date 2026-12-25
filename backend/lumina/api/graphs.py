@@ -11,6 +11,8 @@ from sqlalchemy import func, select
 from lumina import jobs
 from lumina.agentsetup import access
 from lumina.api.admin import sign_in_throttle
+from lumina.api.public import graph_brief
+from lumina.graphs import checks
 from lumina.graphs import service as graphs
 from lumina.identity import (
     Admin,
@@ -24,15 +26,22 @@ from lumina.identity import (
 from lumina.models import AdminRole, GraphVersion, Investigation, Project
 from lumina.schemas import (
     GraphAccessOut,
+    GraphArrivalOut,
+    GraphComing,
     GraphCreate,
     GraphLiveIn,
     GraphNotesIn,
     GraphPage,
     GraphPasswordIn,
     GraphSignIn,
+    GraphUpdatesAdmin,
+    GraphUpdatesIn,
+    GraphUpdatesOut,
+    GraphUpdatesProject,
+    GraphUpdatesSwitch,
     GraphVersionOut,
 )
-from lumina.services import projects
+from lumina.services import graph_updates, projects
 
 router = APIRouter(prefix="/api/v1", tags=["graphs"])
 
@@ -115,7 +124,7 @@ def _out(db: Db, version: GraphVersion) -> GraphVersionOut:
 
 
 @router.get("/projects/{key}/graphs", response_model=GraphPage)
-def graph_page(key: str, db: Db, ctx: OptionalSignIn) -> GraphPage:
+def graph_page(key: str, db: Db, settings: AppSettings, ctx: OptionalSignIn) -> GraphPage:
     """The project's graph versions, or (without a sign-in) whether one is possible."""
     project = _project(db, key)
     allowed = None
@@ -127,7 +136,59 @@ def graph_page(key: str, db: Db, ctx: OptionalSignIn) -> GraphPage:
         password_set=project.graph_password_hash is not None,
         access=_access_out(project, allowed) if allowed else None,
         versions=[_out(db, v) for v in graphs.versions(db, project)] if allowed else [],
+        updates=_updates(db, settings, project) if allowed and graph_updates.is_on(db) else None,
     )
+
+
+def _updates(db: Db, settings: AppSettings, project: Project) -> GraphUpdatesOut:
+    s = graph_updates.standing(db, settings, project, graphs.live(db, project.id))
+    coming = None
+    if s.stage:
+        file = next(iter(s.folder.files), None) if s.stage != "check" else None
+        coming = GraphComing(
+            stage=s.stage,
+            filename=file.name if file else (s.arrivals[0].filename if s.arrivals else ""),
+            size=file.size if file else (s.arrivals[0].size if s.arrivals else 0),
+        )
+    return GraphUpdatesOut(
+        state=s.state,
+        folder=str(s.folder.path.absolute()),
+        every_minutes=graph_updates.LOOK_MINUTES,
+        looked_at=s.inbox.looked_at,
+        problem=s.problem,
+        left=s.folder.left[:20],
+        coming=coming,
+        version_id=s.version.id if s.version else None,
+        quiet_days=s.inbox.quiet_days,
+        quiet_choices=list(graph_updates.QUIET_DAYS),
+        hold_by=s.inbox.hold_by,
+        hold_at=s.inbox.hold_at,
+        tested_builds=list(checks.TESTED_BUILDS.values()),
+        arrivals=[GraphArrivalOut.model_validate(a) for a in s.arrivals],
+    )
+
+
+@router.put("/projects/{key}/graphs/updates", response_model=GraphUpdatesOut)
+def put_updates(
+    key: str, body: GraphUpdatesIn, db: Db, settings: AppSettings, ctx: OptionalSignIn
+) -> GraphUpdatesOut:
+    """Whether new graphs go live by themselves, and when none came for too long."""
+    project = _project(db, key)
+    who = _access(db, project, ctx)
+    graph_updates.change(db, project, actor=who.actor, role=who.role, **body.model_dump())
+    db.commit()
+    return _updates(db, settings, project)
+
+
+@router.post("/projects/{key}/graphs/look", response_model=GraphUpdatesOut)
+def look_for_graphs(
+    key: str, db: Db, settings: AppSettings, ctx: OptionalSignIn
+) -> GraphUpdatesOut:
+    """Look into the project's folder for a new graph now."""
+    project = _project(db, key)
+    _access(db, project, ctx)
+    graph_updates.look_now(db, settings, project)
+    return _updates(db, settings, project)
 
 
 @router.post("/projects/{key}/graphs/sign-in", response_model=GraphAccessOut)
@@ -291,6 +352,8 @@ def make_live(
         confirm_warnings=body.confirm_warnings,
         override_reason=body.override_reason,
     )
+    if body.hold is not None:
+        graph_updates.change(db, project, actor=who.actor, role=who.role, hold=body.hold)
     db.commit()
     return _out(db, version)
 
@@ -313,3 +376,39 @@ def set_graph_password(project_id: uuid.UUID, body: GraphPasswordIn, db: Db, adm
     project = projects.get_project(db, project_id)
     graphs.set_password(db, project, body.password or None, actor=admin.actor)
     db.commit()
+
+
+# -- graphs that come in by themselves (LUMINA Admin) --------------------------------------
+@router.get("/admin/graph-updates", response_model=GraphUpdatesAdmin)
+def get_graph_updates(db: Db, settings: AppSettings, _: Admin) -> GraphUpdatesAdmin:
+    on = graph_updates.is_on(db)
+    rows = graph_updates.everything(db, settings) if on else []
+    return GraphUpdatesAdmin(
+        on=on,
+        folder=str(settings.incoming_graphs_dir.absolute()),
+        every_minutes=graph_updates.LOOK_MINUTES,
+        tested_builds=list(checks.TESTED_BUILDS.values()),
+        projects=[
+            GraphUpdatesProject(
+                key=project.key,
+                name=project.name,
+                folder=str(s.folder.path.absolute()),
+                state=s.state,
+                problem=s.problem,
+                live=graph_brief(s.live),
+                number=s.version.number if s.version else None,
+                last=GraphArrivalOut.model_validate(s.arrivals[0]) if s.arrivals else None,
+            )
+            for project, s in rows
+        ],
+    )
+
+
+@router.put("/admin/graph-updates", response_model=GraphUpdatesAdmin)
+def put_graph_updates(
+    body: GraphUpdatesSwitch, db: Db, settings: AppSettings, admin: Admin
+) -> GraphUpdatesAdmin:
+    """Switch it on or off. On makes a folder for every project."""
+    graph_updates.switch(db, settings, body.on, actor=admin.actor, role=admin.role)
+    db.commit()
+    return get_graph_updates(db, settings, admin)

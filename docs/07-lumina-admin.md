@@ -1,6 +1,6 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.20.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.21.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages
@@ -9,6 +9,7 @@
 |------|----------|
 | **Projects** | Create, change, lock, delete. Each project has the Jira or RTC connection it uses, its file rules, who manages it (two passwords, or people by name when company sign-in is on), and links to its code graph and agent setup |
 | **Jira and RTC** | The servers that tickets come from, each with its login, kept once for all projects. [Below](#jira-and-rtc) |
+| **New code graphs** | Lets the job that builds the code graphs hand them to LUMINA: the switch, how every project stands, and the text for the team that builds them ([08](08-graphify.md#new-graphs-by-themselves)). Off at first |
 | **Models and limits** | The LLM proxy and its key, the models with their context window and limits, sizes of tool results, calls before compaction |
 | **Decision model** | A small model that reads big tool results before the agent: off, watch or on per project, its numbers and its wrong answers ([09](09-analysis-engine.md#decision-model)) |
 | **Agent setup** | The global bundle, which every project gets |
@@ -101,6 +102,8 @@ See the [sample](samples/project-config/).
 | Global agent setup, approve scripts | ✔ | — | — | — |
 | A project's agent setup, test runs | ✔ | own project | — | — |
 | Upload a code graph, make it live, roll back | ✔ | own project | own project | — |
+| Switch on that new graphs come in by themselves | ✔ | — | — | — |
+| Stay on a graph, look for a new one now | ✔ | own project | own project | — |
 | Delete a graph, make one live that failed its checks | ✔ | — | — | — |
 
 While company sign-in is off, "everyone" is whoever reaches the address, and "who started it" is a typed name. When it is
