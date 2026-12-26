@@ -17,6 +17,7 @@ import { setUserName } from "./identity";
 import { ComparePage } from "./pages/ComparePage";
 import { InvestigationPage } from "./pages/InvestigationPage";
 import { comparePage, list, runName } from "./runs";
+import { savedFile } from "./testing";
 import { buildFeed } from "./trace";
 
 beforeEach(() => {
@@ -165,6 +166,16 @@ describe("An investigation with several runs", () => {
     fireEvent.click(button(/^Run 1 of 2/));
     expect((button(/^Compare runs/) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText("When run 2 has its report")).toBeTruthy();
+  });
+
+  it("downloads a run's report from its card, under a name that says which run", async () => {
+    const report = event(2, "report", { version: 1, label: "confirmed", root_cause: "Air", summary: "Air in the line." });
+    await open({ id: "i2", run_number: 2, runs: two() }, [report]);
+    const get = vi.spyOn(api, "reportHtml").mockResolvedValue("<html>Air</html>");
+    const file = savedFile();
+    fireEvent.click(await screen.findByRole("button", { name: "Download" }));
+    await waitFor(() => expect(file.names).toEqual(["lumina-BRK-12-run2-v1.html"]));
+    expect(get).toHaveBeenCalledWith("i2", 1, true);
   });
 
   it("offers to compare from the report's card and from the note", async () => {

@@ -1,6 +1,6 @@
 # 10 – Reports & sharing
 
-**As built, release 0.30.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
+**As built, release 0.30.1.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
 layout; your own HTML template can replace it ([19](19-report-template.md)).
 
 The agent fills a fixed set of sections with checked data; LUMINA makes the HTML from it. An investigation
@@ -128,6 +128,9 @@ team's format.
 
 - *Open report* opens a new browser tab that shows only the report. Next to it, behind the button *Review*: the review, the
   other versions, *Copy link* and *Download HTML*.
+- ***Download*** saves the report as its one HTML file, in the look it has. The button is next to *Review* on the report's page, and next to
+  *Open report* on each report's card in the conversation. The file is called `lumina-<ticket>-v<n>.html`, and from the second
+  [run](09-analysis-engine.md#run-again) on `lumina-<ticket>-run<m>-v<n>.html`.
 - The link is the report's page: `/investigations/<id>/report/<n>`. Without `/<n>` it shows the newest version.
 - Whoever can reach LUMINA can open it; there is no login (F-33). It doesn't expire, and works until someone deletes
   the investigation.

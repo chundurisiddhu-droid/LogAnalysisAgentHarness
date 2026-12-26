@@ -1,6 +1,7 @@
 """Phase 4: report template checks, report versions, the HTML report, views, review, search."""
 
 import copy
+import re
 from pathlib import Path
 
 import pytest
@@ -337,7 +338,10 @@ def test_a_turn_makes_report_v1_and_the_page_can_read_it(
     dl = client.get(
         f"/api/v1/investigations/{inv['id']}/reports/1/html?download=true", headers=USER
     )
-    assert "attachment" in dl.headers["content-disposition"]
+    assert dl.text == html.text
+    assert re.fullmatch(
+        r'attachment; filename="lumina-[^"/]+-v1\.html"', dl.headers["content-disposition"]
+    )
     views = client.get(f"/api/v1/investigations/{inv['id']}/reports/1/views").json()
     assert [(v["viewer"], v["kind"]) for v in views] == [
         ("Test User", "download"),

@@ -275,6 +275,13 @@ def get_report(db: Session, inv: Investigation, version: int) -> Report:
     return report
 
 
+def download_name(inv: Investigation, report: Report) -> str:
+    """The name of a downloaded report, without its ending. Each run's reports begin at v1, so
+    the name says which run it is. The web app has the same rule (DownloadReport.tsx)."""
+    run = f"-run{inv.run_number}" if inv.run_number > 1 else ""
+    return f"lumina-{inv.ticket_key or inv.project.key}{run}-v{report.version}"
+
+
 def views_of(db: Session, report: Report, limit: int = 200) -> list[ReportView]:
     return list(
         db.scalars(

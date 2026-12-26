@@ -98,6 +98,7 @@ summary to its Jira or RTC ticket, once a LUMINA Admin has switched that on.
 Since 0.28.0 an investigation can be run again with another model, and the two reports compared.
 Since 0.29.0 people can mark a log as a good run, and LUMINA compares the log with the problem with it.
 Since 0.30.0 LUMINA asks people if the root cause was right, once they can know it.
+Since 0.30.1 the button that downloads a report is in plain view (Siddhu, 26 Dec: "There is no download button for the report"; it was only behind *Review*).
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of

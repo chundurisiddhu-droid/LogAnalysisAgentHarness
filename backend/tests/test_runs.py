@@ -141,6 +141,15 @@ def test_a_second_run_starts_from_zero_with_the_same_inputs(
     assert after.replace("Model B", "Model A") == before
     assert "never renewed" not in str(model.seen[0])
 
+    # Both reports are v1. A download says which run it is from.
+    names = [
+        client.get(f"{API}/{i}/reports/1/html?download=true", headers=USER).headers
+        for i in (one["id"], two["id"])
+    ]
+    first_name, second_name = (h["content-disposition"] for h in names)
+    assert "run" not in first_name
+    assert second_name == first_name.replace("-v1.html", "-run2-v1.html")
+
     # The first run's page says so.
     seen = events(client, one["id"])[-1]
     assert seen["kind"] == "run_started"
