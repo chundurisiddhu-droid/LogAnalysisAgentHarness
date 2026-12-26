@@ -741,8 +741,8 @@ def ensure(
 ) -> bool:
     """Build the index if there is none or the inputs changed; when files were only added, read
     just those. True when it had to be done now.
-    A turn and a question about the code can need the same one at the same time: the second one
-    waits, and ``waiting``, which may raise like ``progress``, is called while it does."""
+    When two callers need the same one at the same time, the second one waits, and ``waiting``,
+    which may raise like ``progress``, is called while it does."""
     with _guard:
         lock = _building.setdefault(str(index_path), threading.Lock())
     while not lock.acquire(timeout=0.5):
@@ -1233,18 +1233,13 @@ class LogIndex:
         ).fetchall()
         return self._rows_to_lines(rows)
 
-    def picked(
-        self, pick: Callable[[str], list[int]], stop: Callable[[], None] = lambda: None
-    ) -> Iterator[tuple[Line, list[int]]]:
-        """One pass over every line: those ``pick`` returns something for, with it. ``stop``
-        is called now and then, and may raise."""
+    def picked(self, pick: Callable[[str], list[int]]) -> Iterator[tuple[Line, list[int]]]:
+        """One pass over every line: those ``pick`` returns something for, with it."""
         paths = {f.id: f.path for f in self.files()}
         rows = self.conn.execute(
             "SELECT file_id, line_no, ts, ts_kind, uptime, level, text FROM lines ORDER BY id"
         )
-        for n, r in enumerate(rows):
-            if n % 200_000 == 0:
-                stop()
+        for r in rows:
             if got := pick(r[6]):
                 yield Line(paths[r[0]], r[1], r[2], r[3], r[4], r[5], r[6]), got
 

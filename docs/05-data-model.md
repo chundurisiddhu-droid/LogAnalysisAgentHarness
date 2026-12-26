@@ -1,6 +1,6 @@
 # 05 – Data model
 
-**As built, release 0.30.2** (migration `0025`). The tables are in
+**As built, release 0.31.0** (migration `0025`). The tables are in
 `backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
 table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
 
@@ -69,7 +69,7 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 | `report_views` | Who opened or downloaded which version |
 | `feedback_answers` | Was the root cause right ([07](07-lumina-admin.md#root-cause-feedback))? `verdict` is `right`, `partly` or `wrong`, with what it really was, by whom, when, for which report version, and if it was the question or the button in the report (`place`). One row per person and report version, changed when they change their mind. The newest one of an investigation counts |
 | `feedback_questions` | How often LUMINA asked the starter about an investigation, when last, and the reply when it wasn't an answer: `later` (*Don't know yet*), `skip`, or empty (closed without a reply) |
-| `code_questions` | *Ask the code* ([08](08-graphify.md#ask-the-code)): the question, who asked, the graph version and model, the answer (sentences, code, links), cost and tokens, and how many log lines of an investigation fit it. The lines themselves are in that investigation's folder |
+| `code_questions` | Questions of *Ask the code*, which was taken out in 0.31.0 ([08](08-graphify.md#ask-the-code)). Nothing writes or shows them now; only their cost still counts in the project's. The question, who asked, the graph version and model, the answer (sentences, code, links), cost and tokens, and how many log lines of an investigation fit it. The lines themselves are in that investigation's folder |
 | `jobs` | Background work and its state |
 
 **Releases**
@@ -84,7 +84,7 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 Who did something is kept as the name they typed. Seven tables also have a link to `people` beside that name, empty as
 long as nobody signs in: `investigations.started_by_id`, `turns.requested_by_id`, `questions.answered_by_id`,
 `report_views.viewer_id`, `investigation_files.added_by_id`,
-`code_questions.asked_by_id` and `audit_events.actor_id`. An old row keeps only its typed name, because nobody checked it. A LUMINA Admin
+`code_questions.asked_by_id` (not used now) and `audit_events.actor_id`. An old row keeps only its typed name, because nobody checked it. A LUMINA Admin
 can say whose it is (`typed_names`); that changes who may cancel and delete, not the row.
 The other names (who uploaded, who deleted the files) are only shown; for deletes, the audit log has the person.
 

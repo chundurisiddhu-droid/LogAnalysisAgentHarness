@@ -22,6 +22,7 @@ from lumina.db import get_sessionmaker
 from lumina.models import (
     AgentConfigVersion,
     AuditEvent,
+    CodeQuestion,
     Event,
     Investigation,
     InvestigationFile,
@@ -189,6 +190,44 @@ def test_deleting_everything_leaves_nothing_but_the_audit_log(client, finished, 
     assert entry.actor == "Test User" and entry.actor_role == "user"
     assert entry.entity_id == inv["id"] and entry.before["reports"] == 1
     assert entry.before["title"] == inv["title"] and "KB" in entry.summary
+
+
+def test_an_earlier_question_about_the_code_loses_its_log_lines(
+    client, finished, project, settings, db
+):
+    """Releases 0.19 to 0.30 had *Ask the code*. What was asked stays and still counts as spent;
+    what it had of an investigation's log files goes with them."""
+    kept, inv = finished(), finished()
+    before = client.get("/api/v1/stats").json()[0]["cost"]
+    rows = [
+        CodeQuestion(
+            project_id=uuid.UUID(project["id"]),
+            investigation_id=uuid.UUID(i["id"]),
+            question="Which code handles login?",
+            asked_by="Test User",
+            model_name="A",
+            status="done",
+            answer={"outcome": "answered"},
+            logs={"status": "done", "found_lines": 3},
+            cost=0.25,
+        )
+        for i in (kept, inv)
+    ]
+    db.add_all(rows)
+    db.commit()
+    assert client.get("/api/v1/stats").json()[0]["cost"] == pytest.approx(before + 0.5)
+    lines = [folder(settings, i) / ".lumina" / "code-lines" / "q.sqlite" for i in (kept, inv)]
+    for path in lines:
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"lines of the log")
+
+    assert delete(client, kept, "files").status_code == 200
+    assert delete(client, inv, "all").status_code == 200
+    assert not any(path.exists() for path in lines)
+    db.expire_all()
+    one, two = rows
+    assert (one.investigation_id, one.logs["found_lines"]) == (uuid.UUID(kept["id"]), 3)
+    assert (two.investigation_id, two.logs, two.answer) == (None, None, {"outcome": "answered"})
 
 
 def test_only_the_starter_or_the_admin(client, finished, project, admin_headers):

@@ -225,7 +225,7 @@ describe("giving people their ID", () => {
         someone("lena", "Lena Vogt", { roles: [manager] }),
       ],
       total: 4,
-      typed_names: [{ name: "ravi", investigations: 4, questions: 2, mcp_keys: 1, last_at: null }],
+      typed_names: [{ name: "ravi", investigations: 4, mcp_keys: 1, last_at: null }],
       sign_in_on: false,
     };
     vi.spyOn(peopleApi, "list").mockImplementation(() => Promise.resolve(people));

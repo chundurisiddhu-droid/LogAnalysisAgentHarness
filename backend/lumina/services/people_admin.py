@@ -22,7 +22,6 @@ from lumina.identity import PASSWORD_ONLY, AdminContext, clean_name
 from lumina.models import (
     AdminRole,
     AdminSession,
-    CodeQuestion,
     Investigation,
     Login,
     McpKey,
@@ -61,7 +60,6 @@ class OldName:
 
     name: str
     investigations: int = 0
-    questions: int = 0  # about the code
     mcp_keys: int = 0
     last_at: datetime | None = None
 
@@ -154,26 +152,21 @@ def names_without_person(db: Session) -> list[OldName]:
             return None
         return found.setdefault(key, OldName(name))
 
-    for what, typed, person_id, created_at in (
-        (
-            "investigations",
+    started = db.execute(
+        select(
             Investigation.started_by,
-            Investigation.started_by_id,
-            Investigation.created_at,
-        ),
-        ("questions", CodeQuestion.asked_by, CodeQuestion.asked_by_id, CodeQuestion.created_at),
-    ):
-        used = db.execute(
-            select(typed, func.count(), func.max(created_at))
-            .where(person_id.is_(None))
-            .group_by(typed)
-            .order_by(func.max(created_at).desc())
+            func.count(Investigation.id),
+            func.max(Investigation.created_at),
         )
-        for name, count, last_at in used:
-            old = at(name)
-            if old is not None:
-                setattr(old, what, getattr(old, what) + count)
-                old.last_at = max(filter(None, (old.last_at, last_at)))
+        .where(Investigation.started_by_id.is_(None))
+        .group_by(Investigation.started_by)
+        .order_by(func.max(Investigation.created_at).desc())
+    )
+    for name, count, last_at in started:
+        old = at(name)
+        if old is not None:
+            old.investigations += count
+            old.last_at = max(filter(None, (old.last_at, last_at)))
     keys = select(McpKey.user_name, McpKey.last_used_at).where(
         McpKey.person_id.is_(None), McpKey.revoked_at.is_(None)
     )

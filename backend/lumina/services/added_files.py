@@ -136,12 +136,6 @@ def of_turn(db: Session, investigation_id: uuid.UUID, turn_number: int) -> list[
     return list(db.scalars(_until(investigation_id, turn_number)))
 
 
-def in_place(settings: Settings, inv: Investigation) -> bool:
-    """Is at least one of its files where the agent reads them?"""
-    inputs = workspace(settings, inv.id) / "inputs"
-    return any((inputs / f.input_path).is_file() for f in inv.files)
-
-
 def has_logs(db: Session, investigation_id: uuid.UUID, turn_number: int) -> bool:
     return db.scalar(_until(investigation_id, turn_number).limit(1)) is not None
 

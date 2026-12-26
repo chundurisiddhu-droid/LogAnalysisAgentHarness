@@ -619,21 +619,20 @@ def stats(db: Session) -> list[dict[str, Any]]:
         "cost",
         "last_at",
     )
+    # What questions about the code cost (releases 0.19 to 0.30) was spent all the same.
     asked = {
-        key: (count, float(cost))
-        for key, count, cost in db.execute(
-            select(Project.key, func.count(CodeQuestion.id), func.sum(CodeQuestion.cost))
+        key: float(cost)
+        for key, cost in db.execute(
+            select(Project.key, func.sum(CodeQuestion.cost))
             .join(CodeQuestion, CodeQuestion.project_id == Project.id)
             .where(Project.deleted_at.is_(None))
             .group_by(Project.key)
         )
     }
-    out = []
-    for r in rows:
-        questions, cost = asked.get(r[0], (0, 0.0))
-        cost += float(r[10] or 0)
-        out.append(dict(zip(keys, r, strict=True)) | {"cost": cost, "questions": questions})
-    return out
+    return [
+        dict(zip(keys, r, strict=True)) | {"cost": float(r[10] or 0) + asked.get(r[0], 0.0)}
+        for r in rows
+    ]
 
 
 def previous_for_ticket(db: Session, project: Project, ticket_key: str) -> list[Investigation]:

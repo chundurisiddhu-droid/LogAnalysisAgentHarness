@@ -279,46 +279,42 @@ allows it again. LUMINA Admin lists every project with its state, and counts tho
 
 A locked project takes no graph; the files stay in its folder. Rights for the job's user: [17, step 11](17-setup-guide.md#new-code-graphs-by-themselves).
 
-## Ask the code
+## Following the code from a few words: `graph_explore`
 
-*Added in release 0.19.0 (Siddhu, 24 Dec 2026).* A question in plain English about a project's code, on the page *Ask the
-code* of the project, over MCP (`ask_code`), or by the agent with its own tool (`graph_explore`).
+*Added in release 0.19.0.* The agent's tool for "what happens in the code when", "how does A reach B" and "what does a change of X
+affect". It has no model inside: the agent chooses the words, `graphs/explore.py` looks them up and follows the links.
 
 **Why not Graphify's own `query`:** it compares the words of the question with names. "Which code handles login?" finds nothing
 when the code says `authenticate`. It follows 2 steps and cuts its answer at about 2,000 tokens.
 
-| Step | Who | What |
-|------|-----|------|
-| 1. Words | the project's default model | turns the question into words the code would use, and looks them up. It sees `graph.md` and the results of its look-ups: names, files, links, log texts, comments. No source text (LUMINA has none) and no logs |
-| 2. Look up | `graphs/explore.py` | finds names, log texts and `WHY`/`NOTE` comments, follows the links, and numbers every place. The model can look again, from any number |
-| 3. Answer | the model | one to six sentences, each with the numbers of its code |
-| 4. Check | `harness/codeask.py` | a sentence without a number, with a number no look-up gave, or that names a function it doesn't point at goes back to the model; what still fails after 4 tries is left out, and the page says so. Confidence words are refused |
-| 5. Page | LUMINA | adds the code, links, files, lines and log texts from the graph. Only the sentences are the model's |
-
-**How far it goes**
-
 | | |
 |--|--|
-| Follow calls, callers, both, or what a change can affect | 1 to 6 steps for each look-up, and it can go on from any function found |
+| Finds | names, log texts and `WHY`/`NOTE` comments that have the words of a phrase, several phrases in one call |
+| Follows calls, callers, both, or what a change can affect | 1 to 6 steps for each look-up, 2 without a number, and it can go on from any function found |
 | The way from one place to another | up to 10 steps; also tried the other way round. "No way" is said, with why that proves nothing |
-| Code in an answer | up to 100: what the sentences name, what lies between, then what is nearest. The page says how many more were found |
-| Drawing | what the sentences name first, up to 30 with a click. A click on a box adds its next 12 callers or calls, as deep as someone wants, without a model |
+| Functions in one answer | 40, up to 100, the nearest first. The answer says how many more were found |
 
 **Links that LUMINA adds.** For Java and C++ Graphify stops at the interface: `Uplink` calls `Sender.send()`, and nothing leads on to
 `LteSender.send()`. `explore` adds that step (`dispatches_to`) when a class implements or extends the other and has a method of the same
-name. It is drawn dashed and marked as inferred, as are the links Graphify guessed. Callbacks (C function pointers, Java
+name. It is marked as inferred, as are the links Graphify guessed. Callbacks (C function pointers, Java
 `this::onWake`) are still missing: Graphify has no link for them.
 
-**The log lines.** With an investigation, each log text of the answer's code is searched in all its text log files, in one pass over
-the log index (`harness/codelines.py`). A line fits when it has all fixed parts of the text in their order. A text with fewer than 4 fixed
-characters can't be searched, and the page says so. All lines that fit are kept, in `data/investigations/<id>/.lumina/code-lines/`.
-A text without a line proves nothing: the log level can be off, or the files can miss that time. The page says that too.
+**The log lines are counted.** For each log text of the code found, the answer says how many lines of the investigation's logs fit it, and the first
+and the last of them, in one pass over the log index (`harness/codelines.py`). A line fits when it has all fixed parts of the text in
+their order. A text with fewer than 4 fixed characters can't be searched, and the answer says so. A text without a line proves nothing: the
+log level can be off, or the files can miss that time.
 
-**Outcomes:** *answered*, *no connection found*, *several meanings* (with more exact questions to choose from), *nothing
-found*, *not in the code graph* (a reason, a value, or what happened in the car).
+## Ask the code
 
-**In the code:** jobs `ask_code` and `filter_code_logs` (one filter at a time, so that investigations keep their speed),
-`services/code_questions.py`, table `code_questions`. With the *Demo* model it looks up the words of the question as they are.
+**Taken out for now in release 0.31.0** (Siddhu, 26 Dec 2026). From 0.19.0 to 0.30.2 people could ask a question in plain English about a
+project's code, on a page of its own or over MCP (`ask_code`, `get_code_answer`), without an investigation. The project's default model
+turned the question into words, looked them up as above, and answered in a few sentences that point at the code. The agent's
+`graph_explore` is still there.
+
+- **What people asked is kept** in the table `code_questions`, but nothing shows it. Its cost still counts in the project's cost. The log lines found for a
+  question go with the investigation's log files, as before.
+- **To bring it back,** undo the change that took it out (release 0.31.0 in the history): pages, API, MCP tools and tests come with it, and the
+  old questions show again. No migration is needed.
 
 ## Open points
 

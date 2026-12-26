@@ -40,20 +40,14 @@ Handler = Callable[[JobContext, dict[str, Any]], None]
 FailureHook = Callable[[JobContext, dict[str, Any], str], None]
 
 _handlers: dict[str, tuple[Handler, FailureHook | None]] = {}
-_one_at_a_time: set[str] = set()
 _wake = threading.Event()
 
 
-def handler(
-    kind: str, on_failure: FailureHook | None = None, one_at_a_time: bool = False
-) -> Callable[[Handler], Handler]:
-    """Register the function that runs jobs of this kind. ``one_at_a_time``: long jobs that
-    must not take every worker while someone waits for a ticket's files."""
+def handler(kind: str, on_failure: FailureHook | None = None) -> Callable[[Handler], Handler]:
+    """Register the function that runs jobs of this kind."""
 
     def register(fn: Handler) -> Handler:
         _handlers[kind] = (fn, on_failure)
-        if one_at_a_time:
-            _one_at_a_time.add(kind)
         return fn
 
     return register
@@ -76,12 +70,9 @@ def wake() -> None:
 
 
 def _claim(db: Session, worker: str) -> Job | None:
-    running = select(Job.kind).where(
-        Job.status == JobStatus.running, Job.kind.in_(sorted(_one_at_a_time))
-    )
     job = db.scalar(
         select(Job)
-        .where(Job.status == JobStatus.queued, Job.kind.not_in(running))
+        .where(Job.status == JobStatus.queued)
         .order_by(Job.id)
         .limit(1)
         .with_for_update(skip_locked=True)

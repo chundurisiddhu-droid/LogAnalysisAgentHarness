@@ -52,11 +52,11 @@ export function AppShell() {
   const all = investigations.data ?? [];
   const active = all.filter((i) => isAtWork(statusOf(i)));
   const recent = all.slice(0, 12);
-  const [, inProjects, projectKey, asking] = location.pathname.split("/");
+  const [, inProjects, projectKey] = location.pathname.split("/");
   const isOpen = (i: InvestigationBrief) =>
     inProjects === "investigations" && (i.run_group?.ids ?? [i.id]).includes(projectKey);
   const current = inProjects === "projects" ? list.find((p) => p.key === projectKey) : undefined;
-  const subtitle = TITLES[location.pathname] ?? (current ? current.name + (asking ? " · Ask the code" : "") : "");
+  const subtitle = TITLES[location.pathname] ?? current?.name ?? "";
   const reload = investigations.reload;
   // The dialog is not part of the list: the list reloads, and the investigation can leave it meanwhile.
   const [deleting, setDeleting] = useState<InvestigationBrief | null>(null);

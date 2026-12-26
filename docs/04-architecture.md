@@ -60,7 +60,6 @@ The database can live in the central folder too (`/srv/lumina/postgres`).
 | **Reports** | `backend/lumina/reports/`, `fta/` | Sections, checks, HTML in LUMINA's own layout or your template, fault tree. See [10](10-reports-and-sharing.md), [19](19-report-template.md) and [16](16-analysis-types.md) |
 | **Code graphs** | `backend/lumina/graphs/` | Reads `graph.json` as a stream, checks it, builds one SQLite index per version. See [08](08-graphify.md) |
 | **New graphs by themselves** | `services/graph_updates.py`, `graphs/arrivals.py` | Looks into a folder per project, takes a finished graph, and lets it go live when every check passes. Switched off at first. See [08](08-graphify.md#new-graphs-by-themselves) |
-| **Ask the code** | `services/code_questions.py`, `harness/codeask.py`, `harness/codelines.py` | Questions in plain English about a project's code graph, and the log lines that fit the answer. Two kinds of job, no agent. See [08](08-graphify.md#ask-the-code) |
 | **Agent setup** | `backend/lumina/agentsetup/` | Versions of `AGENTS.md`, skills, sub-agents and scripts, global and per project. See [07](07-lumina-admin.md) |
 
 ## What is stored where
@@ -70,7 +69,7 @@ The database can live in the central folder too (`/srv/lumina/postgres`).
 | **PostgreSQL** | Everything with a row: projects, models, tickets, investigations, turns, trace, reports, costs, settings, audit log, and both queues ([05](05-data-model.md)) |
 | `config/` | `lumina.env`, and `secret.key`, which encrypts the LLM key and tracker secrets in the database |
 | `data/files/` | Attachments and uploads, each once by SHA-256, with the list of what is inside |
-| `data/investigations/<id>/` | The agent's workspace: `inputs/`, `notes/`, `history/`, `out/`, the log index, its conversation in `.lumina/checkpoints.sqlite`, and the log lines found for questions about the code in `.lumina/code-lines/` |
+| `data/investigations/<id>/` | The agent's workspace: `inputs/`, `notes/`, `history/`, `out/`, the log index, its conversation in `.lumina/checkpoints.sqlite`, and from releases 0.19 to 0.30 the log lines found for questions about the code in `.lumina/code-lines/` |
 | `data/graphs/<project>/<version>/` | `graph.json.gz`, `index.sqlite`, `graph.md` |
 | `new-graphs/<KEY>/` | Only when it is switched on: where the job that builds a project's graph puts the new one. LUMINA moves it to `data/graphs/` ([08](08-graphify.md#new-graphs-by-themselves)) |
 | `backups/`, `logs/` | A dump before each change of the schema; LUMINA's own log |

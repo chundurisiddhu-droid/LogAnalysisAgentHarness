@@ -117,8 +117,8 @@ def explored_lines(
     name: Callable[[Node], Entry],
     counted: dict[int, codelines.Counted] | None = None,
 ) -> list[Entry]:
-    """A look-up as the agent, or the model of a question, reads it. ``number`` is how the
-    other lines point at a node, ``counted`` what each log statement has in the logs."""
+    """A look-up as the agent reads it. ``number`` is how the other lines point at a node,
+    ``counted`` what each log statement has in the logs."""
     out: list[Entry] = []
     out.append(_plain("Searched: " + "; ".join(searched_text(s) for s in x.searched)))
     for s in x.searched:

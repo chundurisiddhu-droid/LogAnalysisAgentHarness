@@ -16,11 +16,10 @@ from test_fta_only import LOG_TOOLS, start_without_logs
 from test_reports import fill_and_submit, sections
 
 from lumina.db import get_sessionmaker
-from lumina.errors import Conflict
 from lumina.files import archives
 from lumina.harness import turns
 from lumina.models import Investigation, InvestigationFile, Project, ProjectStatus, Report, Turn
-from lumina.services import added_files, code_questions, investigations
+from lumina.services import added_files, investigations
 
 API = "/api/v1/investigations"
 GOOD_RUN = b"12-11 09:00:00.000  1234  1250 I UPLINK  : token renewed\n" * 3
@@ -478,20 +477,14 @@ def test_an_fta_without_logs_gets_its_first_ones(client, project, model, run_job
     assert got["start"]["file_count"] == 0 and len(got["files"]) == 1
 
 
-def test_files_in_place(client, project, model, run_jobs, settings, db):
+def test_logs_count_from_the_turn_that_brings_them(client, project, model, run_jobs, settings, db):
     inv = start_without_logs(client, run_jobs)
     model.script = [AIMessage(content="Nothing yet.")]
     run_turns(settings)
     say(client, inv, "Now I have a log.", [pick(client, run_jobs, "tcu_main.log", LOG)])
     row = db.get(Investigation, inv["id"])
-    assert row.files and not added_files.in_place(settings, row)
-    with pytest.raises(Conflict, match="next turn has begun"):
-        code_questions._with_logs(db, settings, row.project, row.id)
+    assert row.files
     assert not added_files.has_logs(db, row.id, 1) and added_files.has_logs(db, row.id, 2)
-    model.script = [AIMessage(content="Looking.")]
-    run_turns(settings)
-    assert added_files.in_place(settings, row)
-    assert code_questions._with_logs(db, settings, row.project, row.id) is row
 
 
 # -- what is missing -------------------------------------------------------------------------------
