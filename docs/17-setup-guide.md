@@ -4,7 +4,7 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.32.1** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.33.0** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
@@ -145,7 +145,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.32.1                                   # the version in the zip's name
+V=0.33.0                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -515,7 +515,7 @@ A 401, 403 or 404 here means that the people who run the proxy have to open this
 If the proxy speaks neither style (Anthropic Messages, Bedrock, its own format), or wants the
 key in another header, LUMINA needs a code change: `proxy_model` in
 `backend/lumina/harness/llm.py`. A client for Anthropic Messages has to send thinking blocks back as they came
-([09](09-analysis-engine.md#the-models-own-thinking)). Tell the person; don't put the key into *extra headers*, whose
+([09](09-analysis-engine.md#the-models-own-thinking)), and pass the model's effort level on: `effort=model.effort or None` for `ChatAnthropic`. Tell the person; don't put the key into *extra headers*, whose
 values are shown in LUMINA Admin and in the audit log.
 
 **Then tell LUMINA.** In the browser: *Models*, *LLM proxy*. With `curl`, always send
@@ -550,6 +550,10 @@ api -d "{\"model_id\":\"$REAL\"}" $B/admin/llm-proxy/test
 summarises its context at 250,000 tokens (soft limit) and stops at 275,000 (hard limit); for a
 smaller model, also send `soft_limit_tokens` and `hard_limit_tokens` that fit into it, for
 example 120000 and 150000 for a window of 200,000.
+
+**Effort level.** How long a model thinks before it answers. Leave it, and LUMINA sends none, so the model's own default applies. To set one, send
+`"effort"` with `low`, `medium`, `high`, `xhigh` or `max` (`none` for GPT models only), or choose it in *Models*, where *Test* shows whether the model
+has that level ([09](09-analysis-engine.md#effort-level)). Engineers don't see it.
 
 | The test says | Do |
 |---------------|----|

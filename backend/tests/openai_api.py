@@ -17,6 +17,7 @@ ONLY_RESPONSES = (
     "Function tools with reasoning_effort are not supported for {model} in /v1/chat/completions. "
     "To use function tools, use /v1/responses or set reasoning_effort to 'none'."
 )
+NO_SUCH_LEVEL = "Unsupported value: 'reasoning_effort' does not support '{level}' with this model."
 Tool = tuple[str, dict[str, Any]]
 
 
@@ -28,6 +29,8 @@ class OpenAi:
         self.requests: list[httpx.Request] = []
         self.refused: list[str] = []
         self.only_responses = {"gpt-6.1-sol"}  # these models take tools only there
+        self.only_responses_with_effort = {"gpt-5.6-sol"}  # these once an effort level is set
+        self.without_level = {"gpt-6.1-sol": {"none"}}  # effort levels that a model hasn't
         self.serves_responses = True
         self.key = 1  # what reasoning is encrypted with; another one can't read it
         self.n = 0
@@ -65,8 +68,14 @@ class OpenAi:
         ]
 
     def _chat(self, body: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-        if body.get("tools") and body["model"] in self.only_responses:
-            return ONLY_RESPONSES.format(model=body["model"]), {}
+        model, effort = body["model"], body.get("reasoning_effort")
+        if body.get("tools") and (
+            model in self.only_responses
+            or (model in self.only_responses_with_effort and effort not in (None, "none"))
+        ):
+            return ONLY_RESPONSES.format(model=model), {}
+        if effort in self.without_level.get(model, set()):
+            return NO_SUCH_LEVEL.format(level=effort), {}
         open_calls: set[str] = set()
         for m in body["messages"]:
             allowed = {"text", "refusal"} if m["role"] == "assistant" else {"text", "image_url"}
@@ -99,6 +108,9 @@ class OpenAi:
     def _responses(self, body: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         if body.get("store") is not False:
             return "LUMINA must not leave its data with the provider", {}
+        effort = (body.get("reasoning") or {}).get("effort")
+        if effort in self.without_level.get(body["model"], set()):
+            return NO_SUCH_LEVEL.format(level=effort), {}
         if any("name" not in t for t in body.get("tools") or []):
             return "Missing required parameter: 'tools[0].name'.", {}
         reasoning, calls = set(), {}

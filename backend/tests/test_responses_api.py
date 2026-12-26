@@ -8,8 +8,10 @@ from agent_helpers import events, run_turns, start
 from claude_api import Claude
 from conftest import USER
 from openai_api import OpenAi
+from sqlalchemy import select
 
 from lumina.harness import llm, runner
+from lumina.models import AuditEvent
 
 API = "/api/v1/investigations"
 CHAT, RESPONSES = "/v1/chat/completions", "/v1/responses"
@@ -34,10 +36,15 @@ def use_proxy(client, admin_headers, **values) -> None:
     assert r.status_code == 200, r.text
 
 
-def add_model(client, admin_headers, deployment: str) -> str:
+def add_model(client, admin_headers, deployment: str, name: str = "", **values) -> str:
     r = client.post(
         "/api/v1/admin/models",
-        json={"name": deployment, "deployment": deployment, "context_window": 400_000},
+        json={
+            "name": name or deployment,
+            "deployment": deployment,
+            "context_window": 400_000,
+            **values,
+        },
         headers=admin_headers,
     )
     assert r.status_code == 201, r.text
@@ -201,3 +208,104 @@ def test_the_admins_test_sends_a_tool(client, admin_headers, openai_api, sol, pr
     llm._over_responses.clear()
     failed = test(sol)
     assert not failed["ok"] and "/v1/responses" in failed["message"]
+
+
+# -- the effort level of a model (LUMINA Admin, Models) -------------------------------------
+
+
+def efforts(api: OpenAi) -> list[str | None]:
+    """The level that each call asked for, wherever its API puts it."""
+    return [
+        b.get("reasoning_effort") or (b.get("reasoning") or {}).get("effort") for b in api.bodies()
+    ]
+
+
+def change(client, admin_headers, model_id: str, **values) -> None:
+    r = client.patch(f"/api/v1/admin/models/{model_id}", json=values, headers=admin_headers)
+    assert r.status_code == 200, r.text
+
+
+def test_the_effort_level_goes_with_every_call(
+    client, project, admin_headers, run_jobs, settings, openai_api
+):
+    first_model = project["model"]["id"]
+    inv = start(client, run_jobs)
+    openai_api.script = ["The token expired."]
+    run_turns(settings)
+    assert efforts(openai_api) == [None]  # no level set: nothing is sent
+
+    change(client, admin_headers, first_model, effort="high")
+    openai_api.requests.clear()
+    openai_api.script = [[("log_inventory", {})], "Still the token."]
+    assert say(client, settings, inv, "Are you sure?") == ("done", "")
+    assert efforts(openai_api) == ["high", "high"] and openai_api.paths() == [CHAT, CHAT]
+
+    change(client, admin_headers, first_model, effort="")  # back to the model's own
+    openai_api.requests.clear()
+    openai_api.script = ["Yes."]
+    assert say(client, settings, inv, "And now?") == ("done", "")
+    assert efforts(openai_api) == [None]
+
+
+def test_the_effort_level_over_the_responses_api(
+    client, admin_headers, run_jobs, settings, openai_api
+):
+    thorough = add_model(client, admin_headers, SOL, "Sol, thorough", effort="xhigh")
+    inv = start(client, run_jobs, model_id=thorough)
+    openai_api.script = [[("log_inventory", {})], "The token expired."]
+    run_turns(settings)
+    assert client.get(f"{API}/{inv['id']}").json()["turns"][0]["status"] == "done"
+    assert openai_api.paths() == [CHAT, RESPONSES, RESPONSES]
+    assert efforts(openai_api) == ["xhigh"] * 3
+
+
+def test_a_level_can_move_a_model_to_the_responses_api(
+    client, admin_headers, run_jobs, settings, openai_api
+):
+    """GPT-5.6 takes tools over Chat Completions, until an effort level is set."""
+    plain = add_model(client, admin_headers, "gpt-5.6-sol", "Plain")
+    high = add_model(client, admin_headers, "gpt-5.6-sol", "High", effort="high")
+    inv = start(client, run_jobs, model_id=high)
+    openai_api.script = ["The token expired."]
+    run_turns(settings)
+    assert openai_api.paths() == [CHAT, RESPONSES]
+    openai_api.requests.clear()
+    openai_api.script = ["Yes."]
+    assert say(client, settings, inv, "And now?", model_id=plain) == ("done", "")
+    assert openai_api.paths() == [CHAT]  # the same deployment without a level stays
+
+
+def test_a_level_can_be_tried_before_it_is_saved(client, admin_headers, openai_api, project, db):
+    def try_(deployment: str, effort: str) -> dict:
+        r = client.post(
+            "/api/v1/admin/models/test",
+            json={"deployment": deployment, "effort": effort},
+            headers=admin_headers,
+        )
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    openai_api.script = ["OK"]
+    good = try_(SOL, "high")
+    assert good["ok"] and "answered with high effort: 'OK'" in good["message"]
+    assert "called over the Responses API" in good["message"]
+    bad = try_(SOL, "none")
+    assert not bad["ok"] and "does not support 'none'" in bad["message"]
+    # Nothing was saved, and both tries are in the audit log.
+    assert [m["name"] for m in client.get("/api/v1/models").json()] == ["Model A"]
+    tried = db.scalars(select(AuditEvent).where(AuditEvent.action == "model.test")).all()
+    assert [e.summary for e in tried] == [
+        "Tested gpt-6.1-sol with high effort: ok",
+        "Tested gpt-6.1-sol with none effort: failed",
+    ]
+
+
+def test_only_the_admin_sees_the_effort_level(client, admin_headers, project):
+    model = add_model(client, admin_headers, "gpt-x", effort="low")
+    admin = client.get("/api/v1/admin/models", headers=admin_headers).json()
+    assert {m["id"]: m["effort"] for m in admin}[model] == "low"
+    assert all("effort" not in m for m in client.get("/api/v1/models").json())
+    r = client.patch(
+        f"/api/v1/admin/models/{model}", json={"effort": "extreme"}, headers=admin_headers
+    )
+    assert r.status_code == 422

@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.32.1. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.33.0. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -221,6 +221,8 @@ what it was doing. A traceback is indented under its line:
   Responses API. Since 0.32.1 LUMINA goes there by itself, and *Try again* helps an investigation that failed before. If the turn says that the proxy
   doesn't let LUMINA in there, the people who run the proxy have to open the address it names
   ([09](09-analysis-engine.md#chat-completions-and-the-responses-api)).
+- **"Unsupported value: 'reasoning_effort'"** or another 400 that names the effort, since 0.33.0: the model doesn't have the level that is set
+  for it. In LUMINA Admin, *Models*, *Edit* it, choose another and press *Test* ([09](09-analysis-engine.md#effort-level)).
 - **A page showed "Something went wrong in LUMINA":** the message has the request id;
   search the log for it. Every answer also has it in the `X-Request-Id` header.
 - **A page opens slowly:** the line of a request says how long LUMINA worked on it (`in 45 ms`), without the way to

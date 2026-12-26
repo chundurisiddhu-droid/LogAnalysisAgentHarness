@@ -56,9 +56,13 @@ export interface LlmModel {
   hard_limit_tokens: number;
   enabled: boolean;
   notes: string;
+  /** How long it thinks before it answers; "" is the model's own default. */
+  effort: ModelEffort;
   created_at: string;
   updated_at: string;
 }
+
+export type ModelEffort = "" | "none" | "low" | "medium" | "high" | "xhigh" | "max";
 
 export interface AuditEvent {
   id: number;
@@ -1550,7 +1554,10 @@ export const adminApi = {
     hard_limit_tokens: number | null;
     enabled: boolean;
     notes: string;
+    effort: ModelEffort;
   }) => request<LlmModel>("POST", "/admin/models", body, true),
+  tryModel: (body: { deployment: string; provider: ModelProvider; effort: ModelEffort }) =>
+    request<{ ok: boolean; message: string }>("POST", "/admin/models/test", body, true),
   updateModel: (id: string, body: Partial<Omit<LlmModel, "id" | "created_at" | "updated_at">>) =>
     request<LlmModel>("PATCH", `/admin/models/${id}`, body, true),
 

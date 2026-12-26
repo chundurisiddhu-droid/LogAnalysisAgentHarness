@@ -40,8 +40,8 @@ _last = threading.local()
 # What the error of a model that has to be called over the Responses API says: OpenAI's names the
 # address, Azure's (for models that have nothing else) the operation.
 NEEDS_RESPONSES = ("v1/responses", "operation does not work with the specified model")
-# (address, deployment) of the models that answered there, until LUMINA restarts.
-_over_responses: set[tuple[str, str]] = set()
+# (address, deployment, effort) of the models that answered there, until LUMINA restarts.
+_over_responses: set[tuple[str, str, str]] = set()
 
 
 def _reset_cost() -> None:
@@ -196,6 +196,8 @@ def proxy_model(
         raise ProxyNotConfigured("The LLM proxy has no key yet. The LUMINA Admin sets it.")
     azure = cfg.api_style == "azure"
     common: dict[str, Any] = {
+        # Nothing is sent when none is set, so that the model's own default applies.
+        "reasoning_effort": model.effort or None,
         "api_key": key,
         "timeout": cfg.timeout_seconds,
         "max_retries": retries,
@@ -235,8 +237,11 @@ def proxy_model(
     return chat
 
 
-def _place(responses: ChatOpenAI) -> tuple[str, str]:
-    return str(responses.openai_api_base), responses.model_name
+def _place(responses: ChatOpenAI) -> tuple[str, str, str]:
+    """What it takes to say that a model is called over the Responses API. With another effort
+    level the same deployment may take tools over Chat Completions."""
+    base = str(responses.openai_api_base)
+    return base, responses.model_name, responses.reasoning_effort or ""
 
 
 def make_model(model: LlmModel, cfg: ProxyConfig, key: str | None) -> BaseChatModel:
@@ -288,7 +293,8 @@ def test_model(model: LlmModel, cfg: ProxyConfig, key: str | None) -> dict[str, 
         return {"ok": False, "message": f"The proxy call failed: {exc}"[:600]}
     usage = getattr(reply, "usage_metadata", None) or {}
     cost = take_cost()
-    parts = [f"{model.name} answered: {str(reply.text)[:60]!r}."]
+    effort = f" with {model.effort} effort" if model.effort else ""
+    parts = [f"{model.name} answered{effort}: {str(reply.text)[:60]!r}."]
     if _place(chat.responses) in _over_responses:
         parts.append("It is called over the Responses API.")
     if usage:

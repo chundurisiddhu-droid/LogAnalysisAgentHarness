@@ -1,6 +1,6 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.32.1.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.33.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages
@@ -18,7 +18,7 @@ that a page had before 0.26 (try *agent setup*).
 | | **Report template** | The HTML file that decides how new reports look: upload, preview, make live, go back ([19](19-report-template.md)) |
 | Connections | **Jira and RTC** | The servers that tickets come from, each with its login, kept once for all projects, and since when one doesn't work. [Below](#jira-and-rtc) |
 | | **New code graphs** | Lets the job that builds the code graphs hand them to LUMINA: the switch, how every project stands, and the text for the team that builds them ([08](08-graphify.md#new-graphs-by-themselves)). Off at first |
-| | **Models** | *Models* with their context window and limits. *LLM proxy*: its address and key. *Long investigations*: sizes of tool results, calls before compaction. *Decision model*: a small model that reads big tool results before the agent, off, watch or on per project, its numbers and its wrong answers ([09](09-analysis-engine.md#decision-model)) |
+| | **Models** | *Models* with their context window, limits and [effort level](09-analysis-engine.md#effort-level), which a button tries. *LLM proxy*: its address and key. *Long investigations*: sizes of tool results, calls before compaction. *Decision model*: a small model that reads big tool results before the agent, off, watch or on per project, its numbers and its wrong answers ([09](09-analysis-engine.md#decision-model)) |
 | Access | **People** | Who looks after LUMINA and its projects: adding someone with an ID and a password, roles, blocking. With company sign-in also whose an earlier typed name is. [Below](#people) |
 | | **MCP keys** | One key per person, shown once, can be revoked. Links the MCP guide for the people who get one |
 | | **Company sign-in** | Single sign-on (SSO) with the company's own accounts: off, test or on, the values from the IT team, and a try ([13](13-security-and-operations.md#company-sign-in-sso)). Off at first |

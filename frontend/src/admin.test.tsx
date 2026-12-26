@@ -245,3 +245,49 @@ describe("the addresses from before release 0.26", () => {
     await waitFor(() => expect(at()).toBe(to));
   });
 });
+
+describe("the effort level of a model", () => {
+  const model = (id: string, name: string, deployment: string, effort: string) => ({
+    id, name, deployment, provider: "proxy", context_window: 400_000, soft_limit_tokens: 250_000,
+    hard_limit_tokens: 275_000, enabled: true, notes: "", effort, created_at: "", updated_at: "",
+  });
+  beforeEach(() => {
+    server["GET /admin/models"] = [model("m1", "Opus", "claude-x", "high"), model("m2", "Sol", "gpt-x", "")];
+    server["PATCH /admin/models/m2"] = model("m2", "Sol", "gpt-x", "xhigh");
+  });
+
+  it("shows in the list, can be tried, and is saved", async () => {
+    server["POST /admin/models/test"] = { ok: true, message: "gpt-x answered with xhigh effort: 'OK'." };
+    open("/admin/models");
+    const row = async (name: string) => (await screen.findByRole("rowheader", { name })).closest("tr")!;
+    expect(within(await row("Opus")).getByText("high")).toBeTruthy();
+    expect(within(await row("Sol")).getByText("Default")).toBeTruthy();
+
+    fireEvent.click(within(await row("Sol")).getByRole("button", { name: "Edit" }));
+    const level = await screen.findByLabelText("Effort level");
+    expect(level).toHaveProperty("value", "");
+    fireEvent.change(level, { target: { value: "xhigh" } });
+    fireEvent.click(screen.getByRole("button", { name: "Test" }));
+    expect((await screen.findByRole("status")).textContent).toContain("answered with xhigh effort");
+    const sent = calls.find((c) => c.what === "POST /admin/models/test")!;
+    expect(JSON.parse(String(sent.body))).toEqual({ deployment: "gpt-x", provider: "proxy", effort: "xhigh" });
+
+    // An answer is only about what was tried.
+    fireEvent.change(level, { target: { value: "max" } });
+    expect(screen.queryByRole("status")).toBeNull();
+
+    fireEvent.change(level, { target: { value: "xhigh" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.some((c) => c.what === "PATCH /admin/models/m2")).toBe(true));
+    const saved = calls.find((c) => c.what === "PATCH /admin/models/m2")!;
+    expect(JSON.parse(String(saved.body)).effort).toBe("xhigh");
+  });
+
+  it("is not offered for the demo model", async () => {
+    server["GET /admin/models"] = [{ ...model("m3", "Demo", "demo", ""), provider: "demo" }];
+    open("/admin/models");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    await screen.findByRole("button", { name: "Save" });
+    expect(screen.queryByLabelText("Effort level")).toBeNull();
+  });
+});

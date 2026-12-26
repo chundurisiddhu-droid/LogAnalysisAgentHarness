@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Navigate, useParams } from "react-router-dom";
-import { adminApi, type LlmModel, type ModelProvider } from "../../api";
+import { adminApi, type LlmModel, type ModelEffort, type ModelProvider } from "../../api";
 import { Dialog } from "../../components/Dialog";
 import { Tabs } from "../../components/Tabs";
 import { useAsync } from "../../useAsync";
@@ -8,6 +8,16 @@ import { AdminDecision } from "./AdminDecision";
 import { useAdminHome } from "./AdminLayout";
 
 const fmt = (n: number) => n.toLocaleString("en-US");
+
+const EFFORTS: { value: ModelEffort; text: string }[] = [
+  { value: "", text: "Model's own default (nothing is sent)" },
+  { value: "none", text: "none: no thinking (GPT models only)" },
+  { value: "low", text: "low: quickest and cheapest" },
+  { value: "medium", text: "medium" },
+  { value: "high", text: "high: hard debugging" },
+  { value: "xhigh", text: "xhigh: long agent runs" },
+  { value: "max", text: "max: slowest and most expensive" },
+];
 
 function ModelForm({
   model,
@@ -26,6 +36,9 @@ function ModelForm({
   const [hard, setHard] = useState(String(model?.hard_limit_tokens ?? 275000));
   const [enabled, setEnabled] = useState(model?.enabled ?? true);
   const [notes, setNotes] = useState(model?.notes ?? "");
+  const [effort, setEffort] = useState<ModelEffort>(model?.effort ?? "");
+  const [tried, setTried] = useState<{ ok: boolean; message: string; of: string } | null>(null);
+  const [trying, setTrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -42,6 +55,7 @@ function ModelForm({
       hard_limit_tokens: Number(hard),
       enabled,
       notes,
+      effort,
     };
     try {
       if (model) await adminApi.updateModel(model.id, body);
@@ -51,6 +65,22 @@ function ModelForm({
       setError((err as Error).message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  // An answer counts only for what was tried.
+  const now = JSON.stringify([deployment.trim(), effort]);
+
+  async function tryIt() {
+    setTrying(true);
+    setTried(null);
+    try {
+      const r = await adminApi.tryModel({ deployment: deployment.trim(), provider, effort });
+      setTried({ ...r, of: now });
+    } catch (err) {
+      setTried({ ok: false, message: (err as Error).message, of: now });
+    } finally {
+      setTrying(false);
     }
   }
 
@@ -80,6 +110,35 @@ function ModelForm({
             <option value="demo">Demo: scripted steps, no LLM (to try LUMINA)</option>
           </select>
         </label>
+        {provider === "proxy" && (
+          <div className="effort">
+            <div className="effort-pick">
+              <label className="field">
+                Effort level
+                <select value={effort} onChange={(e) => setEffort(e.target.value as ModelEffort)}>
+                  {EFFORTS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.text}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button type="button" className="btn" onClick={tryIt} disabled={trying || !deployment.trim()}>
+                {trying ? "Testing…" : "Test"}
+              </button>
+            </div>
+            <p className="hint">
+              How long the model thinks before it answers. Higher levels cost more. Used for every call to
+              this model: investigations, sub-agents, and the decision model if it uses this one. Not every
+              model has every level, so press Test.
+            </p>
+            {tried && tried.of === now && (
+              <div className={`effort-tried ${tried.ok ? "ok" : "fail"}`} role="status">
+                {tried.message}
+              </div>
+            )}
+          </div>
+        )}
         <label className="field">
           Context window (tokens)
           <input
@@ -175,6 +234,7 @@ export function AdminModels() {
               <tr>
                 <th scope="col">Model</th>
                 <th scope="col">Deployment</th>
+                <th scope="col">Effort</th>
                 <th scope="col" className="num">
                   Context window
                 </th>
@@ -209,6 +269,9 @@ export function AdminModels() {
                       </span>
                     )}
                   </td>
+                  <td>
+                    {m.effort ? <span className="tag level">{m.effort}</span> : <span className="muted">Default</span>}
+                  </td>
                   <td className="num">{fmt(m.context_window)}</td>
                   <td className="num">{fmt(m.soft_limit_tokens)}</td>
                   <td className="num">{fmt(m.hard_limit_tokens)}</td>
@@ -240,7 +303,7 @@ export function AdminModels() {
               ))}
               {models.data?.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="muted" style={{ padding: 24, textAlign: "center" }}>
+                  <td colSpan={8} className="muted" style={{ padding: 24, textAlign: "center" }}>
                     No models yet. Add the models the LLM proxy offers.
                   </td>
                 </tr>

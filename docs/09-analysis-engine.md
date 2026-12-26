@@ -756,6 +756,24 @@ also refuses the effort `none` that this error suggests
 - **People can change the model** in the middle of an investigation, in both directions. Texts, tool calls and results go along; reasoning goes only to a model that can read it.
 - `tests/openai_api.py` stands in for both APIs and refuses what the real ones refuse.
 
+## Effort level
+
+*Since release 0.33.0* (column `llm_models.effort`). How long a model thinks before it answers. The LUMINA Admin chooses it for each model
+(*Models*); the people who investigate don't see it.
+
+- **Model's own default** is the value of every model until someone changes it: LUMINA sends no level, as before. What the model does then differs
+  between models. Otherwise one of `none`, `low`, `medium`, `high`, `xhigh`, `max`. `harness/llm.py` sends it as `reasoning_effort` over Chat Completions
+  and as `reasoning.effort` over the Responses API.
+- **It goes with every call** to that model: the agent, sub-agents that use it, compaction, and the decision model if it uses this one. A change
+  counts from the next turn or call on, also for investigations that are under way.
+- **Not every model has every level**, and `none` is for GPT models only. *Test* next to the list sends one call with the level and a tool, before
+  anything is saved, and shows the answer or the model's refusal. LUMINA itself keeps no list of which model has which level.
+- **Two levels of one model:** add it twice, under two names. People choose by the name.
+- **GPT-5.6** takes tools over Chat Completions only without a level, so with one it moves to the Responses API, and the proxy has to serve that
+  ([above](#chat-completions-and-the-responses-api)).
+- **Higher levels** think longer, and thinking is paid for. A level that thinks for minutes also needs the proxy's *timeout* and the gateways in
+  between to wait that long.
+
 ## Asking the user (UI only)
 
 The agent asks only when the answer would change the direction of the
