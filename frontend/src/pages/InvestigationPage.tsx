@@ -19,9 +19,11 @@ import { PostToTicket } from "../components/PostToTicket";
 import { QuestionForm } from "../components/QuestionForm";
 import { Clock, RedirectHint, RedirectMessage, Since, StopIcon, useMayRedirect } from "../components/Redirect";
 import { ReportLink } from "../components/ReportLink";
+import { RunNote, SameAs } from "../components/Runs";
 import { money, RunPanels, type PanelTab } from "../components/RunPanels";
 import { ShellHeader } from "../components/ShellHeader";
 import { count, fmtBytes, fmtDate, fmtWhen } from "../format";
+import { comparePage, isAtWork, reported } from "../runs";
 import { useAddFiles, type AddFiles } from "../useAddFiles";
 import { getUserName } from "../identity";
 import { parseCitation, placeText } from "../logPlace";
@@ -53,6 +55,8 @@ const RELOAD_ON = new Set([
   "agent_changed",
   "files_deleted",
   "files_added",
+  "run_started",
+  "run_used",
 ]);
 /** How many missing items the report's card in the conversation shows. */
 const MISSING_SHOWN = 3;
@@ -96,6 +100,14 @@ export function InvestigationPage() {
     return () => window.clearInterval(timer);
   }, [preparing, inv.reload]);
 
+  // Another run has a conversation of its own: ask how far it is.
+  const othersWork = inv.data?.runs?.some((r) => r.id !== inv.data?.id && isAtWork(r.status)) ?? false;
+  useEffect(() => {
+    if (!othersWork) return;
+    const timer = window.setInterval(inv.reload, 5000);
+    return () => window.clearInterval(timer);
+  }, [othersWork, inv.reload]);
+
   if (!inv.data) {
     return (
       <>
@@ -134,9 +146,11 @@ export function InvestigationPage() {
         starting={start.on && !start.leaving}
         panel={panel}
         togglePanel={() => setPanel(!panel)}
-        onDeleted={(mode) => {
+        onDeleted={(mode, onlyRun) => {
           reloadInvestigations();
-          if (mode === "all") navigate("/investigations");
+          const left = onlyRun ? i.runs?.filter((r) => r.id !== i.id) : [];
+          const next = left?.find((r) => r.stands) ?? left?.[0];
+          if (mode === "all") navigate(next ? `/investigations/${next.id}` : "/investigations");
           else inv.reload();
         }}
       />
@@ -337,7 +351,7 @@ function Conversation({
             open={it === lastActivity && !it.done}
             showFile={showFile}
             mcpTurns={mcpTurns}
-            cause={CAUSE_LABELS[inv.agent]}
+            inv={inv}
             known={known}
             openAdded={inv.files_deleted_at ? undefined : showFile}
             report={it.type === "report" ? inv.reports.find((r) => r.version === it.version) : undefined}
@@ -418,12 +432,14 @@ function inputsText(inv: Investigation) {
 }
 
 function StartCard({ inv }: { inv: Investigation }) {
+  const run = inv.run_number ?? 1;
   return (
     <div className="msg user start">
       <div className="msg-h">
         <strong>{inv.started_by}</strong>
         <span className="muted">
-          started the investigation{inv.started_via === "mcp" ? " from an MCP client" : ""} ·{" "}
+          started {run > 1 ? `run ${run} with ${inv.model_name}` : "the investigation"}
+          {inv.started_via === "mcp" ? " from an MCP client" : ""} ·{" "}
           {fmtWhen(inv.created_at)}
         </span>
       </div>
@@ -437,6 +453,7 @@ function StartCard({ inv }: { inv: Investigation }) {
       <p className="muted msg-meta">
         {inputsText(inv)}
       </p>
+      <SameAs inv={inv} />
     </div>
   );
 }
@@ -474,7 +491,7 @@ function FeedRow({
   open,
   showFile,
   mcpTurns,
-  cause,
+  inv,
   known,
   openAdded,
   missing,
@@ -488,7 +505,7 @@ function FeedRow({
   open: boolean;
   showFile: (path: string) => void;
   mcpTurns: Set<number>;
-  cause: string;
+  inv: Investigation;
   known: Known;
   /** Opens a file that came with a message; nothing once the files are deleted. */
   openAdded?: (path: string) => void;
@@ -577,25 +594,28 @@ function FeedRow({
       );
     case "note":
       return <div className="endnote">{item.text}</div>;
+    case "run":
+      return <RunNote inv={inv} item={item} />;
     case "report":
-      return <ReportCard item={item} cause={cause} missing={missing} report={report} onPosted={onPosted} />;
+      return <ReportCard inv={inv} item={item} missing={missing} report={report} onPosted={onPosted} />;
   }
 }
 
 function ReportCard({
+  inv,
   item,
-  cause,
   missing,
   report,
   onPosted,
 }: {
+  inv: Investigation;
   item: Extract<FeedItem, { type: "report" }>;
-  cause: string;
   missing: ReactNode;
   report: ReportBrief | undefined;
   onPosted: () => void;
 }) {
-  const { id = "" } = useParams();
+  const { id, run_number: run = 1 } = inv;
+  const earlier = reported(inv.runs ?? []).find((r) => r.number < run);
   return (
     <div className="msg agent rcard">
       <div className="msg-h">
@@ -603,7 +623,7 @@ function ReportCard({
         <span className="muted">{fmtWhen(item.at)}</span>
       </div>
       <div className="rcard-rc">
-        <LabelChip label={item.label} prefix={cause} />
+        <LabelChip label={item.label} prefix={CAUSE_LABELS[inv.agent]} />
         <span>{item.rootCause}</span>
       </div>
       <div className="rcard-sum">
@@ -613,6 +633,11 @@ function ReportCard({
         <ReportLink className="ebtn sm" id={id} version={item.version}>
           Open report v{item.version}
         </ReportLink>
+        {earlier && (
+          <Link className="ebtn sm dark" to={comparePage(id, earlier.number, `${run}.${item.version}`)}>
+            Compare with run {earlier.number}
+          </Link>
+        )}
       </PostToTicket>
       {item.stoppedBy && item.notChecked.length > 0 && (
         <section className="miss rd-left" aria-label="Not checked">

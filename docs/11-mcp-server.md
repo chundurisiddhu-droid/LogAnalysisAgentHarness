@@ -148,6 +148,18 @@ cause, and `available`, which counts what there is of each part. The parts:
   looking back: it finds the investigation by ticket and adds the cited lines and the
   work behind the report.
 
+### Several runs of one investigation
+
+*Added in release 0.28.0.* In the web app an investigation can be [run again](09-analysis-engine.md#run-again) with another model. Each run has an id
+of its own, and all tools work with it.
+
+- Answers about an investigation have `run` (its number) and `run_used` when there is more than one run: `run_used` is true for the one that the lists
+  show. Without them it was run once.
+- `get_investigation` with a ticket gives that run, and lists the others in `other_investigations`, with `model`. `search_investigations` finds an investigation
+  once, as the run that the lists show.
+- `get_status` shows as `run_started` that someone started another run, and as `run_used` that someone chose this one.
+- Starting another run, choosing one and the comparison are only in the web app. An assistant can read both reports with `get_investigation`.
+
 ### Redirecting the working agent
 
 *Added in release 0.25.0.* The rules are those of the web app ([09](09-analysis-engine.md#redirecting-the-agent)): only the person who

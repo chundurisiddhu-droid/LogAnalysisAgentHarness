@@ -139,7 +139,8 @@ The LUMINA Admin switches it on for each connection ([07](07-lumina-admin.md#jir
 - Anyone who can open the investigation can post. The ticket shows LUMINA's service account as the author, so the comment
   names the person. The audit log has a line for each comment, without its text; the text is kept with the report.
 - **Once per report version.** Who opens the dialog again sees who posted it, and can still post it again. Only the latest
-  version can be posted. If the summary of an earlier one is in the ticket, the new comment says that it replaces it. LUMINA never
+  version can be posted. If the summary of an earlier one is in the ticket, the new comment says that it replaces it. That counts for each
+  [run](09-analysis-engine.md#run-again) of an investigation; the comment of a second run names the run and its model, and mentions the other one. LUMINA never
   changes or deletes a comment.
 - **Not** for an investigation without a ticket, a test run of an agent setup, a locked or deleted project, while the agent still
   works on that report, and when the ticket came from another server than the one the project uses now: there the same key

@@ -6,7 +6,9 @@ People delete; LUMINA never does it on its own. There are two kinds:
   steps, notes and saved tool results stay readable, but nobody can continue the investigation.
 - ``all``: the investigation goes with everything in it: reports, chat, steps, folder.
 
-Test runs of an investigation (phase 6) are copies of its inputs: they go with it.
+Test runs of an investigation (phase 6) are copies of its inputs: they go with it. An investigation
+that was run more than once (services/runs.py) goes with all its runs, unless someone asks for one
+run only.
 
 An attachment or upload is stored once (``data/files``) however many tickets and investigations
 use it. It is deleted only when no investigation that still has its files uses it. The workspace
@@ -28,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import ColumnElement, and_, delete, exists, func, or_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from lumina import audit
 from lumina.config import Settings
@@ -51,7 +53,7 @@ from lumina.models import (
     TurnStatus,
     Upload,
 )
-from lumina.services import code_questions, people, stored_files
+from lumina.services import code_questions, people, runs, stored_files
 from lumina.services.investigations import size_text, workspace
 from lumina.services.people import Caller
 from lumina.services.uploads import part_path
@@ -293,6 +295,7 @@ class Outcome:
     """What a delete did, or (``plan``) what it would do."""
 
     investigations: int = 0
+    runs: int = 0  # of those investigations, beside the one that stands for each
     test_runs: int = 0
     reports: int = 0
     files_bytes: int = 0  # freed by deleting the files only
@@ -304,9 +307,13 @@ def _name(inv: Investigation) -> str:
     return f"{inv.ticket_key}: {inv.title}" if inv.ticket_key else inv.title
 
 
-def _with_test_runs(db: Session, inv: Investigation) -> list[Investigation]:
-    """The investigation, then the test runs made from it (and from those)."""
-    unit, todo = [inv], [inv.id]
+def _unit(db: Session, inv: Investigation, only_run: bool = False) -> list[Investigation]:
+    """What goes together: the investigation, its other runs, and the test runs made from them (and
+    from those). ``only_run``: not the other runs."""
+    unit = [inv]
+    if not only_run:
+        unit += [r for r in runs.of(db, inv) if r.id != inv.id]
+    todo = [i.id for i in unit]
     while todo:
         found = db.scalars(
             select(Investigation).where(
@@ -332,16 +339,21 @@ def _refusal(db: Session, unit: list[Investigation], mode: str | None) -> str | 
     )
     for inv in unit:
         if inv.status in WORKING or inv.id == working:
-            if inv.id != unit[0].id:
+            if inv.test_run and inv.id != unit[0].id:
                 return "A test run of it is still working. Cancel that first."
+            if inv.id != unit[0].id:
+                return f"Run {inv.run_number} of it is still working. Cancel that first."
             return "It is still working. Cancel it first."
-    if mode == FILES and unit[0].files_deleted_at is not None:
+    if mode == FILES and all(i.files_deleted_at is not None for i in unit if not i.test_run):
         return "Its files are already deleted."
     return None
 
 
-def check_may_delete(inv: Investigation, user: Caller, is_admin: bool) -> None:
-    """Who may delete it: who started it, or the LUMINA Admin (the rule for Cancel, A-10)."""
+def check_may_delete(
+    db: Session, inv: Investigation, user: Caller, is_admin: bool, only_run: bool = False
+) -> None:
+    """Who may delete it: who started it, or the LUMINA Admin (the rule for Cancel, A-10). That
+    counts for each run that goes."""
     if is_admin:
         return
     if not people.started(inv, user):
@@ -349,6 +361,12 @@ def check_may_delete(inv: Investigation, user: Caller, is_admin: bool) -> None:
             f"Only {inv.started_by}, who started this investigation, or the LUMINA Admin can "
             "delete it."
         )
+    for run in [] if only_run else runs.of(db, inv):
+        if not people.started(run, user):
+            raise Forbidden(
+                f"Run {run.run_number} was started by {run.started_by}. Only the LUMINA Admin can "
+                "delete it together with yours. You can delete your own run on its page."
+            )
     if inv.project.status == ProjectStatus.locked:
         raise Conflict(f"{inv.project.name} is locked. Only the LUMINA Admin can delete here.")
 
@@ -361,7 +379,9 @@ def _check_mode(mode: str) -> None:
         raise Invalid("Delete the files only, or everything.")
 
 
-def plan(db: Session, settings: Settings, ids: Iterable[uuid.UUID]) -> Outcome:
+def plan(
+    db: Session, settings: Settings, ids: Iterable[uuid.UUID], only_run: bool = False
+) -> Outcome:
     """What deleting these investigations together would free. Changes nothing."""
     out = Outcome()
     units: dict[uuid.UUID, Investigation] = {}
@@ -369,13 +389,15 @@ def plan(db: Session, settings: Settings, ids: Iterable[uuid.UUID]) -> Outcome:
         inv = db.get(Investigation, inv_id)
         if inv is None or inv.id in units:
             continue
-        unit = _with_test_runs(db, inv)
+        unit = _unit(db, inv, only_run)
         reason = _refusal(db, unit, None)
         if reason:
             out.skipped.append(Skipped(inv.id, _name(inv), reason))
             continue
         out.investigations += 1
-        out.test_runs += len({i.id for i in unit[1:]} - units.keys())
+        more = [i for i in unit[1:] if i.id not in units]
+        out.test_runs += sum(i.test_run for i in more)
+        out.runs += sum(not i.test_run for i in more)
         units.update({i.id: i for i in unit})
     if not units:
         return out
@@ -408,14 +430,22 @@ def _files_of(db: Session, ids: set[uuid.UUID]) -> tuple[set[str], set[uuid.UUID
 
 
 def delete_one(
-    db: Session, settings: Settings, inv_id: uuid.UUID, mode: str, *, by: str, role: str
+    db: Session,
+    settings: Settings,
+    inv_id: uuid.UUID,
+    mode: str,
+    *,
+    by: str,
+    role: str,
+    only_run: bool = False,
 ) -> Outcome:
-    """Delete one investigation with its test runs. Commits. Raises if it can't."""
+    """Delete one investigation with its other runs and its test runs. Commits. Raises if it
+    can't."""
     _check_mode(mode)
     inv = db.get(Investigation, inv_id)
     if inv is None:
         raise NotFound("Investigation not found.")
-    unit = _with_test_runs(db, inv)
+    unit = _unit(db, inv, only_run)
     reason = _refusal(db, unit, mode)
     if reason:
         raise Conflict(reason)
@@ -424,8 +454,11 @@ def delete_one(
         if i.status == InvestigationStatus.waiting:
             turns.cancel(db, i, who, is_admin=True)  # nobody will answer its question
 
-    # From here nobody can add a turn: that needs the same row (turns._check_open).
-    ids = {i.id for i in unit}
+    # From here nobody can add a run: that needs the same lock. Nor a turn, below: that needs the
+    # same row (turns._check_open).
+    group = runs.hold(db, inv)
+    inv = db.get(Investigation, inv_id, populate_existing=True)  # it may have another run by now
+    ids = {i.id for i in _unit(db, inv, only_run)} if inv is not None else set()
     unit = list(
         db.scalars(
             select(Investigation)
@@ -444,7 +477,8 @@ def delete_one(
         db.rollback()
         raise Conflict(reason)
 
-    out = Outcome(investigations=1, test_runs=len(unit) - 1)
+    out = Outcome(investigations=1, test_runs=sum(i.test_run for i in unit[1:]))
+    out.runs = len(unit) - 1 - out.test_runs
     out.reports = (
         db.scalar(select(func.count()).select_from(Report).where(Report.investigation_id.in_(ids)))
         or 0
@@ -454,6 +488,7 @@ def delete_one(
     size = freed_bytes(paths)
     # A stored file with a link in the workspace is freed with its last name, below.
     name, project, main = _name(unit[0]), unit[0].project, unit[0]
+    part = f"run {main.run_number} of " if only_run and main.run_group_id else ""
     snapshot = {
         "title": main.title,
         "ticket": main.ticket_key,
@@ -461,8 +496,9 @@ def delete_one(
         "started_by": main.started_by,
         "started_at": main.created_at.isoformat(),
         "reports": out.reports,
+        "runs": out.runs + 1,
         "test_runs": out.test_runs,
-        "cost": float(main.cost or 0),
+        "cost": sum(float(i.cost or 0) for i in unit if not i.test_run),
     }
     trash = _Trash(settings)
     try:
@@ -470,6 +506,7 @@ def delete_one(
             trash.take(path)
         if mode == ALL:
             code_questions.forget_logs(db, ids)
+            runs.after_delete(db, group, ids)
             snapshots = [i.test_config_version_id for i in unit if i.test_config_version_id]
             db.execute(delete(Investigation).where(Investigation.id.in_(ids)))
             db.execute(
@@ -490,7 +527,7 @@ def delete_one(
             action="investigation.delete" if mode == ALL else "investigation.delete_files",
             entity="investigation",
             entity_id=str(inv_id),
-            summary=f"Deleted {'' if mode == ALL else 'the log files of '}{name[:200]}",
+            summary=f"Deleted {'' if mode == ALL else 'the log files of '}{part}{name[:200]}",
             before=snapshot,
         )
         db.commit()
@@ -526,7 +563,7 @@ def delete_many(
     for inv_id in dict.fromkeys(ids):
         inv = db.get(Investigation, inv_id)
         if inv is None:
-            continue  # deleted meanwhile, or a test run that went with its investigation
+            continue  # deleted meanwhile, or a run that went with its investigation
         name = _name(inv)
         try:
             one = delete_one(db, settings, inv_id, mode, by=by, role=role)
@@ -536,6 +573,7 @@ def delete_many(
             total.skipped.append(Skipped(inv_id, name, exc.message))
             continue
         total.investigations += one.investigations
+        total.runs += one.runs
         total.test_runs += one.test_runs
         total.reports += one.reports
         total.files_bytes += one.files_bytes
@@ -659,37 +697,50 @@ class Filters:
 class Row:
     investigation: Investigation
     last_activity: datetime
+    runs: int
     test_runs: int
     bytes: int
 
 
 def _last_activity() -> ColumnElement[Any]:
-    """When someone last started it, wrote to it, or got an answer from the agent. Opening a
-    report doesn't count."""
-    turn_times = (
-        select(func.max(func.greatest(Turn.created_at, Turn.finished_at)))
-        .where(Turn.investigation_id == Investigation.id)
+    """When someone last started it, wrote to it, or got an answer from the agent, in any of its
+    runs. Opening a report doesn't count."""
+    run = aliased(Investigation)
+    times = (
+        select(func.max(func.greatest(run.created_at, Turn.created_at, Turn.finished_at)))
+        .select_from(run)
+        .outerjoin(Turn, Turn.investigation_id == run.id)
+        .where(or_(run.id == Investigation.id, run.run_group_id == Investigation.run_group_id))
         .correlate(Investigation)
         .scalar_subquery()
     )
-    return func.greatest(Investigation.created_at, turn_times)
+    return func.greatest(Investigation.created_at, times)
+
+
+def _any_run_has_files() -> ColumnElement[bool]:
+    run = aliased(Investigation)
+    return exists().where(
+        or_(run.id == Investigation.id, run.run_group_id == Investigation.run_group_id),
+        run.files_deleted_at.is_(None),
+    )
 
 
 def search(
     db: Session, settings: Settings, f: Filters, limit: int, offset: int, max_ids: int = 5000
 ) -> tuple[list[Row], list[uuid.UUID]]:
     """A page of investigations with the disk space each would free, and the ids of every
-    match (for "select all"). Test runs count with the investigation they copy."""
+    match (for "select all"). Test runs count with the investigation they copy, and all runs of an
+    investigation are one row."""
     if f.sort not in ("oldest", "largest") or f.kept not in ("with_files", "files_deleted", "any"):
         raise Invalid("Unknown filter.")
     last = _last_activity()
-    where = [Investigation.test_of_id.is_(None)]
+    where = [Investigation.test_of_id.is_(None), Investigation.run_stands.is_(True)]
     if f.project_id is not None:
         where.append(Investigation.project_id == f.project_id)
     if f.kept == "with_files":
-        where.append(Investigation.files_deleted_at.is_(None))
+        where.append(_any_run_has_files())
     elif f.kept == "files_deleted":
-        where.append(Investigation.files_deleted_at.is_not(None))
+        where.append(~_any_run_has_files())
     if f.older_than_days is not None:
         where.append(last < datetime.now(UTC) - timedelta(days=f.older_than_days))
     for word in f.q.split()[:8]:
@@ -717,8 +768,10 @@ def search(
     rows = []
     for inv_id in page:
         inv, at = found[inv_id]
-        unit = _with_test_runs(db, inv)
-        rows.append(Row(inv, at, len(unit) - 1, _disk_use(db, settings, {i.id for i in unit})))
+        unit = _unit(db, inv)
+        tests = sum(i.test_run for i in unit[1:])
+        size = _disk_use(db, settings, {i.id for i in unit})
+        rows.append(Row(inv, at, len(unit) - tests, tests, size))
     return rows, ids
 
 

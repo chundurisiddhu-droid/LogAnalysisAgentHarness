@@ -170,6 +170,7 @@ def test_deleting_everything_leaves_nothing_but_the_audit_log(client, finished, 
     assert r.status_code == 200, r.text
     assert r.json() | {"freed_bytes": 0} == {
         "investigations": 1,
+        "runs": 0,
         "test_runs": 0,
         "freed_bytes": 0,
         "skipped": [],

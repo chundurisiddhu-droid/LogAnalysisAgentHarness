@@ -22,13 +22,14 @@ import os
 import shutil
 import uuid
 from collections.abc import Callable, Iterator
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import case, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import ColumnElement, and_, case, exists, func, or_, select
+from sqlalchemy.orm import Session, aliased
 
 from lumina import jobs
 from lumina.config import Settings
@@ -183,6 +184,47 @@ def files_deleted_text(inv: Investigation) -> str:
     )
 
 
+# --- Lists ---------------------------------------------------------------------------------
+# An investigation that was run more than once is one row: the run that stands for it
+# (services/runs.py). Test runs stay on the agent setup page.
+
+
+# The same for all runs of an investigation, to count it once.
+WHOLE = func.coalesce(Investigation.run_group_id, Investigation.id)
+
+
+def _listed() -> tuple[ColumnElement[bool], ...]:
+    return Investigation.test_run.is_(False), Investigation.run_stands.is_(True)
+
+
+def _any_run(condition: Callable[[Any], ColumnElement[bool]]) -> ColumnElement[bool]:
+    """Does it hold for the row, or for another run of the same investigation?"""
+    other = aliased(Investigation)
+    return or_(
+        condition(Investigation),
+        exists().where(other.run_group_id == Investigation.run_group_id, condition(other)),
+    )
+
+
+def _last_started() -> ColumnElement[Any]:
+    """When its newest run was started: that is what "newest first" goes by."""
+    other = aliased(Investigation)
+    newest = (
+        select(func.max(other.created_at))
+        .where(other.run_group_id == Investigation.run_group_id)
+        .correlate(Investigation)
+        .scalar_subquery()
+    )
+    return func.greatest(Investigation.created_at, newest)
+
+
+def _has_status(status: str) -> ColumnElement[bool]:
+    """A list shows the status of the run at work, if there is one."""
+    if status in ACTIVE:
+        return _any_run(lambda i: i.status == status)
+    return and_(Investigation.status == status, ~_any_run(lambda i: i.status.in_(ACTIVE)))
+
+
 def list_investigations(
     db: Session,
     project: Project | None = None,
@@ -190,14 +232,9 @@ def list_investigations(
     statuses: tuple[str, ...] | None = None,
     limit: int = 50,
 ) -> list[Investigation]:
-    query = (
-        select(Investigation)
-        .where(Investigation.test_run.is_(False))  # test runs stay on the agent setup page
-        .order_by(Investigation.created_at.desc())
-        .limit(limit)
-    )
+    query = select(Investigation).where(*_listed()).order_by(_last_started().desc()).limit(limit)
     if statuses:
-        query = query.where(Investigation.status.in_(statuses))
+        query = query.where(_any_run(lambda i: i.status.in_(statuses)))
     if project is not None:
         query = query.where(Investigation.project_id == project.id)
     if ticket_key is not None:
@@ -417,8 +454,6 @@ def create(
         started_by=user.name,
         started_by_id=user.person_id,
         started_via=started_via,
-        status_detail=PREPARING if resolved else PREPARING_TICKET,
-        start_progress=starting.begin(logs=bool(resolved)),
         # The graph that is live now stays this investigation's graph (docs/08).
         graph_version_id=db.scalar(
             select(GraphVersion.id).where(
@@ -429,8 +464,17 @@ def create(
     inv.files.extend(input_files(resolved))
     db.add(inv)
     db.flush()
-    _enqueue_prepare(db, inv)
+    begin(db, inv)
     return inv
+
+
+def begin(db: Session, inv: Investigation) -> None:
+    """Its files are to be prepared, and then the agent starts. Once the caller has committed."""
+    logs = bool(inv.files)
+    inv.status_detail = PREPARING if logs else PREPARING_TICKET
+    inv.start_progress = starting.begin(logs)
+    db.flush()
+    _enqueue_prepare(db, inv)
 
 
 def _enqueue_prepare(db: Session, inv: Investigation) -> None:
@@ -476,23 +520,24 @@ def search(
 ) -> tuple[list[Investigation], int]:
     """The dashboard's filters and search, newest first, with the total count. Test runs
     of an agent setup are left out."""
-    query = select(Investigation).where(Investigation.test_run.is_(False))
+    query = select(Investigation).where(*_listed())
     if f.project is not None:
         query = query.where(Investigation.project_id == f.project.id)
     if f.agent:
         query = query.where(Investigation.agent == f.agent)
     if f.status == "active":
-        query = query.where(Investigation.status.in_(ACTIVE))
+        query = query.where(_any_run(lambda i: i.status.in_(ACTIVE)))
     elif f.status:
-        query = query.where(Investigation.status == f.status)
+        query = query.where(_has_status(f.status))
     if f.label == "none":
         query = query.where(Investigation.report_version.is_(None))
     elif f.label:
         query = query.where(Investigation.root_cause_label == f.label)
     if f.started_by:
-        query = query.where(func.lower(Investigation.started_by) == f.started_by.strip().lower())
+        who = f.started_by.strip().lower()
+        query = query.where(_any_run(lambda i: func.lower(i.started_by) == who))
     if f.days:
-        query = query.where(Investigation.created_at >= datetime.now(UTC) - timedelta(days=f.days))
+        query = query.where(_last_started() >= datetime.now(UTC) - timedelta(days=f.days))
     for word in f.q.split()[:8]:
         like = f"%{word.replace('%', '').replace('_', '')}%"
         query = query.where(
@@ -505,34 +550,45 @@ def search(
             )
         )
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
-    rows = db.scalars(
-        query.order_by(Investigation.created_at.desc()).limit(limit).offset(offset)
-    ).unique()
+    rows = db.scalars(query.order_by(_last_started().desc()).limit(limit).offset(offset)).unique()
     return list(rows), total
 
 
 def stats(db: Session) -> list[dict[str, Any]]:
-    """Per-project counts for the dashboard (live projects, with or without investigations)."""
+    """Per-project counts for the dashboard (live projects, with or without investigations). An
+    investigation with more runs counts once, with the root cause of the run that stands for it;
+    what its runs cost is added up."""
     inv = Investigation
+    all_runs = (
+        select(
+            inv.project_id,
+            func.sum(inv.cost).label("cost"),
+            func.max(inv.created_at).label("last_at"),
+        )
+        .where(inv.test_run.is_(False))
+        .group_by(inv.project_id)
+        .subquery()
+    )
     rows = db.execute(
         select(
             Project.key,
             Project.name,
             Project.status,
             func.count(inv.id),
-            func.count(case((inv.status.in_(ACTIVE), 1))),
+            func.count(case((_any_run(lambda i: i.status.in_(ACTIVE)), 1))),
             func.count(case((inv.status == InvestigationStatus.completed, 1))),
             func.count(case((inv.status == InvestigationStatus.failed, 1))),
             func.count(case((inv.root_cause_label == "confirmed", 1))),
             func.count(case((inv.root_cause_label == "hypothesis", 1))),
             func.count(case(((inv.id.is_not(None)) & (inv.report_version.is_(None)), 1))),
-            func.coalesce(func.sum(inv.cost), 0),
-            func.max(inv.created_at),
+            all_runs.c.cost,
+            all_runs.c.last_at,
         )
         .select_from(Project)
-        .outerjoin(inv, (inv.project_id == Project.id) & inv.test_run.is_(False))
+        .outerjoin(inv, and_(inv.project_id == Project.id, *_listed()))
+        .outerjoin(all_runs, all_runs.c.project_id == Project.id)
         .where(Project.deleted_at.is_(None))
-        .group_by(Project.id)
+        .group_by(Project.id, all_runs.c.cost, all_runs.c.last_at)
         .order_by(Project.name)
     )
     keys = (
@@ -561,9 +617,8 @@ def stats(db: Session) -> list[dict[str, Any]]:
     out = []
     for r in rows:
         questions, cost = asked.get(r[0], (0, 0.0))
-        out.append(
-            dict(zip(keys, r, strict=True)) | {"cost": float(r[10]) + cost, "questions": questions}
-        )
+        cost += float(r[10] or 0)
+        out.append(dict(zip(keys, r, strict=True)) | {"cost": cost, "questions": questions})
     return out
 
 
@@ -601,8 +656,42 @@ def _ticket_markdown(inv: Investigation, ticket: Ticket | None) -> str:
                     c["body"],
                     "",
                 ]
-    lines += [f"Started by {inv.started_by} with {inv.model_name}, agent {inv.agent}.", ""]
-    return "\n".join(lines)
+    return "\n".join([*lines, *_started_line(inv)])
+
+
+def _started_line(inv: Investigation) -> list[str]:
+    """How every ticket.md ends."""
+    return [f"Started by {inv.started_by} with {inv.model_name}, agent {inv.agent}.", ""]
+
+
+EARLIER_CHAT = """## What people wrote earlier
+
+People wrote this in the chat of an earlier investigation of the same bug. What that one found is \
+left out on purpose, so that you look at the problem yourself. When a message speaks of something \
+from there that you can't see, take from it only what it says about the bug."""
+
+
+def ticket_text(settings: Settings, inv: Investigation) -> str:
+    """The ticket as this investigation has it, without what LUMINA put under it: for another run,
+    which gets the same text at the same line numbers."""
+    if inv.run_from:
+        return str(inv.run_from["ticket"])
+    text = (workspace(settings, inv.id) / "inputs" / "ticket.md").read_text(encoding="utf-8")
+    return text.rstrip("\n").rpartition("\n")[0]
+
+
+def _run_markdown(inv: Investigation) -> str:
+    """ticket.md of a later run (services/runs.py)."""
+    lines = [inv.run_from["ticket"]]
+    if inv.run_from["said"]:
+        lines += [EARLIER_CHAT, ""]
+    for s in inv.run_from["said"]:
+        when = datetime.fromisoformat(s["at"]).astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+        lines += [f"### {s['author'] or '?'}, {when}", ""]
+        if s["question"]:
+            lines += [f"Answer to the question: {s['question']}", ""]
+        lines += [s["text"], ""]
+    return "\n".join([*lines, *_started_line(inv)])
 
 
 class _NotWanted(Exception):
@@ -674,8 +763,9 @@ def _prepare(
         progress = starting.Progress(
             ctx.sessions, inv.id, inv.start_progress, lambda: _check_wanted(ctx, inv_id, payload)
         )
+        earlier = _earlier_run(settings, inv)
         if inv.files:
-            _unpack(settings, inv, inputs, progress)
+            _unpack(settings, inv, inputs, progress, earlier)
         else:
             progress.step("ticket", PREPARING_TICKET)
 
@@ -686,7 +776,8 @@ def _prepare(
             )
         write_manifest(inputs, inv.files)
         ticket = db.get(Ticket, inv.ticket_id) if inv.ticket_id else None
-        (inputs / "ticket.md").write_text(_ticket_markdown(inv, ticket))
+        text = _run_markdown(inv) if inv.run_from else _ticket_markdown(inv, ticket)
+        (inputs / "ticket.md").write_text(text, encoding="utf-8")
 
         # From here on Cancel waits, and then finds the turn.
         db.execute(
@@ -701,6 +792,8 @@ def _prepare(
         if place.exists():
             shutil.rmtree(place)  # half-prepared by a release before 0.18.0
         os.replace(inputs, place)
+        if earlier is not None:
+            _take_index(earlier, workspace(settings, inv.id))
         inv.input_bytes = total
         inv.start_progress = starting.prepared(inv)
         inv.status = InvestigationStatus.queued
@@ -738,8 +831,26 @@ def write_manifest(inputs: Path, files: list[InvestigationFile]) -> None:
     os.replace(tmp, inputs / "manifest.json")
 
 
+def _earlier_run(settings: Settings, inv: Investigation) -> Path | None:
+    """The folder of the run that this one was started from."""
+    return workspace(settings, inv.run_from["id"]) if inv.run_from else None
+
+
+def _take_index(earlier: Path, root: Path) -> None:
+    """The log index of the earlier run fits as long as the files are the same (the first turn
+    checks that), and reading big logs again can take an hour. A link is enough: an index is never
+    changed, a new one takes its place."""
+    name = Path(".lumina") / "logs.sqlite"
+    with suppress(OSError):  # there is none, or the disk can't link: the first turn makes one
+        os.link(earlier / name, root / name)
+
+
 def _unpack(
-    settings: Settings, inv: Investigation, inputs: Path, progress: starting.Progress
+    settings: Settings,
+    inv: Investigation,
+    inputs: Path,
+    progress: starting.Progress,
+    earlier: Path | None,
 ) -> None:
     """Every ticked file to its place under ``inputs``."""
     total, done = sum(f.size for f in inv.files), 0
@@ -751,7 +862,27 @@ def _unpack(
         text = f"Unpacking the files: {size_text(done)} of {size_text(total)}."
         progress.tick(text, done=done, total=total, file=name.rsplit("/", 1)[-1])
 
-    unpack(settings, inv.files, inputs, copied)
+    files = inv.files
+    if earlier is not None:
+        files = [f for f in files if not _take_file(earlier, inputs, f, copied)]
+    unpack(settings, files, inputs, copied)
+
+
+def _take_file(
+    earlier: Path, inputs: Path, f: InvestigationFile, copied: Callable[[str, int], None]
+) -> bool:
+    """The file as the earlier run has it. Not when that run is waiting for it itself, or was
+    deleted meanwhile: then it comes from the stored attachment or upload, like the first time."""
+    src, dest = earlier / "inputs" / f.input_path, inputs / f.input_path
+    try:
+        st = src.stat()
+        archives.link_or_copy(src, dest)
+        os.utime(dest, ns=(st.st_atime_ns, st.st_mtime_ns))  # a copy: the log index looks at it
+    except FileNotFoundError:
+        return False
+    f.size = st.st_size
+    copied(f.source_name, f.size)
+    return True
 
 
 def unpack(

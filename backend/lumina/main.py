@@ -26,6 +26,7 @@ from lumina.api import (
     public,
     report_layouts,
     reports,
+    runs,
     sign_in,
     storage,
 )
@@ -213,6 +214,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         investigations,
         log_view,
         reports,
+        runs,
         fta,
         graphs,
         agentsetup,
