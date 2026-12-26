@@ -1,11 +1,14 @@
-import { useEffect } from "react";
-import { Link, NavLink, Outlet, useLocation, useMatch, useOutletContext } from "react-router-dom";
-import { api, type InvestigationBrief, type Project } from "../api";
+import { useEffect, useState } from "react";
+import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate, useOutletContext } from "react-router-dom";
+import { api, type DeleteMode, type InvestigationBrief, type Project } from "../api";
 import { fmtWhen } from "../format";
+import { useIsAdmin } from "../identity";
 import { useAsync, type AsyncState } from "../useAsync";
 import { StartCards } from "../starting/StartCards";
 import { isAtWork, openId, runsText, startOf, statusOf } from "../runs";
 import { useStoredFlag } from "../useStoredFlag";
+import { DeleteInvestigationDialog, whyNotDelete } from "./DeleteInvestigation";
+import { Icon } from "./Icon";
 import { STATUS_LABELS } from "./InvestigationsTable";
 import { Logo } from "./Logo";
 import { Release } from "./Release";
@@ -15,6 +18,8 @@ export interface ShellContext {
   projects: AsyncState<Project[]>;
   investigations: AsyncState<InvestigationBrief[]>;
   reloadInvestigations: () => void;
+  /** Goes up when something is deleted in the sidebar: the page may show some of it. */
+  deletions: number;
   /** Whether the sidebar is shown; this browser remembers it. */
   sidebar: boolean;
   toggleSidebar: () => void;
@@ -37,6 +42,8 @@ export function AppShell() {
   const projects = useAsync(api.projects);
   const investigations = useAsync(() => api.investigations({ limit: 200 }));
   const location = useLocation();
+  const navigate = useNavigate();
+  const admin = useIsAdmin();
   const [sidebar, setSidebar] = useStoredFlag("lumina.sidebar", true);
   const toggleSidebar = () => setSidebar(!sidebar);
   // The investigation page puts its own title and buttons in the header.
@@ -51,6 +58,9 @@ export function AppShell() {
   const current = inProjects === "projects" ? list.find((p) => p.key === projectKey) : undefined;
   const subtitle = TITLES[location.pathname] ?? (current ? current.name + (asking ? " · Ask the code" : "") : "");
   const reload = investigations.reload;
+  // The dialog is not part of the list: the list reloads, and the investigation can leave it meanwhile.
+  const [deleting, setDeleting] = useState<InvestigationBrief | null>(null);
+  const [deletions, setDeletions] = useState(0);
 
   // Keep the sidebar's counts fresh while people start and finish investigations.
   useEffect(() => {
@@ -66,6 +76,32 @@ export function AppShell() {
     const n = active.filter((i) => i.project_key === p.key).length;
     if (n) return `${n} active`;
     return String(all.filter((i) => i.project_key === p.key).length);
+  }
+
+  function deleted(inv: InvestigationBrief, mode: DeleteMode, onlyRun: boolean) {
+    reload();
+    const pageGone = mode === "all" && (onlyRun ? projectKey === inv.id : isOpen(inv));
+    if (!pageGone) return setDeletions((n) => n + 1);
+    const left = onlyRun && inv.run_group?.ids.find((id) => id !== inv.id);
+    navigate(left ? `/investigations/${left}` : "/investigations");
+  }
+
+  /** Delete, on what this person may delete. While it works the button says why it can't be. */
+  function deleteButton(i: InvestigationBrief) {
+    if (!admin && !i.mine) return null;
+    const why = whyNotDelete(i, admin);
+    return (
+      <button
+        type="button"
+        className="ps-del"
+        aria-label={`Delete ${i.ticket_key ?? "Local"} ${i.title}`}
+        title={why ?? "Delete this investigation"}
+        disabled={why !== null}
+        onClick={() => setDeleting(i)}
+      >
+        <Icon name="trash" size={15} />
+      </button>
+    );
   }
 
   return (
@@ -110,21 +146,24 @@ export function AppShell() {
         </div>
         <nav className="ps-list" aria-label="Recent investigations">
           {recent.map((i) => (
-            <Link
-              key={i.run_group?.ids[0] ?? i.id}
-              to={`/investigations/${openId(i)}`}
-              className={isOpen(i) ? "ps-rec active" : "ps-rec"}
-              aria-current={isOpen(i) ? "page" : undefined}
-            >
-              <span className="ps-rec-t">
-                <b className="mono">{i.ticket_key ?? "Local"}</b>
-                <span className={`st ${statusOf(i)}`}>{STATUS_LABELS[statusOf(i)].toLowerCase()}</span>
-              </span>
-              <span className="ps-rec-s" title={i.project_name}>
-                {fmtWhen(startOf(i).at)} · {i.run_group && `${runsText(i)} · `}
-                {i.project_name}
-              </span>
-            </Link>
+            <div key={i.run_group?.ids[0] ?? i.id} className="ps-item">
+              <Link
+                to={`/investigations/${openId(i)}`}
+                className={isOpen(i) ? "ps-rec active" : "ps-rec"}
+                aria-current={isOpen(i) ? "page" : undefined}
+              >
+                <span className="ps-rec-t">
+                  <b className="mono">{i.ticket_key ?? "Local"}</b>
+                  <span className={`st ${statusOf(i)}`}>{STATUS_LABELS[statusOf(i)].toLowerCase()}</span>
+                </span>
+                <span className="ps-rec-s" title={i.project_name}>
+                  {fmtWhen(startOf(i).at)} · {i.run_group && `${runsText(i)} · `}
+                  {i.files_deleted_at && "log files deleted · "}
+                  {i.project_name}
+                </span>
+              </Link>
+              {deleteButton(i)}
+            </div>
           ))}
           {!recent.length && (
             <span>{investigations.data || investigations.error ? "Investigations show up here." : "Loading…"}</span>
@@ -149,12 +188,26 @@ export function AppShell() {
         <div className="pc">
           <Outlet
             context={
-              { projects, investigations, reloadInvestigations: reload, sidebar, toggleSidebar } satisfies ShellContext
+              {
+                projects,
+                investigations,
+                reloadInvestigations: reload,
+                deletions,
+                sidebar,
+                toggleSidebar,
+              } satisfies ShellContext
             }
           />
         </div>
         <StartCards />
       </div>
+      {deleting && (
+        <DeleteInvestigationDialog
+          inv={deleting}
+          onDeleted={(mode, onlyRun) => deleted(deleting, mode, onlyRun)}
+          onClose={() => setDeleting(null)}
+        />
+      )}
     </div>
   );
 }

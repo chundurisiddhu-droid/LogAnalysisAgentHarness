@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.30.1. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.30.2. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -137,7 +137,8 @@ Admin and a Delete button for users).
 | **Delete the log files, keep the report** | input files, log index, agent state | reports and their links, conversation, steps with their saved results, notes, costs. The investigation can be read, but not continued |
 | **Delete everything** | all of it, also reports; links to them stop working, and the dashboard no longer counts it | one line in the audit log: what it was, who deleted it, how much it freed. Lines about it in LUMINA's own log stay until newer ones replace them. Comments that someone posted to the ticket stay there too; their link stops working |
 
-- **Where:** users have *Delete* in the "…" menu of an investigation's page, and next to it in the lists.
+- **Where:** users have *Delete* in the "…" menu of an investigation's page, next to it in the lists, and as a bin on each of their
+  own investigations under *Recent* in the sidebar (a LUMINA Admin on all of them).
   The LUMINA Admin has **Storage** in LUMINA Admin: free disk space, a list of
   investigations by last activity, project (also deleted ones), text and size, and a
   delete for all that are ticked.

@@ -284,6 +284,12 @@ h2 { margin: 0; font-size: 15px; }
 
 /* ---------- Phase 2: new investigation, ticket pop-up, file tree ---------- */
 .ps-new.active { border-color: var(--red); box-shadow: inset 3px 0 0 var(--red); }
+.ps-item { position: relative; }
+/* Delete stands in the second line, so that the status stays in its place with and without it. */
+.ps-del { position: absolute; right: -5px; bottom: 3px; width: 26px; height: 24px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 2px; background: transparent; color: var(--muted-2); cursor: pointer; }
+.ps-del:hover { background: #fff; color: var(--red); }
+.ps-del[disabled] { background: transparent; color: #b5b5b5; cursor: not-allowed; }
+.ps-item:has(.ps-del) .ps-rec-s { padding-right: 26px; }
 .ps-rec { display: flex; flex-direction: column; gap: 1px; padding: 6px 0; border-bottom: 1px solid #ececec; color: var(--ink); text-decoration: none; }
 .ps-rec:hover { color: var(--ink); background: #f0f0f0; }
 .ps-rec.active { background: #eaeaea; }

@@ -7,6 +7,7 @@ const PATHS = {
   check: "M5 13l4 4L19 7",
   warn: "M12 6v8M12 18v.01",
   x: "M6 6l12 12M18 6L6 18",
+  trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5",
 };
 
 /** A small line drawing in the colour of the text around it. It says nothing by itself. */

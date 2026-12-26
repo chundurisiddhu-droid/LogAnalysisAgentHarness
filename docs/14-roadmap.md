@@ -99,6 +99,8 @@ Since 0.28.0 an investigation can be run again with another model, and the two r
 Since 0.29.0 people can mark a log as a good run, and LUMINA compares the log with the problem with it.
 Since 0.30.0 LUMINA asks people if the root cause was right, once they can know it.
 Since 0.30.1 the button that downloads a report is in plain view (Siddhu, 26 Dec: "There is no download button for the report"; it was only behind *Review*).
+Since 0.30.2 each investigation in the sidebar has a button that deletes it (Siddhu, 26 Dec: "add a delete session button in the left side bar"). Proposed
+here, not confirmed by Siddhu yet: people see it only on their own investigations, a LUMINA Admin on all.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of

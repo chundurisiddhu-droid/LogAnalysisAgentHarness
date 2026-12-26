@@ -67,9 +67,9 @@ const MISSING_SHOWN = 3;
 /** One investigation: the conversation with the agent, its activity, and its panels. */
 export function InvestigationPage() {
   const { id = "" } = useParams();
-  const inv = useAsync(() => api.investigation(id), [id]);
+  const { projects, reloadInvestigations, deletions, sidebar, toggleSidebar } = useShell();
+  const inv = useAsync(() => api.investigation(id), [id, deletions]);
   const models = useAsync(api.models);
-  const { projects, reloadInvestigations, sidebar, toggleSidebar } = useShell();
   const add = useAddFiles(inv.data, projects.data?.find((p) => p.key === inv.data?.project_key));
   const navigate = useNavigate();
   const [notesVersion, setNotesVersion] = useState(0);

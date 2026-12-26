@@ -217,19 +217,23 @@ export function whyNotDelete(inv: InvestigationBrief, admin: boolean, status = s
   return null;
 }
 
-/** Deleting one investigation: why this person can't, what opens the dialog, and the dialog. */
-export function useDeleteInvestigation(
-  inv: InvestigationBrief,
-  onDeleted: (mode: DeleteMode, onlyRun: boolean) => void,
-  /** On the page of a run, that run is meant; in a list, where they are one row, all of them. */
+/** The dialog that deletes one investigation. */
+export function DeleteInvestigationDialog({
+  inv,
   ofOneRun = false,
-) {
-  const admin = useIsAdmin();
-  const [open, setOpen] = useState(false);
+  onDeleted,
+  onClose,
+}: {
+  inv: InvestigationBrief;
+  /** On the page of a run, that run is meant; in a list, where they are one row, all of them. */
+  ofOneRun?: boolean;
+  onDeleted: (mode: DeleteMode, onlyRun: boolean) => void;
+  onClose: () => void;
+}) {
   const [one, setOnly] = useState(ofOneRun);
   const runs = inv.run_group?.count ?? 1;
   const only = runs > 1 && one;
-  const dialog = open && (
+  return (
     <DeleteDialog
       title={`Delete ${inv.ticket_key ? `${inv.ticket_key}: ` : ""}${inv.title}?`}
       load={() => api.deletePlan(inv.id, only)}
@@ -240,11 +244,24 @@ export function useDeleteInvestigation(
         if (!done.investigations) {
           throw new Error(done.skipped[0]?.reason ?? "It could not be deleted.");
         }
-        setOpen(false);
+        onClose();
         onDeleted(mode, only);
       }}
-      onClose={() => setOpen(false)}
+      onClose={onClose}
     />
+  );
+}
+
+/** Deleting one investigation: why this person can't, what opens the dialog, and the dialog. */
+export function useDeleteInvestigation(
+  inv: InvestigationBrief,
+  onDeleted: (mode: DeleteMode, onlyRun: boolean) => void,
+  ofOneRun = false,
+) {
+  const admin = useIsAdmin();
+  const [open, setOpen] = useState(false);
+  const dialog = open && (
+    <DeleteInvestigationDialog inv={inv} ofOneRun={ofOneRun} onDeleted={onDeleted} onClose={() => setOpen(false)} />
   );
   return { why: whyNotDelete(inv, admin, ofOneRun ? inv.status : undefined), ask: () => setOpen(true), dialog };
 }
