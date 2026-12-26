@@ -217,6 +217,10 @@ what it was doing. A traceback is indented under its line:
   thinking has changed. Since 0.32.1 LUMINA goes on without that thinking by itself, and *Try again* helps an investigation that
   failed before. The warning "The model refused its earlier thinking" in the log says what changed
   ([09](09-analysis-engine.md#the-models-own-thinking)).
+- **"Function tools with reasoning_effort are not supported"** (an OpenAI model, status 400): the model takes tools only over the
+  Responses API. Since 0.32.1 LUMINA goes there by itself, and *Try again* helps an investigation that failed before. If the turn says that the proxy
+  doesn't let LUMINA in there, the people who run the proxy have to open the address it names
+  ([09](09-analysis-engine.md#chat-completions-and-the-responses-api)).
 - **A page showed "Something went wrong in LUMINA":** the message has the request id;
   search the log for it. Every answer also has it in the `X-Request-Id` header.
 - **A page opens slowly:** the line of a request says how long LUMINA worked on it (`in 45 ms`), without the way to

@@ -105,6 +105,8 @@ here, not confirmed by Siddhu yet: people see it only on their own investigation
 Since 0.32.0 a ticket whose analysis is done gets a tag in Jira or RTC, once its project has one.
 Since 0.32.1 an investigation goes on when a Claude model refuses its earlier thinking, for example after a change of the model (Siddhu, 26 Dec: "When I
 change the model in middle of the investigation i got this message"; [09](09-analysis-engine.md#the-models-own-thinking)). Not tried with a real Claude model.
+The same release calls OpenAI's models that take tools only over the Responses API there (Siddhu's error with GPT-6.1 Sol, 26 Dec;
+[09](09-analysis-engine.md#chat-completions-and-the-responses-api)). Not tried with a real one, nor through the company's proxy.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of

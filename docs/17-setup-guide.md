@@ -497,8 +497,20 @@ with token numbers. Then look for the cost.
 | `Could not resolve host`, `Connection refused`, a timeout | Address, DNS, firewall or web proxy. Not a LUMINA problem |
 | 401 or 403 | The key, or the header it goes in |
 | 404 | The deployment name, the API version, or the part of the address before `/openai` |
-| 400 that mentions `tools` | This model or gateway has no tool calling. LUMINA can't work with it |
+| 400 that names `/v1/responses` | The model takes tools only over the Responses API. LUMINA goes there by itself; see below whether the proxy serves it |
+| Another 400 that mentions `tools` | This model or gateway has no tool calling. LUMINA can't work with it |
 | 200, but text instead of `tool_calls` | Try once more; if it stays, the gateway drops `tools` |
+
+**OpenAI's newer models** (GPT-6.1 Sol and others) take tools only over the Responses API. Check that the proxy serves it, with the same key:
+
+```bash
+jq '{model, store: false, input: .messages, tools: [.tools[0].function + {type: "function"}]}' llm-check.json > llm-responses.json
+curl -sS --cacert $CA -H @llm-headers -H 'Content-Type: application/json' -d @llm-responses.json \
+  -o llm-answer.json -w 'HTTP %{http_code}\n' "$LLM/openai/v1/responses"      # OpenAI style: $LLM/responses
+jq '[.output[] | {type, name}]' llm-answer.json                             # one is a function_call
+```
+
+A 401, 403 or 404 here means that the people who run the proxy have to open this address.
 
 If the proxy speaks neither style (Anthropic Messages, Bedrock, its own format), or wants the
 key in another header, LUMINA needs a code change: `proxy_model` in
@@ -544,10 +556,12 @@ example 120000 and 150000 for a window of 200,000.
 | an answer, tokens and a cost | Good |
 | `No cost found in the response …` | The model works. Correct `cost_field` or `cost_header` from the raw answer above |
 | `The proxy call failed: Connection error.` | CA, port or DNS. LUMINA can't tell which; the raw check above can |
+| `It is called over the Responses API.` | Good: this model takes tools only there |
+| `… can use tools only over OpenAI's Responses API, and the LLM proxy doesn't let LUMINA in …` | The proxy has to serve the address it names |
 | `… Error code: 401 …` / `404` | The key / the deployment name or version |
 | `[Errno 2] No such file or directory` | The path in `ca_bundle` |
 
-**[not tried]** The first real run. The test above only says "Reply OK". Now run a whole
+**[not tried]** The first real run. The test above only says "Reply OK" and sends one tool along. Now run a whole
 investigation with a real model on the demo ticket, and watch it in the browser:
 
 ```bash

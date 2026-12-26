@@ -733,10 +733,28 @@ call once more.** That also gets an investigation going again that failed with t
 
 - **What is lost** is only what the model thought to itself before the change. Its texts, tool calls, results and notes stay, and so does the thinking from after it.
 - **It stays out,** also in later turns: thinking may be left out from the start on, but not put back or left out in between.
+- **OpenAI's models** over the [Responses API](#chat-completions-and-the-responses-api) send their reasoning along encrypted. When another account or
+  region behind the proxy encrypted it, the call fails with `invalid_encrypted_content`, and LUMINA goes on in the same way.
 - **It can be seen:** a line in the trace, and a warning in LUMINA's own log with the API's text, which often names what changed.
 - **Not with the API's own switch** (`prefix_mismatch_behavior: "drop_block"`): it needs a beta header, and a proxy may not pass that on.
 - **Within a turn nothing sent may change.** Whoever adds a message for the agent puts it at the end and leaves it there. `tests/claude_api.py` stands
   in for the API and checks thinking the same way, so a test can show it.
+
+## Chat Completions and the Responses API
+
+*Since release 0.32.1* (`harness/llm.py`). LUMINA calls every model over Chat Completions first. OpenAI's newer models take tools only over the
+**Responses API**: *Function tools with reasoning_effort are not supported for … in /v1/chat/completions*. For GPT-6.1 Sol there is no other way, because it
+also refuses the effort `none` that this error suggests
+([Microsoft's table](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning)).
+
+- **The model says it itself.** When it refuses in this way, LUMINA sends the same call over the Responses API, and all later calls to this model
+  go there right away, until LUMINA restarts. There is nothing to set. Models that work today are called as before.
+- **The address** is `{address}/responses` for the *OpenAI* style, and `{address}/openai/v1/responses` for *Azure*: one address for all deployments, without
+  an API version, with the same `api-key` header. The proxy has to let LUMINA in there. If it doesn't, the turn says so and names the address.
+- **Nothing stays with the provider.** The Responses API keeps every answer for 30 days unless told not to; LUMINA always sends `store: false`. The model's reasoning
+  therefore comes along encrypted and goes back with the next call.
+- **People can change the model** in the middle of an investigation, in both directions. Texts, tool calls and results go along; reasoning goes only to a model that can read it.
+- `tests/openai_api.py` stands in for both APIs and refuses what the real ones refuse.
 
 ## Asking the user (UI only)
 

@@ -15,6 +15,11 @@ their results and its notes. Thinking from after that stays.
 The API can also drop such thinking itself (``prefix_mismatch_behavior``), but only when a beta
 header reaches it, and a proxy in between may not pass that on. Leaving it out always works:
 https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/fix-bound-to-a-different-conversation
+
+OpenAI's models send their reasoning along too, encrypted, when they are called over the Responses
+API. OpenAI leaves out by itself what no longer fits, but refuses what another account or region
+encrypted. A proxy that spreads its calls over several of them causes that, and so does a new key.
+The way on is the same.
 """
 
 import logging
@@ -30,8 +35,10 @@ from lumina.harness.middleware import TurnState
 
 log = logging.getLogger("lumina.harness")
 
-# The one part of the error's text that Anthropic says stays the same. It has no code of its own.
+# Anthropic's error has no code of its own; this is the one part of its text that is said to stay
+# the same. OpenAI's code is "invalid_encrypted_content", which a proxy may not pass on.
 REFUSED = "block is bound to a different conversation"
+NOT_READ = ("invalid_encrypted_content", "encrypted content")
 LEFT_OUT_KEY = "_lumina_thinking_left_out"  # id of the last message whose thinking is left out
 # "reasoning" is LangChain's own name for it, in its newer message format.
 KINDS = frozenset({"thinking", "redacted_thinking", "reasoning"})
@@ -51,6 +58,7 @@ class LuminaThinking(AgentMiddleware):
         super().__init__()
         self.state = state
         self.agent_name = agent_name
+        self.said = False
 
     def wrap_model_call(self, request: Any, handler: Callable[[Any], Any]) -> Any:
         messages = without_thinking(request.messages, request.state.get(LEFT_OUT_KEY))
@@ -58,7 +66,9 @@ class LuminaThinking(AgentMiddleware):
             return handler(request.override(messages=messages))
         except Exception as exc:
             last = next((m.id for m in reversed(messages) if _has_thinking(m)), None)
-            if REFUSED not in str(exc) or last is None:
+            text = str(exc)
+            not_read = any(said in text for said in NOT_READ)
+            if last is None or not (REFUSED in text or not_read):
                 raise
             log.warning(
                 "The model refused its earlier thinking (agent %s); it is left out: %s",
@@ -66,15 +76,22 @@ class LuminaThinking(AgentMiddleware):
                 exc,
             )
         self.state.check_cancel()
-        who = "The model" if self.agent_name == "main" else f"The sub-agent {self.agent_name}"
-        self.state.event(
-            "status",
-            {
-                "text": f"{who} can't use its earlier thinking any more, because its instructions, "
-                "tools or messages have changed since. LUMINA goes on without that thinking. What "
-                "the agent wrote, its tool results and its notes are all still there."
-            },
-        )
+        if not self.said:  # once in a turn: behind some proxies this happens again and again
+            self.said = True
+            who = "The model" if self.agent_name == "main" else f"The sub-agent {self.agent_name}"
+            why = (
+                "another account or region behind the LLM proxy encrypted it"
+                if not_read
+                else "its instructions, tools or messages have changed since"
+            )
+            self.state.event(
+                "status",
+                {
+                    "text": f"{who} can't use its earlier thinking any more, because {why}. LUMINA "
+                    "goes on without that thinking. What the agent wrote, its tool results and "
+                    "its notes are all still there."
+                },
+            )
         response = handler(request.override(messages=without_thinking(messages, last)))
         return ExtendedModelResponse(
             model_response=response, command=Command(update={LEFT_OUT_KEY: last})
@@ -105,5 +122,13 @@ def _has_thinking(message: AnyMessage) -> bool:
 def _plain(message: AnyMessage) -> AnyMessage:
     if not _has_thinking(message):
         return message
-    kept = [b for b in message.content if not _is_thinking(b)]
+    kept = [_loose(b) for b in message.content if not _is_thinking(b)]
     return message.model_copy(update={"content": kept or ""})
+
+
+def _loose(block: Any) -> Any:
+    """OpenAI ties a tool call to the reasoning before it by the call's own id, and refuses one
+    without the other. ``call_id``, which the result refers to, stays."""
+    if isinstance(block, dict) and block.get("type") == "function_call":
+        return {k: v for k, v in block.items() if k != "id"}
+    return block
