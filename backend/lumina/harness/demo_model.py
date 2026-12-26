@@ -17,7 +17,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
-from lumina.harness import demo_ask, demo_fta, demo_fta_only, demo_good_run
+from lumina.harness import demo_fta, demo_fta_only, demo_good_run
 from lumina.harness.demo_fta import result_text
 from lumina.harness.llm import PROVIDER
 from lumina.harness.middleware import HURRY
@@ -102,8 +102,6 @@ class DemoModel(BaseChatModel):
         done = {c["name"] for m in turn if isinstance(m, AIMessage) for c in m.tool_calls}
         results = {m.name: result_text(m) for m in turn if isinstance(m, ToolMessage) and m.name}
         n = len(turn)
-        if "answer" in self.tool_names and "graph_explore" in self.tool_names:
-            return demo_ask.step(human, turn, n)
         fta = "fault_tree_add_event" in self.tool_names
         # Add FTA (phase 7): run the whole method again, now with the fault tree.
         add_fta = fta and "Add a fault tree (FTA)" in human

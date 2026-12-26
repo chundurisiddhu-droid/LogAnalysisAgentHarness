@@ -87,8 +87,8 @@ investigation page. 0.13.0 is the first of three steps to company sign-in, which
 switched off. Since 0.14.0 LUMINA has an opening animation, and since 0.15.0 a guide for
 using it over MCP and its release number in the web app. 0.16.0 is the second step to company sign-in: it
 can be switched on. 0.17.0 is the third: people have roles by name then, instead of shared passwords. Since 0.18.0 a
-start screen shows what LUMINA does until the agent works, and since 0.19.0 people can ask questions in plain English
-about a project's code. Since 0.20.0 each Jira or RTC login is entered once, and projects choose from them, and since
+start screen shows what LUMINA does until the agent works. 0.19.0 brought questions in plain English about a project's
+code, which 0.31.0 took out again for now. Since 0.20.0 each Jira or RTC login is entered once, and projects choose from them, and since
 0.20.1 investigations and reports open faster over a slow connection; 0.21.0 an ID and a password for each LUMINA
 Admin, Project Admin and Graph Manager. Since 0.22.0 LUMINA can take new code graphs from a folder by itself, which stays
 switched off for now, since 0.23.0 people can add files to an investigation that exists, since 0.24.0 a click on a
@@ -101,6 +101,7 @@ Since 0.30.0 LUMINA asks people if the root cause was right, once they can know 
 Since 0.30.1 the button that downloads a report is in plain view (Siddhu, 26 Dec: "There is no download button for the report"; it was only behind *Review*).
 Since 0.30.2 each investigation in the sidebar has a button that deletes it (Siddhu, 26 Dec: "add a delete session button in the left side bar"). Proposed
 here, not confirmed by Siddhu yet: people see it only on their own investigations, a LUMINA Admin on all.
+0.31.0 takes out *Ask the code* for now (Siddhu, 26 Dec: "remove this feature for now"); the agent keeps its tool `graph_explore`.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -591,6 +592,10 @@ server. Tests: `backend/tests/test_start.py`, `frontend/src/starting.test.tsx`.
 - Not tried: a real model, more than 240 MB of logs, a slow office computer or a remote desktop.
 
 ### Ask the code (between phases 8 and 9)
+
+**Taken out for now in 0.31.0 (26 Dec 2026).** The page, its API and the MCP tools are gone; the questions stay in the database, and the agent keeps
+`graph_explore`. Siddhu had wanted a tool for the LUMINA agent, not a page of its own, and didn't find the page. How to bring it back:
+[08](08-graphify.md#ask-the-code). What follows is how it was.
 
 **As built (24 Dec 2026, release 0.19.0, migration `0016`).** Siddhu saw Graphify's `graphify query` and asked for the same in
 LUMINA, saw the input and output first, and added: filter the log files by the log texts of the code that was found. How it works:

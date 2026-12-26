@@ -31,17 +31,6 @@ export const TOOL_GROUPS: { title: string; note: string; tools: GuideTool[] }[] 
     ],
   },
   {
-    title: "Ask about the code",
-    note: "Starts no investigation. The question and its answer show on the project's page, under your name.",
-    tools: [
-      {
-        name: "ask_code",
-        does: "Answers a question about a project's code from its code graph: the functions, their files, who calls whom, what they log. With an investigation it also brings the log lines this code can have printed.",
-      },
-      { name: "get_code_answer", does: "Reads the answer when it took longer, or an earlier one." },
-    ],
-  },
-  {
     title: "Start an investigation and follow it",
     note: "Shows in LUMINA for everyone, under your name.",
     tools: [

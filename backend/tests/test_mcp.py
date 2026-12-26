@@ -32,8 +32,6 @@ TOOLS = {
     "review_report",
     "cancel_investigation",
     "add_fta",
-    "ask_code",
-    "get_code_answer",
     "search_investigations",
     "get_investigation",
 }
@@ -134,7 +132,7 @@ def test_tools_and_prompt(client, admin_headers):
     key = make_key(client, admin_headers)["key"]
     tools = rpc(client, key, "tools/list").json()["result"]["tools"]
     assert {t["name"] for t in tools} == TOOLS
-    assert not any("admin" in t["name"] or t["name"] == "ask_user" for t in tools)  # M-2
+    assert not any("admin" in t["name"] or "ask" in t["name"] for t in tools)  # M-2
     start = next(t for t in tools if t["name"] == "start_investigation")
     assert set(start["inputSchema"]["required"]) == {"project"}
     prompts = rpc(client, key, "prompts/list").json()["result"]["prompts"]

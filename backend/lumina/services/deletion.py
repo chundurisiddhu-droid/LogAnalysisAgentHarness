@@ -39,6 +39,7 @@ from lumina.harness import trace, turns
 from lumina.models import (
     AdminRole,
     AgentConfigVersion,
+    CodeQuestion,
     DownloadStatus,
     InventoryStatus,
     Investigation,
@@ -53,7 +54,7 @@ from lumina.models import (
     TurnStatus,
     Upload,
 )
-from lumina.services import code_questions, people, runs, stored_files
+from lumina.services import people, runs, stored_files
 from lumina.services.investigations import size_text, workspace
 from lumina.services.people import Caller
 from lumina.services.uploads import part_path
@@ -505,7 +506,11 @@ def delete_one(
         for path in paths:
             trash.take(path)
         if mode == ALL:
-            code_questions.forget_logs(db, ids)
+            # Questions about the code from releases 0.19 to 0.30 stay, without what they had of
+            # its log files.
+            db.execute(
+                update(CodeQuestion).where(CodeQuestion.investigation_id.in_(ids)).values(logs=None)
+            )
             runs.after_delete(db, group, ids)
             snapshots = [i.test_config_version_id for i in unit if i.test_config_version_id]
             db.execute(delete(Investigation).where(Investigation.id.in_(ids)))

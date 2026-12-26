@@ -1,6 +1,6 @@
 # 10 – Reports & sharing
 
-**As built, release 0.30.2.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
+**As built, release 0.31.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
 layout; your own HTML template can replace it ([19](19-report-template.md)).
 
 The agent fills a fixed set of sections with checked data; LUMINA makes the HTML from it. An investigation
@@ -98,7 +98,7 @@ The cited lines are **copied into the report**, so it can be read and checked af
 A click on a cited line opens the whole log at that line, below the report: the line is marked, with everything around it.
 It works on the links behind a statement, in the drawings, on citations inside a sentence, on *Open in the log* in the evidence
 list, and on every log line that the report shows. Ctrl+click, or *Open in a tab*, gives the log a browser tab of its own. The same links are in the
-chat, the notes, the tool results, the fault tree and the answers of *Ask the code*; there they open a tab.
+chat, the notes, the tool results and the fault tree; there they open a tab.
 
 In the log, people can:
 

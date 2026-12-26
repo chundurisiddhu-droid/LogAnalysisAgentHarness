@@ -485,7 +485,6 @@ def test_search_filters_and_project_stats(client, project, model, run_jobs, sett
             "hypothesis": 1,
             "no_report": 1,
             "cost": pytest.approx(stats[0]["cost"]),
-            "questions": 0,
             "last_at": stats[0]["last_at"],
         }
     ]

@@ -11,7 +11,8 @@ Phase 8: MCP keys. Decision model (22 Dec 2026): checks of tool results, a mode 
 Freeing the disk (22 Dec 2026): investigations whose log files were deleted.
 Report templates (22 Dec 2026): uploaded HTML templates, and which one a report used.
 People (24 Dec 2026): for company sign-in later, and who is behind a recorded name.
-Ask the code (24 Dec 2026): questions about a project's code graph, and their answers.
+Ask the code (24 Dec 2026): questions about a project's code graph, and their answers. Taken out
+on 26 Dec 2026; the table stays.
 Logins (25 Dec 2026): an ID and a password for each LUMINA Admin, Project Admin and Graph Manager.
 Runs (25 Dec 2026): the same problem investigated again, and which run stands for all of them.
 Feedback (25 Dec 2026): what people say about a report's root cause once they know the real one.
@@ -1383,11 +1384,12 @@ class AskStatus(StrEnum):
 
 
 class CodeQuestion(Base):
-    """A question in plain English about a project's code graph, and its answer
-    (harness/codeask.py). Everyone can open it, like an investigation.
+    """A question in plain English about a project's code graph, and its answer, from releases
+    0.19 to 0.30. *Ask the code* was taken out for now (Siddhu, 26 Dec 2026): nothing writes or
+    shows these rows, but what people asked is kept (docs/08).
 
     ``logs`` says which log lines the code of the answer can have printed: counts only. The
-    lines themselves are in the investigation's own folder (harness/codelines.py), so they go
+    lines themselves are in the investigation's own folder (``.lumina/code-lines``), so they go
     with it.
     """
 

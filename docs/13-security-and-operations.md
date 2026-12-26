@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.30.2. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.31.0. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -116,7 +116,7 @@ Admin and a Delete button for users).
 | Data | Stored | Kept until |
 |------|--------|------------|
 | Attachments and uploads, also those added to an investigation later | `data/files`, each different file once (by SHA-256) | the last investigation that uses it is deleted |
-| Extracted files, log index, agent state, log lines found for questions about the code | `data/investigations/<id>` | someone deletes the investigation's log files, or the investigation |
+| Extracted files, log index, agent state | `data/investigations/<id>` | someone deletes the investigation's log files, or the investigation |
 | Reports, conversation, steps, notes | database and `data/investigations/<id>` | someone deletes the investigation |
 | Code graphs | `data/graphs` and the database | the LUMINA Admin deletes the version |
 | A new graph that comes in by itself | `new-graphs/<KEY>`, written by another program on this server | LUMINA takes it: it moves the file and removes `graph-info.json`. A graph with the same code as the newest one isn't kept |
@@ -163,8 +163,8 @@ Admin and a Delete button for users).
 - **If LUMINA stops half way:** files are moved to `data/trash` together with the change
   in the database, then removed. If the change fails they are moved back; what is left
   in the trash is removed at the next start.
-- **Questions about the code** (*Ask the code*): the person who asked, or the LUMINA Admin, deletes one on its page. The log
-  lines found for it are in the investigation's folder, so they go with that investigation's log files; the answer stays.
+- **Questions about the code** (*Ask the code*, releases 0.19 to 0.30): questions and answers stay in the database, and no page shows or deletes
+  them. The log lines found for them are in the investigation's folder, so they go with that investigation's log files.
 - **Deleted projects:** "delete the reports too" hides a project's investigations but
   doesn't remove their data yet. Choose the project on the Storage page to do that.
 
