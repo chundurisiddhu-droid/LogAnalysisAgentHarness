@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.32.0**. Where this page and the code differ, the code is right: fix the
+It describes release **0.33.0**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -96,7 +96,7 @@ Ask each question of the change. Most features touch four to eight of these.
 | **Does it hold a file or point to one?** | [Files and deleting](#files-and-deleting) |
 | **Can two people do it at once,** or can LUMINA restart in the middle? | Row lock, or a job that can run twice with the same result |
 | **Does the agent see it?** | [Tool](#a-new-agent-tool), prompt, size of the result, compaction, sub-agents, demo model |
-| **Does it change what the model reads?** | The prompt costs tokens on every call. Try it with a real model before the release |
+| **Does it change what the model reads?** | Add at the end, never change a message that was sent ([09](09-analysis-engine.md#the-models-own-thinking)). The prompt costs tokens on every call. Try it with a real model before the release |
 | **Is it a step people should see?** | [Trace event](#a-new-trace-event) in the web app and in MCP |
 | **Does it change the report?** | [Report](#a-change-to-the-report); old versions must still open |
 | **Is there a button for it?** | Route, `api.ts`, page; should an assistant be able to do it too ([MCP](#a-new-api-route-or-mcp-tool))? |

@@ -28,6 +28,10 @@ class ModelRef(Orm):
     provider: str = "proxy"
 
 
+# How long a model thinks; "" sends nothing. Which levels a model has is up to the model.
+Effort = Literal["", "none", "low", "medium", "high", "xhigh", "max"]
+
+
 class LlmModelOut(Orm):
     id: uuid.UUID
     name: str
@@ -38,6 +42,7 @@ class LlmModelOut(Orm):
     hard_limit_tokens: int
     enabled: bool
     notes: str
+    effort: str
     created_at: datetime
     updated_at: datetime
 
@@ -51,6 +56,7 @@ class LlmModelCreate(BaseModel):
     hard_limit_tokens: int | None = Field(default=None, ge=4_000)
     enabled: bool = True
     notes: str = Field(default="", max_length=2_000)
+    effort: Effort = ""
 
     _strip_name = field_validator("name", "deployment", mode="before")(_strip)
 
@@ -64,8 +70,19 @@ class LlmModelUpdate(BaseModel):
     hard_limit_tokens: int | None = Field(default=None, ge=4_000)
     enabled: bool | None = None
     notes: str | None = Field(default=None, max_length=2_000)
+    effort: Effort | None = None
 
     _strip_name = field_validator("name", "deployment", mode="before")(_strip)
+
+
+class LlmModelTry(BaseModel):
+    """A deployment and an effort level to try before saving them."""
+
+    deployment: str = Field(min_length=1, max_length=200)
+    provider: Literal["proxy", "demo"] = "proxy"
+    effort: Effort = ""
+
+    _strip_name = field_validator("deployment", mode="before")(_strip)
 
 
 # --- Projects -------------------------------------------------------------------------

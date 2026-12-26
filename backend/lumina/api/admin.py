@@ -7,14 +7,16 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, status
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from lumina import audit
+from lumina.config import Settings
 from lumina.files.rules import FileRules
 from lumina.harness import config as hconfig
 from lumina.harness import decision, llm
-from lumina.identity import Admin, AppSettings, Db, OpenDb
+from lumina.identity import Admin, AdminContext, AppSettings, Db, OpenDb
 from lumina.mcp import keys as mcp_keys
-from lumina.models import AuditEvent, McpKey, Project, Tracker
+from lumina.models import AuditEvent, LlmModel, McpKey, Project, Tracker
 from lumina.schemas import (
     AdminHome,
     AdminSessionOut,
@@ -30,6 +32,7 @@ from lumina.schemas import (
     HarnessSettings,
     LlmModelCreate,
     LlmModelOut,
+    LlmModelTry,
     LlmModelUpdate,
     McpKeyCreate,
     McpKeyCreated,
@@ -341,6 +344,26 @@ def put_proxy(body: ProxyIn, admin: Admin, db: Db, settings: AppSettings) -> Pro
 def test_proxy(body: ProxyTestIn, admin: Admin, db: Db, settings: AppSettings) -> TrackerTestOut:
     """Send one tiny request to a model through the proxy (always 200: ok or why not)."""
     model = llm_models.get_model(db, body.model_id)
+    return _test_model(db, settings, admin, model, "llm_proxy.test", str(model.id), model.name)
+
+
+@router.post("/models/test", response_model=TrackerTestOut)
+def try_model(body: LlmModelTry, admin: Admin, db: Db, settings: AppSettings) -> TrackerTestOut:
+    """The same for a deployment and an effort level that may not be saved yet."""
+    model = LlmModel(name=body.deployment, context_window=400_000, **body.model_dump())
+    named = f"{body.deployment} with {body.effort or 'its default'} effort"
+    return _test_model(db, settings, admin, model, "model.test", body.deployment[:64], named)
+
+
+def _test_model(
+    db: Session,
+    settings: Settings,
+    admin: AdminContext,
+    model: LlmModel,
+    action: str,
+    entity_id: str,
+    named: str,
+) -> TrackerTestOut:
     cfg = hconfig.get_proxy(db)
     key = hconfig.proxy_key(settings, cfg) if cfg.key_encrypted else None
     result = llm.test_model(model, cfg, key)
@@ -348,10 +371,10 @@ def test_proxy(body: ProxyTestIn, admin: Admin, db: Db, settings: AppSettings) -
         db,
         actor=admin.actor,
         actor_role=admin.role,
-        action="llm_proxy.test",
+        action=action,
         entity="model",
-        entity_id=str(model.id),
-        summary=f"Tested {model.name}: {'ok' if result['ok'] else 'failed'}",
+        entity_id=entity_id,
+        summary=f"Tested {named}: {'ok' if result['ok'] else 'failed'}",
         after={"ok": result["ok"], "message": result["message"]},
     )
     db.commit()

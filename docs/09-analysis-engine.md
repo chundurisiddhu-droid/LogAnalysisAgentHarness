@@ -647,7 +647,8 @@ context window. Token counts come from the usage the proxy reports on every call
    and will be compacted. Save everything you need in `/notes/`, then call
    `compact_context`." From now on only the notes tools, `read_file` and
    `compact_context` work. Other tools answer "save your notes first", so the
-   context stops growing.
+   context stops growing. The message comes with every grace call, and each one
+   stays where it is ([why](#the-models-own-thinking)).
 2. **The agent saves its notes** (findings with `file:line`, hypotheses,
    progress, next steps) and calls `compact_context(handoff=...)` with a short
    "where I am and what I do next".
@@ -707,6 +708,71 @@ updated: findings.md, progress.md; 3 of 5 calls used").
 **How we check it works:** replay long real sessions with compaction forced
 at different points, and measure how often the agent repeats a tool call it
 already made, and whether it reaches the same root cause.
+
+## The model's own thinking
+
+*Since release 0.32.1* (`harness/thinking.py`). This is about Claude models that LUMINA calls through Anthropic's own
+Messages API. LUMINA itself has no client for that API ([17](17-setup-guide.md)), a server can have one of its own.
+
+Such a model sends its thinking along with each answer, sealed, and gets it back with every later call. The seal of the newer models
+(Fable and Mythos 5.1 and 5.2, Opus, Sonnet and Haiku 5.5, Opus and Sonnet 5.6) covers everything before it: the system prompt, the tools and all earlier
+messages. When something there has changed, the call can fail with *The block is bound to a different conversation*. The 5.6 and 5.2 models
+always refuse it, the 5.5 models and Fable 5.1 sometimes do. So an investigation can work with one model and stop when somebody picks another one. The model itself
+is not part of the seal ([Anthropic's description](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks)).
+
+| What changes in an investigation | Prompt | Tools |
+|---|---|---|
+| Python switched on or off, another approved script | yes | yes |
+| Add FTA, a first good run, the first logs of an FTA, a code graph that is new or gone | yes | yes |
+| A turn over MCP after one in the web app, or the other way round (`ask_user`) | yes | yes |
+| Another agent setup: AGENTS.md, skills, sub-agents; the decision model on or off | yes | sub-agents only |
+| A new release of LUMINA | often | often |
+
+All of these happen between two turns, and they are wanted. So **when the API refuses, LUMINA leaves the thinking up to there out and sends the
+call once more.** That also gets an investigation going again that failed with this error before: *Try again* is enough.
+
+- **What is lost** is only what the model thought to itself before the change. Its texts, tool calls, results and notes stay, and so does the thinking from after it.
+- **It stays out,** also in later turns: thinking may be left out from the start on, but not put back or left out in between.
+- **OpenAI's models** over the [Responses API](#chat-completions-and-the-responses-api) send their reasoning along encrypted. When another account or
+  region behind the proxy encrypted it, the call fails with `invalid_encrypted_content`, and LUMINA goes on in the same way.
+- **It can be seen:** a line in the trace, and a warning in LUMINA's own log with the API's text, which often names what changed.
+- **Not with the API's own switch** (`prefix_mismatch_behavior: "drop_block"`): it needs a beta header, and a proxy may not pass that on.
+- **Within a turn nothing sent may change.** Whoever adds a message for the agent puts it at the end and leaves it there. `tests/claude_api.py` stands
+  in for the API and checks thinking the same way, so a test can show it.
+
+## Chat Completions and the Responses API
+
+*Since release 0.32.1* (`harness/llm.py`). LUMINA calls every model over Chat Completions first. OpenAI's newer models take tools only over the
+**Responses API**: *Function tools with reasoning_effort are not supported for … in /v1/chat/completions*. For GPT-6.1 Sol there is no other way, because it
+also refuses the effort `none` that this error suggests
+([Microsoft's table](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning)).
+
+- **The model says it itself.** When it refuses in this way, LUMINA sends the same call over the Responses API, and all later calls to this model
+  go there right away, until LUMINA restarts. There is nothing to set. Models that work today are called as before.
+- **The address** is `{address}/responses` for the *OpenAI* style, and `{address}/openai/v1/responses` for *Azure*: one address for all deployments, without
+  an API version, with the same `api-key` header. The proxy has to let LUMINA in there. If it doesn't, the turn says so and names the address.
+- **Nothing stays with the provider.** The Responses API keeps every answer for 30 days unless told not to; LUMINA always sends `store: false`. The model's reasoning
+  therefore comes along encrypted and goes back with the next call.
+- **People can change the model** in the middle of an investigation, in both directions. Texts, tool calls and results go along; reasoning goes only to a model that can read it.
+- `tests/openai_api.py` stands in for both APIs and refuses what the real ones refuse.
+
+## Effort level
+
+*Since release 0.33.0* (column `llm_models.effort`). How long a model thinks before it answers. The LUMINA Admin chooses it for each model
+(*Models*); the people who investigate don't see it.
+
+- **Model's own default** is the value of every model until someone changes it: LUMINA sends no level, as before. What the model does then differs
+  between models. Otherwise one of `none`, `low`, `medium`, `high`, `xhigh`, `max`. `harness/llm.py` sends it as `reasoning_effort` over Chat Completions
+  and as `reasoning.effort` over the Responses API.
+- **It goes with every call** to that model: the agent, sub-agents that use it, compaction, and the decision model if it uses this one. A change
+  counts from the next turn or call on, also for investigations that are under way.
+- **Not every model has every level**, and `none` is for GPT models only. *Test* next to the list sends one call with the level and a tool, before
+  anything is saved, and shows the answer or the model's refusal. LUMINA itself keeps no list of which model has which level.
+- **Two levels of one model:** add it twice, under two names. People choose by the name.
+- **GPT-5.6** takes tools over Chat Completions only without a level, so with one it moves to the Responses API, and the proxy has to serve that
+  ([above](#chat-completions-and-the-responses-api)).
+- **Higher levels** think longer, and thinking is paid for. A level that thinks for minutes also needs the proxy's *timeout* and the gateways in
+  between to wait that long.
 
 ## Asking the user (UI only)
 

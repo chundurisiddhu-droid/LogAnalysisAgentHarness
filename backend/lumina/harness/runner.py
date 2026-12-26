@@ -65,6 +65,7 @@ from lumina.harness.middleware import (
     record_call,
 )
 from lumina.harness.report_tools import make_report_tools
+from lumina.harness.thinking import LuminaThinking
 from lumina.harness.tools import ToolContext, describe, make_ask_user, make_log_tools
 from lumina.models import (
     WITH_FAULT_TREE,
@@ -664,6 +665,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
                 TodoListMiddleware(),
                 LuminaRedirect(st),
                 LuminaTrace(st),
+                LuminaThinking(st),
             ],
             subagents=subagents,
             backend=FilesystemBackend(root_dir=root, virtual_mode=True),

@@ -20,6 +20,7 @@ from lumina.agentsetup import bundle as bb
 from lumina.agentsetup.service import TurnSetup
 from lumina.harness import fta_tools, prompt, sandbox
 from lumina.harness.middleware import LuminaHurry, LuminaTrace, TurnState
+from lumina.harness.thinking import LuminaThinking
 from lumina.harness.tools import ToolContext
 
 LOG_TOOLS = (
@@ -387,6 +388,7 @@ def subagent_specs(
             "middleware": [
                 LuminaHurry(st, name),
                 LuminaTrace(st, agent_name=name, model_name=chat_name),
+                LuminaThinking(st, name),
             ],
         }
         if chat is not None:

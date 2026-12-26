@@ -280,6 +280,9 @@ class LlmModel(Base):
     hard_limit_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # How long it thinks before it answers ("low" to "max"). Empty: nothing is sent, so the
+    # model's own default applies.
+    effort: Mapped[str] = mapped_column(String(8), nullable=False, default="", server_default="")
     created_at: Mapped[datetime] = _now_col()
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False

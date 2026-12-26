@@ -103,6 +103,11 @@ Since 0.30.2 each investigation in the sidebar has a button that deletes it (Sid
 here, not confirmed by Siddhu yet: people see it only on their own investigations, a LUMINA Admin on all.
 0.31.0 takes out *Ask the code* for now (Siddhu, 26 Dec: "remove this feature for now"); the agent keeps its tool `graph_explore`.
 Since 0.32.0 a ticket whose analysis is done gets a tag in Jira or RTC, once its project has one.
+Since 0.32.1 an investigation goes on when a Claude model refuses its earlier thinking, for example after a change of the model (Siddhu, 26 Dec: "When I
+change the model in middle of the investigation i got this message"; [09](09-analysis-engine.md#the-models-own-thinking)). Not tried with a real Claude model.
+The same release calls OpenAI's models that take tools only over the Responses API there (Siddhu's error with GPT-6.1 Sol, 26 Dec;
+[09](09-analysis-engine.md#chat-completions-and-the-responses-api)). Not tried with a real one, nor through the company's proxy.
+Since 0.33.0 the LUMINA Admin sets each model's effort level (Siddhu, 26 Dec: "set effort level in admin for these models").
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -905,3 +910,18 @@ has its own, and a stopped or failed analysis gives none. First as a clickable d
 - **Not tried:** a real Jira and a real RTC. RTC matters most: LUMINA writes the tags of a work item back as one text, the way IBM describes it.
 - Proposed here, not confirmed by Siddhu one by one: everyone who can open the investigation can press *Add tag*, without a dialog; also after *Stop* with a
   report there is neither tag nor button; LUMINA never takes a tag away; no spaces and no comma in a tag, in RTC too.
+
+### Effort level per model (between phases 8 and 9)
+
+**As built (26 Dec 2026, release 0.33.0, migration `0027`).** Siddhu, after asking what effort level the models had: "set effort level in admin for
+these models". First as a clickable design, which also showed the level to engineers. Siddhu: "Users no need to see the effort, remove it and implement
+the rest". So only LUMINA Admin shows it. How it works: [09](09-analysis-engine.md#effort-level).
+
+- Where it is: the migration, `models.py`, `schemas.py`, `harness/llm.py`, `api/admin.py`; `frontend/src/pages/admin/AdminModels.tsx`. Tests:
+  `backend/tests/test_responses_api.py`, `frontend/src/admin.test.tsx`.
+- **After the update nothing changes:** every model keeps the model's own default until an admin chooses a level.
+- **Going back to the release before works:** the migration only adds a column with a default.
+- **Tried:** the *Models* page in a browser with a made-up proxy, windows of 1536 x 730; the migration on a database with a model in it.
+- **Not tried:** a real model, at any level, and the company's proxy.
+- Proposed here, not confirmed by Siddhu one by one: the list of levels, the *Test* button, the column *Effort* in the table of models, and that the
+  same level counts for sub-agents, compaction and the decision model that use the model.

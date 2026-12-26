@@ -59,6 +59,7 @@ def create_model(db: Session, body: LlmModelCreate, admin: AdminContext) -> LlmM
         hard_limit_tokens=hard,
         enabled=body.enabled,
         notes=body.notes,
+        effort=body.effort,
     )
     db.add(model)
     try:

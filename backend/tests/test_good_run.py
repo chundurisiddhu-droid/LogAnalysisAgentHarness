@@ -176,12 +176,15 @@ def test_marked_at_the_start(client, inv, model, settings):
     assert "# The good run" in system and "compare_runs its line in each" in system
     assert set(model.tool_names) >= TOOLS
     assert "good.log (" in first and "from good.log, a good run: it worked there)" in first
-    results = [e["preview"] for e in of_kind(client, inv, "tool_result")]
-    assert "good run: it worked there" in results[0]
+    # The inventory and the first search run side by side, so either can be done first.
+    results = of_kind(client, inv, "tool_result")
+    (listed,) = [e["preview"] for e in results if e["name"] == "log_inventory"]
+    left_out, named = [e["preview"] for e in results if e["name"] == "log_search"]
+    assert "good run: it worked there" in listed
     # A search leaves the good run out and says so, unless it is named.
-    assert "bad.log" in results[1] and f"Without the good run ({GOOD})" in results[1]
-    assert f"{GOOD}\n" not in results[1]
-    assert GOOD in results[2] and "Without the good run" not in results[2]
+    assert "bad.log" in left_out and f"Without the good run ({GOOD})" in left_out
+    assert f"{GOOD}\n" not in left_out
+    assert GOOD in named and "Without the good run" not in named
     manifest = json.loads((root(settings, inv) / "inputs" / "manifest.json").read_text())
     assert [m.get("good_run", False) for m in manifest] == [False, True]
 

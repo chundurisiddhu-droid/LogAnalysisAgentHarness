@@ -228,6 +228,16 @@ h2 { margin: 0; font-size: 15px; }
 .tag.warn { background: #ffeed6; color: #7d3d00; }
 .tag.fail { background: #fde6e6; color: #9b1c1c; }
 .tag.old { background: #eceff4; color: #465064; }
+.tag.level { background: #e8ecff; color: #2a43b8; }
+/* The effort level of a model, in its dialog. */
+.effort { display: flex; flex-direction: column; gap: 6px; }
+.effort-pick { display: flex; align-items: flex-end; gap: 8px; }
+.effort-pick .field { flex: 1 1 auto; }
+.effort-pick .btn { min-height: 44px; }
+.effort .hint { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--a-muted); }
+.effort-tried { border-radius: 8px; padding: 8px 10px; font-size: 13px; overflow-wrap: anywhere; }
+.effort-tried.ok { background: #e2f3e7; color: #1c6331; }
+.effort-tried.fail { background: #fde6e6; color: #9b1c1c; }
 .t { border-collapse: separate; border-spacing: 0; width: 100%; }
 .t th, .t td { padding: 8px 12px; border-bottom: 1px solid #e6e8ee; text-align: left; font-size: 13.5px; vertical-align: middle; }
 .t thead th { font-size: 12px; color: var(--a-muted); font-weight: 600; background: #fafbfc; position: sticky; top: 0; z-index: 1; }

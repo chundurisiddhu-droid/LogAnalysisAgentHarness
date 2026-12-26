@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.32.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.33.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -185,7 +185,7 @@ For the project's Graph Manager, its Project Admin or the LUMINA Admin.
 | POST | `/admin/projects/{id}/lock`, `/unlock` | Stop and allow new work |
 | POST | `/admin/projects/{id}/ticket-tag/check` | Asks the project's Jira if the service account may edit tickets: `{ok, message}`, always 200. RTC can't say it in advance |
 | GET, PUT, DELETE | `/admin/projects/{id}/file-rules` | Which files are ticked; `DELETE` goes back to the defaults |
-| GET, POST, PATCH | `/admin/models`, `/admin/models/{id}` | Models and their limits |
+| GET, POST, PATCH | `/admin/models`, `/admin/models/{id}` | Models, their limits and `effort` (`""`: none is sent; `none`, `low`, `medium`, `high`, `xhigh`, `max`). `GET /models`, which everyone reads, leaves it out. `POST /admin/models/test` `{deployment, provider, effort}` tries a level before it is saved: `{ok, message}` |
 | GET, PUT | `/admin/llm-proxy` | LLM proxy; the key is write-only, **a field left out goes back to its default**. `POST …/test` `{model_id}` |
 | GET, PUT | `/admin/harness` | Sizes of tool results, calls before compaction |
 | GET, PUT | `/admin/sandbox` | Python sandbox. `POST …/test` tries it |
