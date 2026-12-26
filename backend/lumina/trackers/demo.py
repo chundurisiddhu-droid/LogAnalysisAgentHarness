@@ -281,3 +281,9 @@ class DemoAdapter:
 
     def comment_check(self, prefixes: list[str]) -> str:
         return "A comment to a demo ticket goes nowhere."
+
+    def add_tag(self, key: str, tag: str) -> bool:
+        return True  # goes nowhere, too
+
+    def tag_check(self, prefixes: list[str]) -> str:
+        return "A tag for a demo ticket goes nowhere."

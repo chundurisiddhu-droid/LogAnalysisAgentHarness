@@ -56,6 +56,7 @@ from lumina.schemas import (
     TicketFetch,
     TicketOut,
     TicketPostOut,
+    TicketTagOut,
     TurnOut,
     UploadCreate,
     UploadOut,
@@ -69,6 +70,7 @@ from lumina.services import (
     runs,
     stored_files,
     ticket_posts,
+    ticket_tags,
     tickets,
     trackers,
     uploads,
@@ -436,8 +438,25 @@ def ticket_post_out(post: TicketPost) -> TicketPostOut:
     )
 
 
+def ticket_tag_out(tag: ticket_tags.Shown) -> TicketTagOut:
+    return TicketTagOut(
+        state=tag.state,
+        tracker=trackers.LABELS[tag.tracker_type],
+        ticket_key=tag.ticket_key,
+        tag=tag.tag,
+        url=tag.url if tag.url.startswith("http") else "",
+        by=tag.by,
+        at=tag.at,
+        error=tag.error,
+    )
+
+
 def report_brief(
-    report: Report, views: int = 0, post_to: str = "", posted: TicketPost | None = None
+    report: Report,
+    views: int = 0,
+    post_to: str = "",
+    posted: TicketPost | None = None,
+    tag: ticket_tags.Shown | None = None,
 ) -> ReportBrief:
     return ReportBrief(
         version=report.version,
@@ -453,6 +472,7 @@ def report_brief(
         graph_label=report.graph_label,
         post_to=post_to,
         posted=ticket_post_out(posted) if posted else None,
+        ticket_tag=ticket_tag_out(tag) if tag else None,
     )
 
 
@@ -465,8 +485,10 @@ def report_briefs(
     counts = reports.view_counts(db, ids)
     post_to = ticket_posts.post_to(db, inv, items)
     posts = ticket_posts.posts_of(db, ids)
+    tags = ticket_tags.shown(db, inv, items)
     return [
-        report_brief(r, counts.get(r.id, 0), post_to.get(r.id, ""), posts.get(r.id)) for r in items
+        report_brief(r, counts.get(r.id, 0), post_to.get(r.id, ""), posts.get(r.id), tags.get(r.id))
+        for r in items
     ]
 
 

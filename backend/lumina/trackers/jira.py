@@ -26,6 +26,7 @@ from lumina.trackers.base import (
     explain_http,
     http_client,
     parse_time,
+    says,
     stream_to,
 )
 from lumina.trackers.comments import Block, to_adf, to_wiki
@@ -266,20 +267,62 @@ class JiraAdapter:
                 "No project with ticket prefixes uses this connection, so LUMINA can't ask if it "
                 "may add comments."
             )
-        may_not = []
-        for prefix in prefixes:
-            data = self._get(
-                "/mypermissions",
-                f"the project {prefix}",
-                projectKey=prefix,
-                permissions="ADD_COMMENTS",
-            )
-            right = (data.get("permissions") or {}).get("ADD_COMMENTS") or {}
-            if not right.get("havePermission"):
-                may_not.append(prefix)
-        if may_not:
+        if may_not := self._without("ADD_COMMENTS", prefixes):
             raise TrackerError(
                 f"It may not add comments in {and_list(may_not)}. Give the service account the "
                 "permission “Add comments” there."
             )
         return f"It may add comments in {and_list(prefixes)}."
+
+    def _without(self, right: str, prefixes: list[str]) -> list[str]:
+        """The Jira projects in which the service account doesn't have this right."""
+        missing = []
+        for prefix in prefixes:
+            data = self._get(
+                "/mypermissions", f"the project {prefix}", projectKey=prefix, permissions=right
+            )
+            if not ((data.get("permissions") or {}).get(right) or {}).get("havePermission"):
+                missing.append(prefix)
+        return missing
+
+    # --- Tags: labels in Jira ---------------------------------------------------------------
+
+    def add_tag(self, key: str, tag: str) -> bool:
+        issue = self._get(f"/issue/{key}", key, fields="labels")
+        if tag in ((issue.get("fields") or {}).get("labels") or []):
+            return False
+        try:
+            # "add" leaves the other labels alone, also one that somebody adds at this moment.
+            response = self.client.put(
+                f"/rest/api/{self.version}/issue/{key}",
+                json={"update": {"labels": [{"add": tag}]}},
+                follow_redirects=False,
+            )
+        except httpx.HTTPError as exc:
+            raise explain_http(exc, f"the tag of {key}") from exc
+        status, said = response.status_code, _said(response)
+        if status in (200, 204):
+            return True
+        if status in (400, 403):
+            # 400: the field "Labels" is not on the project's edit screen, for example.
+            raise TrackerError(
+                (says("Jira", said) if said else f"The service account may not edit {key}.")
+                + " The LUMINA Admin can fix that."
+            )
+        if 300 <= status < 400:
+            raise TrackerError(
+                f"Jira answered with another address ({status}). Is the address in LUMINA Admin "
+                "right?"
+            )
+        self._check(response, key)
+        raise TrackerError(f"Jira answered {status} for {key}.")
+
+    def tag_check(self, prefixes: list[str]) -> str:
+        if not prefixes:
+            return "Jira shows with the first tag whether the service account may add it."
+        if may_not := self._without("EDIT_ISSUES", prefixes):
+            raise TrackerError(
+                f"The service account may not edit tickets in {and_list(may_not)}. Give it the "
+                "permission “Edit issues” there."
+            )
+        return f"The service account may edit tickets in {and_list(prefixes)}."

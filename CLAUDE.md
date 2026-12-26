@@ -17,7 +17,7 @@ next.
 | Find out why something failed | `docs/13-security-and-operations.md`, "Finding out what went wrong" |
 | Know why something is the way it is | `docs/15-open-questions.md` (Siddhu's answers), `docs/14-roadmap.md` (what was built) |
 
-The docs describe release 0.31.0. 06, 08 and 09 began as designs and say where the build differs. When a doc and
+The docs describe release 0.32.0. 06, 08 and 09 began as designs and say where the build differs. When a doc and
 the code differ, the code is right: fix the doc. Words used everywhere are explained in `docs/04-architecture.md`.
 
 ## Rules

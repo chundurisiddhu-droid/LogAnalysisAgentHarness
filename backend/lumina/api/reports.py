@@ -10,7 +10,7 @@ import uuid
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
-from lumina.api.intake import report_briefs, ticket_post_out
+from lumina.api.intake import report_briefs, ticket_post_out, ticket_tag_out
 from lumina.errors import NotFound
 from lumina.graphs import service as graphs
 from lumina.identity import AppSettings, Db, User
@@ -28,9 +28,10 @@ from lumina.schemas import (
     TicketCommentIn,
     TicketCommentOut,
     TicketPostOut,
+    TicketTagOut,
     TurnOut,
 )
-from lumina.services import investigations, ticket_posts, trackers
+from lumina.services import investigations, ticket_posts, ticket_tags, trackers
 
 router = APIRouter(prefix="/api/v1/investigations", tags=["reports"])
 
@@ -198,3 +199,15 @@ def post_ticket_comment(
     return ticket_post_out(
         ticket_posts.post(db, settings, inv, report, user, body, request.headers)
     )
+
+
+@router.post("/{investigation_id}/reports/{version}/ticket-tag", response_model=TicketTagOut)
+def add_ticket_tag(
+    investigation_id: uuid.UUID, version: int, user: User, db: Db, settings: AppSettings
+) -> TicketTagOut:
+    """Add the project's tag to the Jira or RTC ticket, if it isn't there. When the tracker refuses
+    it, ``state`` is *failed*, with the reason in ``error``."""
+    inv = investigations.get_investigation(db, investigation_id)
+    report = reports.get_report(db, inv, version)
+    ticket_tags.add(db, settings, inv, report, user)
+    return ticket_tag_out(ticket_tags.shown(db, inv, [report])[report.id])

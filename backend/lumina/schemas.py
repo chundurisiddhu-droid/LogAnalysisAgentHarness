@@ -116,6 +116,8 @@ def _prefixes(value: Any) -> Any:
 class ProjectAdminOut(ProjectOut):
     tracker: TrackerRef | None = None  # the Jira or RTC connection its tickets come from
     ticket_prefixes: list[str] = []
+    ticket_tag: str = ""  # what tickets get once their analysis is done; empty for nothing
+    auto_tag: bool = False
     deleted_at: datetime | None
     keep_reports: bool | None
     created_by: str
@@ -153,6 +155,9 @@ class ProjectUpdate(BaseModel):
     clear_tracker: bool = False
     tracker_type: TrackerType | None = None  # only while it has no connection
     ticket_prefixes: list[str] | None = Field(default=None, max_length=50)
+    # The tag on tickets whose analysis is done ("" for none), and if LUMINA adds it by itself.
+    ticket_tag: str | None = Field(default=None, max_length=100)
+    auto_tag: bool | None = None
     default_agent: AgentType | None = None
     default_model_id: uuid.UUID | None = None
     # Set to true to remove the default model (default_model_id null means "no change").
@@ -892,6 +897,22 @@ class TicketCommentIn(BaseModel):
     _strip_note = field_validator("note", mode="before")(_strip)
 
 
+class TicketTagOut(BaseModel):
+    """The project's tag on the ticket, as far as one report version is concerned."""
+
+    # open: a person can add it now. adding: LUMINA is about to do it by itself. there: the ticket
+    # had it already. failed: a person can try again. stopped: this analysis wasn't done to the
+    # end, so nobody adds it.
+    state: Literal["open", "adding", "added", "there", "failed", "stopped"]
+    tracker: str  # Jira | RTC
+    ticket_key: str
+    tag: str
+    url: str = ""  # of the ticket; empty for a demo ticket
+    by: str = ""  # who added it (empty: LUMINA by itself), or who stopped the analysis
+    at: datetime | None = None
+    error: str = ""
+
+
 class ReportBrief(BaseModel):
     version: int
     created_at: datetime
@@ -907,6 +928,7 @@ class ReportBrief(BaseModel):
     # "Jira" or "RTC" when a person can post this version's summary to the ticket now.
     post_to: str = ""
     posted: TicketPostOut | None = None
+    ticket_tag: TicketTagOut | None = None  # None: the project has no tag, or the ticket gets none
 
 
 class ReviewItem(BaseModel):

@@ -49,7 +49,15 @@ from lumina.schemas import (
     TrackerTestOut,
     TrackerUpdate,
 )
-from lumina.services import admin_home, decisions, llm_models, logins, projects, trackers
+from lumina.services import (
+    admin_home,
+    decisions,
+    llm_models,
+    logins,
+    projects,
+    ticket_tags,
+    trackers,
+)
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 # Not behind identity.caller: the sign-in page asks before anyone has signed in.
@@ -204,6 +212,16 @@ def test_tracker(
     """Always 200: ok, or why not."""
     ok, message = trackers.test_tracker(db, settings, tracker_id, admin)
     db.commit()
+    return TrackerTestOut(ok=ok, message=message)
+
+
+@router.post("/projects/{project_id}/ticket-tag/check", response_model=TrackerTestOut)
+def check_ticket_tag(
+    project_id: uuid.UUID, _: Admin, db: Db, settings: AppSettings
+) -> TrackerTestOut:
+    """Asks the project's Jira or RTC if the service account may change tickets. Always 200: yes,
+    or why not."""
+    ok, message = ticket_tags.check(db, settings, project_id)
     return TrackerTestOut(ok=ok, message=message)
 
 

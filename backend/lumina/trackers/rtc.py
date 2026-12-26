@@ -13,6 +13,7 @@ import re
 from collections.abc import Sequence
 from html.parser import HTMLParser
 from typing import IO, Any
+from xml.etree import ElementTree
 
 import httpx
 
@@ -31,6 +32,7 @@ from lumina.trackers.base import (
     explain_http,
     http_client,
     parse_time,
+    says,
     stream_to,
 )
 from lumina.trackers.comments import Block, to_html
@@ -61,6 +63,22 @@ COMMENT = """<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
   </rdf:Description>
 </rdf:RDF>
 """
+# RTC keeps the tags of a work item as one text, with commas between them. A server that has an
+# element for each tag gets them back the same way.
+TAGS = "dcterms:subject"
+TAGS_TAG = "{http://purl.org/dc/terms/}subject"
+ABOUT = "{http://www.w3.org/1999/02/22-rdf-syntax-ns#}about"
+TAGGED = """<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+    xmlns:dcterms="http://purl.org/dc/terms/">
+  <rdf:Description rdf:about="{about}">
+    {tags}
+  </rdf:Description>
+</rdf:RDF>
+"""
+SUBJECT = (
+    '<dcterms:subject rdf:datatype="http://www.w3.org/2001/XMLSchema#string">{}</dcterms:subject>'
+)
+TAG_TRIES = 3
 
 
 class _Text(HTMLParser):
@@ -140,6 +158,25 @@ def _reason(response: httpx.Response) -> str:
     return said if len(said) <= REASON_CHARS else said[:REASON_CHARS].rstrip() + "…"
 
 
+def _has_tag(tags: list[str], tag: str) -> bool:
+    """Upper and lower case count as the same: nobody wants the same tag twice."""
+    return tag.casefold() in {t.casefold() for t in re.split(r"[,\s]+", " ".join(tags))}
+
+
+def _rdf(response: httpx.Response, what: str) -> ElementTree.Element:
+    try:
+        return ElementTree.fromstring(response.content)
+    except ElementTree.ParseError as exc:
+        raise TrackerError(
+            f"RTC answered {what} with something that isn't RDF. Is the address right (it "
+            "usually ends in /ccm)?"
+        ) from exc
+
+
+class ChangedMeanwhile(TrackerError):
+    """The work item is not as it was when LUMINA read it a moment ago."""
+
+
 class RtcAdapter:
     def __init__(
         self, config: ConnectionConfig, transport: httpx.BaseTransport | None = None
@@ -177,10 +214,17 @@ class RtcAdapter:
             )
         self._logged_in = True
 
-    def _get(self, url: str, what: str, params: dict[str, str] | None = None) -> httpx.Response:
+    def _get(
+        self,
+        url: str,
+        what: str,
+        params: dict[str, str] | None = None,
+        accept: str = OSLC_HEADERS["Accept"],
+    ) -> httpx.Response:
         self._login()
         try:
-            response = self.client.get(url, params=params, headers=OSLC_HEADERS)
+            headers = {**OSLC_HEADERS, "Accept": accept}
+            response = self.client.get(url, params=params, headers=headers)
         except httpx.HTTPError as exc:
             raise explain_http(exc, what) from exc
         self._check(response, what)
@@ -361,35 +405,116 @@ class RtcAdapter:
                 raise comment_failed(exc, "RTC") from exc
             if response.status_code not in (404, 405):
                 break
-        self._check_comment(response, key)
+        self._check_written(
+            response, "comment", f"The service account may not add comments to {key}."
+        )
+        if response.status_code not in (200, 201):
+            said = _reason(response)
+            raise CommentUnsure(
+                f"RTC answered {response.status_code}" + (f": {said}" if said else ".")
+            )
+        if response.status_code == 200 and "html" in response.headers.get("content-type", ""):
+            raise CommentUnsure("RTC answered with a web page.")
         place = response.headers.get("location") or (about if count else "")
         return PostedComment(place.rstrip("/").rsplit("/", 1)[-1], self._work_item_url(key))
 
-    def _check_comment(self, response: httpx.Response, key: str) -> None:
+    def _check_written(self, response: httpx.Response, what: str, may_not: str) -> None:
+        """Did RTC refuse a comment or a tag? Then nothing was written."""
         status = response.status_code
         if response.headers.get(AUTH_REQUIRED) or status == 401:
-            # Not LoginRefused: it has just let the account read the comments, so tickets still
+            # Not LoginRefused: it has just let the account read the work item, so tickets still
             # come in.
             raise TrackerError(
-                "RTC asks for a login before it takes the comment. Check in LUMINA Admin if the "
+                f"RTC asks for a login before it takes the {what}. Check in LUMINA Admin if the "
                 "service account may write."
             )
         if status == 412:
-            raise TrackerError("Someone else changed the work item at this moment. Try again.")
+            raise ChangedMeanwhile("Someone else changed the work item at this moment. Try again.")
         if 400 <= status < 500:
-            raise TrackerError(
-                _reason(response) or f"The service account may not add comments to {key}."
-            )
+            raise TrackerError(_reason(response) or may_not)
         if 300 <= status < 400:
             raise TrackerError(
                 f"RTC answered with another address ({status}). Is the address in LUMINA Admin "
                 "right?"
             )
-        if status not in (200, 201):
-            said = _reason(response)
-            raise CommentUnsure(f"RTC answered {status}" + (f": {said}" if said else "."))
-        if status == 200 and "html" in response.headers.get("content-type", ""):
-            raise CommentUnsure("RTC answered with a web page.")
 
     def comment_check(self, prefixes: list[str]) -> str:
         return "RTC does not say in advance if it may add comments. The first one shows it."
+
+    # --- Tags -----------------------------------------------------------------------------------
+
+    def add_tag(self, key: str, tag: str) -> bool:
+        """The way IBM's article on OSLC CM 2.0 shows it: read the one property, and put it back
+        with the tag at its end. With the ETag, RTC refuses that when somebody changed the work
+        item in between; LUMINA then looks again, so nobody's tag gets lost."""
+        for last in (*[False] * (TAG_TRIES - 1), True):
+            tags, etag, about = self._tags(key)
+            if _has_tag(tags, tag):
+                return False
+            try:
+                new = [f"{tags[0]}, {tag}"] if len(tags) == 1 else [*tags, tag]
+                self._put_tags(key, new, etag, about)
+                break
+            except ChangedMeanwhile:
+                if last:
+                    raise
+        # Not every server says so when it leaves a change out.
+        if not _has_tag(self._tags(key)[0], tag):
+            raise TrackerError(f"RTC took the change, but work item {key} doesn't have the tag.")
+        return True
+
+    def _tags(self, key: str) -> tuple[list[str], str, str]:
+        """The tags of a work item as RTC writes them, its ETag, and what RTC calls it."""
+        what, address = f"work item {key}", f"/oslc/workitems/{key}"
+        response = self._get(address, what, params={"oslc.properties": TAGS}, accept=RDF_XML)
+        root = _rdf(response, what)
+        found = root.findall(f".//{TAGS_TAG}")
+        if not found:
+            # No tags, or this server names them only in the whole work item? A wrong guess here
+            # would write over them.
+            found = _rdf(self._get(address, what, accept=RDF_XML), what).findall(f".//{TAGS_TAG}")
+        about = next((node.get(ABOUT, "") for node in root if node.get(ABOUT)), "")
+        texts = [text for tags in found if (text := (tags.text or "").strip().rstrip(","))]
+        return texts, response.headers.get("etag", ""), about or self._work_item_url(key)
+
+    def _put_tags(self, key: str, tags: list[str], etag: str, about: str) -> None:
+        if not etag:
+            raise TrackerError(
+                f"RTC didn't say which version of work item {key} this is, so LUMINA left it as "
+                "it is: it could write over a change of somebody else."
+            )
+        body = TAGGED.format(
+            about=html.escape(about),
+            tags="\n    ".join(SUBJECT.format(html.escape(text)) for text in tags),
+        )
+        try:
+            response = self.client.put(
+                f"/oslc/workitems/{key}",
+                params={"oslc.properties": TAGS},  # without it, RTC empties all other fields
+                content=body.encode(),
+                headers={
+                    "OSLC-Core-Version": "2.0",
+                    "Content-Type": RDF_XML,
+                    "Accept": RDF_XML,
+                    "Referer": self._work_item_url(key),
+                    "If-Match": etag,
+                },
+                follow_redirects=False,
+            )
+        except httpx.HTTPError as exc:
+            raise explain_http(exc, f"the tag of work item {key}") from exc
+        if response.status_code == 403:
+            said = _reason(response)
+            raise TrackerError(
+                (says("RTC", said) if said else f"The service account may not change {key}.")
+                + " The LUMINA Admin can fix that."
+            )
+        self._check_written(response, "tag", f"RTC answered {response.status_code}.")
+        if response.status_code >= 500:
+            said = _reason(response)
+            raise TrackerError(
+                f"RTC answered {response.status_code} for the tag" + (f": {said}" if said else ".")
+            )
+
+    def tag_check(self, prefixes: list[str]) -> str:
+        return "RTC shows with the first tag whether the service account may add it."

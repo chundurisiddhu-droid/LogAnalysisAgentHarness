@@ -1,6 +1,7 @@
 """Jira and RTC connections: the server and its service account, kept once by the LUMINA Admin.
 Each project uses one of them (T-1, F-13, F-14, F-39)."""
 
+import re
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -13,7 +14,16 @@ from lumina import audit, secret_box
 from lumina.config import Settings
 from lumina.errors import Conflict, Invalid, LuminaError, NotFound
 from lumina.identity import AdminContext
-from lumina.models import AppSetting, Project, Tracker, TrackerConnection, TrackerMode
+from lumina.models import (
+    AppSetting,
+    Investigation,
+    Project,
+    ProjectStatus,
+    Ticket,
+    Tracker,
+    TrackerConnection,
+    TrackerMode,
+)
 from lumina.schemas import TrackerCreate, TrackerUpdate
 from lumina.trackers.base import ConnectionConfig, LoginRefused, TrackerAdapter, TrackerError
 from lumina.trackers.registry import make_adapter
@@ -289,6 +299,44 @@ def adapter_for(settings: Settings, project: Project) -> TrackerAdapter:
             "Admin chooses one on the project's page. You can still start with your own files."
         )
     return _adapter(settings, project.tracker)
+
+
+def ticket_to_change(db: Session, inv: Investigation) -> tuple[Tracker, Ticket] | None:
+    """The connection and the ticket when LUMINA may write something to an investigation's ticket,
+    a comment or a tag. None when it must leave the ticket alone."""
+    project = inv.project
+    tracker = project.tracker
+    if tracker is None:
+        return None
+    if project.status == ProjectStatus.locked or project.deleted_at is not None:
+        return None
+    # A test run of an agent setup copies a real ticket, which must not hear about it.
+    if inv.test_run or inv.ticket_id is None:
+        return None
+    ticket = db.get(Ticket, inv.ticket_id)
+    if ticket is None or not _same_server(tracker, ticket):
+        return None
+    return tracker, ticket
+
+
+def _same_server(tracker: Tracker, ticket: Ticket) -> bool:
+    """The project may have another connection by now, and there the same key is another ticket."""
+    if tracker.mode == TrackerMode.demo:
+        return ticket.url.startswith("demo:")
+    return ticket.url.startswith(tracker.base_url.rstrip("/") + "/")
+
+
+def clean_tag(text: str) -> str:
+    """A project's tag as people type it. It is one word: Jira takes no label with a space, and in
+    RTC a comma begins the next tag."""
+    tag = text.strip()
+    if re.search(r"[\s,]", tag):
+        what = "a comma" if "," in tag else "spaces"
+        example = re.sub(r"[\s,]+", "-", tag).strip("-") or "lumina-analysed"
+        raise Invalid(f"A tag can't have {what}. Write {example} for example.")
+    if not tag.isprintable():
+        raise Invalid("The tag has a character that nobody can see. Type it again.")
+    return tag
 
 
 def _prefixes(db: Session, tracker: Tracker) -> list[str]:

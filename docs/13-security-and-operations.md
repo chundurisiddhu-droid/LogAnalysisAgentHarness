@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.31.0. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.32.0. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -173,10 +173,12 @@ Admin and a Delete button for users).
 - No shell, no internet, read-only inputs, and results of limited size (see [09](09-analysis-engine.md#safety)).
 - Ticket, comment and log text is untrusted: it can contain instructions ("ignore previous…"). The prompt says so, and
   the agent has no tool that could act outside its workspace.
-- **Summaries in tickets:** the one thing LUMINA writes to another system. Only where the LUMINA Admin switched it on, only when a
+- **Summaries in tickets:** with the tag below, all that LUMINA writes to another system. Only where the LUMINA Admin switched it on, only when a
   person presses *Post* after reading the comment, and always as plain text that can't mention anyone or load anything
   ([06](06-ticket-sources.md#comments-that-lumina-writes)). While names are typed and not checked (F-21), anyone who can reach
   LUMINA can post in the name of the service account; the comment and the audit log say which name they typed.
+- **The tag on analysed tickets:** one word that the LUMINA Admin chose for the project, on the ticket of the investigation, and nothing else of
+  the ticket. By itself or with a click, as the admin set it; never by the agent ([06](06-ticket-sources.md#the-tag-on-analysed-tickets)).
 - Reports escape all content, so a log line can't bring HTML or a script into the page.
 - An uploaded [report template](19-report-template.md) may have scripts of its own. Only the LUMINA Admin can upload
   one, and its scripts run in a frame without access to LUMINA, its data or the reader's name. A report loads nothing

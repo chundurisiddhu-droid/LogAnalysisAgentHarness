@@ -134,6 +134,17 @@ def _set_tracker(db: Session, project: Project, body: ProjectUpdate) -> None:
         trackers.forget_old_login(db, Project.id == project.id)
 
 
+def _set_tag(project: Project, body: ProjectUpdate) -> None:
+    """The tag on tickets whose analysis is done, and whether LUMINA adds it by itself."""
+    if body.ticket_tag is not None:
+        project.ticket_tag = trackers.clean_tag(body.ticket_tag)
+    if body.auto_tag and not project.ticket_tag:
+        raise Invalid("Type a tag first. Without one LUMINA has nothing to add.")
+    if body.auto_tag is not None:
+        project.auto_tag = body.auto_tag
+    project.auto_tag = project.auto_tag and bool(project.ticket_tag)
+
+
 def update_project(
     db: Session, project_id: uuid.UUID, body: ProjectUpdate, admin: AdminContext
 ) -> Project:
@@ -149,6 +160,7 @@ def update_project(
     _set_tracker(db, project, body)
     if body.ticket_prefixes is not None:
         project.ticket_prefixes = body.ticket_prefixes or None
+    _set_tag(project, body)
     if body.default_agent is not None:
         project.default_agent = body.default_agent
     if body.clear_default_model:

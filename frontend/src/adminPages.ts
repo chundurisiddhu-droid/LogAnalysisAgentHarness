@@ -106,7 +106,7 @@ function ofProject(p: AdminProjectUse): Findable[] {
     { name: p.name, where, to: at, words },
     { name: `${p.name}: skills and instructions`, where, to: `${at}/skills`, words: `${words} skill upload agent setup documents scripts` },
     { name: `${p.name}: code graph`, where, to: `${at}/graph`, words: `${words} graphify upload` },
-    { name: `${p.name}: tickets and file rules`, where, to: `${at}/tickets`, words: `${words} jira rtc connection prefix files` },
+    { name: `${p.name}: tickets, tag and file rules`, where, to: `${at}/tickets`, words: `${words} jira rtc connection prefix files tag label analysed done automatic` },
     { name: `${p.name}: root cause feedback`, where, to: `${at}/feedback`, words: `${words} answers right wrong quality numbers` },
     { name: `${p.name}: people`, where, to: `${at}/people`, words: `${words} project admin graph manager role` },
     { name: `${p.name}: settings`, where, to: `${at}/settings`, words: `${words} lock delete rename default agent model` },

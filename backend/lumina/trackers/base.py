@@ -113,6 +113,16 @@ class TrackerAdapter(Protocol):
         service account doesn't have it."""
         ...
 
+    def add_tag(self, key: str, tag: str) -> bool:
+        """Put a tag on a ticket, beside those it has. False when it was there already: then
+        nothing was written. After any error it can safely be tried again."""
+        ...
+
+    def tag_check(self, prefixes: list[str]) -> str:
+        """What the server says in advance about the right to change tickets, which a tag needs.
+        Raises when the service account doesn't have it."""
+        ...
+
     def close(self) -> None: ...
 
 
@@ -206,6 +216,11 @@ def comment_failed(exc: httpx.HTTPError, name: str) -> TrackerError:
     if isinstance(exc, httpx.TimeoutException):
         return CommentUnsure(f"{name} didn't answer in time.")
     return CommentUnsure(f"The connection to {name} broke ({type(exc).__name__}).")
+
+
+def says(name: str, said: str) -> str:
+    """What the tracker itself said, as a sentence."""
+    return f"{name} says: {said}" + ("" if said.endswith((".", "!", "?", "…")) else ".")
 
 
 def and_list(names: list[str]) -> str:

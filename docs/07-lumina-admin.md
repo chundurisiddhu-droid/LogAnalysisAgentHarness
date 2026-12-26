@@ -1,6 +1,6 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.31.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.32.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages
@@ -47,7 +47,7 @@ full. Then what is good to know: a project without a code graph or without a con
 | Tab | What for |
 |-----|----------|
 | **Overview** | What the project has and what is still open, each with a button; its use in the last 30 days; the last changes |
-| **Tickets and files** | The Jira or RTC connection, the ticket keys that are its own, and which files of a ticket are ticked for the agent |
+| **Tickets and files** | The Jira or RTC connection, the ticket keys that are its own, the [tag on analysed tickets](#the-tag-on-analysed-tickets), and which files of a ticket are ticked for the agent |
 | **Code graph** | Upload, checks, make live, go back ([08](08-graphify.md)) |
 | **Skills and instructions** | What the agent knows only here. [Below](#skills-and-instructions) |
 | **Root cause feedback** | If the root causes were right in this project. [Below](#root-cause-feedback) |
@@ -122,6 +122,21 @@ entered once. A project only chooses one, so a new password is typed in one plac
 Until 0.19 every project had a login of its own. The update makes connections of them: projects with the same address, login
 and password share one, so nobody has to type anything again. They are named after the server, such as *RTC rtc.example.com*,
 and can be renamed.
+
+## The tag on analysed tickets
+
+On a project's tab *Tickets and files*, since 0.32.0. **No project has a tag at first**, so nothing changes until you type one.
+
+- **Tag on analysed tickets:** the word that the project's Jira or RTC tickets get, such as `lumina-analysed`. In Jira it is a label. No spaces
+  and no comma. Leave it empty and LUMINA adds none.
+- **Add the tag automatically:** on, LUMINA adds it as soon as a report is ready; off, people press *Add tag* in the investigation. If the
+  ticket has the tag already, nothing is added.
+- **After *Save*** LUMINA asks Jira if the service account may edit tickets of the project's ticket prefixes, and shows the answer. RTC shows it
+  only with the first tag. The account needs *Edit issues* in Jira, or the right to save work items in RTC.
+- **Another tag later:** tickets that have the old one keep it, because LUMINA never takes a tag away. They get the new one with their next report.
+- What was added, by whom, is in the audit log.
+
+The rules, such as no tag for a stopped or failed analysis: [06](06-ticket-sources.md#the-tag-on-analysed-tickets).
 
 ## Skills and instructions
 

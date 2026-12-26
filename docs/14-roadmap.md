@@ -102,6 +102,7 @@ Since 0.30.1 the button that downloads a report is in plain view (Siddhu, 26 Dec
 Since 0.30.2 each investigation in the sidebar has a button that deletes it (Siddhu, 26 Dec: "add a delete session button in the left side bar"). Proposed
 here, not confirmed by Siddhu yet: people see it only on their own investigations, a LUMINA Admin on all.
 0.31.0 takes out *Ask the code* for now (Siddhu, 26 Dec: "remove this feature for now"); the agent keeps its tool `graph_explore`.
+Since 0.32.0 a ticket whose analysis is done gets a tag in Jira or RTC, once its project has one.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -886,3 +887,21 @@ design, then built as shown. How it works: [07](07-lumina-admin.md#root-cause-fe
 - Proposed here, not confirmed by Siddhu one by one: at the earliest 3 days after the report, once a day, a week after *Don't know yet*, at most three times;
   everyone can answer in the report, and the last answer counts; nobody is asked again once someone has answered; results without percentages;
   Graph Managers don't see them.
+
+### A tag on analysed tickets (between phases 8 and 9)
+
+**As built (26 Dec 2026, release 0.32.0, migration `0026`).** Siddhu: "When the investigation completed we have to add a tag to rtc or jira so users will
+know that the analysis is done." The tag, and whether LUMINA adds it by itself, are set in LUMINA Admin; otherwise people press *Add tag*. Each project
+has its own, and a stopped or failed analysis gives none. First as a clickable design, then built as shown. How it works:
+[06](06-ticket-sources.md#the-tag-on-analysed-tickets), [07](07-lumina-admin.md#the-tag-on-analysed-tickets), [10](10-reports-and-sharing.md#the-tag-on-the-ticket).
+
+- Where it is: `services/ticket_tags.py`, `add_tag` and `tag_check` in `trackers/`, `api/reports.py`, `api/admin.py`;
+  `frontend/src/components/TicketTag.tsx`, `pages/admin/project/Tickets.tsx`. Tests: `backend/tests/test_ticket_tags.py`,
+  `frontend/src/ticketTag.test.tsx`.
+- **After the update nothing changes:** no project has a tag until an admin types one.
+- **Going back to the release before works:** the migration only adds two columns with a default and a table.
+- **Tried:** an update from 0.31.0 with a finished investigation, then the whole way in a browser with a made-up Jira and RTC: by itself, by hand,
+  v2 when the tag is there, a refusal and *Try again*, a stopped analysis; windows of 1536 x 730 and 1280 x 580.
+- **Not tried:** a real Jira and a real RTC. RTC matters most: LUMINA writes the tags of a work item back as one text, the way IBM describes it.
+- Proposed here, not confirmed by Siddhu one by one: everyone who can open the investigation can press *Add tag*, without a dialog; also after *Stop* with a
+  report there is neither tag nor button; LUMINA never takes a tag away; no spaces and no comma in a tag, in RTC too.
