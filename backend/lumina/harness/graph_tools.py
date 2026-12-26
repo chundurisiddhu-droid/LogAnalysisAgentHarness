@@ -8,21 +8,29 @@ never enough on their own.
 
 A node id already holds the path of its file, so lists show the file's name and line only;
 ``graph_node`` shows the whole path and name. The saved copy of a result has everything.
+
+What the tools find is also kept for the people who read along (:mod:`lumina.harness.code_seen`).
 """
 
-from collections.abc import Callable, Collection
-from typing import Annotated
+from collections import Counter
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Annotated
 
 from langchain_core.tools import BaseTool, InjectedToolCallId, tool
 
 from lumina.graphs import explore
 from lumina.graphs.query import Edge, GraphIndex, Node, Statement, neighbours_bfs
 from lumina.harness import codelines
-from lumina.harness.logindex import LogIndex
+from lumina.harness.logindex import LogQueryError
 from lumina.harness.output import Entry
+from lumina.harness.tools import ToolContext, entry, left_out
 
-Fit = Callable[..., str]
+if TYPE_CHECKING:
+    from lumina.harness.code_seen import CodeSeen
+
 MAX_RESULTS = 50
+MAX_LOG_LINES = 20_000
+MOST_STATEMENTS = 60  # listed above the log lines of some code
 
 
 def _full(node: Node) -> str:
@@ -188,24 +196,20 @@ def statements(x: explore.Explored) -> list[Statement]:
     return [p for f in x.found for p in f.prints]
 
 
-def in_logs(
-    logs: LogIndex, x: explore.Explored, good_runs: Collection[str] = ()
-) -> dict[int, codelines.Counted]:
-    """How many lines of the log files each log statement of the look-up can have printed."""
-    those = statements(x)
-    counts = codelines.count(logs, [(p.text, p.pieces) for p in those], good_runs)
+def in_logs(ctx: ToolContext, those: list[Statement]) -> dict[int, codelines.Counted]:
+    """How many lines of the log files each log statement can have printed."""
+    store = codelines.LineStore(ctx.root)
+    logged = [(p.text, p.pieces) for p in those]
+    store.fill(ctx.index, logged)
+    counts = store.counted(ctx.index, logged, ctx.good_runs)
     return {p.s: c for p, c in zip(those, counts, strict=True)}
 
 
 def make_graph_tools(
-    graph: GraphIndex,
-    fit: Fit,
-    version_label: str,
-    logs: Callable[[], LogIndex] | None = None,
-    good_runs: Callable[[], Collection[str]] = tuple,
+    graph: GraphIndex, ctx: ToolContext, version_label: str, seen: "CodeSeen", *, logs: bool
 ) -> list[BaseTool]:
-    """``logs``: the investigation's log index, when it has log files. ``good_runs``: those of them
-    that show a run that worked."""
+    """``logs``: the investigation has log files. ``seen`` keeps what the tools find."""
+    fit = ctx.fit
 
     @tool(parse_docstring=True)
     def graph_locate(
@@ -255,6 +259,10 @@ def make_graph_tools(
         for name, nodes in found.names:
             new = [n for n in nodes[:5] if n.n not in listed]
             parts += [_node(n, f"Name {name}: ") for n in new]
+        hit = [m.statement.node for m in found.statements if m.complete]
+        hit += [node for _, node, _ in found.frames if node]
+        hit += [n for _, nodes in found.names for n in nodes[:5]]
+        seen.add(ctx.number(tool_call_id), [m.statement.node for m in found.statements], hit)
         if not parts:
             parts.append(
                 _plain(
@@ -317,6 +325,7 @@ def make_graph_tools(
         edges = graph.edges_of(node, "both", None, limit=80)
         out = [e for e in edges if e.src.n == node.n]
         inc = [e for e in edges if e.dst.n == node.n]
+        seen.add(ctx.number(tool_call_id), [], [node])
         if out:
             lines.append(_plain(_count("Outgoing", len(out))))
             lines += [_edge(e, node) for e in out[:40]]
@@ -362,6 +371,8 @@ def make_graph_tools(
             return f"{node.title} has no {direction} edges" + (
                 f" with relations {', '.join(relations)}." if relations else "."
             )
+        around = [n for _, edge in rows for n in (edge.src, edge.dst)]
+        seen.add(ctx.number(tool_call_id), around, [node])
         lines: list[Entry] = []
         for d, edge in rows:
             if d == 1:
@@ -417,6 +428,9 @@ def make_graph_tools(
             )
         if not path:
             return "The two references are the same node."
+        steps_on_it = [a, *(edge.dst for edge in path)]
+        found = explore.Way(a, b, steps_on_it)
+        seen.add(ctx.number(tool_call_id), steps_on_it, [a, b], [found])
         lines = [_node(a)]
         arrow = "→" if directed else "─ (direction ignored)"
         for edge in path:
@@ -526,7 +540,17 @@ def make_graph_tools(
                 f"Nothing in the graph fits ({tried}). Try other words the code may use, or "
                 "graph_tree for the folders. That doesn't show anything about what ran."
             )
-        counted = in_logs(logs(), x, good_runs()) if logs is not None and count_logs else None
+        counted = in_logs(ctx, statements(x)) if logs and count_logs else None
+        there = {f.node.n for f in x.found}
+        call = ctx.number(tool_call_id)
+        seen.add(
+            call,
+            [f.node for f in x.found],
+            [n for s in x.searched for n in s.picked if n.n in there],
+            x.ways,
+            x.searched,
+            x.more or x.left_out > 0,
+        )
         numbers = {f.node.n: str(i) for i, f in enumerate(x.found, 1)}
 
         def number(node: Node) -> str:
@@ -536,15 +560,113 @@ def make_graph_tools(
             return _node(node, f"{number(node)}. ")
 
         what = f", {FOLLOWED[x.follow]}" if x.follow in FOLLOWED else ""
+        lines = explored_lines(x, number, name, counted)
+        if counted and any(c.count or c.good for c in counted.values()):
+            lines.append(_plain(f"To read those log lines in time order: graph_log_lines({call})."))
         return fit(
             tool_call_id,
-            explored_lines(x, number, name, counted),
+            lines,
             title=f"Graph {version_label}{what}:",
             narrow="fewer steps, a lower limit, or one phrase",
         )
 
+    @tool(parse_docstring=True)
+    def graph_log_lines(
+        look_up: int | None = None,
+        code: list[str] | None = None,
+        start: str | None = None,
+        end: str | None = None,
+        files: list[str] | None = None,
+        looking_for: str | None = None,
+        tool_call_id: Annotated[str, InjectedToolCallId] = "",
+    ) -> str:
+        """Filter the log files by code: the lines that the log statements of some functions
+        can have printed, from all files, merged by time. It shows what of the code ran, in
+        which order, and which of its log texts never came.
+
+        Args:
+            look_up: The number of a graph tool's result: all functions that it found.
+            code: Or these functions, as references (graph:<node id>).
+            start: Start of a time window, as in log_search. Default: all of the logs.
+            end: End of the time window.
+            files: Only these files: paths, names or glob patterns. Default all.
+            looking_for: One sentence: what you hope to find or settle with this call.
+        """
+        refs = list(code or [])
+        if look_up is not None:
+            found = seen.found_by(look_up)
+            if found is None:
+                return f"Error: #{look_up} is not a result of a graph tool that found code."
+            refs += found
+        nodes = {ref: graph.node(ref) for ref in dict.fromkeys(refs)}
+        if not nodes:
+            return "Error: give look_up, the number of a graph result, or references in code."
+        if missing := next((ref for ref, node in nodes.items() if node is None), None):
+            return _missing(missing)
+        chosen = {n.n: n for n in nodes.values() if n}
+        prints = [p for n in chosen.values() for p in graph.statements_of(n, explore.MAX_PRINTS)]
+        seen.add(
+            ctx.number(tool_call_id), chosen.values(), [n for r in code or [] if (n := nodes[r])]
+        )
+        if not prints:
+            return (
+                f"The {plural(len(chosen), 'place')} in the code have no log statements in the "
+                "graph, so no line can be found by them. That doesn't show whether they ran."
+            )
+        logged = [(p.text, p.pieces) for p in prints]
+        store = codelines.LineStore(ctx.root)
+        try:
+            store.fill(ctx.index, logged)
+            lines, total = store.read(
+                ctx.index,
+                logged,
+                files=ctx.files(files),
+                start=start,
+                end=end,
+                limit=MAX_LOG_LINES,
+            )
+            left = left_out(ctx, files, start, end, empty=not lines)
+        except LogQueryError as exc:
+            return f"Error: {exc}"
+        per = Counter(i for _, fits in lines for i in fits)
+        legend = [
+            f"{i + 1}. {short_name(p.node)} L{p.line or '?'} · {p.level or '?'} · {p.text[:160]} · "
+            + (plural(per[i], "line") if per[i] else "no line")
+            for i, p in enumerate(prints)
+            if per[i] or codelines.literal(p.pieces) >= codelines.MIN_LITERAL
+        ]
+        short = sum(codelines.literal(p.pieces) < codelines.MIN_LITERAL for p in prints)
+        about = [
+            "Log statements, and how many lines each can have printed here:",
+            *legend[:MOST_STATEMENTS],
+        ]
+        if len(legend) > MOST_STATEMENTS:
+            about.append(f"and {len(legend) - MOST_STATEMENTS} more statements")
+        if short:
+            about.append(f"{plural(short, 'statement')} with too little fixed text to look for")
+        about.append("No line doesn't show that the code didn't run: the level can be off.")
+        head = (
+            f"{plural(total, 'line')} fit the log statements of {plural(len(chosen), 'place')} in "
+            "the code, merged by time; ← says which statement"
+            + (f" (only the first {len(lines):,}: narrow the window)" if total > len(lines) else "")
+        )
+        if lines:
+            ctx.describe(tool_call_id, [line for line, _ in lines])
+        out = [_plain(x) for x in (*about, "")]
+        for line, fits in lines:
+            row = entry(line)
+            row.text += "  ← " + ", ".join(str(i + 1) for i in fits)
+            out.append(row)
+        return fit(
+            tool_call_id,
+            out,
+            title=head + left,
+            narrow="a time window, fewer files, or only some of the functions in code",
+        )
+
     return [
         graph_explore,
+        *([graph_log_lines] if logs else []),
         graph_locate,
         graph_search,
         graph_node,

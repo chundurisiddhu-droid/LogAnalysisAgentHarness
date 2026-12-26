@@ -51,6 +51,7 @@ from lumina.harness import (
     trace,
 )
 from lumina.harness import config as hconfig
+from lumina.harness.code_seen import CodeSeen
 from lumina.harness.compaction import LuminaCompaction
 from lumina.harness.config import ProxyConfig
 from lumina.harness.fta_tools import make_fta_tools
@@ -82,6 +83,7 @@ from lumina.reports import service as reports
 from lumina.reports import template
 from lumina.reports.checks import Checked, EvidenceReader
 from lumina.services import added_files, good_runs, starting
+from lumina.services import code_seen as code_seen_service
 from lumina.services.investigations import size_text, workspace, write_manifest
 
 log = logging.getLogger("lumina.harness")
@@ -492,6 +494,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
 
     conn: sqlite3.Connection | None = None
     graph: GraphIndex | None = None
+    seen: CodeSeen | None = None
     try:
         new = _place_files(st, settings, asked.created_at if asked else None)
         files = _files_now(sessions, inv_id, number, inputs)
@@ -558,6 +561,15 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
                 )
             return model_factory(m, proxy, key), m.name, ""
 
+        if graph is not None:
+            seen = CodeSeen(
+                root,
+                graph,
+                graph_label,
+                str(graph_id),
+                number,
+                lambda found: st.event("code", found),
+            )
         fta = st.fault_tree
         fta_main, fta_sub = (
             make_fta_tools(
@@ -574,14 +586,8 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             (make_log_tools(tools_ctx) if logs else [])
             + ([good_run.make_compare_runs(tools_ctx)] if has_good_run else [])
             + (
-                make_graph_tools(
-                    graph,
-                    tools_ctx.fit,
-                    graph_label,
-                    (lambda: tools_ctx.index) if logs else None,
-                    lambda: tools_ctx.good_runs,
-                )
-                if graph
+                make_graph_tools(graph, tools_ctx, graph_label, seen, logs=logs)
+                if graph and seen
                 else []
             )
             + python_tools
@@ -762,6 +768,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             ),
             "",
         )
+        _show_code(seen, final)
         _measure_checks(sessions, inv_id, root, harness)
         _finish(
             sessions, turn_id, TurnStatus.done, reply=final or "(The agent ended without a reply.)"
@@ -780,6 +787,18 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             graph.close()
         if conn is not None:
             conn.close()
+        if seen is not None and seen.any and logs:
+            code_seen_service.look_for_lines(sessions, inv_id, number)
+
+
+def _show_code(seen: CodeSeen | None, reply: str) -> None:
+    """The code that the reply names comes first in the conversation. Never a reason to fail."""
+    if seen is None or not seen.any:
+        return
+    try:
+        seen.finish(reply)
+    except Exception:
+        log.exception("Sorting the code of the turn failed")
 
 
 def _call_of(q: Question | None) -> tuple[str, int] | None:

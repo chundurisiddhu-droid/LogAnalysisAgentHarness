@@ -206,10 +206,6 @@ def test_log_lines_of_statements(tmp_path):
     target = tmp_path / "out" / "q.sqlite"
     counted, found = codelines.write(logs, STATEMENTS, target)
     assert [c.count for c in counted] == [1, 2, None, 3, 0]
-    assert counted == codelines.count(logs, STATEMENTS)
-    # A log of a run that worked says nothing about the failure, so its lines count apart.
-    apart = codelines.count(logs, STATEMENTS, ["/inputs/a.log"])
-    assert [(c.count, c.good) for c in apart] == [(0, 1), (1, 1), (None, 0), (3, 0), (0, 0)]
     assert found == 5  # one line fits two statements
     assert counted[3].spans == [("12-18 09:00:02.000",) * 2, ("1.500s", "0.500s")]
     lines, total = codelines.read(target)

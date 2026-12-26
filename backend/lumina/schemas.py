@@ -2032,6 +2032,22 @@ class LogSearchIn(BaseModel):
     investigation_id: uuid.UUID
 
 
+class SeenCodeOut(BaseModel):
+    """The code that the agent looked at in one turn of an investigation."""
+
+    turn: int
+    graph: str
+    can_open: bool  # the code graph is still there: a click on a box can add more
+    code: list[dict[str, Any]]
+    links: list[dict[str, Any]]
+    found: int
+    more: bool
+    named: bool  # the reply names the cited code; if not, the look-ups were after it
+    notes: list[str]
+    searched: list[dict[str, Any]]
+    logs: dict[str, Any] | None  # null: there are no log files
+
+
 class CodeQuestionProject(BaseModel):
     key: str
     name: str

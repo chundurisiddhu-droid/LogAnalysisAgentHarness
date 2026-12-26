@@ -33,6 +33,7 @@ LOG_TOOLS = (
 )
 GRAPH_TOOLS = (
     "graph_explore",
+    "graph_log_lines",  # only when there are log files
     "graph_locate",
     "graph_search",
     "graph_node",

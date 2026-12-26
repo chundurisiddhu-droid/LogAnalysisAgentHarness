@@ -607,6 +607,9 @@ def _coverage(calls: list[dict[str, Any]], good_run: bool = False) -> list[str]:
             what = f"read lines {args.get('first_line')}–{args.get('last_line')}"
         elif name in ("error_groups", "stacktraces"):
             what = f"{name}{window}"
+        elif name == "graph_log_lines":
+            which = f"#{args['look_up']}" if args.get("look_up") else str(args.get("code"))[:80]
+            what = f"lines of the code of {which}{window}"
         elif name == "read_file" and str(args.get("file_path") or "").startswith("/inputs/"):
             targets = [str(args.get("file_path"))]
             off, lim = args.get("offset"), args.get("limit")

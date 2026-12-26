@@ -8,11 +8,18 @@ Several functions can print the same text, so a line belongs to every statement 
 One pass serves any number of statements: each is looked up by one of its whole words, and only
 the few it can be are compared. The lines found go into a small SQLite file in the
 investigation's own folder, so deleting the investigation or its log files deletes them too.
+
+A question of its own gets a file with its lines (:func:`write`). The agent of an investigation
+looks at code again and again, so its look-ups share one :class:`LineStore`: a statement is looked
+for once, and only where its lines are is kept.
 """
 
+import json
 import os
 import sqlite3
+import threading
 from collections.abc import Callable, Collection, Iterable, Iterator
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -88,37 +95,23 @@ class Matcher:
         return sorted(out)
 
 
-def count(
-    logs: LogIndex, statements: list[Logged], good_runs: Collection[str] = ()
-) -> list[Counted]:
-    """How many lines each statement has, and the first and the last of them. Lines of
-    ``good_runs`` (logs of a run that worked) are counted apart."""
-    return _collect(logs, statements, None, lambda: None, good_runs)
-
-
 def _collect(
     logs: LogIndex,
     statements: list[Logged],
-    keep: Callable[[Line, list[int]], None] | None,
+    keep: Callable[[Line, list[int]], None],
     stop: Callable[[], None],
-    good_runs: Collection[str] = (),
 ) -> list[Counted]:
     matcher = Matcher(statements)
-    counts, good = [0] * len(statements), [0] * len(statements)
+    counts = [0] * len(statements)
     spans = [Spans() for _ in statements]
     for line, those in logs.picked(matcher, stop) if any(matcher.usable) else ():
-        if line.path in good_runs:
-            for i in those:
-                good[i] += 1
-            continue
         for i in those:
             counts[i] += 1
             spans[i].add(line)
-        if keep is not None:
-            keep(line, those)
+        keep(line, those)
     return [
-        Counted(c, [(a.when(), b.when()) for a, b in s.all()], g) if ok else Counted(None)
-        for ok, c, s, g in zip(matcher.usable, counts, spans, good, strict=True)
+        Counted(c, [(a.when(), b.when()) for a, b in s.all()]) if ok else Counted(None)
+        for ok, c, s in zip(matcher.usable, counts, spans, strict=True)
     ]
 
 
@@ -196,6 +189,11 @@ class Kept:
     texts: list[int]  # the statements it fits
 
 
+def as_filed(line: Kept | Line) -> bytes:
+    """A line of a download: with its file and number."""
+    return f"{line.path.removeprefix('/inputs/')}:{line.line_no}: {line.text}\n".encode()
+
+
 def read(
     source: Path, texts: Iterable[int] | None = None, offset: int = 0, limit: int | None = None
 ) -> tuple[list[Kept], int]:
@@ -237,3 +235,233 @@ def _kept(
         [*args, -1 if limit is None else limit, offset],
     ):
         yield Kept(path, line_no, shown, level, text, sorted(int(t) for t in texts.split(",")))
+
+
+# -- the look-ups of an investigation's agent --------------------------------------------------
+STORE = ".lumina/code-found.sqlite"
+_SPAN_CLOCKS = tuple(n for name, n in sorted(CLOCKS.items(), key=lambda kv: kv[1]) if name)
+
+STORE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS statements (
+    id INTEGER PRIMARY KEY, text TEXT NOT NULL, pieces TEXT NOT NULL, usable INTEGER NOT NULL,
+    UNIQUE (text, pieces)
+);
+CREATE TABLE IF NOT EXISTS paths (id INTEGER PRIMARY KEY, path TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS hits (
+    clock INTEGER NOT NULL, at TEXT NOT NULL, file INTEGER NOT NULL, line_no INTEGER NOT NULL,
+    statement INTEGER NOT NULL,
+    PRIMARY KEY (clock, at, file, line_no, statement)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS by_statement ON hits (statement, clock, at, file, line_no);
+"""
+
+_filling: dict[str, threading.Lock] = {}
+_guard = threading.Lock()
+
+
+class LineStore:
+    """Where in the log files the lines of each log statement are, for the look-ups of one
+    investigation. The text of a line stays in the log index. When log files were added, the
+    statements are looked for again in all of them."""
+
+    def __init__(self, workspace: Path) -> None:
+        self.path = workspace / STORE
+        with _guard:
+            self._lock = _filling.setdefault(str(self.path), threading.Lock())
+
+    def _open(self) -> sqlite3.Connection:
+        return sqlite3.connect(self.path, timeout=60)
+
+    def fill(
+        self, logs: LogIndex, statements: list[Logged], stop: Callable[[], None] = lambda: None
+    ) -> None:
+        """Look for the statements that aren't here yet, in one pass over the logs."""
+        now = logs.fingerprint
+        with self._lock, closing(self._open()) as db:
+            db.execute("PRAGMA journal_mode = WAL")  # people read while this writes
+            db.executescript(STORE_SCHEMA)
+            known = self._ids(db)
+            new = [s for s in dict.fromkeys(_key(s) for s in statements) if s not in known]
+            before = db.execute("SELECT value FROM meta WHERE key = 'logs'").fetchone()
+            if not new and before == (now,):
+                return
+            if before is not None and before != (now,):
+                new = [*known, *new]
+            wanted = [(text, json.loads(pieces)) for text, pieces in new]
+            matcher = Matcher(wanted)
+            with db:
+                if before != (now,):
+                    for table in ("hits", "statements", "paths"):
+                        db.execute(f"DELETE FROM {table}")
+                    db.execute("INSERT OR REPLACE INTO meta VALUES ('logs', ?)", (now,))
+                    paths = enumerate(sorted(f.path for f in logs.files()))
+                    db.executemany("INSERT INTO paths VALUES (?, ?)", list(paths))
+                file = {path: n for n, path in db.execute("SELECT id, path FROM paths")}
+                ids = [
+                    db.execute(
+                        "INSERT INTO statements (text, pieces, usable) VALUES (?, ?, ?)", (*k, ok)
+                    ).lastrowid
+                    for k, ok in zip(new, matcher.usable, strict=True)
+                ]
+                rows: list[tuple[Any, ...]] = []
+                insert = "INSERT OR IGNORE INTO hits VALUES (?, ?, ?, ?, ?)"
+                for line, those in logs.picked(matcher, stop) if any(matcher.usable) else ():
+                    at = _order(line)
+                    rows += [(*at, file[line.path], line.line_no, ids[i]) for i in those]
+                    if len(rows) >= _BATCH:
+                        db.executemany(insert, rows)
+                        rows.clear()
+                db.executemany(insert, rows)
+
+    def _ids(self, db: sqlite3.Connection) -> dict[tuple[str, str], int]:
+        return {(t, p): i for i, t, p in db.execute("SELECT id, text, pieces FROM statements")}
+
+    def filled(self, statements: list[Logged]) -> bool:
+        """Were all of these looked for?"""
+        if not self.path.is_file():
+            return False
+        with closing(self._open()) as db:
+            known = self._ids(db)
+        return all(_key(s) in known for s in statements)
+
+    def counted(
+        self, logs: LogIndex, statements: list[Logged], good_runs: Collection[str] = ()
+    ) -> list[Counted]:
+        """How many lines each statement has, and the first and the last of them. Lines of
+        ``good_runs`` (logs of a run that worked) are counted apart."""
+        with closing(self._joined(logs)) as db:
+            known = self._ids(db)
+            usable = dict(db.execute("SELECT id, usable FROM statements").fetchall())
+            good = [n for n, path in db.execute("SELECT id, path FROM paths") if path in good_runs]
+            apart = f"file IN ({_marks(good)})"
+            out: dict[int, Counted] = {}
+            for key in dict.fromkeys(_key(s) for s in statements):
+                n = known.get(key)
+                if n is None or not usable[n]:
+                    continue
+                total = db.execute("SELECT count(*) FROM hits WHERE statement = ?", (n,))
+                found = Counted(int(total.fetchone()[0]))
+                if found.count and good:
+                    those = db.execute(
+                        f"SELECT count(*) FROM hits WHERE statement = ? AND {apart}", (n, *good)
+                    )
+                    found.good = int(those.fetchone()[0])
+                    found.count -= found.good
+                for clock in _SPAN_CLOCKS if found.count else ():
+                    ends = [
+                        db.execute(
+                            f"SELECT {_LINE} FROM (SELECT file, line_no FROM hits WHERE "
+                            f"statement = ? AND clock = ? AND NOT {apart} "
+                            f"ORDER BY at {way}, file {way}, line_no {way} LIMIT 1) h {_TEXT}",
+                            (n, clock, *good),
+                        ).fetchone()
+                        for way in ("ASC", "DESC")
+                    ]
+                    if ends[0] and ends[1]:
+                        found.spans.append((Line(*ends[0]).when(), Line(*ends[1]).when()))
+                out[n] = found
+            return [out.get(known.get(_key(s), -1)) or Counted(None) for s in statements]
+
+    def _joined(self, logs: LogIndex) -> sqlite3.Connection:
+        """The store together with the log index, read-only."""
+        db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=60)
+        db.execute("ATTACH ? AS logs", (f"file:{logs.path}?mode=ro",))
+        return db
+
+    def read(
+        self,
+        logs: LogIndex,
+        statements: list[Logged],
+        texts: Iterable[int] | None = None,
+        *,
+        files: list[str] | None = None,
+        start: str | None = None,
+        end: str | None = None,
+        offset: int = 0,
+        limit: int | None = None,
+    ) -> tuple[list[tuple[Line, list[int]]], int]:
+        """The lines of these statements (or of those at the places ``texts``) in time order,
+        each with the places of those it fits; and how many there are."""
+        with closing(self._joined(logs)) as db:
+            places = self._places(db, statements, texts)
+            sql, params = self._select(logs, places, files, start, end)
+            total = db.execute(f"SELECT count(*) FROM (SELECT 1 {sql})", params).fetchone()[0]
+            return list(self._lines(db, sql, params, places, offset, limit)), int(total)
+
+    def stream(
+        self, logs: LogIndex, statements: list[Logged], texts: Iterable[int] | None = None
+    ) -> Iterator[Line]:
+        """All of them, one after the other, for a download."""
+        db = self._joined(logs)
+        try:
+            places = self._places(db, statements, texts)
+            sql, params = self._select(logs, places, None, None, None)
+            for line, _ in self._lines(db, sql, params, places, 0, None):
+                yield line
+        finally:
+            db.close()
+
+    def _places(
+        self, db: sqlite3.Connection, statements: list[Logged], texts: Iterable[int] | None
+    ) -> dict[int, list[int]]:
+        """Statement here -> its places in the list: the same text can be there twice."""
+        known = self._ids(db)
+        chosen = range(len(statements)) if texts is None else sorted(set(texts))
+        out: dict[int, list[int]] = {}
+        for i in chosen:
+            if 0 <= i < len(statements) and (n := known.get(_key(statements[i]))) is not None:
+                out.setdefault(n, []).append(i)
+        return out
+
+    def _select(
+        self,
+        logs: LogIndex,
+        places: dict[int, list[int]],
+        files: list[str] | None,
+        start: str | None,
+        end: str | None,
+    ) -> tuple[str, dict[str, Any]]:
+        params: dict[str, Any] = {}
+        where = logs.where(params, files, start, end, None)
+        where.append(f"h.statement IN ({','.join(str(n) for n in places)})")
+        return (
+            f"FROM hits h {_TEXT} WHERE {' AND '.join(where)} "
+            "GROUP BY h.clock, h.at, h.file, h.line_no",
+            params,
+        )
+
+    def _lines(
+        self,
+        db: sqlite3.Connection,
+        sql: str,
+        params: dict[str, Any],
+        places: dict[int, list[int]],
+        offset: int,
+        limit: int | None,
+    ) -> Iterator[tuple[Line, list[int]]]:
+        page = {**params, "limit": -1 if limit is None else limit, "offset": offset}
+        rows = db.execute(
+            f"SELECT group_concat(h.statement), {_LINE} {sql} "
+            "ORDER BY h.clock, h.at, h.file, h.line_no LIMIT :limit OFFSET :offset",
+            page,
+        )
+        for those, *row in rows:
+            yield Line(*row), sorted(i for n in those.split(",") for i in places[int(n)])
+
+
+_LINE = "p.path, h.line_no, l.ts, l.ts_kind, l.uptime, l.level, l.text"
+# From the lines found to their text: CROSS JOIN keeps SQLite from going through all lines first.
+_TEXT = (
+    "CROSS JOIN paths p ON p.id = h.file CROSS JOIN logs.files f ON f.path = p.path "
+    "CROSS JOIN logs.lines l ON l.file_id = f.id AND l.line_no = h.line_no"
+)
+
+
+def _key(statement: Logged) -> tuple[str, str]:
+    text, pieces = statement
+    return text, json.dumps(pieces, ensure_ascii=False)
+
+
+def _marks(values: Collection[object]) -> str:
+    return ",".join("?" * len(values))

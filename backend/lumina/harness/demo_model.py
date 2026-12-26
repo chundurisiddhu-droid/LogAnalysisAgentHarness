@@ -432,12 +432,16 @@ class DemoModel(BaseChatModel):
             return self._new_good_run(human, done, results, n, history or [], turn or [])
         if _NEW_FILE.search(human) and "log_inventory" in self.tool_names:
             return self._new_files(human, done, results, n, history or [], turn or [])
+        asked = human.split("wrote:", 1)[-1].strip()[:200]
+        if "?" in asked and "graph_explore" in self.tool_names:
+            answer = demo_ask.in_chat(asked, self.tool_names, turn or [], n)
+            if answer is not None:
+                return answer
         if "read_file" not in done:
             return AIMessage(
                 content="",
                 tool_calls=[_call("read_file", {"file_path": "/notes/findings.md"}, n)],
             )
-        asked = human.split("wrote:", 1)[-1].strip()[:200]
         return AIMessage(
             content=(
                 f"**Demo model, no LLM.** You wrote: “{asked}”. I re-read my notes "

@@ -243,7 +243,7 @@ logging calls. Graph tools:
 - graph_explore: start here for "what happens in the code when", "how does A reach B" and
   "what does a change of X affect". Give it several phrases the code could use; it finds the
   code and follows it 1 to 6 steps, with each function's log statements{counts}.
-- graph_locate: paste a log line, a stack frame, file:line or a name; it finds the log
+{log_lines}- graph_locate: paste a log line, a stack frame, file:line or a name; it finds the log
   statements whose fixed text the line contains, and the function that prints each.
 - graph_search (names), graph_node (one node, its log statements and edges),
   graph_neighbors (callers and callees), graph_path (how one function reaches another),
@@ -253,6 +253,29 @@ statement. Lists show a file by its name; graph_node shows its whole path. Fill 
 code_involved section with the functions and log statements that matter, and the call path if
 it helps; LUMINA copies them into the report.
 Rules:"""
+
+GRAPH_LOG_LINES = """\
+- graph_log_lines: the log files filtered by code: every line that the functions of a look-up
+  can have printed, from all files, merged by time. Give it the number of the look-up.
+"""
+
+CODE_QUESTIONS = """
+# Questions about the code
+People also ask you about the code here in the conversation, in plain words: "What happens in
+the code when the car wakes up?", "How does A reach B?", "What does a change of X affect?".
+Answer such a question from the code graph, not from what code like this usually does:
+1. Turn it into words the code could use (names, log texts, abbreviations) and call
+   graph_explore with them. When nothing fits, try other words before you say so.
+2. Go on from what you found until the question is settled.{see_logs}
+3. Reply in a few short sentences, and write each function as the tools name it, such as
+   `UplinkScheduler.onWake()`. Below your reply LUMINA draws the code you name and what is
+   around it, with files, lines and log texts{and_lines}: don't list those again.
+Say which steps are inferred, and what the graph can't show. When the question can mean several
+things, say which one you took. It needs no new report version unless it changes a finding."""
+
+SEE_LOGS = """ Then see with
+   graph_log_lines what the logs have of it: which of this ran, in which order, and where one
+   time differs from the others."""
 
 GRAPH_RULES = """\
 - The graph shows what the code can do and what it would log, not what happened: only the
@@ -387,8 +410,11 @@ def system_prompt(
     parts.append(ASK_RULES if ui else NO_USER_RULES)
     if graph:
         counts = " and how many\n  lines of the logs they can have printed" if logs else ""
-        parts.append(GRAPH_TOOLS.replace("{label}", graph).replace("{counts}", counts))
+        tools = GRAPH_TOOLS.replace("{label}", graph).replace("{counts}", counts)
+        parts.append(tools.replace("{log_lines}", GRAPH_LOG_LINES if logs else ""))
         parts.append(GRAPH_RULES if logs else GRAPH_RULES_NO_LOGS)
+        asked = CODE_QUESTIONS.replace("{see_logs}", SEE_LOGS if logs else "")
+        parts.append(asked.replace("{and_lines}", " and its log lines" if logs else ""))
     else:
         parts.append(NO_GRAPH if logs else NO_GRAPH_NO_LOGS)
     if good_run:

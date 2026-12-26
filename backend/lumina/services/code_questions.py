@@ -9,6 +9,7 @@ import logging
 import time
 import uuid
 from collections.abc import Iterator
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -19,7 +20,6 @@ from sqlalchemy.orm import Session
 from lumina import audit, jobs
 from lumina.config import Settings
 from lumina.errors import Conflict, Forbidden, Invalid, NotFound
-from lumina.graphs import explore
 from lumina.graphs import service as graphs
 from lumina.graphs.query import GraphIndex
 from lumina.harness import codeask, codelines, llm, logindex
@@ -462,7 +462,7 @@ def download(settings: Settings, q: CodeQuestion, texts: list[int] | None) -> It
 
     def lines() -> Iterator[bytes]:
         for k in codelines.stream(source, texts):
-            yield f"{k.path.removeprefix('/inputs/')}:{k.line_no}: {k.text}\n".encode()
+            yield codelines.as_filed(k)
 
     return lines()
 
@@ -484,23 +484,5 @@ def around(
         raise Conflict("The code graph of this answer was deleted. Ask again to use the live one.")
     if follow not in ("calls", "callers", "affected"):
         raise Invalid("Follow the calls, the callers, or what a change can affect.")
-    graph = GraphIndex(graphs.index_path(settings, version))
-    try:
-        node = graph.node(ref)
-        if node is None:
-            raise NotFound("That code is not in the graph.")
-        there = [n for n in (graph.node(r) for r in shown) if n]
-        x = explore.around(graph, node, follow, steps, skip={n.n for n in there})
-        every = {n.n: n for n in [f.node for f in x.found] + there}
-        numbers = {n: i for i, n in enumerate(every)}
-        refs = [n.ref for n in every.values()]
-        links = [
-            codeask.link_entry(x, numbers) for x in explore.links_among(graph, list(every.values()))
-        ]
-        return {
-            "code": [codeask.code_entry(f, 0) for f in x.found],
-            "links": [{**x, "from": refs[x["from"]], "to": refs[x["to"]]} for x in links],
-            "left_out": x.left_out,
-        }
-    finally:
-        graph.close()
+    with closing(GraphIndex(graphs.index_path(settings, version))) as graph:
+        return codeask.next_boxes(graph, ref, follow, steps, shown)

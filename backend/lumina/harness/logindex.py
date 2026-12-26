@@ -1044,6 +1044,12 @@ class LogIndex:
             self._local.conn = conn
         return conn
 
+    @property
+    def fingerprint(self) -> str:
+        """Another one when the index has other files."""
+        row = self.conn.execute("SELECT value FROM meta WHERE key = 'fingerprint'").fetchone()
+        return str(row[0]) if row else ""
+
     def files(self) -> list[FileInfo]:
         rows = self.conn.execute(
             "SELECT id, path, size, lines, format, clock, kind, first_ts, last_ts, first_up, "
@@ -1119,7 +1125,7 @@ class LogIndex:
                 out.append(f"{f.path} (its lines have no level: use log_search without min_level)")
         return out
 
-    def _where(
+    def where(
         self,
         params: dict[str, Any],
         files: str | list[str] | None,
@@ -1127,6 +1133,7 @@ class LogIndex:
         end: str | None,
         min_level: str | None,
     ) -> list[str]:
+        """The conditions for lines ``l`` of these files, in this window, from this level on."""
         where: list[str] = []
         ids = self.file_ids(files)
         if ids is not None:
@@ -1166,7 +1173,7 @@ class LogIndex:
         except re.error as exc:
             raise LogQueryError(f"The pattern is not a valid regular expression: {exc}") from exc
         params: dict[str, Any] = {}
-        where = self._where(params, files, start, end, min_level)
+        where = self.where(params, files, start, end, min_level)
         hint = literal_hint(pattern)
         if hint:
             where.append("instr(lower(l.text), :hint) > 0")
@@ -1201,7 +1208,7 @@ class LogIndex:
     ) -> list[Line]:
         """Lines of several files merged by time (lines without a time keep their place)."""
         params: dict[str, Any] = {"limit": limit}
-        where = self._where(params, files, start, end, min_level) or ["1"]
+        where = self.where(params, files, start, end, min_level) or ["1"]
         # Order on what every file knows: with a month-day window (or none), a full date
         # compares from the month on, like logcat; time-only logs compare by time.
         try:
@@ -1257,7 +1264,7 @@ class LogIndex:
         min_level: str = "W",
     ) -> Iterator[Line]:
         params: dict[str, Any] = {}
-        where = self._where(params, files, start, end, min_level)
+        where = self.where(params, files, start, end, min_level)
         where.append("l.cont = 0")
         cur = self.conn.execute(
             "SELECT l.file_id, l.line_no, l.ts, l.ts_kind, l.uptime, l.level, l.text FROM lines l "
@@ -1272,7 +1279,7 @@ class LogIndex:
         self, files: str | list[str] | None, needles: list[str], limit: int
     ) -> list[Line]:
         params: dict[str, Any] = {"limit": limit}
-        where = self._where(params, files, None, None, None)
+        where = self.where(params, files, None, None, None)
         ors = []
         for i, needle in enumerate(needles):
             params[f"n{i}"] = needle.lower()

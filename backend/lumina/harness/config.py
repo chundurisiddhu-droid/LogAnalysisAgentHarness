@@ -81,6 +81,7 @@ CHECKABLE_TOOLS = (
     "error_groups",
     "grep",
     "graph_explore",
+    "graph_log_lines",
     "graph_search",
     "graph_neighbors",
     "graph_tree",

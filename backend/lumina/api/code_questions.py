@@ -99,7 +99,7 @@ def search_logs(
     return _out(db, code_questions.search_logs(db, settings, q, body.investigation_id))
 
 
-def _texts(texts: str | None) -> list[int] | None:
+def chosen_texts(texts: str | None) -> list[int] | None:
     """The chosen log statements, as "0,3,7"; without the parameter all of them."""
     if texts is None:
         return None
@@ -119,7 +119,7 @@ def log_lines(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> CodeLines:
     q = code_questions.get(db, question_id)
-    lines, total = code_questions.log_lines(settings, q, _texts(texts), offset, limit)
+    lines, total = code_questions.log_lines(settings, q, chosen_texts(texts), offset, limit)
     return CodeLines(lines=[CodeLine.model_validate(x) for x in lines], total=total)
 
 
@@ -130,7 +130,7 @@ def download_lines(
     q = code_questions.get(db, question_id)
     name = f"code-lines-{q.project.key.lower()}-{str(q.id)[:8]}.log"
     return StreamingResponse(
-        code_questions.download(settings, q, _texts(texts)),
+        code_questions.download(settings, q, chosen_texts(texts)),
         # Sent as it is (main.py): it comes line by line, and each would be compressed alone.
         media_type="application/octet-stream",
         headers={"Content-Disposition": f'attachment; filename="{name}"'},

@@ -1,5 +1,6 @@
-"""The demo model's steps for *Ask the code*: it has no language model, so it looks up the
-words of the question as they are and reads the answer off the first look-up."""
+"""The demo model's steps for a question about the code, in *Ask the code* and in the
+conversation of an investigation: it has no language model, so it looks up the words of the
+question as they are and reads the answer off the first look-up."""
 
 import re
 
@@ -21,15 +22,43 @@ _CALLS = re.compile(r"^   ─(?:calls|dispatches_to)→ \[(\d+)\]", re.M)
 _PRINTS = re.compile(r'^   prints L\S+ · \S+ · .*?"([^"]{4,80})', re.M)
 
 
+_FOUND = re.compile(r"^\d+\. graph:\S+ · function (\S+)", re.M)
+_NUMBER = re.compile(r"\[tool result #(\d+)\]")
+
+
+def _look(question: str, n: int) -> AIMessage:
+    words = [w for w in re.findall(r"[A-Za-z0-9_]+", question) if w.lower() not in _PLAIN]
+    find = [" ".join(words[:4]), *words[:5]] if len(words) > 1 else words
+    return AIMessage(
+        content="",
+        tool_calls=[_call("graph_explore", {"find": find or [question], "steps": 2}, n)],
+    )
+
+
+def in_chat(question: str, tools: list[str], turn: list[BaseMessage], n: int) -> AIMessage | None:
+    """A question to the agent of an investigation; None when no code fits its words."""
+    seen = {m.name: str(m.content) for m in turn if isinstance(m, ToolMessage)}
+    explored = seen.get("graph_explore")
+    if explored is None:
+        return _look(question, n)
+    names = list(dict.fromkeys(_FOUND.findall(explored)))
+    if not names:
+        return None
+    number = _NUMBER.search(explored)
+    if "graph_log_lines" in tools and "graph_log_lines" not in seen and number:
+        args = {"look_up": int(number[1])}
+        return AIMessage(content="", tool_calls=[_call("graph_log_lines", args, n)])
+    those = ", ".join(f"`{x}`" for x in names[:3])
+    return AIMessage(
+        content=f"**Demo model, no LLM.** This code fits the words of your question: {those}. "
+        "A real model would say here what the code does and what the logs show of it."
+    )
+
+
 def step(question: str, turn: list[BaseMessage], n: int) -> AIMessage:
     seen = [str(m.content) for m in turn if isinstance(m, ToolMessage)]
     if not seen:
-        words = [w for w in re.findall(r"[A-Za-z0-9_]+", question) if w.lower() not in _PLAIN]
-        find = [" ".join(words[:4]), *words[:5]] if len(words) > 1 else words
-        return AIMessage(
-            content="",
-            tool_calls=[_call("graph_explore", {"find": find or [question], "steps": 2}, n)],
-        )
+        return _look(question, n)
     blocks = re.split(r"\n(?=\[\d+\] )", seen[0])
     names = {m[1]: m[3] for m in _NODE.finditer(seen[0])}
     if len(seen) > 1 or not names:

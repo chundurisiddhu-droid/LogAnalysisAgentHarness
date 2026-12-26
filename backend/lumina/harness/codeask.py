@@ -23,6 +23,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_core.tools import BaseTool, tool
 from pydantic import BaseModel, Field, ValidationError
 
+from lumina.errors import NotFound
 from lumina.graphs import explore
 from lumina.graphs.query import GraphIndex, Node
 from lumina.harness import llm, output
@@ -442,6 +443,27 @@ def link_entry(link: explore.Link, numbers: dict[int, int]) -> dict[str, Any]:
     }
 
 
+def next_boxes(
+    graph: GraphIndex, ref: str, follow: str, steps: int, shown: list[str]
+) -> dict[str, Any]:
+    """The next callers or calls of one function that a drawing doesn't show yet, with the links
+    to what is there: a click on its box."""
+    node = graph.node(ref)
+    if node is None:
+        raise NotFound("That code is not in the graph.")
+    there = [n for n in (graph.node(r) for r in shown) if n]
+    x = explore.around(graph, node, follow, steps, skip={n.n for n in there})
+    every = {n.n: n for n in [f.node for f in x.found] + there}
+    numbers = {n: i for i, n in enumerate(every)}
+    refs = [n.ref for n in every.values()]
+    links = [link_entry(x, numbers) for x in explore.links_among(graph, list(every.values()))]
+    return {
+        "code": [code_entry(f, 0) for f in x.found],
+        "links": [{**x, "from": refs[x["from"]], "to": refs[x["to"]]} for x in links],
+        "left_out": x.left_out,
+    }
+
+
 def compose(look: LookUps, given: Given) -> dict[str, Any]:
     """The answer with its code: what it cites, what lies between, then what is nearest."""
     named = [look.nodes[n] for text in given.sentences for n in cites(text)]
@@ -451,7 +473,7 @@ def compose(look: LookUps, given: Given) -> dict[str, Any]:
     cited = {n.n: n for n in named}
     seen = list(look.nodes.values())
     links = explore.links_among(look.graph, seen)
-    order = _nearest(list(cited), [(x.src.n, x.dst.n) for x in links], ways)[:MAX_CODE]
+    order = nearest(list(cited), [(x.src.n, x.dst.n) for x in links], ways)[:MAX_CODE]
     numbers = {n: i for i, n in enumerate(order, 1)}
     old = {look.numbers[n]: i for n, i in numbers.items() if n in look.numbers}
 
@@ -512,7 +534,7 @@ def _ways(look: LookUps, given: Given, named: list[Node]) -> list[explore.Way]:
     return list(out.values())
 
 
-def _nearest(cited: list[int], pairs: list[tuple[int, int]], ways: list[explore.Way]) -> list[int]:
+def nearest(cited: list[int], pairs: list[tuple[int, int]], ways: list[explore.Way]) -> list[int]:
     """The cited code, then what connects it, then the rest by its distance to it."""
     beside: dict[int, list[int]] = {}
     for a, b in pairs:

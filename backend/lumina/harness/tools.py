@@ -161,11 +161,11 @@ def _search_summary(lines: list[Line]) -> str:
     return "\n".join(parts)
 
 
-def _entry(line: Line, context: bool = False) -> Entry:
+def entry(line: Line, context: bool = False) -> Entry:
     return Entry(line.body(), line.path, line.line_no, line.level, context)
 
 
-def _left_out(
+def left_out(
     ctx: ToolContext,
     files: list[str] | None,
     start: str | None,
@@ -270,7 +270,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
                 ignore_case=ignore_case,
                 limit=MAX_MATCHES + 1,
             )
-            left = _left_out(ctx, files, start, end, min_level=min_level, empty=not lines)
+            left = left_out(ctx, files, start, end, min_level=min_level, empty=not lines)
         except LogQueryError as exc:
             return _err(exc)
         capped = len(lines) > MAX_MATCHES
@@ -300,9 +300,9 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
                     if (c.path, c.line_no) in shown:
                         continue
                     shown.add((c.path, c.line_no))
-                    body.append(_entry(c, context=(c.path, c.line_no) not in hits))
+                    body.append(entry(c, context=(c.path, c.line_no) not in hits))
         else:
-            body = [_entry(ln) for ln in lines]
+            body = [entry(ln) for ln in lines]
         ctx.describe(tool_call_id, lines)
         return ctx.fit(
             tool_call_id,
@@ -340,7 +340,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
                 min_level=min_level,
                 limit=MAX_SLICE + 1,
             )
-            left = _left_out(ctx, files, start, end, min_level=min_level, empty=not lines)
+            left = left_out(ctx, files, start, end, min_level=min_level, empty=not lines)
         except LogQueryError as exc:
             return _err(exc)
         capped = len(lines) > MAX_SLICE
@@ -356,7 +356,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
         ctx.describe(tool_call_id, lines)
         return ctx.fit(
             tool_call_id,
-            [_entry(ln) for ln in lines],
+            [entry(ln) for ln in lines],
             title=head + left,
             summary=_search_summary(lines),
             narrow="a shorter window, fewer files or a higher min_level",
@@ -409,7 +409,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
                 g["count"] += 1
                 g["files"][ln.path] += 1
                 times[sig].add(ln)
-            left = _left_out(ctx, files, start, end, min_level=min_level, empty=not groups)
+            left = left_out(ctx, files, start, end, min_level=min_level, empty=not groups)
         except LogQueryError as exc:
             return _err(exc)
         if not groups:
@@ -459,7 +459,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
         """
         try:
             blocks = _stacktraces(ctx.index, ctx.files(files))
-            left = _left_out(ctx, files, None, None) if ctx.good_runs else ""
+            left = left_out(ctx, files, None, None) if ctx.good_runs else ""
         except LogQueryError as exc:
             return _err(exc)
         if contains:
@@ -485,7 +485,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
                     level="",
                 )
             )
-            out += [_entry(ln) for ln in first[:40]]
+            out += [entry(ln) for ln in first[:40]]
             if len(first) > 40:
                 out.append(Entry(f"  … {len(first) - 40} more frames", level=""))
         return ctx.fit(
@@ -518,10 +518,10 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
         except LogQueryError as exc:
             return _err(exc)
         if not lines:
-            return f"No lines {first_line}–{last_line} in {file}." + _left_out(
+            return f"No lines {first_line}–{last_line} in {file}." + left_out(
                 ctx, [file], None, None, empty=True
             )
-        return ctx.fit(tool_call_id, [_entry(ln) for ln in lines], narrow="ask for fewer lines")
+        return ctx.fit(tool_call_id, [entry(ln) for ln in lines], narrow="ask for fewer lines")
 
     return [log_inventory, log_search, log_slice, error_groups, stacktraces, log_lines]
 
