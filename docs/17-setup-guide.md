@@ -4,7 +4,7 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.32.0** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.32.1** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
@@ -145,7 +145,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.32.0                                   # the version in the zip's name
+V=0.32.1                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -502,7 +502,8 @@ with token numbers. Then look for the cost.
 
 If the proxy speaks neither style (Anthropic Messages, Bedrock, its own format), or wants the
 key in another header, LUMINA needs a code change: `proxy_model` in
-`backend/lumina/harness/llm.py`. Tell the person; don't put the key into *extra headers*, whose
+`backend/lumina/harness/llm.py`. A client for Anthropic Messages has to send thinking blocks back as they came
+([09](09-analysis-engine.md#the-models-own-thinking)). Tell the person; don't put the key into *extra headers*, whose
 values are shown in LUMINA Admin and in the audit log.
 
 **Then tell LUMINA.** In the browser: *Models*, *LLM proxy*. With `curl`, always send

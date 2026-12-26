@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.32.0. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.32.1. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -213,6 +213,10 @@ what it was doing. A traceback is indented under its line:
 - **An investigation failed:** its id is in the page's address. `grep -A60 <id>
   /srv/lumina/logs/lumina.log` shows its jobs, turns, crashes and requests. `turn` is the
   number on the page, `turn_id` the row in the table `turns`.
+- **"The block is bound to a different conversation"** (a Claude model, status 400): something before the model's earlier
+  thinking has changed. Since 0.32.1 LUMINA goes on without that thinking by itself, and *Try again* helps an investigation that
+  failed before. The warning "The model refused its earlier thinking" in the log says what changed
+  ([09](09-analysis-engine.md#the-models-own-thinking)).
 - **A page showed "Something went wrong in LUMINA":** the message has the request id;
   search the log for it. Every answer also has it in the `X-Request-Id` header.
 - **A page opens slowly:** the line of a request says how long LUMINA worked on it (`in 45 ms`), without the way to

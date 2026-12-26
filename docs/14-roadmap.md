@@ -103,6 +103,8 @@ Since 0.30.2 each investigation in the sidebar has a button that deletes it (Sid
 here, not confirmed by Siddhu yet: people see it only on their own investigations, a LUMINA Admin on all.
 0.31.0 takes out *Ask the code* for now (Siddhu, 26 Dec: "remove this feature for now"); the agent keeps its tool `graph_explore`.
 Since 0.32.0 a ticket whose analysis is done gets a tag in Jira or RTC, once its project has one.
+Since 0.32.1 an investigation goes on when a Claude model refuses its earlier thinking, for example after a change of the model (Siddhu, 26 Dec: "When I
+change the model in middle of the investigation i got this message"; [09](09-analysis-engine.md#the-models-own-thinking)). Not tried with a real Claude model.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of

@@ -53,7 +53,8 @@ from lumina.models import Event
 from lumina.reports.checks import LINE_REF, EvidenceReader
 
 COMPACTION_KEY = "_lumina_compaction"  # the last compaction: where the context starts
-DUE_KEY = "_lumina_compaction_due"  # soft limit reached: {"calls": n, "tokens": t}
+# Soft limit reached: {"calls": n, "tokens": t, "notices": [[id of the message before it, text]]}
+DUE_KEY = "_lumina_compaction_due"
 NOW_KEY = "_lumina_compact_now"  # compact_context was called: {"handoff": "..."}
 
 # While compaction is due, only these work (the notes, the plan, reading).
@@ -239,11 +240,9 @@ class LuminaCompaction(AgentMiddleware):
             )
         if due is not None:
             left = max(self.grace - int(due["calls"]), 0)
-            notice = HumanMessage(
-                content=DUE_NOTICE.format(tokens=tokens, soft=self.soft, left=left),
-                id="lumina-compaction-due",
-            )
-            messages = [*messages, notice]
+            text = DUE_NOTICE.format(tokens=tokens, soft=self.soft, left=left)
+            due["notices"] = [*(due.get("notices") or []), [messages[-1].id, text]]
+            messages = _with_notices(messages, due["notices"])
         response = handler(request.override(messages=messages))
         return _with_update(response, update)
 
@@ -374,6 +373,16 @@ class LuminaCompaction(AgentMiddleware):
             record_call(st, "compaction", answer, int((time.monotonic() - started) * 1000))
         reply = _text(answer) if isinstance(answer, AIMessage) else str(answer)
         return _append_notes(st.root, reply, number)
+
+
+def _with_notices(messages: list[AnyMessage], notices: list[list[str]]) -> list[AnyMessage]:
+    """The messages with every notice where the agent first read it. They stay there until the
+    compaction: newer Claude models refuse their own thinking when a message before it is gone
+    (harness/thinking.py)."""
+    after = defaultdict(list)
+    for message_id, text in notices:
+        after[message_id].append(HumanMessage(content=text, id="lumina-compaction-due"))
+    return [m for message in messages for m in (message, *after.get(message.id, []))]
 
 
 def _new_messages(messages: list[AnyMessage]) -> int:

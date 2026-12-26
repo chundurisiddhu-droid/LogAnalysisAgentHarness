@@ -647,7 +647,8 @@ context window. Token counts come from the usage the proxy reports on every call
    and will be compacted. Save everything you need in `/notes/`, then call
    `compact_context`." From now on only the notes tools, `read_file` and
    `compact_context` work. Other tools answer "save your notes first", so the
-   context stops growing.
+   context stops growing. The message comes with every grace call, and each one
+   stays where it is ([why](#the-models-own-thinking)).
 2. **The agent saves its notes** (findings with `file:line`, hypotheses,
    progress, next steps) and calls `compact_context(handoff=...)` with a short
    "where I am and what I do next".
@@ -707,6 +708,35 @@ updated: findings.md, progress.md; 3 of 5 calls used").
 **How we check it works:** replay long real sessions with compaction forced
 at different points, and measure how often the agent repeats a tool call it
 already made, and whether it reaches the same root cause.
+
+## The model's own thinking
+
+*Since release 0.32.1* (`harness/thinking.py`). This is about Claude models that LUMINA calls through Anthropic's own
+Messages API. LUMINA itself has no client for that API ([17](17-setup-guide.md)), a server can have one of its own.
+
+Such a model sends its thinking along with each answer, sealed, and gets it back with every later call. The seal of the newer models
+(Fable and Mythos 5.1 and 5.2, Opus, Sonnet and Haiku 5.5, Opus and Sonnet 5.6) covers everything before it: the system prompt, the tools and all earlier
+messages. When something there has changed, the call can fail with *The block is bound to a different conversation*. The 5.6 and 5.2 models
+always refuse it, the 5.5 models and Fable 5.1 sometimes do. So an investigation can work with one model and stop when somebody picks another one. The model itself
+is not part of the seal ([Anthropic's description](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks)).
+
+| What changes in an investigation | Prompt | Tools |
+|---|---|---|
+| Python switched on or off, another approved script | yes | yes |
+| Add FTA, a first good run, the first logs of an FTA, a code graph that is new or gone | yes | yes |
+| A turn over MCP after one in the web app, or the other way round (`ask_user`) | yes | yes |
+| Another agent setup: AGENTS.md, skills, sub-agents; the decision model on or off | yes | sub-agents only |
+| A new release of LUMINA | often | often |
+
+All of these happen between two turns, and they are wanted. So **when the API refuses, LUMINA leaves the thinking up to there out and sends the
+call once more.** That also gets an investigation going again that failed with this error before: *Try again* is enough.
+
+- **What is lost** is only what the model thought to itself before the change. Its texts, tool calls, results and notes stay, and so does the thinking from after it.
+- **It stays out,** also in later turns: thinking may be left out from the start on, but not put back or left out in between.
+- **It can be seen:** a line in the trace, and a warning in LUMINA's own log with the API's text, which often names what changed.
+- **Not with the API's own switch** (`prefix_mismatch_behavior: "drop_block"`): it needs a beta header, and a proxy may not pass that on.
+- **Within a turn nothing sent may change.** Whoever adds a message for the agent puts it at the end and leaves it there. `tests/claude_api.py` stands
+  in for the API and checks thinking the same way, so a test can show it.
 
 ## Asking the user (UI only)
 
