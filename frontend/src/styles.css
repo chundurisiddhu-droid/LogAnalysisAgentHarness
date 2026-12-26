@@ -701,6 +701,8 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .rw-open:hover { background: #000; }
 .rw-open.light { background: #fff; color: var(--ink); border-color: #8a8a8a; text-decoration: none; }
 .rw-open.light:hover { background: #f3f3f3; }
+.rw-open:disabled { opacity: .7; cursor: default; }
+.rw-pills .error { align-self: center; max-width: 340px; padding: 6px 12px; border: 1px solid var(--fail); border-radius: 3px; background: #fff; }
 .rw-open:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
 .rw-newer { background: var(--red); border-radius: 999px; padding: 1px 9px; font-size: 12px; }
 .rw-side { flex: 0 0 400px; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: #fff; }

@@ -111,7 +111,7 @@ def report_html(
     reports.record_view(db, report, user, "download" if download else "view")
     headers = {"Content-Security-Policy": report_csp(report.scripts), "Cache-Control": "no-store"}
     if download:
-        name = f"lumina-{inv.ticket_key or inv.project.key}-v{report.version}.html"
+        name = f"{reports.download_name(inv, report)}.html"
         headers["Content-Disposition"] = f'attachment; filename="{name}"'
     return Response(path.read_bytes(), media_type="text/html; charset=utf-8", headers=headers)
 

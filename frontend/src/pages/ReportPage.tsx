@@ -15,6 +15,7 @@ import {
   type ReviewItem,
 } from "../api";
 import { ReportFeedback } from "../components/Feedback";
+import { DownloadReport, DownloadTree } from "../components/DownloadReport";
 import { LabelChip } from "../components/LabelChip";
 import { LogPanel } from "../components/LogPanel";
 import { DoneIcon, PostDialog, UpIcon } from "../components/PostToTicket";
@@ -26,8 +27,8 @@ import type { LogClick } from "../reportLinks";
 import { useAsync } from "../useAsync";
 
 /** One report version in a browser tab of its own: only the report, in the look it was made in
- * (Siddhu, 22 and 23 Dec), and a small button that opens the review, the other versions and the
- * downloads next to it. Another asks if the root cause was right. A click on a cited line opens the log
+ * (Siddhu, 22 and 23 Dec), and small buttons: one downloads it, another opens the review and the
+ * other versions next to it. Another asks if the root cause was right. A click on a cited line opens the log
  * below it. */
 export function ReportPage() {
   const { id = "", version: v } = useParams();
@@ -108,7 +109,6 @@ export function ReportPage() {
   const r = report.data;
   const i = inv.data;
   const newer = latest > r.version;
-  const file = `lumina-${i.ticket_key ?? i.project_key}-v${r.version}`;
   const counted = () => setViewsTick((t) => t + 1);
 
   return (
@@ -146,11 +146,12 @@ export function ReportPage() {
           <div className="rw-pills">
             {!i.test_run && <ReportFeedback id={id} name={name} version={r.version} agent={r.agent} />}
             {!open && <PostPill report={r} onClick={() => setPosting(true)} />}
+            {!open && <DownloadReport inv={i} version={r.version} className="rw-open light" onDone={counted} />}
             {!open && (
               <button
                 className="rw-open"
                 onClick={() => setOpen(true)}
-                title="Review this report, see other versions, download it"
+                title="Review this report, see other versions, copy its link"
               >
                 Review{newer && <span className="rw-newer">v{latest} is newer</span>}
               </button>
@@ -187,10 +188,8 @@ export function ReportPage() {
           <VersionPicker id={id} reports={reports} version={r.version} cause={CAUSE_LABELS[r.agent]} />
           <div className="rw-acts">
             <CopyLink id={id} version={r.version} />
-            <DownloadButton id={id} version={r.version} name={`${file}.html`} onDone={counted} />
-            {r.content.fault_tree && (
-              <TreeDownload id={id} version={r.version} name={`${file}-fault-tree.json`} onDone={counted} />
-            )}
+            <DownloadReport inv={i} version={r.version} className="ebtn sm dark" label="Download HTML" onDone={counted} />
+            {r.content.fault_tree && <DownloadTree inv={i} version={r.version} onDone={counted} />}
             <Link className="ebtn sm" to={`/investigations/${id}`}>
               Investigation
             </Link>
@@ -314,96 +313,6 @@ function CopyLink({ id, version }: { id: string; version: number }) {
     >
       {done === "copied" ? "Link copied" : done === "failed" ? "Copy failed: see the address bar" : "Copy link"}
     </button>
-  );
-}
-
-function DownloadButton({
-  id,
-  version,
-  name,
-  onDone,
-}: {
-  id: string;
-  version: number;
-  name: string;
-  onDone: () => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <>
-      {error && <span className="error">{error}</span>}
-      <button
-        className="ebtn sm dark"
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          setError(null);
-          try {
-            const text = await api.reportHtml(id, version, true);
-            const url = URL.createObjectURL(new Blob([text], { type: "text/html" }));
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = name;
-            a.click();
-            window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-            onDone();
-          } catch (e) {
-            setError((e as Error).message);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        Download HTML
-      </button>
-    </>
-  );
-}
-
-/** The fault tree in the team's own format, for the team's viewer. */
-function TreeDownload({
-  id,
-  version,
-  name,
-  onDone,
-}: {
-  id: string;
-  version: number;
-  name: string;
-  onDone: () => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <>
-      {error && <span className="error">{error}</span>}
-      <button
-        className="ebtn sm"
-        disabled={busy}
-        title="The fault tree in the team's fault-tree format (1.0.0), for the team's viewer"
-        onClick={async () => {
-          setBusy(true);
-          setError(null);
-          try {
-            const blob = await api.faultTreeJson(id, version);
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = name;
-            a.click();
-            window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-            onDone();
-          } catch (e) {
-            setError((e as Error).message);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        Fault tree JSON
-      </button>
-    </>
   );
 }
 

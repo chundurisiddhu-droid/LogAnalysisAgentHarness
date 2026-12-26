@@ -11,6 +11,7 @@ import {
   type Known,
 } from "../components/AddedFiles";
 import { useShell } from "../components/AppShell";
+import { DownloadReport } from "../components/DownloadReport";
 import { ComparedCard, filesText, GoodRunChip, GoodRunFiles, nameOf, NotComparedCard } from "../components/GoodRun";
 import { InvestigationHeader } from "../components/InvestigationHeader";
 import { LabelChip } from "../components/LabelChip";
@@ -661,6 +662,7 @@ function ReportCard({
         <ReportLink className="ebtn sm" id={id} version={item.version}>
           Open report v{item.version}
         </ReportLink>
+        <DownloadReport inv={inv} version={item.version} className="ebtn sm" />
         {earlier && (
           <Link className="ebtn sm dark" to={comparePage(id, earlier.number, `${run}.${item.version}`)}>
             Compare with run {earlier.number}

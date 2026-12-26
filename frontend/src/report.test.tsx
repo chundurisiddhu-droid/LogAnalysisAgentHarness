@@ -10,11 +10,13 @@ import {
   type ReportLayout,
   type ReportLayouts,
 } from "./api";
+import { reportFileName } from "./components/DownloadReport";
 import { ReportFrame } from "./components/ReportFrame";
 import { ReportLink } from "./components/ReportLink";
 import { setUserName } from "./identity";
 import { ReportPage } from "./pages/ReportPage";
 import { AdminReportTemplate } from "./pages/admin/AdminReportTemplate";
+import { savedFile } from "./testing";
 
 beforeEach(() => setUserName("Asha Rao"));
 afterEach(() => {
@@ -56,6 +58,15 @@ describe("The report's frame", () => {
     rerender(<ReportFrame title="r" html={html} scripts />);
     expect(frame().getAttribute("sandbox")).toMatch(/allow-scripts/);
     expect(frame().getAttribute("sandbox")).not.toMatch(/allow-same-origin/);
+  });
+});
+
+describe("The name of a downloaded report", () => {
+  it("says which run it is from, since each run begins at v1", () => {
+    const inv = investigation(1);
+    expect(reportFileName(inv, 2)).toBe("lumina-PHO-7-v2");
+    expect(reportFileName({ ...inv, run_number: 2 }, 1)).toBe("lumina-PHO-7-run2-v1");
+    expect(reportFileName({ ...inv, ticket_key: null }, 1)).toBe(`lumina-${inv.project_key}-v1`);
   });
 });
 
@@ -124,6 +135,38 @@ describe("The report page", () => {
     expect(screen.getByRole("button", { name: "Send to agent" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Review" })).toBeNull();
+  });
+
+  it("has a Download button next to Review that saves the report as a file", async () => {
+    vi.spyOn(api, "investigation").mockResolvedValue(investigation(1));
+    const get = vi.mocked(api.reportHtml);
+    const file = savedFile();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Download" }));
+    await waitFor(() => expect(file.names).toEqual(["lumina-PHO-7-v1.html"]));
+    expect(get).toHaveBeenLastCalledWith("i1", 1, true);
+    expect(await file.text()).toContain("House style");
+    // The list of who opened it is asked for again: a download is in it.
+    await waitFor(() => expect(api.reportViews).toHaveBeenCalledTimes(3));
+    // The review has its own button for it, and the row over the report is gone then.
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+    expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Download HTML" })).toBeTruthy();
+  });
+
+  it("says why a report was not downloaded", async () => {
+    vi.spyOn(api, "investigation").mockResolvedValue(investigation(1));
+    const file = savedFile();
+    show();
+    const button = await screen.findByRole("button", { name: "Download" });
+    await screen.findByTitle("Report v1");
+    vi.mocked(api.reportHtml).mockRejectedValue(new Error("The report file is missing from the central folder."));
+    fireEvent.click(button);
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Not downloaded: The report file is missing from the central folder.",
+    );
+    expect(file.names).toEqual([]);
+    expect((button as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("sends a review and offers the version that comes from it", async () => {
