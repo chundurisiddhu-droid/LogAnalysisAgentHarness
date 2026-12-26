@@ -35,7 +35,7 @@ from lumina.models import (
     TrackerType,
     Turn,
 )
-from lumina.reports import template
+from lumina.reports import good_run, template
 from lumina.reports.checks import CODE_PATH, walk_refs
 from lumina.services import investigations
 from lumina.trackers.base import TrackerError, parse_ref
@@ -181,6 +181,8 @@ def _report_items(report: Report) -> list[tuple[str, Any]]:
     content = report.content or {}
     known = [s.id for s in template.by_template_id(report.template_id).sections]
     order = [k for k in known if k in content] + [k for k in content if k not in known]
+    if (found := good_run.brief(content.get(good_run.KEY))) is not None:
+        content = {**content, good_run.KEY: found}
     return [(k, content[k]) for k in order if k != "fault_tree"]
 
 
@@ -204,6 +206,8 @@ def _cited_by(report: Report) -> dict[str, list[str]]:
         elif key == "alternatives":
             for a in content[key]:
                 cite(a, f"alternative:{a['id']}")
+        elif key == good_run.KEY:
+            cite({"refs": good_run.refs_of(content[key])}, key)
         else:
             cite(content[key], key)
     tree = (content.get("fault_tree") or {}).get("tree") or {}
@@ -300,6 +304,8 @@ def _file_items(db: Session, inv: Investigation) -> list[dict[str, Any]]:
             item |= {"added_by": f.added_by, "added_in_turn": numbers.get(f.turn_id)}
             if f.gap:
                 item["for_gap"] = f.gap
+        if f.good_run:
+            item["good_run"] = True
         out.append(item)
     return out
 

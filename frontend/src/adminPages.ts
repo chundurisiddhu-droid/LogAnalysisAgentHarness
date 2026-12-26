@@ -15,6 +15,7 @@ export const MENU: { head?: string; pages: AdminPage[] }[] = [
     pages: [
       { to: "/admin", name: "Home" },
       { to: "/admin/projects", name: "Projects" },
+      { to: "/admin/feedback", name: "Root cause feedback" },
     ],
   },
   {
@@ -73,6 +74,7 @@ const PAGES: Findable[] = [
   { name: "Home", where: "What needs you, and the numbers", to: "/admin", words: "start dashboard analytics" },
   { name: "Projects", where: "All projects", to: "/admin/projects", words: "project list key" },
   { name: "Add a project", where: "Projects", to: "/admin/projects/new", words: "new create project" },
+  { name: "Root cause feedback", where: "How often the root cause was right", to: "/admin/feedback", words: "answers wrong quality statistics numbers results" },
   { name: "Skills", where: "Skills and instructions, for all projects", to: "/admin/skills", words: "skill upload agent setup know-how SKILL.md" },
   { name: "Instructions (AGENTS.md)", where: "Skills and instructions, for all projects", to: "/admin/skills?show=instructions", words: "agents.md prompt agent setup rules" },
   { name: "Documents", where: "Skills and instructions, for all projects", to: "/admin/skills?show=doc", words: "reference docs spec agent setup" },
@@ -105,6 +107,7 @@ function ofProject(p: AdminProjectUse): Findable[] {
     { name: `${p.name}: skills and instructions`, where, to: `${at}/skills`, words: `${words} skill upload agent setup documents scripts` },
     { name: `${p.name}: code graph`, where, to: `${at}/graph`, words: `${words} graphify upload` },
     { name: `${p.name}: tickets and file rules`, where, to: `${at}/tickets`, words: `${words} jira rtc connection prefix files` },
+    { name: `${p.name}: root cause feedback`, where, to: `${at}/feedback`, words: `${words} answers right wrong quality numbers` },
     { name: `${p.name}: people`, where, to: `${at}/people`, words: `${words} project admin graph manager role` },
     { name: `${p.name}: settings`, where, to: `${at}/settings`, words: `${words} lock delete rename default agent model` },
   ];

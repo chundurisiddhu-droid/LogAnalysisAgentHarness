@@ -52,6 +52,7 @@ print it with the filter `links` or `evidence`.
 | `expected_actual` | `expected`, `actual`, `refs` |
 | `failure_point` | Not in FTA reports. `component`, `time`, `description`, `refs`, `failure_class` |
 | `root_cause` | `statement`, `label`, `evidence_for[]` and `evidence_against[]` (`text`, `refs`), `how_to_confirm`, `event` (with a fault tree). Its heading is `report.cause_title` |
+| `good_run` | Since 0.29.0, and only when a log was compared with a good run ([10](10-reports-and-sharing.md#compared-with-the-good-run)). `comparisons[]`: `good`, `good_line`, `problem`, `problem_line` (both files, and the line where they are lined up), `lined_up_at`, `summary`, `timed` (whether there are times), `steps[]` (`step`, `first`, and `good` and `problem`, each with `line`, `time`, `note`, `refs`), `first`, `follows[]` and `set_aside[]` (`title`, `why`, `kind`, `refs`), `not_looked` (a number) |
 | `findings[]` | `id`, `title`, `detail`, `label`, `refs` |
 | `timeline[]` | `time`, `component`, `event`, `refs`, `kind` (`expected`, `deviation`, `failure`, or none) |
 | `sequences[]` | `title`, `svg` (the drawing), and what it was drawn from: `participants`, `steps`, `expected`, `observed` |
@@ -62,7 +63,7 @@ print it with the filter `links` or `evidence`.
 | `alternatives[]` | `id`, `hypothesis`, `label`, `evidence_for[]`, `evidence_against[]`, `would_decide` |
 | `next_steps[]` | `action`, `owner`, `priority` (`P1` to `P3`, or none), `validation` |
 | `verification` | `steps[]` (`step`, `expected`), `notes` |
-| `gaps[]`, `assumptions[]` | `missing`, `would_decide`, `stopped_by` (since 0.25.0: who stopped the search before this was checked, or empty; `missing` says it too, so an older template shows it as well); text |
+| `gaps[]`, `assumptions[]` | `missing`, `would_decide`, `stopped_by` (since 0.25.0: who stopped the search before this was checked, or empty; `missing` says it too, so an older template shows it as well), `good_run` (since 0.29.0: a good run would decide it); text |
 | `evidence[]` | Everything the report cites, copied: `n`, `id`, `ref`, `name`, `kind` (`lines`, `tool`, `code`, `engineer`), `lines[]` (`no`, `text`), `cut`, `tool`, `text`, `code` |
 | `fault_tree` | Only in RCA + FTA and FTA: `top`, `events[]` (`id`, `title`, `label`, `label_text`, `gate_text`, `refs`, `reasoning`, `suspect`, `root_cause`, …), `cut_sets[]` (`id`, `order`, `status_text`, `events[]`), `undecided[]`, `review`, `conflicts[]`, `svg`, `data` (the tree in the team's fault-tree format, for your own viewer) |
 
@@ -93,6 +94,23 @@ doesn't let you make it live for FTA. Until it is ready, FTA reports have LUMINA
 
 All other Jinja filters work too, except `safe`.
 
+### The good run
+
+Without a change, a template works as before, and the lines of the comparison are in the list of evidence. To show the section, add for example:
+
+```html
+{% if good_run %}{% for c in good_run.comparisons %}
+  <h2>Compared with the good run</h2>
+  {{ c.summary | rich }} <p data-good="{{ c.good }}:{{ c.good_line }}" data-problem="{{ c.problem }}:{{ c.problem_line }}"></p>
+  <table>{% for s in c.steps %}
+    <tr{% if s.first %} class="first"{% endif %}><td>{{ s.step | inline }}</td>
+      <td>{{ s.good.time }} {{ s.good.note | inline }} {{ s.good.refs | links }}</td>
+      <td>{{ s.problem.time }} {{ s.problem.note | inline }} {{ s.problem.refs | links }}</td></tr>{% endfor %}
+  </table>
+  {% for i in c.set_aside %}<p>Set aside: {{ i.title | inline }}. {{ i.why | inline }}</p>{% endfor %}
+{% endfor %}{% endif %}
+```
+
 ### Drawings
 
 LUMINA draws the sequence diagrams, the call chain with the failure fence and the fault tree as SVG, so no diagram library
@@ -112,6 +130,7 @@ stays as your template made it. LUMINA finds the lines by these marks:
 | `data-ref="{{ e.ref }}"` on the block of an item of `evidence` or `log_evidence` | Every line in it can be clicked. A block with an id from `evidence` also gets a link *Open in the log* |
 | `class="ln"` on the element with a line's number, with the text right after it | Says which line was clicked. Where a page shows a line of `evidence` again, for example in a timeline, it can be clicked there too, without `data-ref`. Each line needs an element of its own there |
 | `/inputs/…:303` in a sentence | Opens that line. Nothing to do |
+| `data-good="{{ c.good }}:{{ c.good_line }}" data-problem="{{ c.problem }}:{{ c.problem_line }}"` on an empty element | LUMINA puts the link *Open both logs side by side* into it. In a downloaded report it stays empty |
 
 For example:
 

@@ -32,13 +32,21 @@ export function placeText(place: LogPlace): string {
 
 /** The address of the log view. Slashes and colons stay readable. */
 export function logPage(id: string, ref = ""): string {
-  const at = encodeURIComponent(ref).replace(/%2F/g, "/").replace(/%3A/g, ":");
-  return `/investigations/${id}/log?at=${at}`;
+  return `/investigations/${id}/log?at=${inAddress(ref)}`;
 }
 
+const inAddress = (ref: string) => encodeURIComponent(ref).replace(/%2F/g, "/").replace(/%3A/g, ":");
+
 /** The investigation, with a question about these lines begun in the message box. */
-export function askPage(id: string, place: LogPlace): string {
-  return logPage(id, placeText(place)).replace("/log?at=", "?ask=");
+export function askPage(id: string, ...places: LogPlace[]): string {
+  return `/investigations/${id}?${places.map((p) => `ask=${inAddress(placeText(p))}`).join("&")}`;
+}
+
+/** A log and the good run side by side, lined up at these two lines. ``at``: the difference with this
+ * line is shown. */
+export function goodRunPage(id: string, good: string, problem: string, at = ""): string {
+  const show = at && `&at=${inAddress(at)}`;
+  return `/investigations/${id}/good-run?good=${inAddress(good)}&problem=${inAddress(problem)}${show}`;
 }
 
 // A file name may have a colon with digits (tombstone_10:14.txt), and a line number may be followed by one

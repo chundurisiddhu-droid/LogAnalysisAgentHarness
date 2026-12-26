@@ -13,6 +13,8 @@ export interface LogLinks {
   page: string;
   /** The log files are deleted: a click goes to the copy in the report, as before. */
   gone: boolean;
+  /** The full address of the page with the good run beside the log with the problem. */
+  compare?: string;
 }
 
 /** What the script in the frame says: someone clicked a cited line. */
@@ -142,7 +144,23 @@ export function inFrame(links: LogLinks): void {
       n.parentElement.classList.add("lumina-copy");
       refs.set(n.parentElement, ref);
     }
+    if (links.compare && !links.gone) linkGoodRun(links.compare);
     linkSentences();
+  }
+
+  /** The section about the good run says which lines are the same step in both logs. */
+  function linkGoodRun(page: string) {
+    for (const place of Array.from(document.querySelectorAll("[data-good][data-problem]"))) {
+      const [good, problem] = ["data-good", "data-problem"].map((name) => place.getAttribute(name) ?? "");
+      if (!LINES.test(good) || !LINES.test(problem)) continue;
+      const a = document.createElement("a");
+      a.href = `${page}?good=${encodeURIComponent(good)}&problem=${encodeURIComponent(problem)}`;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.style.cssText = "color:inherit;text-decoration:underline";
+      a.textContent = "Open both logs side by side";
+      place.append(a);
+    }
   }
 
   /** Citations that the agent wrote in a sentence. */

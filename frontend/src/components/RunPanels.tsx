@@ -11,15 +11,17 @@ import { fmtBytes, fmtWhen } from "../format";
 import type { Feed, PlanItem } from "../trace";
 import { useAsync } from "../useAsync";
 import { logPage } from "../logPlace";
+import { GoodRunTab } from "./GoodRun";
 import { LabelChip } from "./LabelChip";
 import { LogLink, LogText } from "./LogLink";
 import { Md } from "./Md";
 
-export type PanelTab = "plan" | "tree" | "notes" | "files" | "cost";
+export type PanelTab = "plan" | "tree" | "good" | "notes" | "files" | "cost";
 
 const TABS: [PanelTab, string][] = [
   ["plan", "Plan"],
   ["tree", "Fault tree"],
+  ["good", "Good run"],
   ["notes", "Notes"],
   ["files", "Files"],
   ["cost", "Cost"],
@@ -29,7 +31,7 @@ const TABS: [PanelTab, string][] = [
 export function RunPanels({
   id,
   feed,
-  tab,
+  tab: chosen,
   setTab,
   notesVersion,
   usageVersion,
@@ -59,11 +61,14 @@ export function RunPanels({
   /** Hidden by the button in the header; what is open in it stays. */
   hidden?: boolean;
 }) {
-  const tabs = TABS.filter(([key]) => fta || key !== "tree");
+  const there: Partial<Record<PanelTab, boolean>> = { tree: fta, good: feed.compared.length > 0 };
+  const tabs = TABS.filter(([key]) => there[key] ?? true);
+  const tab = there[chosen] === false ? "plan" : chosen;
+  const found = feed.compared.reduce((n, c) => n + (c.first ? 1 : 0) + c.follows.length + c.set_aside.length, 0);
   const planned = feed.planRows.filter((p): p is PlanItem => "status" in p && p.status !== "dropped");
   return (
     <section className="ecard runp" id="side-panel" aria-label="Plan, notes, files and cost" hidden={hidden}>
-      <div className="runp-tabs" role="tablist">
+      <div className={`runp-tabs${tabs.length > 5 ? " many" : ""}`} role="tablist">
         {tabs.map(([key, label]) => (
           <button
             key={key}
@@ -78,12 +83,14 @@ export function RunPanels({
                 {planned.filter((p) => p.status === "completed").length}/{planned.length}
               </span>
             )}
+            {key === "good" && found > 0 && <span className="runp-n">{found}</span>}
           </button>
         ))}
       </div>
       <div className="runp-body" role="tabpanel">
         {tab === "plan" && <PlanTab rows={feed.planRows} />}
         {tab === "tree" && fta && <TreeTab id={id} version={treeVersion} setOpenFile={setOpenFile} setTab={setTab} />}
+        {tab === "good" && <GoodRunTab id={id} compared={feed.compared} />}
         {tab === "notes" && <NotesTab id={id} version={notesVersion} />}
         {tab === "files" && (
           <FilesTab id={id} openFile={openFile} setOpenFile={setOpenFile} version={filesVersion} top={filesTop} />

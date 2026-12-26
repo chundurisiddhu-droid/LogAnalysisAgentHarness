@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from lumina.reports import render
+from lumina.reports import good_run, render
 from lumina.reports.checks import LINE_REF, walk_refs
 
 TICKET = "/inputs/ticket.md"
@@ -96,7 +96,10 @@ class _Report:
 
     def __init__(self, content: dict[str, Any], excerpts: dict[str, Any], agent: str) -> None:
         self.content, self.excerpts, self.agent = content, excerpts, agent
-        refs = [r.strip() for r in walk_refs(content)]
+        refs = walk_refs({k: v for k, v in content.items() if k != good_run.KEY})
+        if found := content.get(good_run.KEY):  # without the differences nobody looked at
+            refs += good_run.refs_of(found)
+        refs = [r.strip() for r in refs]
         self.lines = lines_of(refs, ticket=True)
         self.code = code_of(refs)
         self.places = [p for r in refs if (p := _place(r)) and p[0] != TICKET]
@@ -285,6 +288,41 @@ def _root_cause_tag(x: Item, y: Item) -> tuple[str, bool]:
     return "Different log lines" if lines else "Same label, and log lines in common", False
 
 
+def _good_runs(r: _Report) -> dict[tuple[str, str], Item]:
+    """What it found when it compared two logs, by the files of the good run and of the problem."""
+    found = (r.content.get(good_run.KEY) or {}).get("comparisons") or []
+    return {(c["good"]["path"], c["problem"]["path"]): c for c in found}
+
+
+def _good_run(r: _Report, c: Item) -> Cell:
+    first = c["first"]
+    refs = good_run.item_refs(first) if first else []
+    return Cell(
+        title=first["title"] if first else "No difference that matters for the bug",
+        where=f"Lined up at: {c['lined_up_at']}",
+        text=c["summary"],
+        refs=r.refs({"refs": refs}),
+    )
+
+
+def _good_run_rows(a: _Report, b: _Report) -> list[Row]:
+    x, y = _good_runs(a), _good_runs(b)
+    rows = []
+    for key in dict.fromkeys([*x, *y]):
+        left, right = x.get(key), y.get(key)
+        tag, same = "", False
+        if left and right:
+            one, two = (
+                lines_of(good_run.item_refs(c["first"])) if c["first"] else set()
+                for c in (left, right)
+            )
+            same = bool(one & two) or not (one or two)
+            tag = f"{'The same' if same else 'Another'} first difference"
+        cells = (left and _good_run(a, left), right and _good_run(b, right))
+        rows.append(_row(*cells, tag, same))
+    return rows
+
+
 def _failure_point(r: _Report, value: Item) -> Cell:
     where = " · ".join(filter(None, [value["time"], value["component"]]))
     return Cell(where=where, text=value["description"], refs=r.refs(value))
@@ -385,6 +423,7 @@ def compare(
             titles.pop() if len(titles) == 1 else "Root cause",
             _single(a, b, "root_cause", _root_cause, _root_cause_tag),
         ),
+        Section(good_run.KEY, good_run.TITLE, _good_run_rows(a, b)),
         Section(
             "failure_point",
             "Failure point",

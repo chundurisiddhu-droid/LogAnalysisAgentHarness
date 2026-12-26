@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { askCompany, companyExpected, SIGNED_IN, SIGNED_OUT } from "./companySignIn";
 import { AppShell } from "./components/AppShell";
+import { FeedbackResults } from "./components/FeedbackResults";
 import { SignInAgain } from "./components/SignInAgain";
 import { useCompany, useUserName } from "./identity";
 import { SignedInPage, SignedOutPage, SignInPage } from "./pages/CompanySignIn";
@@ -9,7 +10,9 @@ import { Opening } from "./opening/Opening";
 import { AskPage } from "./pages/AskPage";
 import { CodeAnswerPage } from "./pages/CodeAnswerPage";
 import { ComparePage } from "./pages/ComparePage";
+import { GoodRunPage } from "./pages/GoodRunPage";
 import { Dashboard } from "./pages/Dashboard";
+import { FeedbackPage } from "./pages/FeedbackPage";
 import { GraphPage } from "./pages/GraphPage";
 import { InvestigationPage } from "./pages/InvestigationPage";
 import { InvestigationsPage } from "./pages/InvestigationsPage";
@@ -91,8 +94,10 @@ function Pages() {
       <Route path="investigations/:id/report/:version" element={<ReportPage />} />
       <Route path="investigations/:id/log" element={<LogPage />} />
       <Route path="investigations/:id/compare" element={<ComparePage />} />
+      <Route path="investigations/:id/good-run" element={<GoodRunPage />} />
       <Route path="graphs/:key" element={<GraphPage />} />
       <Route path="manage/:key" element={<ManagePage />} />
+      <Route path="feedback/:key" element={<FeedbackPage />} />
       <Route path="admin" element={<AdminLayout />}>
         <Route index element={<AdminHome />} />
         <Route path="projects" element={<AdminProjects />} />
@@ -103,6 +108,7 @@ function Pages() {
         <Route path="scripts" element={<AdminScripts />} />
         <Route path="scripts/sandbox" element={<AdminSandbox />} />
         <Route path="report-template" element={<AdminReportTemplate />} />
+        <Route path="feedback" element={<FeedbackResults />} />
         <Route path="trackers" element={<AdminTrackers />} />
         <Route path="graph-updates" element={<AdminGraphUpdates />} />
         <Route path="models" element={<AdminModels />} />

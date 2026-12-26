@@ -519,6 +519,8 @@ class FilePickIn(BaseModel):
     source: Literal["attachment", "upload"]
     id: uuid.UUID
     member: str = Field(default="", max_length=4_000)
+    # A log of the same steps from a run that worked: LUMINA compares the other logs with it.
+    good_run: bool = False
 
 
 class AddedFileIn(FilePickIn):
@@ -553,6 +555,7 @@ class InvestigationFileOut(Orm):
     added_at: datetime | None = None
     gap: str | None = None
     waiting: bool = False
+    good_run: bool = False
 
 
 class MissingOut(BaseModel):
@@ -561,6 +564,68 @@ class MissingOut(BaseModel):
     missing: str
     would_decide: str
     files: list[str]  # the paths of what was added for it since
+    good_run: bool = False  # a log of a run that worked
+
+
+class GoodRunIn(BaseModel):
+    paths: list[str] = Field(min_length=1, max_length=50_000)  # /inputs/<file>
+    good_run: bool
+
+
+class GoodRunOut(BaseModel):
+    """What the agent said about the good run (``harness/good_run.py``)."""
+
+    comparisons: list[dict[str, Any]]
+
+
+class TwoLogsStep(BaseModel):
+    """A line of a log; ``at``: seconds from the line where both logs are lined up."""
+
+    line: int
+    at: float | None
+    level: str
+    text: str
+
+
+class TwoLogsSide(BaseModel):
+    path: str
+    line: int  # where it is lined up
+    lines: int  # of the whole file
+    first: int  # what was compared
+    last: int
+    starts: str  # the time of ``line``, as the log has it
+
+
+class TwoLogsRow(BaseModel):
+    """``same``, ``good``, ``problem`` or ``gap`` (lines that were left out)."""
+
+    what: str
+    good: TwoLogsStep | None = None
+    problem: TwoLogsStep | None = None
+    other: TwoLogsStep | None = None  # where the other log has this line
+    good_gap: tuple[int, int] | None = None
+    problem_gap: tuple[int, int] | None = None
+    often: bool = False  # only lines that come all the time in both logs
+    difference: str = ""
+
+
+class TwoLogsDifference(BaseModel):
+    id: str
+    kind: str  # order, good, problem, time, often
+    note: str
+    good: list[int]
+    problem: list[int]
+    title: str
+
+
+class TwoLogsOut(BaseModel):
+    good: TwoLogsSide
+    problem: TwoLogsSide
+    until: float | None
+    often: int
+    notes: list[str]
+    rows: list[TwoLogsRow]
+    differences: list[TwoLogsDifference]
 
 
 class TurnOut(Orm):
@@ -1162,6 +1227,117 @@ class Limits(BaseModel):
     max_upload_bytes: int
     archive_max_depth: int
     upload_chunk_bytes: int
+
+
+# --- Root cause feedback --------------------------------------------------------------
+
+VerdictText = Literal["right", "partly", "wrong"]
+
+
+class FeedbackQuestionOut(BaseModel):
+    """One question about the person's last investigation, before they start a new one."""
+
+    investigation_id: uuid.UUID
+    ticket_key: str | None
+    title: str
+    started_at: datetime
+    version: int
+    agent: str
+    label: str
+    root_cause: str
+
+
+class FeedbackReplyIn(BaseModel):
+    """shown: the question is on the screen. later: "Don't know yet"."""
+
+    reply: Literal["shown", "later", "skip"]
+
+
+class FeedbackAnswerIn(BaseModel):
+    version: int = Field(ge=1)
+    verdict: VerdictText
+    comment: str = Field(default="", max_length=5000)
+    place: Literal["question", "report"] = "report"
+
+
+class FeedbackAnswerOut(BaseModel):
+    """What the person who asks answered. Others' answers are for admins only."""
+
+    version: int
+    verdict: str
+    comment: str
+    answered_at: datetime
+
+
+class FeedbackGroup(Orm):
+    value: str
+    name: str
+    right: int
+    partly: int
+    wrong: int
+
+
+class FeedbackResults(Orm):
+    reports: int
+    right: int
+    partly: int
+    wrong: int
+    later: int
+    skipped: int
+    no_reply: int
+    not_asked: int
+    months: list[FeedbackGroup]
+    months_before: bool
+    by: dict[str, list[FeedbackGroup]]
+
+
+class FeedbackAccess(BaseModel):
+    role: str
+    actor: str
+    by_password: bool
+
+
+class FeedbackPage(BaseModel):
+    project_key: str | None = None  # empty: all projects
+    project_name: str | None = None
+    access: FeedbackAccess | None = None
+    signed_in_as: str | None = None  # someone without this role in this project
+    shared_ids: list[str] = []
+    results: FeedbackResults | None = None
+
+
+class FeedbackItem(BaseModel):
+    """An investigation, what its report said, and the answer that counts."""
+
+    investigation_id: uuid.UUID
+    ticket_key: str | None
+    title: str
+    project_key: str
+    project_name: str
+    agent: str
+    model_name: str
+    version: int
+    reported_at: datetime
+    label: str
+    root_cause: str
+    verdict: str
+    comment: str
+    answered_by: str
+    answered_at: datetime
+
+
+class FeedbackSaid(BaseModel):
+    verdict: str
+    comment: str
+    answered_by: str
+    answered_at: datetime
+    version: int
+
+
+class FeedbackDetail(FeedbackItem):
+    answers: list[FeedbackSaid]  # all of them, the last one first
+    setup: dict[str, Any]  # the agent setup's versions: {"global": 3, "project": 5}
+    graph_label: str
 
 
 # --- Misc -----------------------------------------------------------------------------

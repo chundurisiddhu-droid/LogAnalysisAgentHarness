@@ -249,6 +249,8 @@ export interface InvestigationFile {
   gap: string | null;
   /** Added, but the agent hasn't got it yet: it works, or its turn was cancelled. */
   waiting: boolean;
+  /** A log of a run that worked: LUMINA compares the other logs with it. */
+  good_run: boolean;
 }
 
 /** Something the latest report says is missing, and the paths of what was added for it. */
@@ -256,6 +258,8 @@ export interface Missing {
   missing: string;
   would_decide: string;
   files: string[];
+  /** What is missing is a log of a run that worked. */
+  good_run: boolean;
 }
 
 /** A file to add: one from the ticket or an upload; `gap` is the missing item it is for. */
@@ -264,6 +268,7 @@ export interface FilePick {
   id: string;
   member: string;
   gap?: string;
+  good_run?: boolean;
 }
 
 export interface Investigation extends InvestigationBrief {
@@ -773,12 +778,6 @@ export interface Upload {
   kind: "file" | "archive" | null;
   unpacked_size: number;
   chunk_size: number;
-}
-
-export interface FilePick {
-  source: "attachment" | "upload";
-  id: string;
-  member: string;
 }
 
 export interface Limits {
@@ -1449,6 +1448,125 @@ export const logApi = {
   /** The first line at or after a time, on the day line ``near`` is from. */
   time: (id: string, path: string, at: string, near: number) =>
     logCall<{ line: number }>(id, "/time", path, { at, near }),
+};
+
+// -- a log compared with a good run (backend: harness/compare.py and good_run.py) ---------------------
+
+/** What kind of difference: another order, only with the problem, only in the good run, sooner or later,
+ * or much more often. */
+export type DifferenceKind = "order" | "problem" | "good" | "time" | "often";
+
+/** A line of a log; `at`: seconds from the line where both logs are lined up. */
+export interface PlacedLine {
+  line: number;
+  at: number | null;
+  ref: string;
+  note?: string;
+}
+
+/** A difference as the agent sees it. */
+export interface FoundDifference {
+  title: string;
+  /** What each log shows, or why it is set aside. Differences that nobody looked at have none. */
+  why?: string;
+  kind: DifferenceKind | "";
+  good: PlacedLine[];
+  problem: PlacedLine[];
+}
+
+/** What the agent says about a log and the good run. */
+export interface GoodRunFound {
+  good: { path: string; line: number };
+  problem: { path: string; line: number };
+  before: number;
+  after: number;
+  only: string;
+  lined_up_at: string;
+  summary: string;
+  steps: {
+    step: string;
+    good: PlacedLine | null;
+    problem: PlacedLine | null;
+    first: boolean;
+    good_note?: string;
+    problem_note?: string;
+  }[];
+  first: FoundDifference | null;
+  follows: FoundDifference[];
+  set_aside: FoundDifference[];
+  /** How many it didn't look at; only some of them are listed. */
+  not_looked: number;
+  not_looked_at: FoundDifference[];
+}
+
+export interface TwoLogsLine {
+  line: number;
+  at: number | null;
+  level: string;
+  text: string;
+}
+
+export interface TwoLogsSide {
+  path: string;
+  /** The line where the logs are lined up, and its time as the log has it. */
+  line: number;
+  starts: string;
+  /** Lines of the whole file, and the first and last that were compared. */
+  lines: number;
+  first: number;
+  last: number;
+}
+
+export interface TwoLogsRow {
+  what: "same" | "good" | "problem" | "gap";
+  good: TwoLogsLine | null;
+  problem: TwoLogsLine | null;
+  /** Where the other log has this line. */
+  other: TwoLogsLine | null;
+  /** Lines that were left out here: the first and the last. */
+  good_gap: [number, number] | null;
+  problem_gap: [number, number] | null;
+  /** Only lines that come all the time in both logs. */
+  often: boolean;
+  difference: string;
+}
+
+export interface TwoLogs {
+  good: TwoLogsSide;
+  problem: TwoLogsSide;
+  /** Seconds after the lined-up line where the comparison ends; null when a log has no times. */
+  until: number | null;
+  often: number;
+  notes: string[];
+  rows: TwoLogsRow[];
+  differences: { id: string; kind: DifferenceKind; note: string; good: number[]; problem: number[]; title: string }[];
+}
+
+/** How much is compared around the line where the logs are lined up. */
+export interface TwoLogsAround {
+  before?: number;
+  after?: number;
+  only?: string;
+}
+
+export const goodRunApi = {
+  /** Mark files as a good run, or take the mark away. The agent hears of it with its next turn. */
+  mark: (id: string, paths: string[], good: boolean) =>
+    request<void>("PUT", `/investigations/${id}/good-run`, { paths, good_run: good }),
+  /** What the agent said, the latest last. */
+  found: (id: string) => request<{ comparisons: GoodRunFound[] }>("GET", `/investigations/${id}/good-run`),
+  /** Both logs side by side; `good` and `problem` are the same step in both: /inputs/<file>:<line>. */
+  compare: (id: string, good: string, problem: string, around: TwoLogsAround = {}) => {
+    const q = new URLSearchParams({ good, problem });
+    for (const [key, value] of Object.entries(around)) if (value !== undefined && value !== "") q.set(key, String(value));
+    return request<TwoLogs>("GET", `/investigations/${id}/good-run/compare?${q}`);
+  },
+  /** Lines that the comparison left out, with their times from line `zero`. */
+  lines: (id: string, zero: string, first: number, count: number) =>
+    request<TwoLogsLine[]>(
+      "GET",
+      `/investigations/${id}/good-run/lines?${new URLSearchParams({ zero, first: String(first), count: String(count) })}`,
+    ),
 };
 
 export const trackersApi = {
@@ -2168,6 +2286,129 @@ export const storageApi = {
     request<DeletePlan>("POST", "/admin/storage/investigations/plan", { ids }, true),
   remove: (ids: string[], mode: DeleteMode) =>
     request<DeleteResult>("POST", "/admin/storage/investigations/delete", { ids, mode }, true),
+};
+
+// --- Root cause feedback: was the root cause right? -----------------------------------------------
+
+export type Verdict = "right" | "partly" | "wrong";
+
+/** What LUMINA asks before a new investigation, about the person's last one. */
+export interface FeedbackQuestion {
+  investigation_id: string;
+  ticket_key: string | null;
+  title: string;
+  started_at: string;
+  version: number;
+  agent: AgentType;
+  label: EvidenceLabel;
+  root_cause: string;
+}
+
+/** What the person who asks answered, for one report version. */
+export interface FeedbackAnswer {
+  version: number;
+  verdict: Verdict;
+  comment: string;
+  answered_at: string;
+}
+
+export interface VerdictCounts {
+  right: number;
+  partly: number;
+  wrong: number;
+}
+
+export interface FeedbackGroup extends VerdictCounts {
+  value: string;
+  name: string;
+}
+
+export type FeedbackSplit = "project" | "model" | "label" | "agent";
+
+export interface FeedbackResults extends VerdictCounts {
+  /** Investigations with a report. */
+  reports: number;
+  later: number;
+  skipped: number;
+  no_reply: number;
+  not_asked: number;
+  /** By the month of the report ("2026-12"), oldest first. */
+  months: FeedbackGroup[];
+  /** There are answers for older reports than these months. */
+  months_before: boolean;
+  by: Record<FeedbackSplit, FeedbackGroup[]>;
+}
+
+export interface FeedbackPage {
+  /** Empty: all projects. */
+  project_key: string | null;
+  project_name: string | null;
+  access: Pick<GraphAccess, "role" | "actor" | "by_password"> | null;
+  signed_in_as: string | null;
+  shared_ids: string[];
+  results: FeedbackResults | null;
+}
+
+/** An investigation, what its report said, and the answer that counts. */
+export interface FeedbackItem {
+  investigation_id: string;
+  ticket_key: string | null;
+  title: string;
+  project_key: string;
+  project_name: string;
+  agent: AgentType;
+  model_name: string;
+  version: number;
+  reported_at: string;
+  label: EvidenceLabel;
+  root_cause: string;
+  verdict: Verdict;
+  comment: string;
+  answered_by: string;
+  answered_at: string;
+}
+
+export interface FeedbackDetail extends FeedbackItem {
+  /** All of them, the last one first. */
+  answers: Pick<FeedbackItem, "verdict" | "comment" | "answered_by" | "answered_at" | "version">[];
+  /** Versions of the agent setup it was made with. */
+  setup: { global?: number | null; project?: number | null };
+  graph_label: string;
+}
+
+const ALL_PROJECTS = "all";
+const results = (project: string) => `/feedback/results/${encodeURIComponent(project || ALL_PROJECTS)}`;
+
+export const feedbackApi = {
+  /** null: nothing to ask. */
+  question: () => request<FeedbackQuestion | null>("GET", "/feedback/question"),
+  reply: (id: string, reply: "shown" | "later" | "skip") =>
+    request<void>("POST", `/investigations/${id}/feedback/question`, { reply }),
+  own: (id: string) => request<FeedbackAnswer[]>("GET", `/investigations/${id}/feedback`),
+  answer: (id: string, version: number, verdict: Verdict, comment: string, place: "question" | "report") =>
+    request<FeedbackAnswer>("PUT", `/investigations/${id}/feedback`, { version, verdict, comment, place }),
+  /** For admins. ``project`` is a key, or "" for all projects. */
+  results: (project: string, days: number | null) =>
+    request<FeedbackPage>("GET", `${results(project)}${days ? `?days=${days}` : ""}`, undefined, true),
+  answers: (
+    project: string,
+    days: number | null,
+    verdicts: Verdict[],
+    only: { by: FeedbackSplit; value: string } | null,
+    limit: number,
+    offset: number,
+  ) => {
+    const q = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    for (const v of verdicts) q.append("verdict", v);
+    if (days) q.set("days", String(days));
+    if (only) {
+      q.set("by", only.by);
+      q.set("value", only.value);
+    }
+    return request<FeedbackItem[]>("GET", `${results(project)}/answers?${q}`, undefined, true);
+  },
+  one: (project: string, id: string) =>
+    request<FeedbackDetail>("GET", `${results(project)}/answers/${id}`, undefined, true),
 };
 
 // --- report templates (docs/19) --------------------------------------------------------

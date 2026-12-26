@@ -1,4 +1,4 @@
-// What the two pages for whoever looks after a project have in common: who may open them, and their menu.
+// What the pages for whoever looks after a project have in common: who may open them, and their menu.
 
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -124,6 +124,7 @@ export function ProjectFrame({
         tabs={[
           ...(access.role === "graph_manager" ? [] : [{ to: `/manage/${projectKey}`, name: "Skills and instructions" }]),
           { to: `/graphs/${projectKey}`, name: "Code graph" },
+          ...(access.role === "graph_manager" ? [] : [{ to: `/feedback/${projectKey}`, name: "Root cause feedback" }]),
         ]}
       />
       {error && <div className="error">{error}</div>}

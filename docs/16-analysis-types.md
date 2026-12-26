@@ -115,7 +115,7 @@ claim needs a verified-absence search. In outline:
 2. **Build the expected path:** from the code graph, list the stages the
    feature should pass through (S1..Sn: component, function, IPC boundaries),
    and find each stage's log evidence in the failure log and, if there is one,
-   the good-run log. The **failure fence** is the boundary between the last
+   the good-run log ([how](09-analysis-engine.md#comparing-with-a-good-run)). The **failure fence** is the boundary between the last
    healthy stage and the first divergent one.
 3. **Break it down:** for each event ask "what could directly cause this?"
    Join the causes with **OR** (any one is enough) or **AND** (all are needed).

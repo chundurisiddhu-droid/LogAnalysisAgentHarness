@@ -57,7 +57,7 @@ from lumina.models import (
     TurnKind,
     Upload,
 )
-from lumina.services import people, starting, stored_files
+from lumina.services import good_runs, people, starting, stored_files
 from lumina.services.people import Caller
 from lumina.trackers.comments import by_lumina
 
@@ -141,6 +141,7 @@ class FilePick:
     id: uuid.UUID
     member: str = ""
     gap: str = ""  # added later: the missing item of the report it is for
+    good_run: bool = False  # a log of a run that worked (services/good_runs.py)
 
 
 @dataclass
@@ -153,6 +154,7 @@ class _Resolved:
     size: int
     why: str
     gap: str = ""
+    good_run: bool = False
 
 
 def get_investigation(db: Session, investigation_id: Any) -> Investigation:
@@ -300,7 +302,17 @@ def _resolve(
             f"{pick.member or name} is {size_text(size)} after unpacking, more than the "
             f"{size_text(settings.max_file_bytes)} limit per file."
         )
-    return _Resolved(pick.source, pick.id, name, stored, pick.member, size, verdict.why, pick.gap)
+    return _Resolved(
+        pick.source,
+        pick.id,
+        name,
+        stored,
+        pick.member,
+        size,
+        verdict.why,
+        pick.gap,
+        pick.good_run,
+    )
 
 
 def resolve(
@@ -376,6 +388,7 @@ def input_files(
                 size=r.size,
                 input_path=f"{folder}/{top}" + (f"/{inner}" if inner else ""),
                 why=r.why,
+                good_run=r.good_run,
             )
         )
     return out
@@ -462,6 +475,7 @@ def create(
         ),
     )
     inv.files.extend(input_files(resolved))
+    good_runs.check(inv.files)
     db.add(inv)
     db.flush()
     begin(db, inv)
@@ -823,6 +837,7 @@ def write_manifest(inputs: Path, files: list[InvestigationFile]) -> None:
             "from": f.source_name,
             "member": f.member,
             "why": f.why,
+            **({"good_run": True} if f.good_run else {}),
         }
         for f in files
     ]

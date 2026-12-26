@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.28.0**. Where this page and the code differ, the code is right: fix the
+It describes release **0.30.0**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -121,6 +121,8 @@ backend/lumina/
                   Files added to an investigation: services/added_files.py puts them in place as a turn begins
   harness/        the agent: runner, prompt, tools, middleware (trace, sizes), compaction, sandbox
                   Messages and Stop for the working agent: harness/redirects.py, handed over in middleware.py
+                  A log against a good run: harness/compare.py (what is different, no model), harness/good_run.py (the
+                  agent's tools), services/good_runs.py (the marks), services/two_logs.py (side by side)
   reports/        sections, checks, own layout, uploaded templates      fta/     fault tree
   graphs/         code graph: checks, index, queries
                   "Ask the code": graphs/explore.py finds and follows, harness/codeask.py asks the model,
@@ -129,6 +131,7 @@ backend/lumina/
                   graphs/arrivals.py (what differs after the checks)
                   Another run of an investigation, and which one stands for it: services/runs.py. Two reports side by side:
                   services/comparison.py (which ones), reports/compare.py (what belongs together)
+                  "Was the root cause right?": services/feedback.py (when to ask, the answers, the numbers)
   trackers/       Jira, RTC, demo             files/   archives, file rules, lines of a big text file (lines.py)
                   The log view: services/log_view.py
   agentsetup/     AGENTS.md, skills, sub-agents, scripts    builtin/   LUMINA's own ones
@@ -142,8 +145,10 @@ frontend/src/
                   components/setup/   skills and instructions, for all projects and for one
   logPlace.ts     citations: /inputs/<file>:<line>, and the addresses made from them. components/LogView.tsx shows a log,
                   LogLink.tsx makes links of citations, reportLinks.ts does it inside a report
+  components/GoodRun.tsx   the mark, the card and the panel; pages/GoodRunPage.tsx, goodRunRows.ts   both logs side by side
   components/Redirect.tsx   a message or Stop that waits for the working agent, and the question before a cancel
   runs.ts, components/Runs.tsx   more runs of an investigation: the menu, the dialog, the note. pages/ComparePage.tsx compares
+  components/Feedback.tsx   the question before a new investigation, and the button in a report. FeedbackResults.tsx is for admins
   mcpTools.ts, mcpClients.ts   the MCP guide's tools and connection steps (pages/McpGuide.tsx)
   opening/        the animation on the first visit, over any page; when.ts says when it plays
   starting/       the start screen of an investigation and its small card; flow.ts says what they show
@@ -161,7 +166,7 @@ What happens to an investigation: route `POST /investigations`, service `create`
 
 1. Change `models.py`. New columns are nullable or have a `server_default`.
 2. `cd backend && alembic revision --autogenerate -m "..."`, then edit it: the next number
-   (`0024`), a name like the others, a text on top that says what it is for and whether the
+   (`0026`), a name like the others, a text on top that says what it is for and whether the
    release before can still run on it. Index each foreign key that a delete follows.
 3. `alembic check` must find nothing more.
 4. Try it on a database from the release before, with data in it, not only on an empty one.
@@ -293,6 +298,8 @@ existing kind; old investigations have it.
 - **An investigation can get more files at any time** ([06](06-ticket-sources.md#adding-files-later)). Don't keep a list of them, or
   "it has no logs", from one turn to the next. `inv.files` also has files that wait for their turn and aren't in the
   folder yet (`added_files.in_place`). A report belongs to the files up to its turn.
+- **A file can be a good run** (`InvestigationFile.good_run`, [06](06-ticket-sources.md#good-runs)): a log of a run that worked. A new tool or number that
+  reads all logs has to leave these out, as `ToolContext.files` does, else it shows lines of a run that worked as lines of the failure.
 - New files in an investigation's folder: decide if they stay when someone deletes only the log files.
   `KEEP` in `services/deletion.py` lists what stays; everything else goes.
 - Files are written to a temporary name and then renamed, so that a crash leaves no half file.

@@ -151,6 +151,20 @@ def test_a_second_run_starts_from_zero_with_the_same_inputs(
     ]
 
 
+def test_a_good_run_stays_one(client, project, run_jobs, again, settings, model, db):
+    good = upload(client, "good.log", LOG.replace(b"2026-12-10", b"2026-12-03"))
+    picks = [{"source": "upload", "id": good["id"], "good_run": True}]
+    picks.append({"source": "upload", "id": upload(client, "bad.log", LOG)["id"]})
+    one = start(client, run_jobs, files=picks)
+    model.script = [AIMessage(content="Done.")]
+    run_turns(settings)
+    two = again(one)
+    assert [f["good_run"] for f in two["files"]] == [True, False]
+    model.script = [AIMessage(content="Done.")]
+    run_turns(settings)
+    assert "compare_runs" in model.tool_names
+
+
 def test_what_people_wrote_goes_along(client, first, again, settings, model, run_jobs, db):
     one = first()
     client.post(f"{API}/{one['id']}/messages", json={"text": "Also after a call."}, headers=OTHER)
@@ -528,6 +542,52 @@ def test_findings_are_paired_by_the_lines_they_cite():
     ]
     assert got.findings == compare.Count(both=2, left=1, right=1)
     assert got.lines == compare.Count(both=1)  # all of them overlap
+
+
+def test_what_each_found_with_the_good_run():
+    good, bad = "/inputs/good.log", "/inputs/bad.log"
+
+    def found(title: str, line: int | None) -> dict:
+        def at(path: str, n: int) -> dict:
+            return {"line": n, "at": 0.1, "ref": f"{path}:{n}"}
+
+        first = {"title": title, "why": "Too early.", "kind": "order"}
+        first |= {"good": [at(good, 9)], "problem": [at(bad, line or 1)]}
+        comparison = {
+            "good": {"path": good, "line": 5},
+            "problem": {"path": bad, "line": 7},
+            "lined_up_at": "the call ends",
+            "summary": f"{title}.",
+            "steps": [],
+            "first": first if line else None,
+            "follows": [],
+            "set_aside": [],
+            "not_looked": 1,
+            "not_looked_at": [
+                {"kind": "good", "title": "x", "good": [at(good, 77)], "problem": []}
+            ],
+        }
+        return {**sections(), "good_run": {"comparisons": [comparison]}}
+
+    def row(left: dict, right: dict):
+        got = compare.compare((left, {}, "rca"), (right, {}, "rca"))
+        return next((s.rows[0] for s in got.sections if s.id == "good_run"), None), got
+
+    early = found("The sound comes back too early", 12)
+    same, got = row(early, found("The music gets its sound back early", 12))
+    assert (same.tag, same.same) == ("The same first difference", True)
+    assert same.left.where == "Lined up at: the call ends"
+    assert [r.text for r in same.left.refs] == ["good.log:9", "bad.log:12"]
+    # What nobody looked at isn't cited.
+    assert got.lines == compare.compare((early, {}, "rca"), (early, {}, "rca")).lines
+    assert not any(77 in p for p in compare._Report(early, {}, "rca").places)
+    other = found("Another service starts", 90)
+    other["good_run"]["comparisons"][0]["first"]["good"] = []
+    assert row(early, other)[0].tag == "Another first difference"
+    none = row(early, found("Nothing", None))[0]
+    assert none.right.title == "No difference that matters for the bug" and not none.same
+    assert row(early, sections())[0].right is None  # only one run had a good run
+    assert row(sections(), sections())[0] is None
 
 
 def test_places_are_counted_and_not_lines():

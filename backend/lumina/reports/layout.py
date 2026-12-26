@@ -27,7 +27,7 @@ from lumina.fta import export
 from lumina.fta import svg as ft_svg
 from lumina.fta import tree as ft
 from lumina.models import WITH_FAULT_TREE
-from lumina.reports import diagrams, render, sample, template
+from lumina.reports import diagrams, good_run, render, sample, template
 from lumina.reports.checks import CODE_PATH, walk_refs
 
 MAX_BYTES = 5 * 1024 * 1024
@@ -104,6 +104,8 @@ class _Evidence:
         cited: list[str] = []
         for s in tpl.sections:
             cited += walk_refs(content.get(s.id))
+            if s.id == "root_cause" and (compared := content.get(good_run.KEY)):
+                cited += good_run.refs_of(compared)
         tree = (content.get("fault_tree") or {}).get("tree") or {}
         cited += walk_refs(tree.get("stages"))
         cited += walk_refs(list((tree.get("events") or {}).values()))
@@ -285,11 +287,17 @@ def view(
         }
     # Every template shows ``missing``, so what a stop left out is said there too.
     out["gaps"] = [
-        {**g, "stopped_by": g.get("stopped_by", ""), "missing": f"{g['missing']} {why}".strip()}
+        {
+            **g,
+            "stopped_by": g.get("stopped_by", ""),
+            "good_run": bool(g.get("good_run")),
+            "missing": f"{g['missing']} {why}".strip(),
+        }
         for g in out["gaps"]
         for why in [render.not_checked_text(g)]
     ]
     url = m.ticket_url or ""
+    out["good_run"] = good_run.view(content.get(good_run.KEY))
     out["fault_tree"] = tree
     out["fta"] = m.agent in WITH_FAULT_TREE
     out["evidence"] = evidence.items(evidence.refs.order)
@@ -368,6 +376,7 @@ class Check:
 
 
 NAMES = {s.id: s.title for s in template.SECTIONS} | {
+    "good_run": good_run.TITLE,
     "fault_tree": "Fault tree",
     "evidence": "Cited evidence",
 }

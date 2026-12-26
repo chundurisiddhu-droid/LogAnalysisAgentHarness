@@ -14,6 +14,7 @@ People (24 Dec 2026): for company sign-in later, and who is behind a recorded na
 Ask the code (24 Dec 2026): questions about a project's code graph, and their answers.
 Logins (25 Dec 2026): an ID and a password for each LUMINA Admin, Project Admin and Graph Manager.
 Runs (25 Dec 2026): the same problem investigated again, and which run stands for all of them.
+Feedback (25 Dec 2026): what people say about a report's root cause once they know the real one.
 """
 
 import uuid
@@ -764,6 +765,14 @@ class InvestigationFile(Base):
     told_turn_id: Mapped[int | None] = mapped_column(
         ForeignKey("turns.id", ondelete="SET NULL"), nullable=True
     )
+    # A log of the same steps from a run that worked (services/good_runs.py), and what the agent
+    # was told about it last.
+    good_run: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    told_good_run: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
 
     investigation: Mapped[Investigation] = relationship(back_populates="files")
 
@@ -1124,6 +1133,59 @@ class ReportView(Base):
     viewer_id: Mapped[uuid.UUID | None] = _person_col()
     kind: Mapped[str] = mapped_column(String(16), nullable=False)  # view | download
     created_at: Mapped[datetime] = _now_col()
+
+
+class Verdict(StrEnum):
+    """Was the root cause of the report right?"""
+
+    right = "right"
+    partly = "partly"
+    wrong = "wrong"
+
+
+class FeedbackQuestion(Base):
+    """LUMINA asked whoever started this investigation if its root cause was right (F-46,
+    services/feedback.py). No row: not asked. The answer itself is a :class:`FeedbackAnswer`."""
+
+    __tablename__ = "feedback_questions"
+
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("investigations.id", ondelete="CASCADE"), primary_key=True
+    )
+    times: Mapped[int] = mapped_column(Integer, nullable=False)
+    asked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # later ("Don't know yet") or skip. Empty: answered, or the page was closed without a click.
+    reply: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class FeedbackAnswer(Base):
+    """What someone said about the root cause of a report version. One row per person and version:
+    who changes their mind changes it. Of all answers for an investigation, the last one counts."""
+
+    __tablename__ = "feedback_answers"
+    __table_args__ = (
+        Index("ix_feedback_answers_investigation", "investigation_id", "answered_at"),
+        Index("ix_feedback_answers_report", "report_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False
+    )
+    report_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("reports.id", ondelete="CASCADE"), nullable=False
+    )
+    verdict: Mapped[str] = mapped_column(String(8), nullable=False)
+    # What the cause really was, or what was missing. Always empty for "right".
+    comment: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # Where they answered: the question before a new investigation, or the report's own button.
+    place: Mapped[str] = mapped_column(String(8), nullable=False)  # question | report
+    answered_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    answered_by_id: Mapped[uuid.UUID | None] = _person_col()
+    answered_at: Mapped[datetime] = _now_col()
+
+    report: Mapped[Report] = relationship()
 
 
 class GraphStatus(StrEnum):

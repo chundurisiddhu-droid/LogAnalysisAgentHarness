@@ -136,7 +136,7 @@ def _setting(db: Session, x: Side, y: Side) -> tuple[list[str], list[str]]:
 
     def files(s: Side) -> Any:
         rows = added_files.of_turn(db, s.run.id, s.report.turn_number)
-        return {(f.sha256, f.member) for f in rows}
+        return {(f.sha256, f.member, f.good_run) for f in rows}
 
     def setup(s: Side) -> Any:
         t = turn(s)

@@ -371,6 +371,7 @@ def investigation_out(db: Db, settings: AppSettings, inv: Investigation) -> Inve
                 missing=m.missing,
                 would_decide=m.would_decide,
                 files=[f.input_path for f in m.files],
+                good_run=m.good_run,
             )
             for m in added_files.missing(db, inv)
         ],
@@ -499,7 +500,10 @@ def start_investigation(
         agent=body.agent,
         model_id=body.model_id,
         comment_ids=body.comment_ids,
-        files=[investigations.FilePick(f.source, f.id, f.member) for f in body.files],
+        files=[
+            investigations.FilePick(f.source, f.id, f.member, good_run=f.good_run)
+            for f in body.files
+        ],
     )
     db.commit()
     jobs.wake()

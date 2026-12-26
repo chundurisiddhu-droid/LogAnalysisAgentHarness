@@ -10,7 +10,7 @@ A node id already holds the path of its file, so lists show the file's name and 
 ``graph_node`` shows the whole path and name. The saved copy of a result has everything.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Annotated
 
 from langchain_core.tools import BaseTool, InjectedToolCallId, tool
@@ -107,7 +107,8 @@ def counted_text(c: codelines.Counted) -> str:
     if c.count is None:
         return "too little fixed text to look for"
     spans = "; ".join(a if a == b else f"{a} to {b}" for a, b in c.spans)
-    return plural(c.count, "line") + (f", {spans}" if spans else "")
+    good = f"; in the good run: {plural(c.good, 'line')}" if c.good else ""
+    return plural(c.count, "line") + (f", {spans}" if spans else "") + good
 
 
 def explored_lines(
@@ -187,10 +188,12 @@ def statements(x: explore.Explored) -> list[Statement]:
     return [p for f in x.found for p in f.prints]
 
 
-def in_logs(logs: LogIndex, x: explore.Explored) -> dict[int, codelines.Counted]:
+def in_logs(
+    logs: LogIndex, x: explore.Explored, good_runs: Collection[str] = ()
+) -> dict[int, codelines.Counted]:
     """How many lines of the log files each log statement of the look-up can have printed."""
     those = statements(x)
-    counts = codelines.count(logs, [(p.text, p.pieces) for p in those])
+    counts = codelines.count(logs, [(p.text, p.pieces) for p in those], good_runs)
     return {p.s: c for p, c in zip(those, counts, strict=True)}
 
 
@@ -199,8 +202,10 @@ def make_graph_tools(
     fit: Fit,
     version_label: str,
     logs: Callable[[], LogIndex] | None = None,
+    good_runs: Callable[[], Collection[str]] = tuple,
 ) -> list[BaseTool]:
-    """``logs``: the investigation's log index, when it has log files."""
+    """``logs``: the investigation's log index, when it has log files. ``good_runs``: those of them
+    that show a run that worked."""
 
     @tool(parse_docstring=True)
     def graph_locate(
@@ -521,7 +526,7 @@ def make_graph_tools(
                 f"Nothing in the graph fits ({tried}). Try other words the code may use, or "
                 "graph_tree for the folders. That doesn't show anything about what ran."
             )
-        counted = in_logs(logs(), x) if logs is not None and count_logs else None
+        counted = in_logs(logs(), x, good_runs()) if logs is not None and count_logs else None
         numbers = {f.node.n: str(i) for i, f in enumerate(x.found, 1)}
 
         def number(node: Node) -> str:

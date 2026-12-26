@@ -1,6 +1,6 @@
 # 10 – Reports & sharing
 
-**As built, release 0.28.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
+**As built, release 0.30.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
 layout; your own HTML template can replace it ([19](19-report-template.md)).
 
 The agent fills a fixed set of sections with checked data; LUMINA makes the HTML from it. An investigation
@@ -30,8 +30,8 @@ the report, the banner about earlier investigations, the dashboard or MCP result
 
 ## Report sections
 
-The templates are in `backend/lumina/reports/template.py`: `lumina-rca` (version 3), `lumina-rca-fta` (version 2) and
-`lumina-fta` (version 1, [below](#fta-reports)). They decide what a report says, not how it looks. For RCA and RCA + FTA:
+The templates are in `backend/lumina/reports/template.py`: `lumina-rca` (version 4), `lumina-rca-fta` (version 3) and
+`lumina-fta` (version 2, [below](#fta-reports)). They decide what a report says, not how it looks. For RCA and RCA + FTA:
 
 | Section | Content | Required |
 |---------|---------|:--------:|
@@ -56,6 +56,19 @@ The templates are in `backend/lumina/reports/template.py`: `lumina-rca` (version
 LUMINA adds the header and the **appendix**: inputs, agent setup versions, template, graph version, model, tokens and
 cost. For RCA + FTA and FTA it also adds the expected path, the fault tree, its events and cut sets
 ([16](16-analysis-types.md#reports)).
+
+### Compared with the good run
+
+*Since release 0.29.0.* When a log was compared with a [good run](09-analysis-engine.md#comparing-with-a-good-run), the report has this section after the
+root cause, in all three kinds of reports. The agent doesn't write it: LUMINA copies what the agent found. It has
+
+- one or two sentences on the first difference and what it leads to;
+- a table of the steps, with the time in each log from the step where both are lined up, and the first difference marked;
+- what follows from it, what was set aside and why, and how many differences nobody looked at.
+
+Every line of it is cited and copied like other evidence, so the section stays readable after the logs are deleted. In LUMINA, *Open both logs side by
+side* leads to the page that shows them; a downloaded report doesn't have this link. If a mark is taken away, the next version of the report no longer has the comparison.
+A template of yours needs a few lines for it ([19](19-report-template.md)).
 
 ### FTA reports
 
@@ -119,6 +132,8 @@ team's format.
 - Whoever can reach LUMINA can open it; there is no login (F-33). It doesn't expire, and works until someone deletes
   the investigation.
 - LUMINA records who opened or downloaded a version, by typed name.
+- *Was this right?*, left of *Review*, asks if the root cause was right, for when the real one is known. Only admins see the answers
+  ([07](07-lumina-admin.md#root-cause-feedback)). It changes nothing in the report; to have the agent correct it, use *Review*.
 
 ## Posting the summary to the ticket
 
@@ -152,7 +167,7 @@ and add a comment. *Send to agent* starts the next turn: the agent checks the re
 [run again](09-analysis-engine.md#run-again) with another model has two reports or more. *Compare with run 1* on the report's card, or *Compare runs* in the
 menu of the runs, puts two of them side by side, in one of two ways:
 
-- **Point by point:** root cause, failure point, findings, other causes checked, fault tree, code involved, next steps. What both have stands in one
+- **Point by point:** root cause, what the good run showed (if there was one), failure point, findings, other causes checked, fault tree, code involved, next steps. What both have stands in one
   row; what only one has is beside an empty, hatched field. *Only differences* leaves out the rows that are the same.
 - **Whole reports:** both reports next to each other, each with its own scroll bar. They are always in LUMINA's own layout, because a template made for a
   whole window doesn't fit into half of one. *Open report* opens the report as it was made.
@@ -163,6 +178,7 @@ menu of the runs, puts two of them side by side, in one of two ways:
 |---|-------------|
 | Findings, other causes checked | they cite the same log line, or have the same title word for word |
 | Causes in the fault trees | the same, or they cite the same code |
+| Comparisons with a good run | they are of the same two logs. *The same first difference*: the two cite a line in common for it |
 
 - **Lines of the ticket don't count** for this: most findings could cite them. When there is a choice, the two with the most lines in common are a pair.
 - **It can miss a pair:** two findings that say the same and cite different lines stand apart. The page says how it pairs.

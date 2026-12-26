@@ -52,6 +52,9 @@ class ToolContext:
     # Call number -> (what the result is, in one line; whether it has a fatal line), for the
     # decision model.
     about: dict[int, tuple[str, bool]] = field(default_factory=dict)
+    # Input files that people marked as a good run: logs of the same steps from a run that worked.
+    good_runs: tuple[str, ...] = ()
+    new_good_runs: tuple[str, ...] = ()  # those that the agent hears of in this turn
     _index: LogIndex | None = None
 
     @property
@@ -59,6 +62,13 @@ class ToolContext:
         if self._index is None:
             self._index = LogIndex(self.index_path)
         return self._index
+
+    def files(self, files: list[str] | None) -> list[str] | None:
+        """The files a search looks at. A good run shows nothing about the failure, so it has to be
+        named."""
+        if files or not self.good_runs:
+            return files
+        return [f.path for f in self.index.files() if f.path not in self.good_runs] or None
 
     def number(self, tool_call_id: str) -> int:
         return self.numbers.get(tool_call_id, 0)
@@ -167,10 +177,15 @@ def _left_out(
     """A line on the files a call couldn't look at, so silence about them isn't read as
     "nothing there"."""
     left = ctx.index.left_out(files, start, end, min_level=min_level, empty=empty)
+    note = ""
+    if ctx.good_runs and not files:
+        left = [x for x in left if not x.startswith(tuple(f"{g} (" for g in ctx.good_runs))]
+        named = ", ".join(ctx.good_runs[:5]) + (" and more" if len(ctx.good_runs) > 5 else "")
+        note = f"\nWithout the good run ({named}): name it in files to look there."
     if not left:
-        return ""
+        return note
     more = f"; and {len(left) - 5} more files" if len(left) > 5 else ""
-    return "\nNot searched: " + "; ".join(left[:5]) + more + "."
+    return "\nNot searched: " + "; ".join(left[:5]) + more + "." + note
 
 
 def describe(f: FileInfo) -> str:
@@ -207,7 +222,10 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
             files = ctx.index.files()
         except LogQueryError as exc:
             return _err(exc)
-        rows = [describe(f) for f in files]
+        rows = [
+            describe(f) + (" · good run: it worked there" if f.path in ctx.good_runs else "")
+            for f in files
+        ]
         binary = [f.kind for f in files if f.kind != "text"]
         if binary:
             rows.append(BINARY_NOTE + (f" {DLT_NOTE}" if "dlt-binary" in binary else ""))
@@ -245,7 +263,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
         try:
             lines = ctx.index.search(
                 pattern,
-                files=files,
+                files=ctx.files(files),
                 start=start,
                 end=end,
                 min_level=min_level,
@@ -316,7 +334,11 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
         """
         try:
             lines = ctx.index.slice(
-                files=files, start=start, end=end, min_level=min_level, limit=MAX_SLICE + 1
+                files=ctx.files(files),
+                start=start,
+                end=end,
+                min_level=min_level,
+                limit=MAX_SLICE + 1,
             )
             left = _left_out(ctx, files, start, end, min_level=min_level, empty=not lines)
         except LogQueryError as exc:
@@ -368,7 +390,9 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
         groups: dict[str, dict[str, Any]] = {}
         times: dict[str, Spans] = defaultdict(Spans)
         try:
-            for ln in ctx.index.leveled(files=files, start=start, end=end, min_level=min_level):
+            for ln in ctx.index.leveled(
+                files=ctx.files(files), start=start, end=end, min_level=min_level
+            ):
                 sig = f"[{ln.level}] {kind_of_line(ln.text)}"
                 g = groups.get(sig)
                 if g is None:
@@ -434,7 +458,8 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
             contains: Only traces whose text contains this (case-insensitive).
         """
         try:
-            blocks = _stacktraces(ctx.index, files)
+            blocks = _stacktraces(ctx.index, ctx.files(files))
+            left = _left_out(ctx, files, None, None) if ctx.good_runs else ""
         except LogQueryError as exc:
             return _err(exc)
         if contains:
@@ -442,7 +467,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
                 b for b in blocks if contains.lower() in "\n".join(ln.text for ln in b).lower()
             ]
         if not blocks:
-            return "No stack traces found."
+            return "No stack traces found." + left
         by_sig: dict[str, list[list[Line]]] = defaultdict(list)
         for b in blocks:
             by_sig["|".join(kind_of_line(ln.text) for ln in b[:4])].append(b)
@@ -466,7 +491,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
         return ctx.fit(
             tool_call_id,
             out,
-            title=f"{len(blocks):,} stack traces, {len(by_sig):,} different",
+            title=f"{len(blocks):,} stack traces, {len(by_sig):,} different" + left,
             narrow="fewer files, or contains",
         )
 

@@ -14,6 +14,7 @@ import {
   type ReviewChange,
   type ReviewItem,
 } from "../api";
+import { ReportFeedback } from "../components/Feedback";
 import { LabelChip } from "../components/LabelChip";
 import { LogPanel } from "../components/LogPanel";
 import { DoneIcon, PostDialog, UpIcon } from "../components/PostToTicket";
@@ -26,7 +27,8 @@ import { useAsync } from "../useAsync";
 
 /** One report version in a browser tab of its own: only the report, in the look it was made in
  * (Siddhu, 22 and 23 Dec), and a small button that opens the review, the other versions and the
- * downloads next to it. A click on a cited line opens the log below it. */
+ * downloads next to it. Another asks if the root cause was right. A click on a cited line opens the log
+ * below it. */
 export function ReportPage() {
   const { id = "", version: v } = useParams();
   const wanted = Number(v ?? 0) || 0; // 0 = the latest
@@ -141,9 +143,10 @@ export function ReportPage() {
               onLog={onLog}
             />
           )}
-          {!open && (
-            <div className="rw-pills">
-              <PostPill report={r} onClick={() => setPosting(true)} />
+          <div className="rw-pills">
+            {!i.test_run && <ReportFeedback id={id} name={name} version={r.version} agent={r.agent} />}
+            {!open && <PostPill report={r} onClick={() => setPosting(true)} />}
+            {!open && (
               <button
                 className="rw-open"
                 onClick={() => setOpen(true)}
@@ -151,8 +154,8 @@ export function ReportPage() {
               >
                 Review{newer && <span className="rw-newer">v{latest} is newer</span>}
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
         {log && <LogPanel id={id} place={log} close={() => setLog(null)} />}
         {posting && (

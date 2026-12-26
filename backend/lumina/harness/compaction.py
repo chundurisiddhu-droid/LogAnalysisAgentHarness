@@ -41,7 +41,7 @@ from langchain_core.tools import InjectedToolCallId, tool
 from langgraph.types import Command
 from sqlalchemy import select
 
-from lumina.harness import output
+from lumina.harness import good_run, output
 from lumina.harness.middleware import (
     TurnState,
     _text,
@@ -426,6 +426,10 @@ def _read_notes(root: Path, only: tuple[str, ...] | None = None) -> str:
             continue
         if rel == "/notes/report-draft.json":
             continue
+        if rel == f"/{good_run.FILE}":
+            if text := good_run.as_text(root):
+                parts.append(f"### {rel} (in short)\n{text}")
+            continue
         text = f.read_text(encoding="utf-8", errors="replace")
         if len(text) > 60_000:
             text = text[:60_000] + f"\n… ({len(text):,} characters; read the rest with read_file)"
@@ -580,17 +584,18 @@ def _ledger_and_coverage(st: TurnState, notes: str) -> tuple[list[str], list[str
     if groups:
         grouped = [f"{name} ×{len(ns)} (#{ns[0]}–#{ns[-1]})" for name, ns in sorted(groups.items())]
         lines.insert(0, "Older calls, grouped: " + "; ".join(grouped))
-    return lines, _coverage(ordered)
+    return lines, _coverage(ordered, bool(st.tools.good_runs))
 
 
-def _coverage(calls: list[dict[str, Any]]) -> list[str]:
+def _coverage(calls: list[dict[str, Any]], good_run: bool = False) -> list[str]:
+    everything = "all files but the good run" if good_run else "all files"
     seen: dict[str, list[str]] = defaultdict(list)
     for c in calls:
         name, args = c.get("name"), c.get("args") or {}
         if not isinstance(args, dict) or c.get("error") or c.get("unread"):
             continue  # a failed, refused or hidden call: the agent read nothing
         files = args.get("files") or args.get("file")
-        targets = files if isinstance(files, list) else [files] if files else ["all files"]
+        targets = files if isinstance(files, list) else [files] if files else [everything]
         window = ""
         if args.get("start") or args.get("end"):
             window = f" {args.get('start') or '…'}–{args.get('end') or '…'}"
@@ -606,6 +611,12 @@ def _coverage(calls: list[dict[str, Any]]) -> list[str]:
             targets = [str(args.get("file_path"))]
             off, lim = args.get("offset"), args.get("limit")
             what = f"read_file from line {off or 0}" + (f", {lim} lines" if lim else "")
+        elif name == "compare_runs":
+            targets = [str(args.get("problem") or "").rpartition(":")[0]]
+            what = (
+                f"compared with {args.get('good')} from line "
+                + (str(args.get("problem") or "").rpartition(":")[2])
+            )
         else:
             continue
         for t in targets:

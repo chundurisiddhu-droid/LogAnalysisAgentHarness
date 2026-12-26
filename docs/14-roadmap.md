@@ -96,6 +96,8 @@ cited line opens the log at that line, and since 0.25.0 people can redirect the 
 LUMINA Admin: a menu in groups, one page for each project, and one button to upload a skill. Since 0.27.0 people can post a report's
 summary to its Jira or RTC ticket, once a LUMINA Admin has switched that on.
 Since 0.28.0 an investigation can be run again with another model, and the two reports compared.
+Since 0.29.0 people can mark a log as a good run, and LUMINA compares the log with the problem with it.
+Since 0.30.0 LUMINA asks people if the root cause was right, once they can know it.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -290,8 +292,7 @@ later; source snapshots for code deep dive (H-7) are still open.
   demo) and submits; after Add FTA it does the same on the next turn.
 
 Not in phase 7: `code-deep-dive` (needs a source snapshot per graph version, H-7);
-marking good-run logs at intake (the agent can still compare with one the engineer
-names); admin-editable analysis types; HTML report templates (built later, [19](19-report-template.md)); the rubric (with the
+marking good-run logs at intake (built later, [0.29.0](#compare-with-a-good-run-between-phases-8-and-9)); admin-editable analysis types; HTML report templates (built later, [19](19-report-template.md)); the rubric (with the
 golden set, phase 9).
 
 ### Phase 8 in detail: MCP server
@@ -706,7 +707,8 @@ session. Until now a missing log meant starting again. Siddhu chose it from the 
 - **Not tried:** a real model, whose use of the new files matters most; real Jira and RTC; files of gigabytes.
 - Proposed here, not confirmed by Siddhu yet: everyone may add files; the agent gets them after the turn it is working on, not in the
   middle; a file can't be taken out again; a damaged file stops the turn, and *Try again* goes on without it; the list of what is
-  missing comes from the latest report only. Marking a file as the good run (idea 12) isn't built: until then, say it in the message.
+  missing comes from the latest report only. Marking a file as the good run (idea 12) came with
+  [0.29.0](#compare-with-a-good-run-between-phases-8-and-9).
 
 ### From a cited line to the log (between phases 8 and 9)
 
@@ -826,3 +828,53 @@ saw two ways as a clickable design, and chose to see the comment first and then 
 - Proposed here, not confirmed by Siddhu yet: everyone may start a run and choose the one that is used, not only who started the investigation;
   reviews of the earlier report don't go along; rows are sorted by the newest run but show who started the first one; deleting asks *Only run 2* or *All 2 runs*, and all of them
   only when one person started them all, or the LUMINA Admin deletes; a ticket named over MCP means the run that is used; whole reports side by side use LUMINA's own layout.
+
+### Compare with a good run (between phases 8 and 9)
+
+**As built (25 Dec 2026, release 0.29.0, migration `0024`).** Siddhu asked for it ("Compare with a good run"), wanted to see it first, and then said
+"Yes do it". It is number 12 of the ideas. How it works: [06](06-ticket-sources.md#good-runs), [09](09-analysis-engine.md#comparing-with-a-good-run)
+and [10](10-reports-and-sharing.md#compared-with-the-good-run).
+
+- **Mark a log as the good run** when an investigation starts, or later from the message box, the *Files* panel or the list of what is missing.
+- **LUMINA compares without a model**, the agent says what it means: the first difference, what follows from it, what has nothing to do with it. What it
+  didn't look at is listed too.
+- **In the web app:** a card in the conversation, a panel with all differences, and both logs side by side, which people can also line up by hand.
+- **In the report:** a section of its own in all three kinds.
+- **When the logs don't fit together** LUMINA says why, goes on without the good run, and offers to add another one.
+- **Over MCP** `start_investigation` and `send_message` take `good_runs` ([11](11-mcp-server.md#a-good-run)).
+- Where it is: `harness/compare.py`, `harness/good_run.py`, `services/good_runs.py`, `services/two_logs.py`, `reports/good_run.py`, two columns in
+  `investigation_files`; `frontend/src/components/GoodRun.tsx`, `pages/GoodRunPage.tsx`, `goodRunRows.ts`. Tests: `backend/tests/test_compare.py`,
+  `test_good_run.py`, `frontend/src/goodRun.test.tsx`.
+- **Going back to 0.28 works:** the migration only adds two columns. There a good run is an ordinary log again, and the agent takes its lines for lines of the
+  failure. Don't go on with such an investigation there. Its reports open as they were made.
+- **Tried:** an update from 0.25.0 with a finished investigation, which then got a good run and was run again; going back to 0.28.0 with it; the whole way in a browser with the demo model and two made-up logs of 19,000
+  and 36,000 lines, with a log that doesn't fit, long file names, all three window sizes 1536 x 960, 1536 x 730 and 1280 x 580.
+- **Not tried:** a real model and real logs. How many differences are left in real logs, and whether the model finds the right one among them, matters most and is the
+  first thing to look at. Also not: logs of gigabytes, Firefox and Safari, and the section in the team's own template, which needs a few lines for it
+  ([19](19-report-template.md#the-good-run)).
+- Not built: good runs that a project keeps for all its investigations.
+- Proposed here, not confirmed by Siddhu yet: everyone may set and take away the mark; a difference to the good run can make a cause Confirmed, a line that only one
+  log has never does; the agent has to compare, or say why not, before its report; its searches leave a good run out unless it names the file; 60 seconds after the step
+  are compared at first.
+
+### Was the root cause right? (between phases 8 and 9)
+
+**As built (25 Dec 2026, release 0.30.0, migration `0025`).** Siddhu: "We have to ask users for feedback but not immediately, we can ask before the
+start a new investigation. We will show the results only to the admins in the admin dashboard and the cumulative results." First as a clickable
+design, then built as shown. How it works: [07](07-lumina-admin.md#root-cause-feedback).
+
+- **A question over *New investigation*** about the person's last one, answered with one click, or two and a sentence.
+- ***Was this right?* in the report,** next to *Review*, for everyone at any time.
+- **Results** for LUMINA Admins, and for Project Admins about their own project: numbers, months, a comparison by project, model, label and agent, and
+  the list of what was wrong with what it really was. No percentages.
+- Where it is: `services/feedback.py`, `api/feedback.py`, tables `feedback_questions` and `feedback_answers`; `frontend/src/feedback.ts`,
+  `components/Feedback.tsx`, `components/FeedbackResults.tsx`, `pages/FeedbackPage.tsx`, the tab in `pages/admin/AdminProject.tsx`. Tests:
+  `backend/tests/test_feedback.py`, `frontend/src/feedback.test.tsx`.
+- **Going back to the release before works:** the migration only adds two tables.
+- **Tried:** an update from 0.25.0 with finished investigations, then the whole way in a browser: the question, both ways to answer, the button in the
+  report, the results of 182 reports as LUMINA Admin and as Project Admin; long names and texts; windows of 1536 x 730 and 1280 x 580.
+- **Not tried:** with real people, which matters most here: if they answer, and if 3 days is the right time. Company sign-in only in the tests.
+- **For phase 9:** an investigation with the real cause written down is a known bug to measure a setup with.
+- Proposed here, not confirmed by Siddhu one by one: at the earliest 3 days after the report, once a day, a week after *Don't know yet*, at most three times;
+  everyone can answer in the report, and the last answer counts; nobody is asked again once someone has answered; results without percentages;
+  Graph Managers don't see them.

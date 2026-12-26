@@ -471,7 +471,7 @@ def test_demo_model_runs_rca_fta_end_to_end(client, admin_headers, run_jobs, set
     html = client.get(f"/api/v1/investigations/{inv['id']}/reports/1/html", headers=USER).text
     assert '<svg class="ft-svg"' in html and f'id="ft-{rc_event}"' in html
     assert "Minimal cut sets" in html
-    assert "lumina-rca-fta v2" in html and "<script" not in html
+    assert "lumina-rca-fta v3" in html and "<script" not in html
     team = client.get(f"/api/v1/investigations/{inv['id']}/reports/1/fault-tree.json", headers=USER)
     assert team.status_code == 200 and "attachment" in team.headers["content-disposition"]
     assert team.json()["rootNodeId"] == "E1"

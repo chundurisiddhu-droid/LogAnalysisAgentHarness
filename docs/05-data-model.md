@@ -1,6 +1,6 @@
 # 05 – Data model
 
-**As built, release 0.28.0** (migration `0023`). The tables are in
+**As built, release 0.30.0** (migration `0025`). The tables are in
 `backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
 table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
 
@@ -17,7 +17,8 @@ Project 1─0..1 AgentConfig 1─* AgentConfigVersion      (+ one global AgentCo
 Project 1─* Investigation *─0..1 Ticket
 Investigation 1─* InvestigationFile ─▶ StoredFile
 Investigation 1─* Turn 1─* Event, ModelCall, Question, OutputCheck
-Investigation 1─* Report 1─* ReportView      (v1, v2, …)
+Investigation 1─* Report 1─* ReportView, FeedbackAnswer      (v1, v2, …)
+Investigation 1─0..1 FeedbackQuestion        (was the root cause right?)
 Investigation 0..1─* Investigation           (test runs, test_of_id)
 Investigation 0..1─* Investigation           (runs of the same problem, run_group_id)
 Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
@@ -55,7 +56,7 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 | `uploads` | Files from someone's PC, sent in pieces |
 | `stored_files` | One row per different file in `data/files`, and whether LUMINA has looked inside |
 | `investigations` | Ticket or description, extra request, agent (`rca`, `rca_fta`, `fta`), model, status, who started it and how (web or MCP), totals of cost and tokens, last root cause and label, graph version, how far its start is (`start_progress`, null before 0.18.0 and for test runs), who deleted its log files and when. When it was [run again](09-analysis-engine.md#run-again): `run_group_id` (the id of the first run; empty as long as there is only one), `run_number`, `run_stands` (exactly one run of a group stands for it in lists and on the dashboard), and `run_from` (what a later run got from the one it was started from: its id and number, the ticket's text, what people had written) |
-| `investigation_files` | Each input: where it came from, the path inside its archive, the path the agent sees, why it was suggested. For a file that was added later also: the turn it came with (`turn_id`), who added it and when, the missing item it is for (`gap`), and the turn in which the agent heard of it (`told_turn_id`; empty: the next turn takes care of it). All of this is empty for the files of the start |
+| `investigation_files` | Each input: where it came from, the path inside its archive, the path the agent sees, why it was suggested. For a file that was added later also: the turn it came with (`turn_id`), who added it and when, the missing item it is for (`gap`), and the turn in which the agent heard of it (`told_turn_id`; empty: the next turn takes care of it). All of this is empty for the files of the start. `good_run`: a log of a run that worked, and `told_good_run`: what the agent heard last about that ([06](06-ticket-sources.md#good-runs)) |
 | `turns` | One run of the agent, from a message to its reply: number, kind (`start`, `message`, `retry`), channel (web or MCP), status, setup versions, error. This table is also the agent's queue |
 | `redirects` | What the starter or an admin told the working agent: a message (`message`) or Stop (`stop`), by whom, for which turn, and what became of it: `waiting`, `read`, `taken_back`, `next_turn` (the agent was done before it read it), `not_needed` (the same for a Stop). `dont_wait`: the sub-agents were told to stop for it ([09](09-analysis-engine.md#redirecting-the-agent)) |
 | `events` | The trace: every message, model call, tool call, result, plan and question in order |
@@ -66,6 +67,8 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 | `ticket_posts` | Comments that LUMINA wrote to a ticket because a person pressed *Post*: which report version, ticket, who and when, the text that was sent, the comment's id and address, and `state`: `sending`, `posted`, `unsure` (the server gave no clear answer). Go with their report ([06](06-ticket-sources.md#comments-that-lumina-writes)) |
 | `report_layouts` | HTML templates for reports, uploaded by the LUMINA Admin ([19](19-report-template.md)). Which one is live is in `app_settings` |
 | `report_views` | Who opened or downloaded which version |
+| `feedback_answers` | Was the root cause right ([07](07-lumina-admin.md#root-cause-feedback))? `verdict` is `right`, `partly` or `wrong`, with what it really was, by whom, when, for which report version, and if it was the question or the button in the report (`place`). One row per person and report version, changed when they change their mind. The newest one of an investigation counts |
+| `feedback_questions` | How often LUMINA asked the starter about an investigation, when last, and the reply when it wasn't an answer: `later` (*Don't know yet*), `skip`, or empty (closed without a reply) |
 | `code_questions` | *Ask the code* ([08](08-graphify.md#ask-the-code)): the question, who asked, the graph version and model, the answer (sentences, code, links), cost and tokens, and how many log lines of an investigation fit it. The lines themselves are in that investigation's folder |
 | `jobs` | Background work and its state |
 

@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.28.0. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.30.0. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -18,6 +18,8 @@ How LUMINA protects data and how to run it, as built in release 0.28.0. Setting 
   which opens nothing but the form for the person's own. A sign-in lasts 12 hours and ends when the tab closes. 10 wrong
   passwords block an ID for 15 minutes, 100 block all of them; the answer doesn't say whether the ID or the password was wrong. A
   role that is taken away, a new password and blocking count at once.
+- **What people say about a root cause** ([07](07-lumina-admin.md#root-cause-feedback)) is the one thing that not everyone can read:
+  only LUMINA Admins, the Project Admins of that project, and each person their own answer.
 - **MCP** needs a key per person, which the LUMINA Admin makes and can revoke. Only its SHA-256 is stored. With
   company sign-in on, a key stops when its person is blocked or hasn't signed in for 90 days ([11](11-mcp-server.md)).
 - **Restricted tickets:** LUMINA fetches tickets with one service account and shows them to everyone. An account

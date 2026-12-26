@@ -212,6 +212,7 @@ def start(
                 size=f.size,
                 input_path=f.input_path,
                 why=f.why,
+                good_run=f.good_run,
             )
         )
     inv.input_bytes = sum(f.size for f in inv.files)

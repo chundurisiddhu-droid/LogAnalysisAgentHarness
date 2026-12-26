@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.28.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.30.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -56,11 +56,11 @@ For the web app. `callback` is the address that the company's sign-in service se
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| POST | `/investigations` | Start one: `{project_key, ticket_id, description, additional_request, agent, model_id, comment_ids, files}`. `agent` is `rca`, `rca_fta` or `fta`; `files` may be empty only for `fta` |
+| POST | `/investigations` | Start one: `{project_key, ticket_id, description, additional_request, agent, model_id, comment_ids, files}`. `agent` is `rca`, `rca_fta` or `fta`; `files` may be empty only for `fta`. A file is `{source, id, member, good_run}`; `good_run` marks a log of a run that worked ([06](06-ticket-sources.md#good-runs)) |
 | GET | `/investigations` | List: `project`, `ticket`, `active`, `limit` |
 | GET | `/investigations/search` | `q`, `project`, `agent`, `status`, `label`, `started_by`, `days`, `limit`, `offset` |
-| GET | `/investigations/{id}` | One, with its turns, reports and open question. `mine`, here and in the lists: the caller started it. A file in `files` that was added later has `turn_number`, `added_by`, `added_at`, `gap` (the missing item it is for) and `waiting` (the agent doesn't have it yet). `missing` is what the latest report says is missing, each with the files that were added for it. `run_number`, and with several [runs](09-analysis-engine.md#run-again) `runs` (all of them; `stands`: the lists show it) and `run_from`. In the lists an investigation with several runs is one row with `run_group` |
-| POST | `/investigations/{id}/messages` | Continue: `{text, model_id, files}`. `files` are picks like at the start, `{source, id, member, gap}`, for files to add ([06](06-ticket-sources.md#adding-files-later)). `gap` is optional: the text of an item in `missing`. `text` may be empty when there are files |
+| GET | `/investigations/{id}` | One, with its turns, reports and open question. `mine`, here and in the lists: the caller started it. A file in `files` that was added later has `turn_number`, `added_by`, `added_at`, `gap` (the missing item it is for) and `waiting` (the agent doesn't have it yet). `good_run` says if it is a good run. `missing` is what the latest report says is missing, each with the files that were added for it. `run_number`, and with several [runs](09-analysis-engine.md#run-again) `runs` (all of them; `stands`: the lists show it) and `run_from`. In the lists an investigation with several runs is one row with `run_group` |
+| POST | `/investigations/{id}/messages` | Continue: `{text, model_id, files}`. `files` are picks like at the start, `{source, id, member, gap, good_run}`, for files to add ([06](06-ticket-sources.md#adding-files-later)). `gap` is optional: the text of an item in `missing`. `text` may be empty when there are files |
 | GET | `/investigations/{id}/start` | How far the start is: step (`space`, `ticket`, `logs`, `index`, `graph`, `agent`, `done`), bytes done and in total, the file, the place in the queue. Small, for asking once a second. An investigation has the same in `start`; null before 0.18.0 and for test runs |
 | POST | `/investigations/{id}/retry` | Run a failed or cancelled turn again. Answers `null` instead of a turn when the files weren't ready: they are prepared again first |
 | POST | `/investigations/{id}/cancel` | Cancel, from the first second on (who started it, or the LUMINA Admin). There is no report |
@@ -75,6 +75,10 @@ For the web app. `callback` is the address that the company's sign-in service se
 | GET | `/investigations/{id}/log?path=&first=&count=` | Lines of a text file of the investigation, from line `first` on (up to 1,000), with the number of lines and the time of the first and last one. Reads only that part, so it is quick in a file of any size |
 | GET | `/investigations/{id}/log/find?path=&text=&near=` | The numbers of the lines with this text, up to 1,000 before line `near` and 2,000 from it on, and how many there are |
 | GET | `/investigations/{id}/log/time?path=&at=&near=` | The first line at or after a time. What `at` leaves out (year, day, which boot) is that of line `near` |
+| PUT | `/investigations/{id}/good-run` | Mark files as a good run, or take the mark away: `{paths, good_run}`. The agent hears of it with its next turn |
+| GET | `/investigations/{id}/good-run` | What the agent found when it compared, one item for each pair of logs |
+| GET | `/investigations/{id}/good-run/compare?good=&problem=` | Both logs side by side, lined up at these two lines (`/inputs/<file>:<line>`): the rows, and the numbered differences. `before` and `after` in seconds, `only` a regular expression. Needs no model and changes nothing |
+| GET | `/investigations/{id}/good-run/lines?zero=&first=&count=` | Lines that a comparison left out (up to 1,000), with their times from line `zero` |
 | POST | `/investigations/{id}/add-fta` | RCA becomes RCA + FTA. Refused for FTA, which has a tree already |
 | GET | `/investigations/{id}/fault-tree` | The current fault tree |
 | GET | `/investigations/{id}/runs/plan` | The number of the next run, and `said`: what people wrote that it would get. Changes nothing |
@@ -96,6 +100,21 @@ For the web app. `callback` is the address that the company's sign-in service se
 
 People share the page `/investigations/<id>/report/<v>`, or a place in a log: `/investigations/<id>/log?at=/inputs/<file>:<line>`
 (or `:<first>-<last>`). `/investigations/<id>?ask=/inputs/<file>:<line>` opens the investigation with these lines in the message box.
+Both logs side by side: `/investigations/<id>/good-run?good=/inputs/<file>:<line>&problem=/inputs/<file>:<line>`.
+
+## Root cause feedback
+
+What it does: [07](07-lumina-admin.md#root-cause-feedback). `scope` is `all` or a project's key. `verdict` is `right`, `partly` or `wrong`.
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/feedback/question` | What to ask this person before they start a new investigation; `null` when there is nothing to ask. Changes nothing |
+| POST | `/investigations/{id}/feedback/question` | `{reply}`: `shown` when the question appears, then `later` or `skip`. Only for who started the investigation |
+| GET | `/investigations/{id}/feedback` | The caller's own answers, one per report version |
+| PUT | `/investigations/{id}/feedback` | Answer, or change the answer: `{version, verdict, comment, place}`; `place` is `question` or `report` |
+| GET | `/feedback/results/{scope}?days=` | The numbers, for LUMINA Admins and the project's Project Admins. For others `results` is null, and `access` says why |
+| GET | `/feedback/results/{scope}/answers` | The answers that count, newest first: `verdict` (several), `days`, `by` (`project`, `model`, `label`, `agent`) with `value`, `limit`, `offset` |
+| GET | `/feedback/results/{scope}/answers/{id}` | One investigation: every answer, the versions of the skills and the code graph it ran with |
 
 ## Ask the code
 

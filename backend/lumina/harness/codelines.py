@@ -12,7 +12,7 @@ investigation's own folder, so deleting the investigation or its log files delet
 
 import os
 import sqlite3
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -45,6 +45,7 @@ class Counted:
 
     count: int | None = 0
     spans: list[tuple[str, str]] = field(default_factory=list)  # first and last, per clock
+    good: int = 0  # lines of good runs, when those are counted apart
 
 
 def literal(pieces: list[str]) -> int:
@@ -87,9 +88,12 @@ class Matcher:
         return sorted(out)
 
 
-def count(logs: LogIndex, statements: list[Logged]) -> list[Counted]:
-    """How many lines each statement has, and the first and the last of them."""
-    return _collect(logs, statements, None, lambda: None)
+def count(
+    logs: LogIndex, statements: list[Logged], good_runs: Collection[str] = ()
+) -> list[Counted]:
+    """How many lines each statement has, and the first and the last of them. Lines of
+    ``good_runs`` (logs of a run that worked) are counted apart."""
+    return _collect(logs, statements, None, lambda: None, good_runs)
 
 
 def _collect(
@@ -97,19 +101,24 @@ def _collect(
     statements: list[Logged],
     keep: Callable[[Line, list[int]], None] | None,
     stop: Callable[[], None],
+    good_runs: Collection[str] = (),
 ) -> list[Counted]:
     matcher = Matcher(statements)
-    counts = [0] * len(statements)
+    counts, good = [0] * len(statements), [0] * len(statements)
     spans = [Spans() for _ in statements]
     for line, those in logs.picked(matcher, stop) if any(matcher.usable) else ():
+        if line.path in good_runs:
+            for i in those:
+                good[i] += 1
+            continue
         for i in those:
             counts[i] += 1
             spans[i].add(line)
         if keep is not None:
             keep(line, those)
     return [
-        Counted(c, [(a.when(), b.when()) for a, b in s.all()]) if ok else Counted(None)
-        for ok, c, s in zip(matcher.usable, counts, spans, strict=True)
+        Counted(c, [(a.when(), b.when()) for a, b in s.all()], g) if ok else Counted(None)
+        for ok, c, s, g in zip(matcher.usable, counts, spans, good, strict=True)
     ]
 
 

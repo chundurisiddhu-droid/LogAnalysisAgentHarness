@@ -34,7 +34,7 @@ afterEach(() => {
 
 const file = (name: string, over: Partial<InvestigationFile> = {}): InvestigationFile => ({
   input_path: `uploads/${name}`, size: 2048, source: "upload", source_id: "u0", source_name: name, member: "", why: "",
-  turn_number: null, added_by: null, added_at: null, gap: null, waiting: false, ...over,
+  turn_number: null, added_by: null, added_at: null, gap: null, waiting: false, good_run: false, ...over,
 });
 
 const investigation = (over: Partial<Investigation> = {}) =>
@@ -45,7 +45,7 @@ const investigation = (over: Partial<Investigation> = {}) =>
     updated_at: "2026-09-01T10:00:00Z", input_bytes: 2048, file_count: 1, cost: 1.5, cost_missing: false,
     input_tokens: 45_000, output_tokens: 2_500, report_version: 1, root_cause_label: "hypothesis",
     root_cause: "Air in the line", files: [file("brake.log")],
-    missing: [{ missing: GAP, would_decide: "Whether air is the cause.", files: [] }],
+    missing: [{ missing: GAP, would_decide: "Whether air is the cause.", files: [], good_run: false }],
     turns: [{ id: 1, number: 1, channel: "ui" }], question: null, reports: [], graph: null, files_deleted_at: null,
     files_deleted_by: null, ...over,
   }) as unknown as Investigation;
@@ -105,7 +105,9 @@ it("sends files with a message, or alone, and waits until they are there", async
   await open();
   const input = screen.getByLabelText("Files to add") as HTMLInputElement;
   const picker = vi.spyOn(input, "click").mockImplementation(() => undefined);
-  fireEvent.click(button("Add files to the message")); // the "+": no ticket, so no menu
+  fireEvent.click(button("Add files to the message")); // the "+"
+  expect(screen.queryByRole("button", { name: /^Attachments of/ })).toBeNull(); // no ticket
+  fireEvent.click(button(/^Files from this computer/));
   expect(picker).toHaveBeenCalled();
   choose("good.log");
   expect(await screen.findByText(/Uploading|Looking inside/)).toBeTruthy();
@@ -146,7 +148,7 @@ it("shows a file that was added, and what it was for", async () => {
   const came = event(7, "message", {
     role: "user", author: "Ravi K", text: "", turn: 2, files: [{ path: "/inputs/uploads/good.log", size: 2048, gap: GAP }],
   });
-  const missing = [{ missing: GAP, would_decide: "", files: ["uploads/good.log"] }];
+  const missing = [{ missing: GAP, would_decide: "", files: ["uploads/good.log"], good_run: false }];
   await open({ files: [file("brake.log"), file("good.log", { ...added, waiting: true })], missing }, [REPORT, came]);
   const list = within(await screen.findByRole("list", { name: "Added files" }));
   expect(list.getByText("good.log")).toBeTruthy();

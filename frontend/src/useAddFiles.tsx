@@ -16,6 +16,9 @@ export interface Source {
   picks: string[];
   /** The missing item of the report it is for. */
   gap?: string;
+  /** It worked in this log: the others are compared with it. */
+  good: boolean;
+  setGood: (good: boolean) => void;
   /** Archives: tick other files in it. */
   choose?: () => void;
   remove: () => void;
@@ -33,11 +36,11 @@ export interface AddFiles {
   error: string | null;
   fetching: boolean;
   /** Pick files on this computer. */
-  upload: (gap?: string) => void;
+  upload: (gap?: string, good?: boolean) => void;
   /** Files were dropped on the page. */
   drop: (files: FileList) => void;
   /** Pick attachments of the ticket. */
-  fromTicket: (gap?: string) => void;
+  fromTicket: (gap?: string, good?: boolean) => void;
   /** They were sent. */
   clear: () => void;
   /** The file input and the open dialog: on the page once. */
@@ -50,17 +53,21 @@ export function useAddFiles(inv: Investigation | undefined, project: Project | u
   const mine = useUploads(inv?.project_key);
   const [limits, setLimits] = useState<Limits | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const forGap = useRef<string | undefined>(undefined);
+  const what = useRef<{ gap?: string; good?: boolean }>({}); // that someone picks files for
   const [chosen, setChosen] = useState<string | null>(null); // the upload whose files are ticked
   const [ticket, setTicket] = useState<Ticket | null>(null);
-  // With the missing item that each attachment is for, by its id.
-  const [selection, setSelection] = useState<(TicketSelection & { gaps: Record<string, string> }) | null>(null);
+  // With what each attachment is for, by its id.
+  const [selection, setSelection] = useState<(TicketSelection & { of: Record<string, { gap?: string; good?: boolean }> }) | null>(
+    null,
+  );
+  const [marks, setMarks] = useState<Record<string, boolean>>({}); // "Good run" clicked, by the key of the source
   const [dialog, setDialog] = useState<1 | 2 | null>(null);
   const [fetching, setFetching] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function clear() {
     mine.clear();
+    setMarks({});
     setSelection(null);
     setTicket(null);
     setDialog(null);
@@ -78,10 +85,10 @@ export function useAddFiles(inv: Investigation | undefined, project: Project | u
   // The investigation's folder exists once its first turn is there (backend: turns.prepared).
   const possible = !!inv?.turns.length && !inv.files_deleted_at && project?.status !== "locked";
 
-  async function fromTicket(gap?: string) {
+  async function fromTicket(gap?: string, good?: boolean) {
     if (!inv?.ticket_key || fetching) return;
     setError(null);
-    forGap.current = gap;
+    what.current = { gap, good };
     if (ticket && selection) {
       setDialog(1);
       return;
@@ -103,6 +110,10 @@ export function useAddFiles(inv: Investigation | undefined, project: Project | u
     }
   }
 
+  const goodRun = (key: string, good = false) => ({
+    good: marks[key] ?? good,
+    setGood: (on: boolean) => setMarks((m) => ({ ...m, [key]: on })),
+  });
   const sources: Source[] = mine.items.map((u) => {
     const root = u.state === "ready" ? u.tree?.tree : undefined;
     const all = root ? leaves(root) : [];
@@ -116,6 +127,7 @@ export function useAddFiles(inv: Investigation | undefined, project: Project | u
       failed: u.state === "failed" || !!(root && !archive && root.locked),
       picks: used.map((l) => pickKey("upload", u.tree!.id, l.id)),
       gap: u.gap,
+      ...goodRun(u.localId, u.good),
       choose: archive ? () => setChosen(u.localId) : undefined,
       remove: () => mine.remove(u),
     };
@@ -136,7 +148,8 @@ export function useAddFiles(inv: Investigation | undefined, project: Project | u
       status: archive ? ticked(used.length, all.length) : "",
       failed: false,
       picks: [...picks],
-      gap: selection!.gaps[tree.id],
+      gap: selection!.of[tree.id]?.gap,
+      ...goodRun(tree.id, selection!.of[tree.id]?.good),
       choose: archive ? () => setDialog(2) : undefined,
       remove: () =>
         setSelection((s) => {
@@ -147,7 +160,9 @@ export function useAddFiles(inv: Investigation | undefined, project: Project | u
   }
 
   const open = mine.items.find((u) => u.localId === chosen);
-  const files = sources.flatMap((s) => s.picks.map((k) => ({ ...parsePickKey(k), gap: s.gap ?? "" })));
+  const files: FilePick[] = sources.flatMap((s) =>
+    s.picks.map((k) => ({ ...parsePickKey(k), gap: s.gap ?? "", ...(s.good && { good_run: true }) })),
+  );
   const none = sources.some((s) => !s.failed && !s.picks.length);
   return {
     possible,
@@ -163,8 +178,8 @@ export function useAddFiles(inv: Investigation | undefined, project: Project | u
           : "",
     error,
     fetching,
-    upload: (gap) => {
-      forGap.current = gap;
+    upload: (gap, good) => {
+      what.current = { gap, good };
       input.current?.click();
     },
     drop: (list) => mine.add(list),
@@ -179,9 +194,9 @@ export function useAddFiles(inv: Investigation | undefined, project: Project | u
           hidden
           aria-label="Files to add"
           onChange={(e) => {
-            if (e.target.files) mine.add(e.target.files, forGap.current);
+            if (e.target.files) mine.add(e.target.files, what.current.gap, what.current.good);
             e.target.value = "";
-            forGap.current = undefined;
+            what.current = {};
           }}
         />
         {open?.tree && (
@@ -213,8 +228,8 @@ export function useAddFiles(inv: Investigation | undefined, project: Project | u
             onClose={() => setDialog(null)}
             onComplete={(sel, t) => {
               const ids = new Set(sel.ticks.map((k) => parsePickKey(k).id));
-              const gapOf = (a: string) => (selection && a in selection.gaps ? selection.gaps[a] : (forGap.current ?? ""));
-              setSelection(ids.size ? { ...sel, gaps: Object.fromEntries([...ids].map((a) => [a, gapOf(a)])) } : null);
+              const of = Object.fromEntries([...ids].map((a) => [a, selection?.of[a] ?? what.current]));
+              setSelection(ids.size ? { ...sel, of } : null);
               setTicket(t);
               setDialog(null);
             }}

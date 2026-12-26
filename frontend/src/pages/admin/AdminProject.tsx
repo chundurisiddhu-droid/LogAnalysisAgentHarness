@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { adminApi, trackersApi, type AdminProject as Project, type SetupPage } from "../../api";
 import { CodeGraph, useGraphPage } from "../../components/CodeGraph";
+import { FeedbackResults } from "../../components/FeedbackResults";
 import { Icon } from "../../components/Icon";
 import { SetupView } from "../../components/setup/SetupView";
 import { useSetupPage } from "../../components/setup/useSetupPage";
@@ -14,7 +15,7 @@ import { People } from "./project/People";
 import { Settings } from "./project/Settings";
 import { Tickets } from "./project/Tickets";
 
-const PARTS = ["", "tickets", "graph", "skills", "people", "settings"];
+const PARTS = ["", "tickets", "graph", "skills", "feedback", "people", "settings"];
 
 function Graph({ projectKey, onChanged }: { projectKey: string; onChanged: () => void }) {
   const { page, error, load } = useGraphPage(projectKey);
@@ -133,6 +134,7 @@ export function AdminProject() {
           { to: `${at}/tickets`, name: "Tickets and files", dot: has("no_tracker") || tracker?.state?.ok === false },
           { to: `${at}/graph`, name: "Code graph", dot: has("graph_", "no_graph") },
           { to: `${at}/skills`, name: "Skills and instructions", dot: has("not_live", "scripts") },
+          { to: `${at}/feedback`, name: "Root cause feedback" },
           { to: `${at}/people`, name: "People" },
           { to: `${at}/settings`, name: "Settings" },
         ]}
@@ -166,6 +168,7 @@ export function AdminProject() {
       )}
       {part === "graph" && <Graph key={key} projectKey={key} onChanged={reload} />}
       {part === "skills" && <Skills key={key} projectKey={key} projects={projects.data} onChanged={reload} />}
+      {part === "feedback" && <FeedbackResults key={key} project={key} />}
       {part === "people" && <People key={key} project={project} />}
       {part === "settings" && <Settings key={key} project={project} onSaved={saved} />}
       {trackers.error && part !== "graph" && <div className="error">{trackers.error}</div>}

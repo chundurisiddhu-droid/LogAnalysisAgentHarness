@@ -19,6 +19,13 @@ _GROUP = re.compile(
 OUTSIDE = "A cause outside the logs: hardware, the network or another system"
 
 
+# With hypotheses in the tree something is always missing, also when there is a good run.
+CODE_GAP = {
+    "missing": "The code path that prints the error lines: the demo model doesn't read code.",
+    "would_decide": "Whether one of the error groups causes the failure.",
+}
+
+
 def _call(name: str, args: dict[str, Any], n: int, i: int = 0) -> dict[str, Any]:
     return {"name": name, "args": args, "id": f"demo-{n}-{i}-{name}", "type": "tool_call"}
 

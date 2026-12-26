@@ -19,7 +19,7 @@ from typing import Any
 
 from lumina.fta import svg as ft_svg
 from lumina.fta import tree as ft
-from lumina.reports import diagrams, template
+from lumina.reports import diagrams, good_run, template
 from lumina.reports.checks import CODE_PATH, LINE_REF
 
 AGENT_TEXT = {"rca": "RCA", "rca_fta": "RCA + FTA", "fta": "FTA"}
@@ -142,6 +142,13 @@ tr.tl.failure td:first-child{box-shadow:inset 3px 0 0 var(--red)}
 tr.tl.failure td:nth-child(3){background:#fff7f8}
 .dg-wrap{overflow-x:auto;border:1px solid #e6e6e6;border-radius:3px;background:#fcfcfc;
 margin:6px 0 14px;padding:4px}
+table.gr{table-layout:fixed}table.gr th:nth-child(1){width:38%}
+table.gr td:first-child{font-weight:600}
+table.gr tr.first td{background:#fff7f8}table.gr tr.first td:first-child{
+box-shadow:inset 3px 0 0 var(--red)}
+.gr-i{margin:10px 0 4px}
+.gr-1{font-size:11.5px;font-weight:600;color:#fff;background:var(--red);border-radius:2px;
+padding:1px 6px;white-space:nowrap}
 ol.steps{margin:0;padding-left:20px}ol.steps li{margin-bottom:5px}
 .ft-sub{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;
 margin:14px 0 6px}
@@ -738,6 +745,59 @@ def _fault_tree(
     return "".join(out)
 
 
+def _good_run(found: dict[str, Any], refs: _Refs) -> str:
+    """Both logs next to each other, step by step."""
+    out = []
+    comparisons = (good_run.view(found) or {"comparisons": []})["comparisons"]
+    for c in comparisons:
+        if len(comparisons) > 1:
+            out.append(f'<h3 class="ft-sub">{esc(c["good"].removeprefix("/inputs/"))}</h3>')
+        out.append(text(c["summary"]))
+        times = ", in seconds after that" if c["timed"] else ""
+        out.append(
+            f'<p class="ft-small">Both logs lined up where {inline(c["lined_up_at"])}{times}. '
+            f'Good run: <span class="mono">{esc(c["good"])}</span>, with the problem: '
+            f'<span class="mono">{esc(c["problem"])}</span>.</p>'
+        )
+
+        def cell(side: dict[str, Any]) -> str:
+            said = ", ".join(x for x in (esc(side["time"]), inline(side["note"])) if x)
+            return f"<td>{said}{refs.links(side['refs'])}</td>"
+
+        rows = "".join(
+            f"<tr{' class=first' if s['first'] else ''}><td>{inline(s['step'])}"
+            + (' <span class="gr-1">First difference</span>' if s["first"] else "")
+            + f"</td>{cell(s['good'])}{cell(s['problem'])}</tr>"
+            for s in c["steps"]
+        )
+        out.append(_table(("Step", "Good run", "With the problem"), rows, "gr"))
+        for title, items in (
+            ("First difference", [c["first"]] if c["first"] else []),
+            ("Follows from it", c["follows"]),
+            ("Set aside", c["set_aside"]),
+        ):
+            said = [
+                f"{inline(i['title'])} {inline(i['why'])}"
+                + (refs.links(i["refs"]) if title != "Set aside" else "")
+                for i in items
+            ]
+            if len(said) == 1:
+                out.append(f'<div class="gr-i"><b>{title}:</b> {said[0]}</div>')
+            elif said:
+                rows = "".join(f"<li>{x}</li>" for x in said)
+                out.append(f'<div class="gr-i"><b>{title}:</b></div><ul class="ev">{rows}</ul>')
+        if c["not_looked"]:
+            n = c["not_looked"]
+            what = "1 more difference was" if n == 1 else f"{n:,} more differences were"
+            out.append(f'<p class="ft-small">{what} not looked at.</p>')
+        # The web app puts a link to both logs side by side here (frontend/src/reportLinks.ts).
+        out.append(
+            f'<p data-good="{esc(c["good"])}:{c["good_line"]}" '
+            f'data-problem="{esc(c["problem"])}:{c["problem_line"]}"></p>'
+        )
+    return "".join(out)
+
+
 def _appendix(meta: Meta) -> str:
     def size(n: int) -> str:
         value = float(n)
@@ -749,7 +809,7 @@ def _appendix(meta: Meta) -> str:
 
     rows = "".join(
         f'<tr><td class="mono">{esc(f["path"])}</td><td class="mono">{size(int(f["size"]))}</td>'
-        f"<td>{esc(f.get('from', ''))}</td>"
+        f"<td>{esc(f.get('from', ''))}{' (good run)' if f.get('good_run') else ''}</td>"
         f'<td class="mono">{esc(f.get("sha256", "")[:12])}</td></tr>'
         for f in meta.inputs
     )
@@ -795,6 +855,12 @@ def render(content: dict[str, Any], excerpts: dict[str, Any], meta: Meta) -> str
             f'<section class="s" id="s-{s.id}"><h2><span class="n">{n:02d}</span>'
             f"{esc(s.title)}</h2>{body}</section>"
         )
+        if s.id == "root_cause" and content.get(good_run.KEY):
+            n += 1
+            sections.append(
+                f'<section class="s" id="s-good_run"><h2><span class="n">{n:02d}</span>'
+                f"{good_run.TITLE}</h2>{_good_run(content[good_run.KEY], refs)}</section>"
+            )
         if s.id == "root_cause" and content.get("fault_tree"):
             n += 1
             sections.append(
