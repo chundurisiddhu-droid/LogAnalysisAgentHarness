@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   adminApi,
@@ -9,10 +9,12 @@ import {
   type InvestigationBrief,
   type StorageInvestigation,
 } from "./api";
+import { AppShell, useShell } from "./components/AppShell";
 import { DeleteInvestigation, whyNotDelete } from "./components/DeleteInvestigation";
 import { InvestigationsTable } from "./components/InvestigationsTable";
 import { setLogin, setUserName } from "./identity";
 import { AdminStorage } from "./pages/admin/AdminStorage";
+import { aLogin } from "./testing";
 import { buildFeed } from "./trace";
 
 const MB = 1024 ** 2;
@@ -132,6 +134,95 @@ describe("Delete on an investigation", () => {
       { id: 1, turn_id: null, kind: "files_deleted", data: { by: "Asha Rao" }, created_at: "2026-12-01T10:00:00Z" },
     ]);
     expect(feed.items).toMatchObject([{ type: "note", text: "Asha Rao deleted the log files of this investigation." }]);
+  });
+});
+
+describe("Delete in the sidebar", () => {
+  /** Says where the browser is, and how often something was deleted beside the page. */
+  function Page() {
+    const { deletions } = useShell();
+    return <span data-testid="page">{`${useLocation().pathname} ${deletions}`}</span>;
+  }
+  const page = () => screen.getByTestId("page").textContent;
+  const trash = (name: RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
+
+  async function sidebar(address: string, ...items: InvestigationBrief[]) {
+    vi.spyOn(api, "projects").mockResolvedValue([]);
+    const list = vi.spyOn(api, "investigations").mockResolvedValue(items);
+    vi.spyOn(api, "deletePlan").mockResolvedValue(plan());
+    const remove = vi
+      .spyOn(api, "deleteInvestigation")
+      .mockResolvedValue({ investigations: 1, test_runs: 0, freed_bytes: 50 * MB, skipped: [] });
+    render(
+      <MemoryRouter initialEntries={[address]}>
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route path="*" element={<Page />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findAllByText(/^BRK-/);
+    return { list, remove };
+  }
+  async function deleteAll() {
+    fireEvent.click(await screen.findByRole("radio", { name: /Delete everything/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete everything" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  }
+
+  it("is on your own investigations, and on all for the LUMINA Admin", async () => {
+    const items = [
+      brief(),
+      brief({ id: "i2", ticket_key: "BRK-13", started_by: "Ravi K", mine: false }),
+      brief({ id: "i3", ticket_key: "BRK-14", status: "running" }),
+    ];
+    await sidebar("/", ...items);
+    expect(trash(/Delete BRK-12/).disabled).toBe(false);
+    expect(screen.queryByRole("button", { name: /Delete BRK-13/ })).toBeNull();
+    expect(trash(/Delete BRK-14/).disabled).toBe(true);
+    expect(trash(/Delete BRK-14/).title).toMatch(/Cancel it first/);
+    cleanup();
+    setLogin(aLogin());
+    await sidebar("/", ...items);
+    expect(trash(/Delete BRK-13/).disabled).toBe(false);
+  });
+
+  it("leaves the page of the investigation that is gone, and no other page", async () => {
+    const { list, remove } = await sidebar("/investigations/i1", brief(), brief({ id: "i2", ticket_key: "BRK-13" }));
+    fireEvent.click(trash(/Delete BRK-13/));
+    // The dialog stays when the list loads again without it.
+    list.mockResolvedValue([brief()]);
+    await deleteAll();
+    expect(remove).toHaveBeenLastCalledWith("i2", "all", false);
+    expect(page()).toBe("/investigations/i1 1");
+    await waitFor(() => expect(screen.queryByText("BRK-13")).toBeNull());
+    fireEvent.click(trash(/Delete BRK-12/));
+    await deleteAll();
+    await waitFor(() => expect(page()).toBe("/investigations 1"));
+  });
+
+  it("stays on the page when only the log files go, and the list says so", async () => {
+    const { list, remove } = await sidebar("/investigations/i1", brief());
+    fireEvent.click(trash(/Delete BRK-12/));
+    list.mockResolvedValue([brief({ files_deleted_at: "2026-12-01T10:00:00Z" })]);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete the log files" }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("i1", "files", false));
+    expect(await screen.findByText(/log files deleted/)).toBeTruthy();
+    expect(page()).toBe("/investigations/i1 1");
+  });
+
+  it("goes to the run that is left when only the open run was deleted", async () => {
+    const run_group = {
+      count: 2, ids: ["i1", "i2"], started_by: "Asha Rao", started_at: "2026-09-01T10:00:00Z",
+      active_id: null, active_status: null,
+    };
+    const { remove } = await sidebar("/investigations/i2", brief({ id: "i2", run_number: 2, run_group }));
+    fireEvent.click(trash(/Delete BRK-12/));
+    fireEvent.click(await screen.findByRole("button", { name: "Only run 2" }));
+    await deleteAll();
+    expect(remove).toHaveBeenCalledWith("i2", "all", true);
+    await waitFor(() => expect(page()).toBe("/investigations/i1 0"));
   });
 });
 

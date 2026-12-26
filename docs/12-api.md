@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.30.1.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.30.2.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
