@@ -22,12 +22,10 @@ from lumina.errors import Conflict
 from lumina.harness import turns
 from lumina.models import (
     Investigation,
-    ProjectStatus,
     Report,
     Ticket,
     TicketPost,
     Tracker,
-    TrackerMode,
     Turn,
 )
 from lumina.reports import render, template
@@ -72,26 +70,10 @@ class Draft:
 def _target(db: Session, inv: Investigation) -> tuple[Tracker, Ticket] | None:
     """The connection and the ticket that a comment would go to. None when nobody can post for
     this investigation."""
-    project = inv.project
-    tracker = project.tracker
+    tracker = inv.project.tracker
     if tracker is None or not tracker.post_summaries:
         return None
-    if project.status == ProjectStatus.locked or project.deleted_at is not None:
-        return None
-    # A test run of an agent setup copies a real ticket, which must not hear about it.
-    if inv.test_run or inv.ticket_id is None:
-        return None
-    ticket = db.get(Ticket, inv.ticket_id)
-    if ticket is None or not _same_server(tracker, ticket):
-        return None
-    return tracker, ticket
-
-
-def _same_server(tracker: Tracker, ticket: Ticket) -> bool:
-    """The project may have another connection by now, and there the same key is another ticket."""
-    if tracker.mode == TrackerMode.demo:
-        return ticket.url.startswith("demo:")
-    return ticket.url.startswith(tracker.base_url.rstrip("/") + "/")
+    return trackers.ticket_to_change(db, inv)
 
 
 def _still_written(db: Session, report: Report) -> bool:

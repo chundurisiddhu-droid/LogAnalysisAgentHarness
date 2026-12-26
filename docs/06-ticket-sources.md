@@ -7,8 +7,8 @@
 >   e-mail + API token, or v2 with a bearer token), `rtc.py` (OSLC 2.0 JSON;
 >   form login, basic or bearer; OSLC property names can be changed in
 >   the connection's `extra.properties`) and `demo.py` (made-up
->   tickets with generated logs). They fetch, download, test, and since 0.27.0 add a comment
->   ([below](#comments-that-lumina-writes)). Ticket IDs and links are both accepted.
+>   tickets with generated logs). They fetch, download, test, since 0.27.0 add a comment
+>   ([below](#comments-that-lumina-writes)) and since 0.32.0 a tag ([below](#the-tag-on-analysed-tickets)). Ticket IDs and links are both accepted.
 > - **Credentials (T-5, F-39):** one service account per connection. The LUMINA Admin
 >   enters it once, on the page *Jira and RTC*, and each project chooses a connection
 >   (since 0.20.0; before, each project had its own login). The secret
@@ -187,6 +187,44 @@ look in the ticket first. A redirect counts as a refusal, because following it w
 
 Where it is: `services/ticket_posts.py` (rules and text), `trackers/comments.py` (the three forms), `add_comment` in each adapter, table
 `ticket_posts`; `frontend/src/components/PostToTicket.tsx`. **Not tried** on a real Jira or RTC yet.
+
+## The tag on analysed tickets
+
+*Built in release 0.32.0 (F-47); a project has no tag until the LUMINA Admin [gives it one](07-lumina-admin.md#the-tag-on-analysed-tickets).* When an
+analysis is done, its ticket gets a tag, so that everyone sees it there, also without LUMINA. In Jira a tag is a *label*. How it looks:
+[10](10-reports-and-sharing.md#the-tag-on-the-ticket).
+
+**Rules:**
+
+- **Each project has its own tag,** and its own switch: LUMINA adds it by itself as soon as a report is ready, or people press *Add tag*.
+  There is no tag for all projects.
+- **LUMINA looks at the ticket first,** both times. When the tag is there already, for example from report v1, nothing is written. The ticket's
+  other tags stay, and LUMINA never takes a tag away. If someone removes it in Jira or RTC, the next report puts it there again.
+- **Only when the analysis was done to its end.** A turn that failed or was cancelled gives no tag; if *Try again* brings it to its end, it does.
+  When someone pressed *Stop*, there is no tag and no button, also if the agent still wrote a report. The next report that nobody stopped gives one.
+- **One report, one try by itself.** If the server refuses or is away, the report's card says why, and people can press *Try again*. An answer in
+  the conversation without a new report changes nothing.
+- **Not** for an investigation without a ticket, a test run of an agent setup, a locked or deleted project, and when the ticket came from
+  another server than the one the project uses now.
+- The agent has no tool for it, and it isn't in MCP. The audit log has a line for each tag that was added, with the person, or *LUMINA*.
+- A tag is one word: no spaces, no comma. Jira takes no label with a space, and RTC puts commas between tags.
+
+**How it is written:**
+
+| | Jira (Cloud v3 and Data Center v2) | RTC |
+|--|------|-----|
+| Look | `GET /rest/api/{2 or 3}/issue/{key}?fields=labels` | `GET {base}/oslc/workitems/{id}?oslc.properties=dcterms:subject` in RDF/XML: the tags as one text with commas, and the `ETag`. If the tags aren't in it, the whole work item is read, so that LUMINA doesn't take *not said* for *none* |
+| Add | `PUT /rest/api/{2 or 3}/issue/{key}` with `{"update": {"labels": [{"add": "…"}]}}`, which touches no other label | `PUT` to the same address with `If-Match`: only this property, with the new tag at its end. If somebody changed the work item in between (412), LUMINA looks again, up to three times. Afterwards it reads the tags once more, to be sure. Without an `ETag` it writes nothing |
+| The right to do it | *Edit issues*; asked with `mypermissions` (`EDIT_ISSUES`) when the admin saves the tag. The field *Labels* must be on the project's edit screen | RTC doesn't say it in advance; the first tag shows it |
+
+The way for RTC is the one of IBM's article [Consuming Rational Team Concert's OSLC Change Management V2 Services](https://jazz.net/library/article/1001):
+`oslc.properties` says which properties change, and RTC leaves the others alone. Upper and lower case count as the same in RTC. Jira and RTC may
+send an e-mail to those who follow the ticket, as for each change.
+
+Where it is: `services/ticket_tags.py` (rules, and the job `ticket_tag` that adds it by itself), `turn_done` called where a turn ends
+(`harness/runner.py`), `add_tag` in each adapter, table `ticket_tags`; `frontend/src/components/TicketTag.tsx` and the card in
+`pages/admin/project/Tickets.tsx`. **Not tried** on a real Jira or RTC yet: do the first one on a ticket made for trying things out, and look
+that its other tags are still there.
 
 
 ## Safe extraction (all sources)

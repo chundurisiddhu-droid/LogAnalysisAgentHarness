@@ -52,12 +52,15 @@ export function PostToTicket({
   report,
   onPosted,
   children,
+  after,
 }: {
   id: string;
   report: ReportBrief | undefined;
   onPosted: () => void;
   /** The card's other buttons. */
   children: ReactNode;
+  /** Those that come after this one. */
+  after?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const post = report?.posted;
@@ -78,6 +81,7 @@ export function PostToTicket({
             Post to {report.post_to}
           </button>
         )}
+        {after}
       </div>
       {post && <PostedLine post={post} />}
       {open && report && (

@@ -24,6 +24,7 @@ import { ReportLink } from "../components/ReportLink";
 import { RunNote, SameAs } from "../components/Runs";
 import { money, RunPanels, type PanelTab } from "../components/RunPanels";
 import { ShellHeader } from "../components/ShellHeader";
+import { useTicketTag } from "../components/TicketTag";
 import { count, fmtBytes, fmtDate, fmtWhen } from "../format";
 import { comparePage, isAtWork, reported } from "../runs";
 import { useAddFiles, type AddFiles } from "../useAddFiles";
@@ -112,6 +113,14 @@ export function InvestigationPage() {
     const timer = window.setInterval(inv.reload, 5000);
     return () => window.clearInterval(timer);
   }, [othersWork, inv.reload]);
+
+  // LUMINA puts the tag on the ticket just after the turn: ask what became of it.
+  const tagging = inv.data?.reports.some((r) => r.ticket_tag?.state === "adding") ?? false;
+  useEffect(() => {
+    if (!tagging) return;
+    const timer = window.setInterval(inv.reload, 2000);
+    return () => window.clearInterval(timer);
+  }, [tagging, inv.reload]);
 
   if (!inv.data) {
     return (
@@ -645,6 +654,7 @@ function ReportCard({
 }) {
   const { id, run_number: run = 1 } = inv;
   const earlier = reported(inv.runs ?? []).find((r) => r.number < run);
+  const tag = useTicketTag(id, report, onPosted);
   return (
     <div className="msg agent rcard">
       <div className="msg-h">
@@ -658,7 +668,7 @@ function ReportCard({
       <div className="rcard-sum">
         <Md text={item.summary} log={id} />
       </div>
-      <PostToTicket id={id} report={report} onPosted={onPosted}>
+      <PostToTicket id={id} report={report} onPosted={onPosted} after={tag.button}>
         <ReportLink className="ebtn sm" id={id} version={item.version}>
           Open report v{item.version}
         </ReportLink>
@@ -669,6 +679,7 @@ function ReportCard({
           </Link>
         )}
       </PostToTicket>
+      {tag.line}
       {item.stoppedBy && item.notChecked.length > 0 && (
         <section className="miss rd-left" aria-label="Not checked">
           <h3>Not checked, because {item.stoppedBy} stopped the search</h3>

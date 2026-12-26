@@ -33,6 +33,7 @@ from langgraph.types import Command, StateSnapshot
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from lumina import jobs
 from lumina.agentsetup import service as agentsetup
 from lumina.config import Settings
 from lumina.fta.report import attach_fault_tree
@@ -352,7 +353,7 @@ def _finish(
 ) -> None:
     from lumina.harness import turns  # noqa: PLC0415
 
-    more = False
+    more = tag = False
     with sessions() as db:
         # Locked, so that a message for the working agent comes either before this or after it.
         turn = db.get(Turn, turn_id, with_for_update=True)
@@ -398,6 +399,8 @@ def _finish(
             if status == TurnStatus.done and not turn.cancel_requested_by:
                 more = redirects.close(db, inv, turn)
             turns.sync_status(db, inv)
+            if status == TurnStatus.done:
+                tag = _tag_ticket(db, inv, turn)
         db.commit()
         log.log(
             logging.WARNING if status == TurnStatus.failed else logging.INFO,
@@ -409,6 +412,8 @@ def _finish(
     trace.notify()
     if more:
         turns.wake()
+    if tag:
+        jobs.wake()
 
 
 def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) -> None:
@@ -785,6 +790,18 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
 def _call_of(q: Question | None) -> tuple[str, int] | None:
     """The call of ask_user that a question came from, and its number."""
     return (q.questions.get("tool_call_id", ""), int(q.questions.get("n") or 0)) if q else None
+
+
+def _tag_ticket(db: Session, inv: Investigation, turn: Turn) -> bool:
+    """Is there a tag to add to the ticket now? Never a reason to lose the turn."""
+    from lumina.services import ticket_tags  # noqa: PLC0415
+
+    try:
+        with db.begin_nested():
+            return ticket_tags.turn_done(db, inv, turn)
+    except Exception:
+        log.exception("Asking for the ticket's tag failed for investigation %s", inv.id)
+        return False
 
 
 def _measure_checks(

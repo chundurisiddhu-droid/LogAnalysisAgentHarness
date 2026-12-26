@@ -1,6 +1,6 @@
 # 10 – Reports & sharing
 
-**As built, release 0.31.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
+**As built, release 0.32.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
 layout; your own HTML template can replace it ([19](19-report-template.md)).
 
 The agent fills a fixed set of sections with checked data; LUMINA makes the HTML from it. An investigation
@@ -157,6 +157,20 @@ Nothing goes out before you press *Post to* and the ticket's number there.
   stops working.
 
 The rules, and what happens when the server refuses: [06](06-ticket-sources.md#comments-that-lumina-writes).
+
+## The tag on the ticket
+
+*Added in release 0.32.0; the LUMINA Admin [gives each project its tag](07-lumina-admin.md#the-tag-on-analysed-tickets).* So people see in
+Jira or RTC that the analysis is done. What LUMINA did is on the card of the report in the conversation:
+
+- **By itself:** *IVI-342 has the tag … Added automatically*, a moment after the report is ready.
+- **Or with *Add tag*,** next to *Post to Jira*, when the project doesn't want it by itself. One click, without a dialog: the tag says nothing
+  about the root cause. Everyone who can open the investigation can press it; the card then says who did.
+- **It was there already,** for example from report v1: nothing is added, and the card says so.
+- **It didn't work:** the card says why, with *Try again*.
+- **Someone stopped the analysis:** no tag and no button, and the card says who stopped it.
+
+The rules: [06](06-ticket-sources.md#the-tag-on-analysed-tickets).
 
 ## Review
 

@@ -330,6 +330,14 @@ class Project(Base):
     ticket_prefixes: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
     # Which files in archives are ticked for the agent (F-16). None = LUMINA's defaults.
     file_rules: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
+    # The tag that a ticket gets once its analysis is done, empty for none, and whether LUMINA
+    # adds it by itself when a report is ready (services/ticket_tags.py).
+    ticket_tag: Mapped[str] = mapped_column(
+        String(100), nullable=False, default="", server_default=""
+    )
+    auto_tag: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     # Until 0.20 a project had one password for its Graph Managers and one for its Project Admins.
     # Migration 0018 made logins of them; only an older release still reads these, after a rollback.
     graph_password_hash: Mapped[str | None] = mapped_column(String(200), nullable=True)
@@ -1097,6 +1105,27 @@ class TicketPost(Base):
     posted_by: Mapped[str] = mapped_column(String(80), nullable=False)
     posted_by_id: Mapped[uuid.UUID | None] = _person_col()
     created_at: Mapped[datetime] = _now_col()
+
+
+class TicketTag(Base):
+    """What became of the project's tag on the ticket, for one report version: LUMINA adds it once
+    the analysis is done (services/ticket_tags.py). One row per report, for the last try."""
+
+    __tablename__ = "ticket_tags"
+
+    report_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("reports.id", ondelete="CASCADE"), primary_key=True
+    )
+    tracker_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    ticket_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    tag: Mapped[str] = mapped_column(String(100), nullable=False)
+    # adding (LUMINA is about to do it by itself) | added | there (the ticket had it) | failed
+    state: Mapped[str] = mapped_column(String(16), nullable=False)
+    error: Mapped[str] = mapped_column(Text, nullable=False, default="")  # why it failed
+    url: Mapped[str] = mapped_column(Text, nullable=False, default="")  # of the ticket
+    added_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")  # empty: LUMINA
+    added_by_id: Mapped[uuid.UUID | None] = _person_col()
+    at: Mapped[datetime] = _now_col()
 
 
 class ReportLayout(Base):

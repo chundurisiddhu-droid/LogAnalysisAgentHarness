@@ -36,6 +36,9 @@ export interface AdminProject extends Project {
   /** The Jira or RTC connection its tickets come from. */
   tracker: { id: string; name: string; mode: "live" | "demo" } | null;
   ticket_prefixes: string[];
+  /** What a ticket gets once its analysis is done. Empty for nothing. */
+  ticket_tag: string;
+  auto_tag: boolean;
   deleted_at: string | null;
   keep_reports: boolean | null;
   created_by: string;
@@ -355,6 +358,25 @@ export interface ReportBrief {
   /** "Jira" or "RTC" when this version's summary can be posted to the ticket now. */
   post_to?: string;
   posted?: TicketPost | null;
+  /** Nothing when the project has no tag, or this ticket gets none. */
+  ticket_tag?: TicketTag | null;
+}
+
+/** The project's tag on the ticket, as far as one report version is concerned. */
+export interface TicketTag {
+  /** open: a person can add it. adding: LUMINA is about to do it by itself. there: the ticket had it
+   * already. failed: a person can try again. stopped: the analysis wasn't done to its end. */
+  state: "open" | "adding" | "added" | "there" | "failed" | "stopped";
+  tracker: string;
+  ticket_key: string;
+  tag: string;
+  /** Of the ticket. Empty for a demo ticket. */
+  url: string;
+  /** Who added it, or who stopped the analysis. Empty: LUMINA added it by itself. */
+  by: string;
+  at: string | null;
+  /** Why it failed. */
+  error: string;
 }
 
 /** The summary of a report version, as a comment in its ticket. */
@@ -1183,6 +1205,9 @@ export const api = {
     request<TicketComment>("GET", `/investigations/${id}/reports/${version}/ticket-comment`),
   postTicketComment: (id: string, version: number, choice: TicketCommentChoice) =>
     request<TicketPost>("POST", `/investigations/${id}/reports/${version}/ticket-comment`, choice),
+  /** Adds the project's tag to the ticket, if it isn't there. */
+  addTicketTag: (id: string, version: number) =>
+    request<TicketTag>("POST", `/investigations/${id}/reports/${version}/ticket-tag`),
   /** The report's HTML (records a view, or a download, under the reader's name). */
   reportHtml: async (id: string, version: number, download = false): Promise<string> =>
     (
@@ -1485,11 +1510,16 @@ export const adminApi = {
       clear_tracker: boolean;
       tracker_type: TrackerType;
       ticket_prefixes: string[];
+      ticket_tag: string;
+      auto_tag: boolean;
       default_agent: AgentType;
       default_model_id: string | null;
       clear_default_model: boolean;
     }>,
   ) => request<AdminProject>("PATCH", `/admin/projects/${id}`, body, true),
+  /** Asks Jira or RTC if the service account may add the project's tag. */
+  checkTicketTag: (id: string) =>
+    request<{ ok: boolean; message: string }>("POST", `/admin/projects/${id}/ticket-tag/check`, undefined, true),
   lockProject: (id: string, reason: string) =>
     request<AdminProject>("POST", `/admin/projects/${id}/lock`, { reason }, true),
   unlockProject: (id: string) =>

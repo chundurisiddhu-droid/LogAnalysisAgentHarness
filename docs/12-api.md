@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.31.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.32.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -97,6 +97,7 @@ For the web app. `callback` is the address that the company's sign-in service se
 | POST | `/investigations/{id}/reports/{v}/review` | Send a review; the agent's next turn works on it |
 | GET | `/investigations/{id}/reports/{v}/ticket-comment` | The summary as it would go to the Jira or RTC ticket, in parts, and who posted it already. Nothing is posted. 409 when it can't be posted ([06](06-ticket-sources.md#comments-that-lumina-writes)) |
 | POST | `/investigations/{id}/reports/{v}/ticket-comment` | Post it: `{note, next_steps, ask_for_logs, again}`. Answers with `state`: `posted`, or `unsure` when the server gave no clear answer. 502: the server refused, nothing was posted. 409: posted already (send `again: true` to post it once more) |
+| POST | `/investigations/{id}/reports/{v}/ticket-tag` | Add the project's tag to the ticket if it isn't there. Answers with what the report's `ticket_tag` shows then: `state` is `added`, `there` (it had it already) or `failed`, with the reason in `error`. 409: this report gives no tag ([06](06-ticket-sources.md#the-tag-on-analysed-tickets)). In a report, `ticket_tag` can also be `open` (a person can add it now), `adding` (LUMINA is about to) or `stopped`, or null |
 
 People share the page `/investigations/<id>/report/<v>`, or a place in a log: `/investigations/<id>/log?at=/inputs/<file>:<line>`
 (or `:<first>-<last>`). `/investigations/<id>?ask=/inputs/<file>:<line>` opens the investigation with these lines in the message box.
@@ -177,11 +178,12 @@ For the project's Graph Manager, its Project Admin or the LUMINA Admin.
 | GET | `/admin/session` | Whose token, until when |
 | GET | `/admin/home` | What needs a LUMINA Admin (`needs`, the most urgent first), and per project what it has and how many investigations it had in 30 days |
 | GET, POST | `/admin/projects` | List; create `{key, name, description, tracker_id, ticket_prefixes, default_agent, default_model_id}`. Without a connection yet: `tracker_type` (`jira`, `rtc`) in place of `tracker_id` |
-| GET, PATCH, DELETE | `/admin/projects/{id}` | One project; `PATCH {tracker_id}` or `{clear_tracker: true}` changes its connection; `DELETE ?keep_reports=true\|false` |
+| GET, PATCH, DELETE | `/admin/projects/{id}` | One project; `PATCH {tracker_id}` or `{clear_tracker: true}` changes its connection, `{ticket_tag, auto_tag}` the tag on analysed tickets (`""` for none); `DELETE ?keep_reports=true\|false` |
 | GET, POST | `/admin/trackers` | Jira and RTC connections with the projects that use them; create `{name, tracker_type, mode, base_url, auth_type, username, secret, post_summaries, ...}`. The secret is write-only. `state` says whether the last sign-in worked, and since when it doesn't |
 | PATCH, DELETE | `/admin/trackers/{id}` | Change what is sent (`clear_secret` removes the secret); delete one that no project uses. `POST …/test` signs in once and, with `post_summaries`, asks for the right to add comments |
 | GET, PUT | `/admin/graph-updates` | New code graphs by themselves: `{on}`, and how every project stands |
 | POST | `/admin/projects/{id}/lock`, `/unlock` | Stop and allow new work |
+| POST | `/admin/projects/{id}/ticket-tag/check` | Asks the project's Jira if the service account may edit tickets: `{ok, message}`, always 200. RTC can't say it in advance |
 | GET, PUT, DELETE | `/admin/projects/{id}/file-rules` | Which files are ticked; `DELETE` goes back to the defaults |
 | GET, POST, PATCH | `/admin/models`, `/admin/models/{id}` | Models and their limits |
 | GET, PUT | `/admin/llm-proxy` | LLM proxy; the key is write-only, **a field left out goes back to its default**. `POST …/test` `{model_id}` |

@@ -19,7 +19,7 @@ const jira = tracker("t2", "Company Jira", {
 const suz = {
   id: "x1", key: "SUZ", name: "Suzuka", description: "", tracker_type: "rtc", default_agent: "rca", default_model: null,
   status: "active", locked_reason: "", graph: null, tracker: { id: "t1", name: "Cluster RTC", mode: "live" },
-  ticket_prefixes: [],
+  ticket_prefixes: [], ticket_tag: "", auto_tag: false,
 } as unknown as AdminProject;
 
 let trackers: Tracker[];

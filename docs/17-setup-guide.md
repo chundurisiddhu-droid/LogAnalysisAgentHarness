@@ -4,7 +4,7 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.31.0** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.32.0** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
@@ -145,7 +145,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.31.0                                   # the version in the zip's name
+V=0.32.0                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -597,6 +597,13 @@ api -d "{\"key\":\"ABC\",\"name\":\"Project name\",\"tracker_id\":\"$T\",\"ticke
 `LUMINA_PUBLIC_URL` must be the address people open, because the comment links to the report. Ask the person first; then
 `api -X PATCH -d '{"post_summaries":true}' $B/admin/trackers/$T` and test the connection again. Post the first one to a ticket that was
 made for trying things out. *[not tried]*
+
+**A tag on analysed tickets** is off, too: a project has none until you give it one
+([06](06-ticket-sources.md#the-tag-on-analysed-tickets)). Ask the person which tag, and whether LUMINA adds it by itself (`auto_tag`) or people press
+*Add tag*. The service account needs the right to edit tickets (Jira: *Edit issues*, and the field *Labels* on the project's edit screen).
+With the project's id in `P`: `api -X PATCH -d '{"ticket_tag":"lumina-analysed","auto_tag":false}' $B/admin/projects/$P`, then
+`api -X POST $B/admin/projects/$P/ticket-tag/check`. In RTC only the first tag shows whether the account may do it, so begin with
+`auto_tag` off, press *Add tag* on a ticket made for trying things out, and **check** in RTC that its other tags are still there. *[not tried]*
 
 **[not tried]** Jira has not been tried against a real server. From a real RTC, tickets were read, but no
 attachment downloaded yet. **Check** more than the

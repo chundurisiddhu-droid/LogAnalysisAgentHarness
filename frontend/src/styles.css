@@ -1317,6 +1317,15 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .pr-go select { width: 200px; min-height: 38px; padding: 0 8px; border: 1px solid #d3d8e2; border-radius: 8px; background: #fff; font: 13.5px Inter, sans-serif; color: var(--a-ink); outline-color: var(--indigo); }
 .pr-two { flex: 0 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, auto); gap: 14px; align-items: start; }
 .pr-two > .card { max-height: 100%; min-height: 0; overflow-y: auto; }
+.pr-two > .tg-left { max-height: 100%; min-height: 0; min-width: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+.tg-left > .card { flex: 0 0 auto; }
+.tg-left .dlg-actions { scroll-margin-bottom: 24px; }
+.tg-left .choice input { margin: 3px 0 0; flex: 0 0 auto; }
+.tg-left .choice b { font-weight: 600; }
+.choice.dim { background: #f7f8fb; color: #566074; cursor: default; }
+.adm .field input.mono { font-family: var(--mono); font-size: 13.5px; }
+.adm .field input.bad { border-color: #c43030; }
+.tg-bad { font-size: 12.5px; font-weight: 500; line-height: 1.45; color: #a81f1f; }
 .pr-two.overview { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
 .pr-two.tickets { grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); }
 .pr-two.settings { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
@@ -1443,6 +1452,10 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .pt-st b { color: var(--ink); font-weight: 600; }
 .pt-st > svg { flex: 0 0 auto; margin-top: 2px; color: var(--ok); }
 .pt-st > span { min-width: 0; overflow-wrap: anywhere; }
+.pt-st + .pt-st { border-top: 0; padding-top: 0; }
+.pt-st.bad > svg { color: var(--fail); }
+.pt-st.no > svg { color: var(--muted-2); }
+.tg { display: inline-block; max-width: 100%; box-sizing: border-box; font: 500 12.5px var(--mono); border: 1px solid #cfcfcf; border-radius: 2px; background: #fff; padding: 0 6px; line-height: 20px; color: var(--ink); overflow-wrap: anywhere; }
 .pt-st .elk { margin-left: 4px; text-decoration: underline; white-space: nowrap; }
 .pt-back { justify-content: center; }
 .tdlg.pt { max-width: 980px; }
