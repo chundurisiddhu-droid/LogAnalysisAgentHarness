@@ -563,6 +563,7 @@ def _check(db: Db, settings: AppSettings, project: Project, name: str) -> SkillC
         ],
         look=[SkillLook(**x.__dict__) for x in looks],
         sources=[s for s in dict.fromkeys(sources) if s],
+        documents=[_document_out(d, None) for d in documents.of_project(db, project.id)],
     )
 
 

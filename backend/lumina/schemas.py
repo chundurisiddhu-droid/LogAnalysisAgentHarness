@@ -1598,6 +1598,7 @@ class SetupItem(BaseModel):
     problems: int = 0
     approval: str | None = None  # of its Python: approved | pending | rejected
     overrides_global: bool = False
+    off: bool = False  # a skill that an admin turned off in All skills
 
 
 class SetupItemIn(BaseModel):
@@ -2306,6 +2307,7 @@ class SkillCheckPage(BaseModel):
     versions: list[SkillVersionBrief]
     look: list[SkillLook]
     sources: list[str]  # what its lines come from: code, person, or the name of a document
+    documents: list[SkillDocument]  # of the project, to show a picture or a page of one
 
 
 class SkillOnIn(BaseModel):

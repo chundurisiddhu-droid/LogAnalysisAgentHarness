@@ -254,7 +254,7 @@ def write(
         if not said and not text.strip():
             raise Invalid("Choose an answer first.")
         asked.data = {**asked.data, "picks": picks}
-        more["answers"] = said
+        more = {"answers": said, "said": text.strip()}  # what was written besides
         lines = [f"{a['question']} {a['answer']}" for a in said]
         text = "\n".join([*lines, text.strip()]).strip()
     _user_says(db, chat, who, text, **more)
