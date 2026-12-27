@@ -2728,6 +2728,8 @@ const ofSkill = (key: string, name: string) =>
   `/projects/${encodeURIComponent(key)}/skills/${encodeURIComponent(name)}`;
 const ofComponents = (key: string) => `/projects/${encodeURIComponent(key)}/components`;
 
+const readOf = (v: SkillVersion) => ({ number: v.number, read: v.changed_at });
+
 export const skillsApi = {
   home: () => request<SkillBuilderHome>("GET", "/skill-builder"),
   news: () => request<{ on: boolean; news: number }>("GET", "/skill-builder/news"),
@@ -2778,12 +2780,13 @@ export const skillsApi = {
   switch: (key: string, name: string, on: boolean) =>
     request<void>("PUT", `${ofSkill(key, name)}/on`, { on }, true),
   check: (key: string, name: string) => request<SkillCheck>("GET", ofSkill(key, name), undefined, true),
-  approve: (key: string, name: string, number: number, on: boolean) =>
-    request<SkillCheck>("POST", `${ofSkill(key, name)}/approve`, { number, on }, true),
-  reject: (key: string, name: string, number: number, reason: string) =>
-    request<SkillCheck>("POST", `${ofSkill(key, name)}/reject`, { number, reason }, true),
-  editWaiting: (key: string, name: string, number: number, use_when: string, text: string) =>
-    request<SkillCheck>("PUT", `${ofSkill(key, name)}/text`, { number, use_when, text }, true),
+  // With the text that the admin read: someone can change it meanwhile.
+  approve: (key: string, name: string, v: SkillVersion, on: boolean) =>
+    request<SkillCheck>("POST", `${ofSkill(key, name)}/approve`, { ...readOf(v), on }, true),
+  reject: (key: string, name: string, v: SkillVersion, reason: string) =>
+    request<SkillCheck>("POST", `${ofSkill(key, name)}/reject`, { ...readOf(v), reason }, true),
+  editWaiting: (key: string, name: string, v: SkillVersion, use_when: string, text: string) =>
+    request<SkillCheck>("PUT", `${ofSkill(key, name)}/text`, { ...readOf(v), use_when, text }, true),
   useVersion: (key: string, name: string, number: number) =>
     request<SkillCheck>("POST", `${ofSkill(key, name)}/use/${number}`, undefined, true),
   tryIt: (key: string, name: string, investigationId: string) =>

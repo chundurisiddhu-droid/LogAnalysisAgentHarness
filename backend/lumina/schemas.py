@@ -2314,18 +2314,23 @@ class SkillOnIn(BaseModel):
     on: bool
 
 
-class SkillApproveIn(BaseModel):
+class SkillReadIn(BaseModel):
+    """Which text the admin read: the version, and its ``changed_at``."""
+
     number: int
+    read: datetime | None = None
+
+
+class SkillApproveIn(SkillReadIn):
     on: bool = True
 
 
-class SkillRejectIn(BaseModel):
-    number: int
+class SkillRejectIn(SkillReadIn):
     reason: str = Field(max_length=4_000)
 
 
-class SkillAdminTextIn(SkillTextIn):
-    number: int
+class SkillAdminTextIn(SkillTextIn, SkillReadIn):
+    pass
 
 
 class SkillTryIn(BaseModel):

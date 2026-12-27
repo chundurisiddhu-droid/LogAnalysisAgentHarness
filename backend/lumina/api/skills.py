@@ -597,7 +597,7 @@ def approve(
     project, who = _as_admin(db, key, ctx)
     project_skills.approve(
         db, project, name, body.number, body.on, _check_ctx(db, project),
-        actor=who.actor, role=who.role,
+        actor=who.actor, role=who.role, read=body.read,
     )  # fmt: skip
     return _check(db, settings, project, name)
 
@@ -609,7 +609,7 @@ def reject(
     """Say why. Whoever sent it sees that, and can change the skill and send it again."""
     project, who = _as_admin(db, key, ctx)
     project_skills.reject(
-        db, project, name, body.number, body.reason, actor=who.actor, role=who.role
+        db, project, name, body.number, body.reason, actor=who.actor, role=who.role, read=body.read
     )
     return _check(db, settings, project, name)
 
@@ -620,7 +620,9 @@ def edit_waiting(
 ) -> SkillCheckPage:
     """Change the text of a skill that waits, before approving it."""
     project, who = _as_admin(db, key, ctx)
-    project_skills.edit(db, project, name, body.number, body.use_when, body.text, actor=who.actor)
+    project_skills.edit(
+        db, project, name, body.number, body.use_when, body.text, actor=who.actor, read=body.read
+    )
     return _check(db, settings, project, name)
 
 

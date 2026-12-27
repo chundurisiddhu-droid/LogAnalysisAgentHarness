@@ -145,8 +145,10 @@ def find_chat(db: Session, project: Project, name: str, lock: bool = False) -> S
 
 
 def _waiting_version(
-    db: Session, project: Project, name: str, number: int
+    db: Session, project: Project, name: str, number: int, read: datetime | None
 ) -> tuple[SkillChat, list[SkillVersion]]:
+    """``read``: ``changed_at`` of the text that the admin has in front of them. The same version
+    can be taken back, changed and sent again meanwhile."""
     chat = find_chat(db, project, name, lock=True)
     if chat is None:
         raise NotFound(f"There is no skill {name} from a chat in {project.name}.")
@@ -154,6 +156,8 @@ def _waiting_version(
     last = versions[-1]
     if last.number != number or last.status != SkillStatus.waiting:
         raise Conflict("It doesn't wait any more: someone decided already, or took it back.")
+    if read is not None and last.changed_at != read:
+        raise Conflict("Someone changed the skill since you opened this page. Read it again.")
     return chat, versions
 
 
@@ -192,8 +196,9 @@ def approve(
     *,
     actor: str,
     role: str,
+    read: datetime | None = None,
 ) -> None:
-    chat, versions = _waiting_version(db, project, name, number)
+    chat, versions = _waiting_version(db, project, name, number, read)
     v = versions[-1]
     was_used = chat.in_use is not None and name in _names_in_use(db, project)
     _put_live(db, project, chat, v, ctx, actor=actor, role=role)
@@ -216,12 +221,13 @@ def approve(
 
 
 def reject(
-    db: Session, project: Project, name: str, number: int, reason: str, *, actor: str, role: str
-) -> None:
+    db: Session, project: Project, name: str, number: int, reason: str, *, actor: str, role: str,
+    read: datetime | None = None,
+) -> None:  # fmt: skip
     reason = reason.strip()
     if not reason:
         raise Invalid("Say why, so that they know what to change.")
-    chat, versions = _waiting_version(db, project, name, number)
+    chat, versions = _waiting_version(db, project, name, number, read)
     v = versions[-1]
     v.status, v.reason = SkillStatus.rejected, reason[:4000]
     v.decided_by, v.decided_at = actor, datetime.now(UTC)
@@ -241,10 +247,11 @@ def reject(
 
 
 def edit(
-    db: Session, project: Project, name: str, number: int, use_when: str, text: str, *, actor: str
-) -> None:
+    db: Session, project: Project, name: str, number: int, use_when: str, text: str, *, actor: str,
+    read: datetime | None = None,
+) -> None:  # fmt: skip
     """The admin changes what waits, instead of sending it back."""
-    chat, versions = _waiting_version(db, project, name, number)
+    chat, versions = _waiting_version(db, project, name, number, read)
     v = versions[-1]
     if skill_chats.edited(v, use_when, text, actor):
         v.changed_by, v.changed_at = actor, datetime.now(UTC)

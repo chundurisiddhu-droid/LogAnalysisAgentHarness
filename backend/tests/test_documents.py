@@ -41,7 +41,7 @@ def pdf_bytes(pages: list[list[str]], marks: list[tuple[str, int]] | None = None
         return bytes(out)
     writer = PdfWriter(clone_from=PdfReader(io.BytesIO(bytes(out))))
     for title, page in marks:
-        writer.add_outline_item(title, page_number=page)
+        writer.add_outline_item(title=title, page_number=page)
     done = io.BytesIO()
     writer.write(done)
     return done.getvalue()

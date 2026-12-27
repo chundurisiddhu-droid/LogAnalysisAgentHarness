@@ -365,6 +365,21 @@ def test_the_admin_changes_what_waits(client, admin_headers, run_jobs, camera, d
     assert "Ask the team Power about heat." in live(db)["skills/detection/SKILL.md"]
 
 
+def test_an_admin_approves_only_the_text_they_read(client, admin_headers, run_jobs, camera, db):
+    chat = built(client, run_jobs)
+    chat.do("send")
+    read = admin(client, admin_headers)["skill"]
+    chat.do("take-back")  # the same version comes back with another text
+    chat.say("After a restart, look at Frame buffer first.")
+    chat.do("send")
+    old = {"number": 1, "read": read["changed_at"]}
+    said = admin(client, admin_headers, "/approve", "post", status=409, **old)
+    assert "Read it again" in said["detail"]
+    assert live(db) == {}
+    new = {"number": 1, "read": admin(client, admin_headers)["skill"]["changed_at"]}
+    assert admin(client, admin_headers, "/approve", "post", **new)["in_use"] == 1
+
+
 def test_a_change_in_the_setup_is_seen_in_the_chat(client, admin_headers, run_jobs, camera, db):
     chat = built(client, run_jobs)
     chat.do("send")

@@ -270,7 +270,7 @@ describe("All skills, for an admin", () => {
     fireEvent.click(within(dialog).getByRole("checkbox"));
     fireEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
     await screen.findByText("You approved tracking. It is one of the skills of Camera now, turned off.");
-    expect(sent("POST /projects/CAM/skills/tracking/approve")).toEqual([{ number: 1, on: false }]);
+    expect(sent("POST /projects/CAM/skills/tracking/approve")).toEqual([{ number: 1, read: AT, on: false }]);
   });
 
   it("rejects only with a reason", async () => {
@@ -285,7 +285,7 @@ describe("All skills, for an admin", () => {
     fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Heat first." } });
     fireEvent.click(reject);
     await screen.findByText("You rejected tracking. Asha sees why in the chat.");
-    expect(sent("POST /projects/CAM/skills/tracking/reject")).toEqual([{ number: 1, reason: "Heat first." }]);
+    expect(sent("POST /projects/CAM/skills/tracking/reject")).toEqual([{ number: 1, read: AT, reason: "Heat first." }]);
   });
 
   it("says that a change replaces the version in use", async () => {

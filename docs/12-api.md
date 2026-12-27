@@ -182,8 +182,8 @@ For the LUMINA Admin, and the Project Admin of that project:
 | PUT | `/admin/skill-builder` | `{on}`: the chat for everyone (LUMINA Admin) |
 | GET | `/projects/{key}/skills/{name}` | One skill to check: the version that waits, else the one in use, its versions, and what is worth a second look (`look`) |
 | PUT | `/projects/{key}/skills/{name}/on` | `{on}`: turn it on or off |
-| POST | `/projects/{key}/skills/{name}/approve`, `/reject` | `{number, on}`; `{number, reason}`. `number` is the version that was read: 409 when it is another one by now |
-| PUT | `/projects/{key}/skills/{name}/text` | Change the version that waits: `{number, use_when, text}` |
+| POST | `/projects/{key}/skills/{name}/approve`, `/reject` | `{number, read, on}`; `{number, read, reason}`. `number` is the version that was read, and `read` its `changed_at`: 409 when it is another one or was changed since |
+| PUT | `/projects/{key}/skills/{name}/text` | Change the version that waits: `{number, read, use_when, text}` |
 | POST | `/projects/{key}/skills/{name}/use/{number}` | Use an approved version again |
 | POST | `/projects/{key}/skills/{name}/try` | `{investigation_id}`: a test run with this skill; answers its id |
 

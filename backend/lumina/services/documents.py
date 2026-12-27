@@ -8,6 +8,7 @@ pictures.
 
 import json
 import logging
+import re
 import shutil
 import uuid
 from collections.abc import AsyncIterator, Callable
@@ -229,7 +230,7 @@ def library(settings: Settings, docs: list[ProjectDocument]) -> Library:
 
 def picture(settings: Settings, doc: ProjectDocument, key: str) -> bytes | None:
     """A picture of the document: ``p3``. Of a PDF, that is page 3."""
-    if not (key.startswith("p") and key[1:].isdigit()):
+    if not re.fullmatch(r"p[0-9]{1,6}", key):
         return None
     here = folder(settings, doc)
     path = here / f"{key}.png"

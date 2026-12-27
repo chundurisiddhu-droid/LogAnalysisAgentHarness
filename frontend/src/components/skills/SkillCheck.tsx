@@ -141,7 +141,7 @@ export function SkillCheck({
           onClose={() => setAsk(null)}
           onApprove={(turnOn) =>
             void act(
-              () => skillsApi.approve(projectKey, name, skill.number, turnOn),
+              () => skillsApi.approve(projectKey, name, skill, turnOn),
               () =>
                 onDecided(
                   change
@@ -160,7 +160,7 @@ export function SkillCheck({
           onClose={() => setAsk(null)}
           onReject={(reason) =>
             void act(
-              () => skillsApi.reject(projectKey, name, skill.number, reason),
+              () => skillsApi.reject(projectKey, name, skill, reason),
               () => onDecided(`You rejected ${change ? "the change of " : ""}${name}. ${skill.sent_by} sees why in the chat.`),
             )
           }
@@ -172,7 +172,7 @@ export function SkillCheck({
           admin
           onClose={() => setAsk(null)}
           onSave={async (useWhen, text) => {
-            setNow(await skillsApi.editWaiting(projectKey, name, skill.number, useWhen, text));
+            setNow(await skillsApi.editWaiting(projectKey, name, skill, useWhen, text));
             setAsk(null);
           }}
         />
