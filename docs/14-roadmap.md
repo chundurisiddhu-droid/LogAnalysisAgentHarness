@@ -818,6 +818,9 @@ saw two ways as a clickable design, and chose to see the comment first and then 
 - Proposed here, not confirmed by Siddhu yet: anyone who can open the investigation can post; once per report version, and *Post again* only
   from the dialog; LUMINA never changes or deletes a comment; not over MCP; not in a locked project.
 
+Since 0.33.2 each comment names the logs and files that were taken for the analysis (Siddhu, 27 Dec: "we have to tell in comments what files and logs we have
+taken to analyze, this is for all comments"). It can't be left out. No migration. Comments that are in a ticket already stay as they are.
+
 ### Run again with another model, and compare (between phases 8 and 9)
 
 **As built (25 Dec 2026, release 0.28.0, migration `0023`).** Siddhu asked for it ("Run again with another model"), wanted to see it first, and then chose
