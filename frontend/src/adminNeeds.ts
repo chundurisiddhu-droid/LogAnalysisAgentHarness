@@ -1,7 +1,8 @@
-// The words for what needs a LUMINA Admin: on Home, and on a project's page.
+// The words for what needs a LUMINA Admin: on Home, and on a project's page. What doesn't work is
+// in health.ts.
 
 import type { AdminNeed } from "./api";
-import { count, fmtBytes, inText } from "./format";
+import { count, inText } from "./format";
 
 export interface NeedText {
   title: string;
@@ -18,13 +19,6 @@ export function needText(n: AdminNeed, here = false): NeedText {
   const of = (text: string) => (here ? text[0].toUpperCase() + text.slice(1) : `${project}: ${text}`);
   const at = `/admin/projects/${n.project_key}`;
   switch (n.kind) {
-    case "tracker":
-      return {
-        title: `${n.name} doesn't work`,
-        text: `${n.count ? `${count(n.count, "project")} can't fetch tickets. ` : ""}Since ${inText(n.at)}: ${n.message}`,
-        button: "Fix it",
-        to: "/admin/trackers",
-      };
     case "no_model":
       return {
         title: "There is no model yet",
@@ -45,13 +39,6 @@ export function needText(n: AdminNeed, here = false): NeedText {
         text: "The proxy most likely refuses LUMINA without one.",
         button: "Enter it",
         to: "/admin/models/proxy",
-      };
-    case "disk":
-      return {
-        title: "The disk is nearly full",
-        text: `${fmtBytes(n.count)} are free. When it is full, no investigation can start.`,
-        button: "Free space",
-        to: "/admin/storage",
       };
     case "scripts":
       return {

@@ -528,7 +528,7 @@ def test_what_failed(admin, project, db):  # noqa: F811
     db.commit()
     day = admin("GET", f"{URL}/failures?days=1")
     assert (day["now"], day["before"]) == ({"done": 1, "failed": 1}, {"done": 0, "failed": 1})
-    assert len(day["parts"]) == 24
+    assert len(day["parts"]) == 25  # by the clock, so the first and the last hour aren't full
     assert sum(p["failed"] for p in day["parts"]) == 2  # in two different hours
     [one] = day["failures"]
     assert (one["investigation_id"], one["reason"], one["can"]) == (str(bad.id), "model", True)
@@ -589,7 +589,7 @@ def test_all_numbers(client, admin, page, project, run_jobs, db):  # noqa: F811
     assert by_key["mcp"]["count"] == 0
     assert {x["kind"]: x["now"] for x in got["server"]}["cpu"] == 12.5
     chart = admin("GET", f"{URL}/numbers/chart?days=1&key=model:Model%20A")
-    assert len(chart["parts"]) == 24 == len(chart["edges"]) - 1
+    assert len(chart["parts"]) == 25 == len(chart["edges"]) - 1
     assert [p["p95"] for p in chart["parts"] if p["count"]] == [2000]
     for key in ("whole", "tool:log_search", "web", "db"):
         assert len(admin("GET", f"{URL}/numbers/chart?key={key}")["parts"]) == 7

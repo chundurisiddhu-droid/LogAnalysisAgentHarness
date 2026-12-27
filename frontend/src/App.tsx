@@ -23,6 +23,8 @@ import { ReportPage } from "./pages/ReportPage";
 import { Welcome } from "./pages/Welcome";
 import { AdminAudit } from "./pages/admin/AdminAudit";
 import { AdminGraphUpdates } from "./pages/admin/AdminGraphUpdates";
+import { AdminHealth } from "./pages/admin/AdminHealth";
+import { AdminHealthWork } from "./pages/admin/AdminHealthWork";
 import { AdminHome } from "./pages/admin/AdminHome";
 import { AdminLayout } from "./pages/admin/AdminLayout";
 import { AdminMcpKeys } from "./pages/admin/AdminMcpKeys";
@@ -96,6 +98,9 @@ function Pages() {
       <Route path="feedback/:key" element={<FeedbackPage />} />
       <Route path="admin" element={<AdminLayout />}>
         <Route index element={<AdminHome />} />
+        <Route path="health" element={<AdminHealth />} />
+        <Route path="health/:tab" element={<AdminHealth />} />
+        <Route path="health/work/:id" element={<AdminHealthWork />} />
         <Route path="projects" element={<AdminProjects />} />
         <Route path="projects/new" element={<AdminNewProject />} />
         <Route path="projects/:key" element={<AdminProject />} />

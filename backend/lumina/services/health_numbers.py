@@ -59,18 +59,19 @@ class Period:
         return self.edges[-1]
 
 
-def period(days: int, zone: str, in_a_day: int = 24) -> Period:
-    """The last 24 hours, or so many whole days with today, as they are where the admin is."""
+def period(days: int, zone: str) -> Period:
+    """The last 24 hours, or so many whole days with today. An hour and a day begin when they do
+    where the admin is."""
     now = datetime.now(UTC)
-    if days == 1:
-        step = timedelta(hours=24 / in_a_day)
-        edges = [now - step * n for n in range(in_a_day, -1, -1)]
-        return Period(edges, edges[0] - timedelta(days=1))
     try:
-        today = now.astimezone(ZoneInfo(zone))
+        there = now.astimezone(ZoneInfo(zone))
     except (ZoneInfoNotFoundError, ValueError, OSError):
-        today = now
-    midnight = today.replace(hour=0, minute=0, second=0, microsecond=0)
+        there = now
+    if days == 1:
+        hour = there.replace(minute=0, second=0, microsecond=0).astimezone(UTC)
+        edges = [hour - timedelta(hours=n) for n in range(23, -1, -1)]
+        return Period([now - health.DAY, *edges, now], now - 2 * health.DAY)
+    midnight = there.replace(hour=0, minute=0, second=0, microsecond=0)
     edges = [midnight - timedelta(days=n) for n in range(days - 1, -1, -1)]
     return Period([*edges, now], midnight - timedelta(days=2 * days - 1))
 

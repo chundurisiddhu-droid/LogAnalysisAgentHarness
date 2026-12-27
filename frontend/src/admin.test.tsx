@@ -34,8 +34,15 @@ let calls: { what: string; body: unknown }[];
 
 beforeEach(() => {
   home = {
+    health: [
+      {
+        id: "tracker:t1", kind: "tracker", name: "Cluster RTC", state: "fail", since: "2026-12-24T09:00:00Z", used: true,
+        facts: { projects: ["Cluster", "Suzuka"], message: "The server refused the login.", refused: true, demo: false, ms: null },
+      },
+      // Each project's own line says it already.
+      { id: "graphs", kind: "graphs", name: "", state: "warn", since: "2026-12-24T09:00:00Z", used: true, facts: { look: ["Suzuka"], last: null } },
+    ],
     needs: [
-      need("tracker", { level: "fail", project_key: null, project_name: null, name: "Cluster RTC", count: 2, message: "The server refused the login." }),
       need("scripts", { level: "warn", count: 3, by: "Asha Rao" }),
       need("no_graph"),
     ],
@@ -122,9 +129,9 @@ describe("the search box", () => {
 describe("what needs someone", () => {
   it("is counted in the menu: each script, but a project's own things only on Home", async () => {
     const page = (to: string) => MENU.flatMap((g) => g.pages).find((p) => p.to === to)!;
-    expect(badge(page("/admin/scripts"), home.needs)).toBe(3);
-    expect(badge(page("/admin/trackers"), home.needs)).toBe(1);
-    expect(badge(page("/admin/projects"), home.needs)).toBe(0);
+    expect(badge(page("/admin/scripts"), home)).toBe(3);
+    expect(badge(page("/admin/health"), home)).toBe(2);
+    expect(badge(page("/admin/projects"), home)).toBe(0);
     open("/admin");
     const scripts = await (await menu()).findByRole("link", { name: /^Python scripts/ });
     await waitFor(() => expect(scripts.textContent).toBe("Python scripts3")); // the number comes after the menu
@@ -133,8 +140,9 @@ describe("what needs someone", () => {
   it("is said in words, with a button that goes to the right place", async () => {
     open("/admin");
     expect(await screen.findByText("3 things need you.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Fix it: Cluster RTC doesn't work" }).getAttribute("href")).toBe("/admin/trackers");
-    expect(screen.getByText(/^2 projects can't fetch tickets\. Since .*: The server refused the login\.$/)).toBeTruthy();
+    const broken = screen.getByRole("link", { name: "What to do: Cluster RTC doesn't let LUMINA in" });
+    expect(broken.getAttribute("href")).toBe("/admin/health?part=tracker%3At1");
+    expect(screen.getByText(/^Since .*\. 2 projects can't fetch tickets\.$/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Read: 3 Python scripts wait for your approval" })).toBeTruthy();
     expect(screen.getByRole("link", { name: /^Upload graph/ }).getAttribute("href")).toBe("/admin/projects/SUZ/graph?upload=1");
     // The projects by how much they are used, and what was changed last.
@@ -145,13 +153,14 @@ describe("what needs someone", () => {
 
   it("can be nothing at all", async () => {
     home.needs = [];
+    home.health = [];
     open("/admin");
     expect(await screen.findByText("Nothing needs you right now.")).toBeTruthy();
   });
 
   it("has words for every kind, on Home and on the project's page", () => {
     const kinds = [
-      "tracker", "no_model", "no_proxy", "no_proxy_key", "disk", "scripts", "graph_waiting", "graph_stopped", "graph_problem",
+      "no_model", "no_proxy", "no_proxy_key", "scripts", "graph_waiting", "graph_stopped", "graph_problem",
       "graph_quiet", "graph_checked", "no_graph", "no_tracker", "not_live",
     ];
     for (const kind of kinds) {

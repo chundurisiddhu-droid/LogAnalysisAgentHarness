@@ -236,7 +236,8 @@ def _models(db: Session, limits: Limits, facts: dict[str, Any]) -> list[Part]:
             failures.setdefault(name, []).append((at, problem))
     proxy = db.scalar(select(AppSetting.updated_at).where(AppSetting.key == "llm_proxy"))
     out = []
-    for m in db.scalars(select(LlmModel).order_by(func.lower(LlmModel.name))):
+    models = db.scalars(select(LlmModel).order_by(func.lower(LlmModel.name))).all()
+    for m in models:
         numbers = known.get(m.name, {})
         if not m.enabled and not numbers:
             continue  # switched off, and nobody used it for a month
@@ -261,6 +262,7 @@ def _models(db: Session, limits: Limits, facts: dict[str, Any]) -> list[Part]:
                 used=bool(count or failed),
                 facts={
                     "model_id": str(m.id),
+                    "others": sum(o.enabled for o in models if o is not m),
                     "now_ms": median,
                     "day_ms": numbers.get("day_ms"),
                     "usual_ms": usual,
