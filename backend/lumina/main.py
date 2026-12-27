@@ -19,6 +19,7 @@ from lumina.api import (
     fta,
     good_runs,
     graphs,
+    health,
     intake,
     investigations,
     log_view,
@@ -38,6 +39,7 @@ from lumina.home import ensure_layout
 from lumina.identity import caller
 from lumina.mcp import server as mcp_server
 from lumina.services import deletion, graph_updates
+from lumina.services import health as health_service
 from lumina.services import logins as login_service
 
 log = logging.getLogger("lumina")
@@ -54,11 +56,13 @@ class _Running:
         workers: jobs.Workers,
         agents: turns.TurnWorkers,
         watcher: graph_updates.Watcher,
+        looks: health_service.Watcher,
     ) -> None:
         self.heartbeat, self.workers, self.agents = heartbeat, workers, agents
-        self.watcher = watcher
+        self.watcher, self.looks = watcher, looks
 
     def stop(self) -> None:
+        self.looks.stop()
         self.watcher.stop()
         self.agents.stop()
         self.workers.stop()
@@ -130,8 +134,12 @@ def _start_up(settings: Settings) -> _Running:
     # 6. Look for new code graphs every few minutes, if LUMINA Admin has switched that on.
     watcher = graph_updates.Watcher(sessions, settings)
     watcher.start()
+
+    # 7. Look at every part of LUMINA every few minutes, for the Health page.
+    looks = health_service.Watcher(sessions, settings)
+    looks.start()
     log.info("LUMINA %s started. Central folder: %s", __version__, settings.home.resolve())
-    return _Running(heartbeat, workers, agents, watcher)
+    return _Running(heartbeat, workers, agents, watcher, looks)
 
 
 def _mount_web(app: FastAPI, web_dir: Path) -> None:
@@ -219,6 +227,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         graphs,
         agentsetup,
         storage,
+        health,
         report_layouts,
         feedback,
         admin,

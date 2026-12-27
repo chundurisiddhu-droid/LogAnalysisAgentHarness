@@ -343,7 +343,7 @@ def _cancel_preparing(db: Session, inv: Investigation, by: Caller) -> bool:
     return True
 
 
-def _can_run() -> Any:
+def can_run() -> Any:
     """Queued turns of investigations where nothing else runs or comes before."""
     other = aliased(Turn)
     busy = exists().where(
@@ -359,6 +359,12 @@ def _can_run() -> Any:
     return and_(Turn.status == TurnStatus.queued, ~busy, ~earlier)
 
 
+def busy(db: Session) -> int:
+    """How many places are taken now."""
+    count = select(func.count()).select_from(Turn).where(Turn.status == TurnStatus.running)
+    return db.scalar(count) or 0
+
+
 @dataclass
 class Queue:
     """All places are taken: what a queued turn waits for."""
@@ -371,8 +377,8 @@ class Queue:
 def queue(db: Session, turn: Turn, places: int) -> Queue | None:
     """Why a queued turn doesn't start yet; nothing if a place is free (it starts in a moment)."""
     count = select(func.count()).select_from(Turn)
-    running = db.scalar(count.where(Turn.status == TurnStatus.running)) or 0
-    before = db.scalar(count.where(_can_run(), Turn.id < turn.id)) or 0
+    running = busy(db)
+    before = db.scalar(count.where(can_run(), Turn.id < turn.id)) or 0
     if running + before < places:
         return None
     waited = (datetime.now(UTC) - turn.created_at).total_seconds()
@@ -383,7 +389,7 @@ def claim(db: Session, worker: str) -> int | None:
     """Take the oldest queued turn of an investigation with nothing else running."""
     db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": CLAIM_LOCK})
     turn = db.scalar(
-        select(Turn).where(_can_run()).order_by(Turn.id).limit(1).with_for_update(skip_locked=True)
+        select(Turn).where(can_run()).order_by(Turn.id).limit(1).with_for_update(skip_locked=True)
     )
     if turn is None:
         db.rollback()

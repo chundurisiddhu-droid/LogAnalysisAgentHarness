@@ -14,7 +14,9 @@ from typing import Any
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from lumina.models import Event, Investigation, ModelCall
+from lumina.models import Event, Investigation, ModelCall, StepTime
+
+TIME_LIMIT = "Stopped after "  # how the result of a script begins that ran too long (sandbox.py)
 
 _changed = threading.Condition()
 _version = 0
@@ -62,10 +64,36 @@ def record(
     with sessions() as db:
         event = Event(investigation_id=investigation_id, turn_id=turn_id, kind=kind, data=data)
         db.add(event)
+        step = _step_time(investigation_id, kind, data)
+        if step is not None:
+            db.add(step)
         db.commit()
         event_id = event.id
     notify()
     return event_id
+
+
+def _step_time(investigation_id: uuid.UUID, kind: str, data: dict[str, Any]) -> StepTime | None:
+    """How long a tool took, and which model gave no answer: small rows of their own, because the
+    Health page counts them over months."""
+    if kind == "tool_result":
+        what, name, problem = "tool", data["name"], ""
+        if data.get("error"):
+            problem = "error"
+        elif str(data.get("preview", "")).startswith(TIME_LIMIT):
+            problem = "time"
+    elif kind == "model_call_failed":
+        what, name = "model", data["model"]
+        problem = str(data.get("status") or data["error"].split(":", 1)[0])
+    else:
+        return None
+    return StepTime(
+        kind=what,
+        investigation_id=investigation_id,
+        name=name[:80],
+        ms=data["ms"],
+        problem=problem[:40],
+    )
 
 
 def add(

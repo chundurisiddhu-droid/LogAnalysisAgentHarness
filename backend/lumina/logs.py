@@ -30,6 +30,7 @@ from urllib.parse import quote
 from starlette.datastructures import MutableHeaders
 
 from lumina.config import Settings
+from lumina.meter import MCP, WEB, meter
 
 log = logging.getLogger("lumina.logs")
 http_log = logging.getLogger("lumina.http")
@@ -155,10 +156,30 @@ def close() -> None:
         handler.close()
 
 
+# Seconds that a request waited on purpose, because the client asked for news and there was none.
+_waited: ContextVar[list[float] | None] = ContextVar("lumina_waited", default=None)
+# How long these take says something about the line and the size of the file, not about LUMINA.
+NOT_MEASURED = ("/health", "/health/check", "/content", "/stream")
+
+
+def waited(seconds: float) -> None:
+    """The request that this belongs to waited on purpose: that doesn't count as slow."""
+    so_far = _waited.get()
+    if so_far is not None:
+        so_far[0] += seconds
+
+
+def _measure(path: str, status: int, seconds: float) -> None:
+    """Count how long LUMINA needed until its answer began, for the Health page."""
+    kind = MCP if path.startswith("/mcp") else WEB if path.startswith("/api/") else ""
+    if kind and not path.endswith(NOT_MEASURED) and "/uploads/" not in path:
+        meter.add(kind, max(0.0, seconds) * 1000, failed=status >= 500)
+
+
 class RequestLog:
     """ASGI middleware: gives every request an id (also in the ``X-Request-Id`` header of
-    the answer) and logs one line when it ends. The query is left out: it can hold what
-    someone searched for."""
+    the answer), logs one line when it ends, and counts how long it took. The query is left out:
+    it can hold what someone searched for."""
 
     def __init__(self, app: Any) -> None:
         self.app = app
@@ -171,13 +192,16 @@ class RequestLog:
         # Not reset at the end: the web server logs a crashed request after this returns, in
         # the same task, and that line needs the id too. Every request is its own task.
         _ids.set({"request": request_id})
+        on_purpose = [0.0]
+        _waited.set(on_purpose)
         started = time.monotonic()
+        answered = 0.0
         status = 500  # an exception before the answer started
 
         async def send_with_id(message: Any) -> None:
-            nonlocal status
+            nonlocal status, answered
             if message["type"] == "http.response.start":
-                status = message["status"]
+                status, answered = message["status"], time.monotonic()
                 MutableHeaders(scope=message)[REQUEST_HEADER] = request_id
             await send(message)
 
@@ -185,6 +209,7 @@ class RequestLog:
             await self.app(scope, receive, send_with_id)
         finally:
             path = scope["path"]
+            _measure(path, status, (answered or time.monotonic()) - started - on_purpose[0])
             if status >= 500:
                 level = logging.WARNING
             elif path.startswith(("/api/", "/mcp")) and not path.endswith("/health"):

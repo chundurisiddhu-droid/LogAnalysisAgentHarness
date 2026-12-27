@@ -282,11 +282,237 @@ class AdminProjectUse(Orm):
     graph_live_at: datetime | None
 
 
+class HealthPart(Orm):
+    """Something that LUMINA needs in order to work (:class:`lumina.services.health.Part`)."""
+
+    id: str
+    kind: str
+    name: str
+    state: str  # fail | warn | ok | off
+    since: datetime
+    used: bool
+    facts: dict[str, Any]
+
+
 class AdminHome(Orm):
+    health: list[HealthPart]  # what doesn't work or needs a look
     needs: list[AdminNeed]
     projects: list[AdminProjectUse]
     this_week: int
     running: int
+
+
+# --- Health (LUMINA Admin) ----------------------------------------------------------------
+# The services have the same fields and say what they mean: services/health.py and
+# services/health_numbers.py.
+
+
+class HealthPartOut(HealthPart):
+    hours: list[str]  # its state in each of the last 24 hours
+
+
+class HealthRunning(Orm):
+    id: uuid.UUID
+    title: str
+    ticket_key: str | None
+    project_name: str
+    test_run: bool
+    seconds: float
+    doing: str
+    name: str
+    step_seconds: float
+
+
+class HealthDay(Orm):
+    done: int
+    failed: int
+    p50: float | None
+    longest_wait: float | None
+
+
+class HealthAgain(Orm):
+    part_id: str
+    name: str
+    kind: str
+    investigations: list[uuid.UUID]
+
+
+class HealthOut(BaseModel):
+    checked_at: datetime | None
+    parts: list[HealthPartOut]
+    running: list[HealthRunning]
+    waiting: int
+    places: int
+    days: list[HealthDay]  # the last 24 hours, and the 24 hours before
+    again: list[HealthAgain]
+
+
+class HealthLimits(Orm):
+    """From when on LUMINA warns. Which values each can have: ``HealthLimitsOut.choices``."""
+
+    disk_days: int
+    model_slower: int
+    still_minutes: int
+    wait_minutes: int
+    failed_in_an_hour: int
+    page_seconds: int
+    memory_percent: int
+    backup_days: int
+
+
+class HealthLimitsOut(BaseModel):
+    limits: HealthLimits
+    choices: dict[str, list[int]]
+
+
+class HealthPoint(Orm):
+    at: datetime
+    value: float | None
+
+
+class HealthSpread(Orm):
+    count: int
+    p50: float | None
+    p95: float | None
+    p99: float | None
+    longest: float | None
+
+
+class HealthNumber(Orm):
+    key: str
+    group: str
+    name: str
+    count: int
+    errors: int
+    now: HealthSpread
+    before: HealthSpread
+    trend: list[float | None]
+    tokens_per_second: float | None
+    read_p95: float | None
+    cached_share: float | None
+    limited: int
+
+
+class HealthLevel(Orm):
+    kind: str
+    full: float
+    now: float | None
+    p95: float | None
+    most: float | None
+    trend: list[float | None]
+
+
+class HealthNumbers(BaseModel):
+    edges: list[datetime]
+    numbers: list[HealthNumber]
+    server: list[HealthLevel]
+
+
+class HealthChart(BaseModel):
+    edges: list[datetime]
+    parts: list[HealthSpread]
+
+
+class HealthCounts(Orm):
+    done: int
+    failed: int
+
+
+class HealthFailure(Orm):
+    id: int
+    investigation_id: uuid.UUID
+    title: str
+    ticket_key: str | None
+    project_name: str
+    model_name: str
+    reason: str
+    error: str
+    by: str
+    at: datetime
+    kind: str
+    status: str
+    can: bool
+
+
+class HealthFailures(Orm):
+    edges: list[datetime]
+    parts: list[HealthCounts]
+    now: HealthCounts
+    before: HealthCounts
+    failures: list[HealthFailure]
+    tool_errors: int
+    time_limits: int
+    tags: int
+    downloads: int
+
+
+class HealthStepMean(Orm):
+    step: str
+    now: float | None
+    before: float | None
+
+
+class HealthLogs(Orm):
+    name: str
+    now: float | None
+    before: float | None
+
+
+class HealthLongest(Orm):
+    id: int
+    title: str
+    ticket_key: str | None
+    agent: str
+    model_name: str
+    total_ms: int
+
+
+class HealthTimes(BaseModel):
+    done: int
+    steps: list[HealthStepMean]
+    logs: list[HealthLogs]
+    longest: list[HealthLongest]
+    numbers: list[HealthNumber]
+
+
+class HealthBar(Orm):
+    lane: str
+    start_ms: float
+    ms: float
+    name: str
+    agent: str
+    failed: bool
+
+
+class HealthUsual(Orm):
+    p50: float | None
+    p95: float | None
+
+
+class HealthTimeline(Orm):
+    investigation_id: uuid.UUID
+    title: str
+    ticket_key: str | None
+    project_name: str
+    agent: str
+    model_name: str
+    by: str
+    start: datetime
+    kind: str
+    reason: str
+    error: str
+    took: dict[str, int]
+    usual: dict[str, HealthUsual]
+    bars: list[HealthBar]
+
+
+class HealthTryAgain(BaseModel):
+    investigation_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+
+
+class HealthTriedAgain(BaseModel):
+    count: int
+    problems: list[str]
 
 
 # --- Jira and RTC connections, and file rules (LUMINA Admin) ------------------------------
