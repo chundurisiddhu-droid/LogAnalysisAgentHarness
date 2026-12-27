@@ -26,6 +26,9 @@ dependencies = [
     "anyio>=4",
     # Phase 5: reading graph.json (40 GB and more) as a stream
     "ijson>=3.6,<3.7",
+    "pillow>=13,<14",
+    "pypdf>=7.4,<7.5",
+    "pypdfium2>=5.16,<5.17",
     # Phase 6: the headers of skills and sub-agents, script manifests
     "pyyaml>=6.0,<7",
     # Phase 8: the MCP server (official SDK, Streamable HTTP)

@@ -40,7 +40,7 @@ _LEVEL_WORD = re.compile(
     r"critical|crit|severe|wtf|emerg|alert|panic)(?:$|[_.])",
     re.IGNORECASE,
 )
-_ANDROID = re.compile(r"(?:^|\.)(?:Log|Slog|Rlog|Timber)\.([vdiwef]|wtf)$|^ALOG([VDIWEF])$")
+_ANDROID = re.compile(r"(?:^|\.)(?:Log|Slog|Rlog|Timber)\.([vdiwef]|wtf)$|^A?LOG([VDIWEF])$")
 _TAGGED = re.compile(r"(?:^|\.)(?:Log|Slog|Rlog)\.(?:[vdiwef]|wtf)$")
 _DLT = re.compile(r"DLT_LOG_(FATAL|ERROR|WARN|INFO|DEBUG|VERBOSE)")
 
