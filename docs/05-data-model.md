@@ -1,6 +1,6 @@
 # 05 – Data model
 
-**As built, release 0.33.0** (migration `0027`). The tables are in
+**As built, release 0.35.0** (migration `0029`; there is no `0028` here, see [14](14-roadmap.md#the-health-page-between-phases-8-and-9)). The tables are in
 `backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
 table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
 
@@ -18,6 +18,7 @@ Project 1─* Investigation *─0..1 Ticket
 Investigation 1─* InvestigationFile ─▶ StoredFile
 Investigation 1─* Turn 1─* Event, ModelCall, Question, OutputCheck
 Investigation 1─* Report 1─* ReportView, FeedbackAnswer      (v1, v2, …)
+Investigation 1─* WorkTime *─0..1 Turn, 1─* StepTime      (how long it took)
 Investigation 1─0..1 FeedbackQuestion        (was the root cause right?)
 Investigation 0..1─* Investigation           (test runs, test_of_id)
 Investigation 0..1─* Investigation           (runs of the same problem, run_group_id)
@@ -72,6 +73,18 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 | `feedback_questions` | How often LUMINA asked the starter about an investigation, when last, and the reply when it wasn't an answer: `later` (*Don't know yet*), `skip`, or empty (closed without a reply) |
 | `code_questions` | Questions of *Ask the code*, which was taken out in 0.31.0 ([08](08-graphify.md#ask-the-code)). Nothing writes or shows them now; only their cost still counts in the project's. The question, who asked, the graph version and model, the answer (sentences, code, links), cost and tokens, and how many log lines of an investigation fit it. The lines themselves are in that investigation's folder |
 | `jobs` | Background work and its state |
+
+**Health** ([07](07-lumina-admin.md#health))
+
+| Table | What it holds |
+|-------|---------------|
+| `work_times` | One row for each turn that ended with a reply or a failure, and for files that couldn't be prepared: how long it took in all, and how much of it was waiting for a place, files, index, model, tools and report. The time until a person answered is in none of them. If it failed, the `reason` (`model`, `limit`, `key`, `request`, `setup`, `files`, `disk`, `stopped`, `other`) and the message. Counted from the trace once the turn has ended (`services/work_times.py`) |
+| `step_times` | One row for each tool call, each model call without an answer, and each test of a model by an admin: which one, how long, and what was wrong. A model call with an answer is in `model_calls`. The trace has all of this too, but together with what each step showed, so counting there would read everything |
+| `request_times` | How long requests took in one quarter of an hour, for the pages and the API (`web`), MCP (`mcp`), the database (`db`), each Jira and RTC (`tracker:<id>`), and how often the LLM proxy said "too many requests" (`limited:<model>`). Not one row per request: how many fell into each range of time (`ranges`), because percentiles can't be added up (`lumina/meter.py`) |
+| `health_checks` | What LUMINA found every 5 minutes: CPU, memory, busy places, connections to the database, free disk, and the state of each part |
+
+The first two go with their investigation. The other two hold nothing about people or tickets, about 700 rows a day together,
+and stay, like everything in LUMINA. The upgrade counts the last 61 days of older investigations from their trace.
 
 **Releases**
 

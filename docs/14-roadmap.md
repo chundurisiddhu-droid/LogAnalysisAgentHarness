@@ -108,6 +108,7 @@ change the model in middle of the investigation i got this message"; [09](09-ana
 The same release calls OpenAI's models that take tools only over the Responses API there (Siddhu's error with GPT-6.1 Sol, 26 Dec;
 [09](09-analysis-engine.md#chat-completions-and-the-responses-api)). Not tried with a real one, nor through the company's proxy.
 Since 0.33.0 the LUMINA Admin sets each model's effort level (Siddhu, 26 Dec: "set effort level in admin for these models").
+Since 0.35.0 LUMINA Admin has a [Health page](#the-health-page-between-phases-8-and-9).
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -925,3 +926,25 @@ the rest". So only LUMINA Admin shows it. How it works: [09](09-analysis-engine.
 - **Not tried:** a real model, at any level, and the company's proxy.
 - Proposed here, not confirmed by Siddhu one by one: the list of levels, the *Test* button, the column *Effort* in the table of models, and that the
   same level counts for sub-agents, compaction and the decision model that use the model.
+
+### The Health page (between phases 8 and 9)
+
+**As built (27 Dec 2026, release 0.35.0, migration `0029`).** Siddhu: "We have to add open telemetry or something like that, think about it and tell me."
+Advice: a page in LUMINA first, because OpenTelemetry only collects and needs a second program to look at it. Then: "design Health page", "include p99 and p95 and
+other stuff as well", and after the clickable design "Implement it", as an answer to "like this, or add emails for warnings too?". So warnings stay inside LUMINA. How it works: [07](07-lumina-admin.md#health).
+
+- Where it is: `services/health.py` (parts, limits, the check), `services/health_numbers.py` (percentiles, failures, the timeline), `services/work_times.py` (where the time
+  of a turn went), `services/request_times.py`, `meter.py`, `load.py`, `api/health.py`; `frontend/src/health.ts` (all words), `pages/admin/AdminHealth.tsx`, `AdminHealthWork.tsx`,
+  `components/health/`. Tests: `backend/tests/test_health.py`, `frontend/src/health.test.tsx`.
+- **After the update** the page has numbers for the last 61 days at once, counted from the trace of older investigations. Requests, CPU, memory and the 24 hours of
+  each part begin with the update.
+- **Going back to the release before works:** the migration only adds four tables and an index.
+- **The migration's number:** `0028` belongs to the skill builder (0.34.0), which wasn't in `main` when this was built. The one that is merged second gets its
+  `down_revision` set to the other one.
+- **Tried:** 1,331 made-up investigations of 60 days with 48,000 model and tool calls and 2 months of requests: every answer of the page took at most a third of a second.
+  All tabs, dialogs and *Try again* in a browser, windows of 1536 x 730 and 1280 x 580. The update from 0.33.0 with investigations in it.
+- **Not tried:** a real model, Jira or RTC, Podman on RHEL, and a server under real load. Look first if the limits of *When to warn* fit: too many warnings are
+  worse than none.
+- Proposed here, not confirmed by Siddhu one by one: the eight limits and their first values; the badge only at *Health*, no longer also at *Jira and RTC* and *Storage*;
+  no sign-in by LUMINA itself after a refused login; *Switch it off* for a model that doesn't answer, if there is another one; *Try all again* only when somebody presses it;
+  a day begins at midnight where the admin is.

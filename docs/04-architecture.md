@@ -60,6 +60,7 @@ The database can live in the central folder too (`/srv/lumina/postgres`).
 | **Reports** | `backend/lumina/reports/`, `fta/` | Sections, checks, HTML in LUMINA's own layout or your template, fault tree. See [10](10-reports-and-sharing.md), [19](19-report-template.md) and [16](16-analysis-types.md) |
 | **Code graphs** | `backend/lumina/graphs/` | Reads `graph.json` as a stream, checks it, builds one SQLite index per version. See [08](08-graphify.md) |
 | **New graphs by themselves** | `services/graph_updates.py`, `graphs/arrivals.py` | Looks into a folder per project, takes a finished graph, and lets it go live when every check passes. Switched off at first. See [08](08-graphify.md#new-graphs-by-themselves) |
+| **Health** | `services/health.py`, `health_numbers.py`, `work_times.py`, `meter.py`, `load.py` | One thread looks at every part each 5 minutes; requests are counted in memory and written down about once a minute. See [07](07-lumina-admin.md#health) |
 | **Agent setup** | `backend/lumina/agentsetup/` | Versions of `AGENTS.md`, skills, sub-agents and scripts, global and per project. See [07](07-lumina-admin.md) |
 
 ## What is stored where

@@ -168,7 +168,7 @@ describe("the words and numbers", () => {
   });
 
   it("draws a gap where nothing was measured", () => {
-    expect(path([[0, 1], [1, 2], null, [3, 4]])).toBe("M0.00 1.00L1.00 2.00M3.00 4.00h1.5");
+    expect(path([[0, 1], [1, 2], null, [3, 4]])).toBe("M0.00 1.00L1.00 2.00M3.00 4.00");
   });
 
   it("puts each reason together, and each model by itself", () => {

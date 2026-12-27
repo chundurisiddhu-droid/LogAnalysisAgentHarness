@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.33.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.35.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -176,7 +176,13 @@ For the project's Graph Manager, its Project Admin or the LUMINA Admin.
 |--------|------|---------|
 | GET | `/admin/status` | Can a LUMINA Admin sign in with an ID, and which of those IDs are shared |
 | GET | `/admin/session` | Whose token, until when |
-| GET | `/admin/home` | What needs a LUMINA Admin (`needs`, the most urgent first), and per project what it has and how many investigations it had in 30 days |
+| GET | `/admin/home` | What needs a LUMINA Admin: the parts of *Health* that don't work or need a look (`health`), then everything else (`needs`, the most urgent first), and per project what it has and how many investigations it had in 30 days |
+| GET | `/admin/health` | The [Health page](07-lumina-admin.md#health): `parts` (state `ok`, `warn`, `fail` or `off`, since when, `facts`, and the last 24 hours), what is `running`, how many wait, the last two days, and what failed and can be tried `again`. `POST …/check` looks at everything first. Not `/health` above, which everyone may ask and which only says that LUMINA is up |
+| GET | `/admin/health/parts/{id}/chart` | One part over time: a model's answers, the disk, CPU |
+| GET, PUT | `/admin/health/limits` | When to warn, and what can be chosen |
+| POST | `/admin/health/try-again` | `{investigation_ids}`: how many run again, and why others can't |
+| GET | `/admin/health/failures`, `/times`, `/numbers` | `?days=1\|7\|30&project_id=&zone=Asia/Kolkata`: what failed; how long it takes; every number with count, `p50`, `p95`, `p99`, `longest` and errors, now and in the time before. All times in milliseconds. `/numbers/chart?key=` is one of them over time |
+| GET | `/admin/health/work/{id}` | One investigation as a timeline |
 | GET, POST | `/admin/projects` | List; create `{key, name, description, tracker_id, ticket_prefixes, default_agent, default_model_id}`. Without a connection yet: `tracker_type` (`jira`, `rtc`) in place of `tracker_id` |
 | GET, PATCH, DELETE | `/admin/projects/{id}` | One project; `PATCH {tracker_id}` or `{clear_tracker: true}` changes its connection, `{ticket_tag, auto_tag}` the tag on analysed tickets (`""` for none); `DELETE ?keep_reports=true\|false` |
 | GET, POST | `/admin/trackers` | Jira and RTC connections with the projects that use them; create `{name, tracker_type, mode, base_url, auth_type, username, secret, post_summaries, ...}`. The secret is write-only. `state` says whether the last sign-in worked, and since when it doesn't |

@@ -70,17 +70,26 @@ export function Strip({ hours, bad, big = false }: { hours: HealthHour[]; bad: s
   );
 }
 
+type Point = [number, number] | null;
+
+const at = (p: [number, number]) => `${p[0].toFixed(2)} ${p[1].toFixed(2)}`;
+
 /** "M0 1L2 3": lines through the points, with a gap where there is no value. */
-export function path(points: ([number, number] | null)[]): string {
-  let out = "";
-  points.forEach((p, i) => {
-    if (!p) return;
-    const alone = !points[i - 1] && !points[i + 1];
-    const at = `${p[0].toFixed(2)} ${p[1].toFixed(2)}`;
-    out += points[i - 1] ? `L${at}` : `M${at}`;
-    if (alone) out += "h1.5";
-  });
-  return out;
+export const path = (points: Point[]): string => points.map((p, i) => (p ? `${points[i - 1] ? "L" : "M"}${at(p)}` : "")).join("");
+
+/** The points that have no neighbour, so that no line shows them. */
+const alone = (points: Point[]): string =>
+  points.map((p, i) => (p && !points[i - 1] && !points[i + 1] ? `M${at(p)}h.01` : "")).join("");
+
+/** One line of a chart. A value between two gaps is a dot. */
+export function Curve({ points, color }: { points: Point[]; color: string }) {
+  const look = { stroke: color, fill: "none", vectorEffect: "non-scaling-stroke", strokeLinecap: "round" } as const;
+  return (
+    <>
+      <path {...look} d={path(points)} strokeWidth="2" strokeLinejoin="round" />
+      <path {...look} d={alone(points)} strokeWidth="6" />
+    </>
+  );
 }
 
 /** A small line without numbers: does it go up or down? */
@@ -91,15 +100,7 @@ export function Spark({ values, full, label }: { values: (number | null)[]; full
   const step = 96 / Math.max(1, values.length - 1);
   return (
     <svg className="hth-spark" viewBox="0 0 100 24" preserveAspectRatio="none" role="img" aria-label={label}>
-      <path
-        d={path(values.map((v, i) => (v == null ? null : [2 + i * step, 22 - (v / top) * 20])))}
-        fill="none"
-        stroke="#3451d1"
-        strokeWidth="2"
-        vectorEffect="non-scaling-stroke"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
+      <Curve points={values.map((v, i) => (v == null ? null : [2 + i * step, 22 - (v / top) * 20]))} color="#3451d1" />
     </svg>
   );
 }

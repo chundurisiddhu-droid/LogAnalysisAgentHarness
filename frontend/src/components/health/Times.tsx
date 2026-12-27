@@ -65,12 +65,23 @@ function InShort({ data, before }: { data: HealthTimes; before: string }) {
   );
 }
 
+/** Were enough done, now and before, to compare them? */
+function enough(data: HealthTimes): boolean {
+  const whole = data.numbers.find((n) => n.key === "whole");
+  return !!whole && Math.min(whole.now.count, whole.before.count) >= 10;
+}
+
+/** Did this step take much longer than before? One slow investigation of a few says nothing. */
+function grew(data: HealthTimes, s: HealthTimes["steps"][number]): boolean {
+  return enough(data) && s.now != null && s.before != null && longer(s.now, s.before) && s.now - s.before > 30_000;
+}
+
 /** Why the average took longer than before: the step that grew most, and logs that got larger. */
 export function whyLonger(data: HealthTimes): string {
   const [worst] = data.steps
-    .filter((s) => s.now != null && s.before != null && s.step !== "wait" && longer(s.now, s.before) && s.now - s.before > 30_000)
+    .filter((s) => s.step !== "wait" && grew(data, s))
     .sort((a, b) => b.now! - b.before! - (a.now! - a.before!));
-  if (!worst) return data.done && data.steps.some((s) => s.before != null) ? "No step takes much longer than before." : "";
+  if (!worst) return enough(data) ? "No step takes much longer than before." : "";
   const said = `${STEP_WORDS[worst.step]}: ${fmtMs(worst.now)} instead of ${fmtMs(worst.before)}.`;
   const [larger] = data.logs
     .slice(1)
@@ -81,7 +92,9 @@ export function whyLonger(data: HealthTimes): string {
 }
 
 function Steps({ data, filter }: { data: HealthTimes; filter: HealthFilter }) {
-  const most = Math.max(1, ...data.steps.flatMap((s) => [s.now ?? 0, s.before ?? 0]));
+  // What is left over is mostly nothing.
+  const steps = data.steps.filter((s) => s.step !== "other" || Math.max(s.now ?? 0, s.before ?? 0) >= 1000);
+  const most = Math.max(1, ...steps.flatMap((s) => [s.now ?? 0, s.before ?? 0]));
   const { name, before } = PERIODS[filter.days];
   const why = whyLonger(data);
   return (
@@ -91,7 +104,7 @@ function Steps({ data, filter }: { data: HealthTimes; filter: HealthFilter }) {
         <Key items={[["now", `Last ${name}`], ["was", before[0].toUpperCase() + before.slice(1)]]} />
       </div>
       <div className="hth-steps">
-        {data.steps.map((s) => (
+        {steps.map((s) => (
           <div className="hth-step" key={s.step}>
             <span className="hth-sn">{STEP_WORDS[s.step]}</span>
             <span className="hth-sb" aria-hidden="true">
@@ -99,7 +112,7 @@ function Steps({ data, filter }: { data: HealthTimes; filter: HealthFilter }) {
               <i className="was" style={{ width: `${((s.before ?? 0) / most) * 100}%` }} />
             </span>
             <b>{fmtMs(s.now) || "–"}</b>
-            <span className={`hth-sd${longer(s.now, s.before) && s.now! - s.before! > 30_000 ? " hth-more" : ""}`}>
+            <span className={`hth-sd${grew(data, s) ? " hth-more" : ""}`}>
               {s.before == null ? "" : `before: ${fmtMs(s.before)}`}
             </span>
           </div>

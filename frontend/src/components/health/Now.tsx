@@ -57,7 +57,7 @@ export function Now({ now, open, reload }: { now: HealthNow; open: (partId: stri
                   return (
                     <li key={p.id}>
                       <button onClick={() => open(p.id)}>
-                        <StateIcon state={p.used ? p.state : "off"} />
+                        <StateIcon state={p.used || p.facts.answered_at ? p.state : "off"} />
                         <span>
                           <b>{t.name}</b>
                           <small>{t.text}</small>

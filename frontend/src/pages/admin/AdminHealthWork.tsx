@@ -119,7 +119,7 @@ export function AdminHealthWork() {
       {t && (
         <div className="adm-scroll">
           <Timeline t={t} />
-          <LongestSteps bars={t.bars} />
+          {t.bars.length > 0 && <LongestSteps bars={t.bars} />}
         </div>
       )}
     </>
@@ -131,7 +131,8 @@ function Timeline({ t }: { t: HealthTimeline }) {
   const end = Math.max(1, ...t.bars.map((b) => b.start_ms + b.ms));
   const step = STEPS.find((s) => end / s <= 7) ?? end;
   const ticks = Array.from({ length: Math.ceil(end / step) }, (_, i) => i * step);
-  const text = why(t);
+  const answers = sum(t.bars.filter((b) => b.lane === "answer"));
+  const text = [why(t), answers > 0 && `The ${fmtMs(answers)} until a person answered don't count.`].filter(Boolean).join(" ");
   return (
     <section className="card hth-tl" aria-labelledby="hth-tl">
       <div className="hth-tlh">

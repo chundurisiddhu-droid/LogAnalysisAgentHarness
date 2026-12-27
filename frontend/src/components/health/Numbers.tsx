@@ -2,7 +2,7 @@ import { Fragment, useState } from "react";
 import { healthApi, type HealthFilter, type HealthLevel, type HealthNumber, type HealthSpread } from "../../api";
 import { fmtMs, GROUPS, numberName, percent, PERIODS, roundTime, slots } from "../../health";
 import { useAsync } from "../../useAsync";
-import { path, Spark, Tip } from "./bits";
+import { Curve, Spark, Tip } from "./bits";
 import { Percentiles } from "./Times";
 
 const width = (w: string) => ({ width: w });
@@ -119,16 +119,7 @@ function Chart({ filter, number }: { filter: HealthFilter; number: HealthNumber 
         <span className="hth-y" style={{ top: "50%" }}>{fmtMs(top / 2).replace(".0 ", " ")}</span>
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={`${numberName(number)}, ${PERIODS[filter.days].per}`}>
           {lines.map(([k, color]) => (
-            <path
-              key={k}
-              d={path(parts.map((p, i) => (p[k] == null ? null : [x(i), 100 - (p[k] / top) * 100])))}
-              stroke={color}
-              fill="none"
-              strokeWidth="2"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              vectorEffect="non-scaling-stroke"
-            />
+            <Curve key={k} points={parts.map((p, i) => (p[k] == null ? null : [x(i), 100 - (p[k] / top) * 100]))} color={color} />
           ))}
         </svg>
         <div className="hth-cols">

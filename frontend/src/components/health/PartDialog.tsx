@@ -4,7 +4,7 @@ import { adminApi, healthApi, sandboxApi, trackersApi, type HealthNow, type Heal
 import { fmtMs, fmtSize, partText, roundTime, roundUp, STATE_TAGS, STATE_WORDS } from "../../health";
 import { useAsync } from "../../useAsync";
 import { Dialog } from "../Dialog";
-import { Key, path, Strip } from "./bits";
+import { Curve, Key, path, Strip } from "./bits";
 
 /** Asks the part itself if it works. Not for all: the others are looked at by "Check now". */
 function testOf(p: HealthPart): (() => Promise<{ ok: boolean; said: string }>) | null {
@@ -137,7 +137,7 @@ function LineChart({ points, top, fmt, title, keyText, dashed, labels }: Line) {
           {dashed && (
             <path d={path(dashed.map(at))} fill="none" stroke="#566074" strokeWidth="1.5" strokeDasharray="6 4" vectorEffect="non-scaling-stroke" />
           )}
-          <path d={path(drawn)} fill="none" stroke="#3451d1" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+          <Curve points={drawn} color="#3451d1" />
         </svg>
         <span className="hth-y" style={{ top: 0 }}>
           {fmt(top)}

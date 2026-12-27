@@ -1891,8 +1891,8 @@ ul + .gr-list-h, section + .gr-list-h { margin-top: 8px; }
 .hth-k.bad { background: #cf3b3b; }
 .hth-k.now { background: #3451d1; }
 .hth-k.dash { width: 18px; height: 0; border-radius: 0; border-top: 2px dashed #566074; }
-.hth-ch { padding: 12px 18px 14px; gap: 0; }
-.hth-plot { position: relative; height: 116px; margin: 14px 0 0 26px; border-bottom: 1px solid #c2c8d4; background: linear-gradient(#e6e8ee, #e6e8ee) 0 0 / 100% 1px no-repeat, linear-gradient(#e6e8ee, #e6e8ee) 0 50% / 100% 1px no-repeat; }
+.hth-ch { padding: 12px 18px 14px; gap: 0; display: flex; flex-direction: column; }
+.hth-plot { position: relative; flex: 1 1 116px; min-height: 116px; margin: 14px 0 0 26px; border-bottom: 1px solid #c2c8d4; background: linear-gradient(#e6e8ee, #e6e8ee) 0 0 / 100% 1px no-repeat, linear-gradient(#e6e8ee, #e6e8ee) 0 50% / 100% 1px no-repeat; }
 .hth-y { position: absolute; right: 100%; margin-right: 8px; transform: translateY(-50%); font-size: 12px; color: #566074; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hth-cols { position: absolute; inset: 0; display: flex; }
 .hth-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 2px; }
@@ -1978,7 +1978,7 @@ ul + .gr-list-h, section + .gr-list-h { margin-top: 8px; }
 .hth-ns tbody tr.on button { color: var(--indigo-dark); font-weight: 600; }
 .hth-nr { min-height: 0; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
 .hth-nr > .card.scroll { flex: 0 0 auto; }
-.hth-nr > .hth-ch { flex: 1 0 250px; display: flex; flex-direction: column; }
+.hth-nr > .hth-ch { flex: 1 0 250px; }
 .hth-nr .t th, .hth-nr .t td { padding: 5px 7px; font-size: 13px; }
 .hth-nr .t thead th { font-size: 12.5px; white-space: nowrap; }
 .hth-nr .muted { font-size: 12.5px; }
@@ -1991,9 +1991,10 @@ ul + .gr-list-h, section + .gr-list-h { margin-top: 8px; }
 .hth-pk i { width: 16px; height: 3px; border-radius: 2px; }
 .hth-pk b { font-size: 18px; font-weight: 600; line-height: 1.35; white-space: nowrap; }
 .hth-pk small { font-size: 12px; color: var(--a-muted); }
-.hth-plot.hth-pp { flex: 1 1 auto; min-height: 96px; height: auto; margin: 16px 0 0 48px; }
+.hth-plot.hth-pp { min-height: 96px; margin: 16px 0 0 48px; }
 .hth-pp svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .hth-x.hth-px { margin-left: 48px; }
+@media (max-width: 1400px) { .hth-x.hth-px span { font-size: 11px; } }
 
 /* One investigation as a timeline */
 .adm .hth-back { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 0; border: 0; background: none; color: var(--indigo); font: 600 13.5px Inter, sans-serif; cursor: pointer; }
@@ -2035,7 +2036,7 @@ ul + .gr-list-h, section + .gr-list-h { margin-top: 8px; }
 .hth-lx { position: relative; height: 18px; margin: 6px 56px 0 52px; font-size: 12.5px; color: #566074; }
 .hth-lx span { position: absolute; white-space: nowrap; }
 .hth-lines { display: flex; flex-direction: column; }
-.hth-lines label { display: grid; grid-template-columns: minmax(0, 1fr) 140px; gap: 16px; align-items: center; padding: 8px 0; border-top: 1px solid #eceff4; font-size: 14px; }
+.hth-lines label { display: grid; grid-template-columns: minmax(0, 1fr) 140px; gap: 16px; align-items: center; padding: 5px 0; border-top: 1px solid #eceff4; font-size: 14px; }
 .hth-lines b { font-weight: 600; }
 .hth-lines small { display: block; font-size: 13px; color: #566074; }
 .hth-note { margin: 0; font-size: 13px; line-height: 1.5; color: #566074; }

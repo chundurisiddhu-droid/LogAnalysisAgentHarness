@@ -24,7 +24,7 @@ function server(role: Role | null) {
     let body: unknown = {};
     if (u.endsWith("/admin/session")) body = { actor: "Bench tester" };
     else if (u.endsWith("/admin/status")) body = { has_login: true, shared_ids: [] };
-    else if (u.endsWith("/admin/home")) body = { needs: [], projects: [], this_week: 0, running: 0 };
+    else if (u.endsWith("/admin/home")) body = { health: [], needs: [], projects: [], this_week: 0, running: 0 };
     else if (u.endsWith("/agent-setup/SUZ") || u.endsWith("/projects/SUZ/graphs"))
       body = {
         scope: "project",
