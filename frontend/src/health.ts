@@ -87,8 +87,9 @@ function noAnswer(problem: string): string {
   return `an error (${problem})`;
 }
 
+const small = (text: string) => text[0].toLowerCase() + text.slice(1);
 const doing = (kind: string, name: string) =>
-  kind === "tool" ? `It runs ${name}.` : kind === "model" ? `It waits for ${name}.` : `It ${STARTING[kind] ?? "starts"}.`;
+  kind === "tool" ? (TOOL_WORDS[name] ? `It ${small(TOOL_WORDS[name])}.` : `It uses ${name}.`) : kind === "model" ? `It waits for ${name}.` : `It ${STARTING[kind] ?? "starts"}.`;
 
 const WORDS: Record<string, (p: HealthPart) => PartText> = {
   tracker: (p) => {
@@ -331,7 +332,7 @@ const STARTING: Record<string, string> = {
 export function doingNow(r: { doing: string; name: string; step_seconds: number }): string {
   const time = fmtMs(r.step_seconds * 1000);
   if (r.doing === "model") return `Waits ${time} for ${r.name}`;
-  if (r.doing === "tool") return `${r.name}, ${time}`;
+  if (r.doing === "tool") return `${toolWords(r.name)}, ${time}`;
   const said = STARTING[r.doing] ?? "starts";
   return said[0].toUpperCase() + said.slice(1);
 }

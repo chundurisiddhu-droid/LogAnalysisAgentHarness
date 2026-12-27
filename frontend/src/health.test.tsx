@@ -142,6 +142,7 @@ describe("the words and numbers", () => {
     expect(partText(part("disk", "warn")).title).toBe("The disk is full in about 9 days");
     expect(partText(part("model", "fail", { name: "Model B" })).text).toMatch(/the LLM proxy answered with an error \(502\)/);
     expect(partText(part("still", "warn")).title).toBe("“No sound” shows no step for 25 minutes");
+    expect(partText(part("still", "warn")).text).toBe("It runs a Python script.");
   });
 
   it("says in one line how it is", () => {
@@ -149,6 +150,7 @@ describe("the words and numbers", () => {
     expect(verdict([part("disk"), part("sandbox", "off")])).toBe("Everything works.");
     expect(verdict([part("disk", "warn"), part("model", "warn")])).toBe("2 parts need a look. Everything else works.");
     expect(doingNow({ doing: "index", name: "", step_seconds: 3 })).toBe("Indexes the logs");
+    expect(doingNow({ doing: "tool", name: "run_python", step_seconds: 120 })).toBe("Runs a Python script, 2.0 min");
   });
 
   it("names the hours and the days below a chart", () => {

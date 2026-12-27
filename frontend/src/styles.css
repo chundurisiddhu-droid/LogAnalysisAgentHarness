@@ -1982,6 +1982,7 @@ ul + .gr-list-h, section + .gr-list-h { margin-top: 8px; }
 .hth-nr .t th, .hth-nr .t td { padding: 5px 7px; font-size: 13px; }
 .hth-nr .t thead th { font-size: 12.5px; white-space: nowrap; }
 .hth-nr .muted { font-size: 12.5px; }
+.hth-nr .t tbody th { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hth-nr .t tr > :first-child { padding-left: 18px; }
 .hth-nr .t tr > :last-child { padding-right: 18px; }
 .hth-nr .hth-spark { height: 20px; }
