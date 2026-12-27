@@ -204,6 +204,14 @@ def test_answers_and_changes_mark_what_is_new(client, run_jobs, camera):
     assert page["skill"]["number"] == 1  # nobody has approved it: still the first version
 
 
+def test_the_admin_sees_once_what_only_a_person_said(client, admin_headers, run_jobs, camera):
+    chat = built(client, run_jobs)
+    chat.answer("`DETECT: model warmup slow`")
+    chat.do("send")
+    look = [(x["kind"], x["names"]) for x in admin(client, admin_headers)["look"]]
+    assert look == [("person", ["Test User"])]  # the line, and not its answer once more
+
+
 def test_text_changed_by_hand_has_the_person_as_its_source(client, run_jobs, camera):
     chat = built(client, run_jobs)
     skill = chat.page()["skill"]

@@ -71,6 +71,7 @@ The database can live in the central folder too (`/srv/lumina/postgres`).
 | `data/files/` | Attachments and uploads, each once by SHA-256, with the list of what is inside |
 | `data/investigations/<id>/` | The agent's workspace: `inputs/`, `notes/`, `history/`, `out/`, the log index, its conversation in `.lumina/checkpoints.sqlite`, and from releases 0.19 to 0.30 the log lines found for questions about the code in `.lumina/code-lines/` |
 | `data/graphs/<project>/<version>/` | `graph.json.gz`, `index.sqlite`, `graph.md` |
+| `data/documents/<id>/` | A document that the [skill builder](20-skill-builder.md) reads, such as a SWAD: the original, its text, its pictures |
 | `new-graphs/<KEY>/` | Only when it is switched on: where the job that builds a project's graph puts the new one. LUMINA moves it to `data/graphs/` ([08](08-graphify.md#new-graphs-by-themselves)) |
 | `backups/`, `logs/` | A dump before each change of the schema; LUMINA's own log |
 
