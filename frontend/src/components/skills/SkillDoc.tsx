@@ -145,7 +145,13 @@ function SourceBox({
           <Icon name="x" size={16} />
         </button>
       </div>
-      {source.kind === "code" ? <pre>{source.text}</pre> : source.text && <p>“{source.text}”</p>}
+      {source.kind === "code" ? (
+        <pre>{source.text}</pre>
+      ) : source.text && (
+        <p>
+          “<Inline text={source.text} />”
+        </p>
+      )}
       {place && <p className="muted">{place}</p>}
       {picture &&
         (shown ? (

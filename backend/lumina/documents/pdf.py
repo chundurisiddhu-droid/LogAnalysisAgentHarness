@@ -147,14 +147,16 @@ def _bookmarks(reader: PdfReader) -> list[tuple[int, str, int]]:
     return sorted(out, key=lambda b: b[0]) if len(out) >= 2 else []
 
 
-def _heading_line(lines: list[str], title: str, start: int) -> int | None:
-    """Where the heading of a bookmark is on its page. It can go over two lines."""
+def _heading_lines(lines: list[str], title: str, start: int) -> tuple[int, int] | None:
+    """Where the heading of a bookmark is on its page: from, to. It can go over two lines."""
     wanted = _plain(title)
     bare = _plain(split_number(title)[1])
     for i in range(start, len(lines)):
-        for text in (_plain(lines[i]), _plain("".join(lines[i : i + 2]))):
-            if text and (text in (wanted, bare) or split_plain(lines[i]) == bare):
-                return i
+        one, two = _plain(lines[i]), _plain("".join(lines[i : i + 2]))
+        if one and (one in (wanted, bare) or split_plain(lines[i]) == bare):
+            return i, i + 1
+        if one and two in (wanted, bare):
+            return i, i + 2
     return None
 
 
@@ -171,11 +173,11 @@ def _by_bookmarks(pages: list[str], marks: list[tuple[int, str, int]]) -> Builde
         lines, at = text.splitlines(), 0
         out.line(f"[page {n + 1}]")
         for title, level in by_page.get(n, []):
-            found = _heading_line(lines, title, at)
+            found = _heading_lines(lines, title, at)
             if found is not None:
-                for line in lines[at:found]:
+                for line in lines[at : found[0]]:
                     out.line(line)
-                at = found + 1
+                at = found[1]
             out.heading(title, level, page=n + 1)
         for line in lines[at:]:
             out.line(line)

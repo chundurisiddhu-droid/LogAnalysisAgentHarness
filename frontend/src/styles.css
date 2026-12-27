@@ -1820,6 +1820,7 @@ ul + .gr-list-h, section + .gr-list-h { margin-top: 8px; }
 .adm { --k: #3451d1; --k-num: #e8ecff; --k-numc: #2a43b8; --k-mut: #566074; --k-line: #e0e4eb; --k-line2: #eceff4; --k-pale: #eef1fb; --k-foot: #fafbfd; --k-seg: #e9ecf3; --k-r: 10px; --k-f: Inter, system-ui, sans-serif; }
 .kb-u button:focus-visible, .kb-u select:focus-visible, .kb-u a:focus-visible, .kb-sw:focus-visible { outline: 2px solid var(--k, #3451d1); outline-offset: 1px; }
 .kb-badge { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: #d1001f; color: #fff; font-size: 12px; font-weight: 600; line-height: 1.5; text-align: center; }
+.kb-u .hint { color: var(--k-mut); }
 .kb-sp { flex: 1 1 auto; }
 .kb-pre { white-space: pre-line; overflow-wrap: anywhere; }
 
@@ -2017,8 +2018,11 @@ button.kb-s.on { box-shadow: inset 0 0 0 1.5px currentColor; }
 .kb-x { flex: 0 0 30px; width: 30px; height: 30px; border: 0; border-radius: var(--k-r); background: none; display: grid; place-items: center; color: #4a5160; cursor: pointer; }
 .kb-x:hover { background: #dfe8f7; }
 .kb-link { margin-top: 4px; padding: 0; border: 0; background: none; font: 600 13px var(--k-f); color: #1d4378; text-decoration: underline; cursor: pointer; }
-.kb-edit .field textarea { width: 100%; }
-.dlg textarea.mono { font: 12.5px/1.6 var(--mono); }
+.dlg.kb-edit { width: min(900px, calc(100vw - 48px)); }
+.kb-u.dlg .field textarea { width: 100%; border: 1px solid #bdbdbd; border-radius: 3px; font: 14.5px/1.5 var(--k-f); outline-color: var(--red); }
+.kb-look code, .kb-src code { font-family: var(--mono); font-size: .92em; }
+.adm .kb-look code, .adm .kb-src code { background: none; padding: 0; }
+.dlg .field textarea.mono { font: 12.5px/1.6 var(--mono); }
 
 /* All skills, for admins: what waits, what is in use, and the switches. */
 .kb-sw { position: relative; flex: 0 0 40px; width: 40px; height: 23px; padding: 0; border: 0; border-radius: 999px; background: #8791a5; cursor: pointer; transition: background .15s; }
@@ -2026,8 +2030,8 @@ button.kb-s.on { box-shadow: inset 0 0 0 1.5px currentColor; }
 .kb-sw[aria-checked="true"] { background: #23803f; }
 .kb-sw[aria-checked="true"] i { transform: translateX(17px); }
 .kb-swr { display: inline-flex; align-items: center; gap: 9px; font-size: 13.5px; font-weight: 600; }
-.kb-for { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 3px 11px; border-radius: 999px; background: #e8ecff; color: #2a43b8; font-size: 13.5px; font-weight: 600; white-space: nowrap; }
-.pr-title h1.mono { flex: 0 1 auto; margin: 0; font-size: 22px; font-weight: 600; color: inherit; }
+.kb-for { flex: 0 2 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 3px 11px; border-radius: 999px; background: #e8ecff; color: #2a43b8; font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.pr-title h1.mono { flex: 0 1 auto; margin: 0; font-size: 22px; font-weight: 600; line-height: 1.2; color: inherit; white-space: normal; overflow-wrap: anywhere; }
 .kb-fsw { flex: 0 0 auto; display: flex; align-items: center; gap: 16px; padding: 9px 14px 9px 16px; border: 1px solid var(--a-line); border-radius: 10px; background: #fff; }
 .kb-fsw b { display: block; font-size: 13.5px; font-weight: 600; }
 .kb-fsw small { font-size: 12.5px; color: var(--a-muted); }

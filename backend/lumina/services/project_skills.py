@@ -349,7 +349,7 @@ def worth_a_look(
     if len(said) > 6:
         out.append(Look("more_person", count=len(said) - 6))
     since = used.decided_at if used is not None and used is not v else None
-    out += _answers(db, chat, since)
+    out += _answers(db, chat, since, {o["ref"] for x in said[:6] for o in x["sources"]})
     if before:
         gone = skill_text.gone_lines(v.sections, before)
         out += [Look("gone", text) for text in gone[:6]]
@@ -379,7 +379,8 @@ def worth_a_look(
     return out
 
 
-def _answers(db: Session, chat: SkillChat, since: datetime | None) -> list[Look]:
+def _answers(db: Session, chat: SkillChat, since: datetime | None, listed: set[str]) -> list[Look]:
+    """What people answered, except where the line that came of it is in the list already."""
     query = select(SkillChatItem).where(
         SkillChatItem.chat_id == chat.id, SkillChatItem.kind == "user"
     )
@@ -393,6 +394,9 @@ def _answers(db: Session, chat: SkillChat, since: datetime | None) -> list[Look]
         # Before there was a skill, the questions were about the components.
         if first is None or i.created_at < first:
             continue
-        for a in i.data.get("answers") or []:
+        answers = i.data.get("answers") or []
+        if len(answers) == 1 and f"said:{i.id}" in listed:
+            continue
+        for a in answers:
             out.append(Look("answer", a["answer"], a["question"], names=[i.by]))
     return out[-8:]

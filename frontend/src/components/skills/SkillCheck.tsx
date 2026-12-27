@@ -5,6 +5,7 @@ import { count, inText } from "../../format";
 import { useAsync } from "../../useAsync";
 import { Dialog } from "../Dialog";
 import { Icon } from "../Icon";
+import { Inline } from "../Md";
 import { Switch } from "./AllSkills";
 import { EditText } from "./EditText";
 import { HowToShow, SkillDoc } from "./SkillDoc";
@@ -40,7 +41,7 @@ export function SkillCheck({
   const waits = skill.status === "waiting";
   const change = row.in_use && skill.number !== page.in_use;
   const isOn = on ?? row.on;
-  const [status, look] = STATUS[change ? (row.change || "draft") : row.status];
+  const [status, look] = STATUS[change ? row.change || "draft" : row.in_use ? (isOn ? "approved" : "off") : row.status];
 
   async function act(what: () => Promise<unknown>, done?: () => void) {
     setBusy(true);
@@ -276,7 +277,7 @@ export function lookText(x: Check["look"][number]): [string, string] {
     case "more_person":
       return [`${count(x.count, "more line")} from people only`, "Their sources are green."];
     case "answer":
-      return [`${who} answered: ${x.text.replace(/`/g, "")}`, x.detail];
+      return [`${who} answered: ${x.text}`, x.detail];
     case "gone":
       return ["A line is gone", `“${x.text}”`];
     case "by_hand":
@@ -306,7 +307,9 @@ function Looks({ look }: { look: Check["look"] }) {
         const [title, text] = lookText(x);
         return (
           <li key={i}>
-            <b>{title}</b>
+            <b>
+              <Inline text={title} />
+            </b>
             <span>{text}</span>
           </li>
         );
