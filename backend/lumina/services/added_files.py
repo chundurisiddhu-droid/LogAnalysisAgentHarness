@@ -95,7 +95,7 @@ def _attach(
             row.turn_id = turn.id
             row.added_by, row.added_by_id, row.added_at = by.name, by.person_id, now
             row.gap = r.gap.strip() or None
-        good_runs.check([*have, *rows])
+        good_runs.check([*have, *rows], inv.agent)
         inv.files.extend(rows)
         inv.input_bytes = sum(f.size for f in inv.files)
         return [as_event(row) for row in rows[:SHOWN]] + (

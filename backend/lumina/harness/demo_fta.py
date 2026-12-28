@@ -59,6 +59,15 @@ def groups(text: str) -> list[tuple[str, ...]]:
     return _GROUP.findall(text)[:3]
 
 
+def printed(signature: str) -> str:
+    """The constant part of an error group, as a line that a step should print."""
+    text = signature.split(":", 1)[-1].strip()
+    # What differs from line to line stands there as <n>, <hex> and so on.
+    parts = [p.strip() for p in re.split(r"<[^<>]*>", text)]
+    longest = max(parts, key=len, default="")
+    return longest[:200] if len(longest) >= 6 else ""
+
+
 # -- the main agent ------------------------------------------------------------------------
 def tree_step(
     tool_names: list[str],
@@ -136,6 +145,7 @@ def tree_step(
             "status": "diverged",
             "refs": [ref],
             "note": "Demo model: the first line of the most frequent error group.",
+            "lines": [text] if (text := printed(first[2])) else [],
         }
         fence = {
             "first_divergent": "S1",
@@ -261,7 +271,7 @@ def subagent_step(role: str, brief: str, turn: list[BaseMessage], n: int) -> AIM
     if role == "branch-checker":
         if "branch_result" not in names:
             ref = _REF.search(brief)
-            no_logs = "There are no logs" in brief
+            no_logs = "There is no log of the failure" in brief
             label = {
                 "event": event,
                 "label": "hypothesis",

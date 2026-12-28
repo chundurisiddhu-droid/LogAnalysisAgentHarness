@@ -146,7 +146,7 @@ describe("The tag at a report", () => {
 
 const ivi = (over: Partial<AdminProject> = {}) =>
   ({
-    id: "x1", key: "IVI", name: "Infotainment", description: "", tracker_type: "jira", default_agent: "rca", default_model: null,
+    id: "x1", key: "IVI", name: "Infotainment", description: "", tracker_type: "jira", agent_choice: false, default_model: null,
     status: "active", locked_reason: "", graph: null, tracker: null, ticket_prefixes: ["IVI"], ticket_tag: "", auto_tag: false,
     ...over,
   }) as unknown as AdminProject;

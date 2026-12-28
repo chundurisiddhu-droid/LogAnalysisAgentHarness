@@ -44,6 +44,8 @@ def add_fta(
         raise Invalid("A test run keeps the agent it was started with.")
     if inv.agent == AgentType.rca_fta:
         raise Conflict("This investigation is already RCA + FTA.")
+    if inv.agent == AgentType.flow:
+        raise Conflict("This investigation has a fault tree already.")
     if inv.agent == AgentType.fta:
         raise Conflict(
             "This investigation has a fault tree already. To look for the root cause in logs, "

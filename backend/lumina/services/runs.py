@@ -27,6 +27,7 @@ from lumina.errors import Conflict, Invalid
 from lumina.fta.service import ADD_FTA_MESSAGE
 from lumina.harness import trace, turns
 from lumina.models import (
+    AgentType,
     Investigation,
     InvestigationFile,
     Question,
@@ -38,7 +39,7 @@ from lumina.models import (
     TurnKind,
 )
 from lumina.reports.service import REVIEW_START
-from lumina.services import investigations
+from lumina.services import flow, good_runs, investigations
 from lumina.services.people import Caller
 
 
@@ -160,9 +161,11 @@ def start(
     by: Caller,
     model_id: uuid.UUID | None,
     with_chat: bool = True,
+    agent: str | None = None,
 ) -> Investigation:
     """Investigate the problem of ``source`` again, from the start. Commits. The files are linked
-    from where that run has them (``investigations._prepare``), so nothing is fetched again."""
+    from where that run has them (``investigations._prepare``), so nothing is fetched again. It is
+    the one flow, unless the project lets people pick an older ``agent`` to compare with it."""
     if source.test_run:
         raise Invalid("A test run can't be run again. Run the investigation it copies again.")
     if source.project.deleted_at is not None:
@@ -172,6 +175,10 @@ def start(
     if not turns.prepared(db, source):
         raise Conflict("The input files were not prepared to the end. Press Try again first.")
     model = turns.model_for(db, source, model_id)
+    agent = flow.agent_for(source.project, agent)
+    if not source.files and agent not in (AgentType.flow, AgentType.fta):
+        raise Invalid("There are no log files. RCA and RCA + FTA can't work without them.")
+    good_runs.check(source.files, agent)
     source.run_group_id = group
     db.flush()
     number = of(db, source)[-1].run_number + 1
@@ -183,7 +190,7 @@ def start(
         title=source.title,
         description=source.description,
         additional_request=source.additional_request,
-        agent=source.agent,
+        agent=agent,
         model_id=model.id,
         model_name=model.name,
         comment_ids=list(source.comment_ids or []),

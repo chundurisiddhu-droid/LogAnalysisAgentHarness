@@ -12,11 +12,12 @@ HTML file in *Report template*; new reports then use it. Siddhu asked for this o
 ## Use one
 
 1. Put LUMINA's fields into your HTML file ([below](#write-one)).
-2. LUMINA Admin, *Report template*, *Upload a template*. LUMINA tries it on six made-up reports (RCA, RCA + FTA
-   and FTA, each with everything and with only what every report has). It says what is wrong, with the line. A file with
-   errors isn't saved. If only the FTA reports fail, it is saved for the others ([below](#fta-reports)).
+2. LUMINA Admin, *Report template*, *Upload a template*. LUMINA tries it on six made-up reports (with logs,
+   without logs, and of the older agent RCA, each with everything and with only what every report has). It says what is wrong, with the line. A file with
+   errors isn't saved. If only the reports without logs fail, it is saved for the others ([below](#reports-without-logs)).
 3. Look at the preview. It shows the made-up reports as readers would see them.
-4. *Make live*, for RCA, RCA + FTA or FTA, or for several. The next report version of any investigation uses it.
+4. *Make live*, for *Reports with logs*, *Reports without logs* or *Older RCA reports*, or for several. The first two are the reports of the
+   one flow; the older RCA + FTA and FTA reports use the same ones, so what was live before 0.37 stays live. The next report version of any investigation uses it.
 
 To go back, choose an older template or *LUMINA's own layout* there. An old template can be deleted once it isn't live;
 the reports made with it stay.
@@ -45,18 +46,19 @@ print it with the filter `links` or `evidence`.
 
 | Name | What is in it |
 |------|---------------|
-| `report` | `id` (ticket key), `title`, `ticket_url`, `version`, `project`, `project_key`, `date`, `time`, `started_by`, `requested_by`, `turn`, `agent`, `model`, `platform` (with a fault tree), `primary_log`, `graph`, `setup`, `lumina`, `cost`, `tokens_in`, `tokens_out`, `cause_title` (*Root cause*, or *Leading cause* in an FTA report), `inputs[]` (`path`, `size`, `from`, `sha256`) |
-| `fta` | True for a report with a fault tree: RCA + FTA, and FTA |
+| `report` | `id` (ticket key), `title`, `ticket_url`, `version`, `project`, `project_key`, `date`, `time`, `started_by`, `requested_by`, `turn`, `agent`, `model`, `platform` (with a fault tree), `primary_log`, `graph`, `setup`, `lumina`, `cost`, `tokens_in`, `tokens_out`, `cause_title` (*Root cause*, or *Leading cause* in a report without logs), `inputs[]` (`path`, `size`, `from`, `sha256`) |
+| `fta` | True for a report with a fault tree: all but those of the older agent RCA |
+| `stages[]` | Since 0.37.0: the stages of the one flow, `number`, `title`, `runs`, `note` (why it was left out). Empty for the older agents |
 | `summary` | Text |
 | `use_case` | `problem`, `result`, `scope`, `missing`, `steps[]` |
 | `expected_actual` | `expected`, `actual`, `refs` |
-| `failure_point` | Not in FTA reports. `component`, `time`, `description`, `refs`, `failure_class` |
+| `failure_point` | Not in reports without logs. `component`, `time`, `description`, `refs`, `failure_class` |
 | `root_cause` | `statement`, `label`, `evidence_for[]` and `evidence_against[]` (`text`, `refs`), `how_to_confirm`, `event` (with a fault tree). Its heading is `report.cause_title` |
 | `good_run` | Since 0.29.0, and only when a log was compared with a good run ([10](10-reports-and-sharing.md#compared-with-the-good-run)). `comparisons[]`: `good`, `good_line`, `problem`, `problem_line` (both files, and the line where they are lined up), `lined_up_at`, `summary`, `timed` (whether there are times), `steps[]` (`step`, `first`, and `good` and `problem`, each with `line`, `time`, `note`, `refs`), `first`, `follows[]` and `set_aside[]` (`title`, `why`, `kind`, `refs`), `not_looked` (a number) |
 | `findings[]` | `id`, `title`, `detail`, `label`, `refs` |
 | `timeline[]` | `time`, `component`, `event`, `refs`, `kind` (`expected`, `deviation`, `failure`, or none) |
 | `sequences[]` | `title`, `svg` (the drawing), and what it was drawn from: `participants`, `steps`, `expected`, `observed` |
-| `expected_path` | `stages[]` (`id`, `component`, `function`, `ipc`, `status`, `refs`, `note`), `fence` (`last_healthy`, `first_divergent`, `window_start`, `window_end`, `summary`), `svg` |
+| `expected_path` | `stages[]` (`id`, `component`, `function`, `ipc`, `status`, `refs`, `note`, and since 0.37.0 `good_refs` and `lines[]`: `text`, `level`, `found` and `good`, the lines in the logs and in the good run, or none when not counted, `when`), `fence` (`last_healthy`, `first_divergent`, `window_start`, `window_end`, `summary`), `svg` |
 | `component_map[]` | `name`, `role`, `methods[]`, `source`, `refs` |
 | `log_evidence[]` | `ref`, `why` |
 | `code_involved` | `items[]` (`ref`, `role`, `why`), `path`, `path_note`, `steps[]` |
@@ -65,20 +67,33 @@ print it with the filter `links` or `evidence`.
 | `verification` | `steps[]` (`step`, `expected`), `notes` |
 | `gaps[]`, `assumptions[]` | `missing`, `would_decide`, `stopped_by` (since 0.25.0: who stopped the search before this was checked, or empty; `missing` says it too, so an older template shows it as well), `good_run` (since 0.29.0: a good run would decide it); text |
 | `evidence[]` | Everything the report cites, copied: `n`, `id`, `ref`, `name`, `kind` (`lines`, `tool`, `code`, `engineer`), `lines[]` (`no`, `text`), `cut`, `tool`, `text`, `code` |
-| `fault_tree` | Only in RCA + FTA and FTA: `top`, `events[]` (`id`, `title`, `label`, `label_text`, `gate_text`, `refs`, `reasoning`, `suspect`, `root_cause`, …), `cut_sets[]` (`id`, `order`, `status_text`, `events[]`), `undecided[]`, `review`, `conflicts[]`, `svg`, `data` (the tree in the team's fault-tree format, for your own viewer) |
+| `fault_tree` | Not for the older agent RCA: `top`, `events[]` (`id`, `title`, `label`, `label_text`, `gate_text`, `refs`, `reasoning`, `suspect`, `root_cause`, …), `cut_sets[]` (`id`, `order`, `status_text`, `events[]`), `undecided[]`, `review`, `conflicts[]`, `svg`, `data` (the tree in the team's fault-tree format, for your own viewer) |
 
 The code that makes them is `view()` in `backend/lumina/reports/layout.py`.
 
-### FTA reports
+### Reports without logs
 
-An FTA can run without logs, so its report has no `failure_point`, `findings`, `alternatives` or `expected_path.fence`, and often no
+An investigation can run without a log of the failure. Its report has no `failure_point`, `findings`, `alternatives` or `expected_path.fence`, and often no
 `log_evidence`, `report.primary_log` or `report.inputs`. Two changes make a template from before 0.12.0 ready for it:
 
 - put everything that uses `failure_point` between `{% if failure_point %}` and `{% endif %}`;
 - print `{{ report.cause_title }}` where the template says "Root cause".
 
-A template that fails only on FTA reports is still saved, and works for RCA and RCA + FTA. LUMINA shows what stops it, and
-doesn't let you make it live for FTA. Until it is ready, FTA reports have LUMINA's own layout.
+A template that fails only on these is still saved, and works for the others. LUMINA shows what stops it, and doesn't let you make it live
+for *Reports without logs*. Until it is ready, they have LUMINA's own layout.
+
+### The stages and the lines of a step
+
+A template from before 0.37 works without a change, and says in LUMINA Admin that it doesn't show *Stages of the flow*. To show them, add for example:
+
+```html
+{% for s in stages %}
+  <p>{{ s.number }}. {{ s.title }}{% if not s.runs %} (left out){% endif %} {{ s.note }}</p>
+{% endfor %}
+{% if expected_path %}{% for s in expected_path.stages %}{% for l in s.lines %}
+  <p>{{ s.id }} {{ l.text }}: {{ l.found }} in the logs, {{ l.good }} in the good run</p>
+{% endfor %}{% endfor %}{% endif %}
+```
 
 ### Filters
 

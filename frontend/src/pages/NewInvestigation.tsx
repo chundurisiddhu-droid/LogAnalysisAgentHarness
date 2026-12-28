@@ -7,6 +7,7 @@ import {
   type AgentType,
   type FileTree,
   type Limits,
+  type OlderAgent,
   type Ticket,
   type TreeNode,
 } from "../api";
@@ -16,23 +17,20 @@ import { AskFeedback } from "../components/Feedback";
 import { KindIcon, leaves, parsePickKey, pickKey } from "../components/FileTree";
 import { GoodRunMark } from "../components/GoodRun";
 import { graphText } from "../components/GraphLine";
+import { Stages } from "../components/Stages";
 import { InvestigatedBefore, TicketDialog, type TicketSelection } from "../components/TicketDialog";
 import { count, fmtBytes } from "../format";
 import { useUserName } from "../identity";
+import { stagesFor } from "../stages";
 import { startedHere } from "../starting/watch";
 import { useAsync } from "../useAsync";
 import { uploadStatus, useUploads } from "../useUploads";
 
-const AGENTS: { key: AgentType; desc: string }[] = [
-  { key: "rca", desc: "Root cause analysis. Finds the cause in the logs and the code." },
-  {
-    key: "rca_fta",
-    desc: "Root cause plus a fault tree: every possible cause marked Confirmed, Hypothesis or Ruled out.",
-  },
-  {
-    key: "fta",
-    desc: "Fault tree only: what in the software could cause it, from the ticket and the code. Works without logs.",
-  },
+/** The agents of earlier releases, for projects whose admin lets people compare them with the one flow. */
+const OLDER: { key: OlderAgent; desc: string }[] = [
+  { key: "rca", desc: "Finds the cause in the logs and the code. No fault tree. Needs logs." },
+  { key: "rca_fta", desc: "Finds the cause, and builds a fault tree of every possible one. Needs logs." },
+  { key: "fta", desc: "Builds the fault tree only, from the ticket and the code. Works without logs." },
 ];
 
 interface Row {
@@ -84,7 +82,7 @@ export function NewInvestigation() {
   const [chooseUpload, setChooseUpload] = useState<string | null>(null);
   const [description, setDescription] = useState("");
   const [request, setRequest] = useState("");
-  const [agent, setAgent] = useState<AgentType>("rca");
+  const [agent, setAgent] = useState<AgentType>("flow");
   const [modelId, setModelId] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
@@ -93,7 +91,7 @@ export function NewInvestigation() {
   const [marks, setMarks] = useState<Record<string, boolean>>({}); // "Good run" clicked, by the row's key
   const [dragging, setDragging] = useState(false);
 
-  // A new project starts a new form: its own ticket, files, agent and model.
+  // A new project starts a new form: its own ticket, files and model.
   useEffect(() => {
     setTicket(null);
     setSelection(null);
@@ -101,7 +99,7 @@ export function NewInvestigation() {
     setMarks({});
     setFetchError(null);
     setError(null);
-    if (project) setAgent(project.default_agent);
+    setAgent("flow");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectKey]);
   useEffect(() => {
@@ -219,7 +217,9 @@ export function NewInvestigation() {
   const ownBytes = files.filter((r) => r.key.startsWith("upload|")).reduce((s, r) => s + r.size, 0);
   const lim: Limits | undefined = limits.data;
   const locked = project?.status === "locked";
-  const logsOptional = agent === "fta";
+  const oneFlow = agent === "flow";
+  const logsOptional = oneFlow || agent === "fta";
+  const stages = stagesFor({ graph: !!project?.graph, goodRun: goodFiles.length > 0, failure: others > 0 });
   const chosen = uploads.find((u) => u.upload?.id === chooseUpload);
 
   async function start() {
@@ -232,7 +232,7 @@ export function NewInvestigation() {
         ticket_id: ticket?.id ?? null,
         description,
         additional_request: request,
-        agent,
+        ...(!oneFlow && { agent }),
         model_id: modelId || null,
         comment_ids: selection?.commentIds ?? [],
         files: files.map((r) => ({ ...parsePickKey(r.key), ...(isGood(r) && { good_run: true }) })),
@@ -296,7 +296,7 @@ export function NewInvestigation() {
         <h1>New investigation</h1>
         <span className="muted" style={{ fontSize: 14 }}>
           Add a {project ? TRACKER_LABELS[project.tracker_type] : "Jira or RTC"} ticket, your own
-          log files, or both.{logsOptional && " An FTA can also start without logs."}
+          log files, or both. LUMINA picks its steps from what you add.
         </span>
       </div>
 
@@ -398,30 +398,35 @@ export function NewInvestigation() {
         )}
 
         <div className="ncol">
-          <span className="lbl" id="aglbl">
-            Agent <i aria-hidden="true">*</i> <small>decides what the report contains, and if logs are needed</small>
-          </span>
-          <div role="radiogroup" aria-labelledby="aglbl" className="agrid">
-            {AGENTS.map((a) => (
-              <button
-                key={a.key}
-                type="button"
-                role="radio"
-                aria-checked={agent === a.key}
-                className={`agc${agent === a.key ? " on" : ""}`}
-                onClick={() => setAgent(a.key)}
-              >
-                <span className="agr" aria-hidden="true" />
-                <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-                  <b>
-                    {AGENT_LABELS[a.key]}
-                    {project?.default_agent === a.key && <small>project default</small>}
-                  </b>
-                  <small>{a.desc}</small>
-                </span>
-              </button>
-            ))}
+          <div className="stg-h">
+            <span className="lbl">
+              What LUMINA does{" "}
+              {oneFlow && <small>it picks the stages from what you add, and goes on when files come later</small>}
+            </span>
+            {project?.agent_choice && (
+              <label className="hint nrun">
+                <span>Agent</span>
+                <select
+                  className="msel"
+                  value={agent}
+                  onChange={(e) => setAgent(e.target.value as AgentType)}
+                  title="Your admin lets you pick an older agent, to compare it with the one flow"
+                >
+                  <option value="flow">{AGENT_LABELS.flow}</option>
+                  {OLDER.map((a) => (
+                    <option key={a.key} value={a.key}>
+                      {AGENT_LABELS[a.key]} (older)
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
+          {oneFlow ? (
+            <Stages stages={stages} wide />
+          ) : (
+            <p className="stg-old">{OLDER.find((a) => a.key === agent)?.desc}</p>
+          )}
         </div>
 
         <div className="ngrid2">
@@ -430,7 +435,7 @@ export function NewInvestigation() {
               <span className="lbl" id="loglbl">
                 Log {!logsOptional && <i aria-hidden="true">*</i>}{" "}
                 <small>
-                  {logsOptional && "optional for FTA · "}
+                  {logsOptional && "optional · "}
                   {count(others, "input")}{" "}
                   {goodFiles.length ? `+ ${count(goodFiles.length, "good run")}` : "selected"} · {fmtBytes(totalBytes)}
                 </small>
@@ -474,12 +479,16 @@ export function NewInvestigation() {
               {!rows.length && (
                 <div className="muted pad">
                   {logsOptional
-                    ? "No files, and an FTA doesn't need any. If you have logs, add them: the agent checks the fault tree against them."
-                    : "No files yet. Fetch a ticket or add your own files. Without logs, pick the FTA agent."}
+                    ? "No files yet. With a log of the failure LUMINA finds where it went wrong. Without one it works from the ticket and the code, and the report says which logs to collect."
+                    : `No files yet. ${AGENT_LABELS[agent]} needs a log of the failure.`}
                 </div>
               )}
             </div>
-            {onlyGood ? (
+            {onlyGood && oneFlow ? (
+              <span className="gr-tip">
+                Every file is marked as a good run. If you have a log with the problem, add it too, now or later.
+              </span>
+            ) : onlyGood ? (
               <span className="error" role="alert">
                 Every file is marked as a good run. Add a log with the problem too.
               </span>
@@ -557,7 +566,7 @@ export function NewInvestigation() {
                   starting ||
                   mine.busy ||
                   (!files.length && !logsOptional) ||
-                  onlyGood ||
+                  (onlyGood && !oneFlow) ||
                   !description.trim()
                 }
                 onClick={start}

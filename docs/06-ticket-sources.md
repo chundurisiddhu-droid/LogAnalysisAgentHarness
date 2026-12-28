@@ -121,7 +121,8 @@ because a log was missing.
 - If a file turns out to be damaged when it is unpacked, or is more than the limit allows, it is taken out again. The turn stops and
   says why, and *Try again* goes on without it. The other files of the message stay.
 - If the turn is cancelled or fails before the agent read the files, the next turn takes them.
-- An FTA that started without logs gets the log tools with its first log file.
+- An investigation that started without logs gets the log tools with its first log file, and with a log of the failure the stages that need one
+  ([16](16-analysis-types.md#the-five-stages)).
 
 Over MCP: `send_message` with `uploads` or `attachments` ([11](11-mcp-server.md#adding-files-to-an-investigation)). Where it is:
 `services/added_files.py`, `harness/logindex.py` (`grow`), `frontend/src/useAddFiles.tsx`, `components/AddedFiles.tsx`.

@@ -266,14 +266,14 @@ describe("the page of an investigation", () => {
   });
 });
 
-it("starts an investigation with a good run, and not with good runs alone", async () => {
+it("starts an investigation with a good run, and says what is missing with good runs alone", async () => {
   uploads();
   const model = { id: "m1", name: "Demo" };
   vi.spyOn(api, "models").mockResolvedValue([model] as Awaited<ReturnType<typeof api.models>>);
   vi.spyOn(api, "limits").mockReturnValue(new Promise(() => undefined));
   const start = vi.spyOn(api, "startInvestigation").mockResolvedValue({ id: "i1" } as Investigation);
   const project = {
-    id: "p1", key: "BRK", name: "Brakes", tracker_type: "jira", status: "active", default_agent: "rca", default_model: model, graph: null,
+    id: "p1", key: "BRK", name: "Brakes", tracker_type: "jira", status: "active", agent_choice: false, default_model: model, graph: null,
   } as unknown as Project;
   const none = { error: null, loading: false, reload: () => {} };
   const shell = { projects: { data: [project], ...none }, investigations: { data: [], ...none }, reloadInvestigations: () => {} };
@@ -287,16 +287,16 @@ it("starts an investigation with a good run, and not with good runs alone", asyn
       </Routes>
     </MemoryRouter>,
   );
-  await waitFor(() => expect(screen.getAllByText("project default")).toHaveLength(2));
+  await waitFor(() => expect(screen.getByText("project default")).toBeTruthy());
   fireEvent.change(screen.getByLabelText(/Bug description/), { target: { value: "The pedal feels soft" } });
   const input = container.querySelector<HTMLInputElement>("input[type=file]")!;
   vi.spyOn(input, "click").mockReturnValue();
   const choose = (name: string) => fireEvent.change(input, { target: { files: [new File(["x"], name)] } });
   fireEvent.click(button("Add good run"));
   choose("good.log");
-  const error = await screen.findByText("Every file is marked as a good run. Add a log with the problem too.", undefined, { timeout: 3000 });
-  expect(error).toBeTruthy();
-  expect(button("Start investigation").disabled).toBe(true);
+  const tip = await screen.findByText(/Every file is marked as a good run. If you have a log with the problem/, undefined, { timeout: 3000 });
+  expect(tip).toBeTruthy();
+  expect(button("Start investigation").disabled).toBe(false); // the stages without the logs
   fireEvent.click(button("Add files"));
   choose("bad.log");
   expect(await screen.findByText("compared with bad.log", undefined, { timeout: 3000 })).toBeTruthy();

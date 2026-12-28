@@ -109,6 +109,7 @@ export function ReportPage() {
   const r = report.data;
   const i = inv.data;
   const newer = latest > r.version;
+  const cause = r.cause ?? CAUSE_LABELS[r.agent];
   const counted = () => setViewsTick((t) => t + 1);
 
   return (
@@ -144,7 +145,7 @@ export function ReportPage() {
             />
           )}
           <div className="rw-pills">
-            {!i.test_run && <ReportFeedback id={id} name={name} version={r.version} agent={r.agent} />}
+            {!i.test_run && <ReportFeedback id={id} name={name} version={r.version} cause={cause} />}
             {!open && <PostPill report={r} onClick={() => setPosting(true)} />}
             {!open && <DownloadReport inv={i} version={r.version} className="rw-open light" onDone={counted} />}
             {!open && (
@@ -182,10 +183,11 @@ export function ReportPage() {
           </div>
           <p className="muted">
             <span className="mono">{i.ticket_key ?? (i.file_count ? "Local files" : "No ticket")}</span> · {i.project_name} ·{" "}
-            {AGENT_LABELS[r.agent]} · {r.model_name} · turn {r.turn_number}, asked by {r.requested_by}
+            {r.agent !== "flow" && `${AGENT_LABELS[r.agent]} · `}
+            {r.model_name} · turn {r.turn_number}, asked by {r.requested_by}
             {r.graph_label && <> · code graph {r.graph_label.split(" · commit")[0]}</>}
           </p>
-          <VersionPicker id={id} reports={reports} version={r.version} cause={CAUSE_LABELS[r.agent]} />
+          <VersionPicker id={id} reports={reports} version={r.version} cause={cause} />
           <div className="rw-acts">
             <CopyLink id={id} version={r.version} />
             <DownloadReport inv={i} version={r.version} className="ebtn sm dark" label="Download HTML" onDone={counted} />

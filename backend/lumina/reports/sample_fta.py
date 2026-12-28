@@ -182,6 +182,7 @@ def _tree(graph: bool) -> tuple[ft.Tree, str]:
                     "function": "get",
                     "graph_ref": STORE,
                     "note": "Renews a token that is too old.",
+                    "lines": [ft.ExpectedLine(text="read token, age=%d s", level="D")],
                 },
                 {
                     "id": "S3",
@@ -189,6 +190,7 @@ def _tree(graph: bool) -> tuple[ft.Tree, str]:
                     "function": "run",
                     "graph_ref": WORKER,
                     "ipc": "HTTPS to the photo server",
+                    "lines": [ft.ExpectedLine(text="HTTP %d for id=%d", level="E")],
                 },
                 {
                     "id": "S4",

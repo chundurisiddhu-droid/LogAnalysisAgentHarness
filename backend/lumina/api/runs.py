@@ -36,7 +36,7 @@ def start_run(
 ) -> InvestigationOut:
     """Investigate the same problem again, from the start."""
     source = investigations.get_investigation(db, investigation_id)
-    inv = runs.start(db, settings, source, user, body.model_id, body.with_chat)
+    inv = runs.start(db, settings, source, user, body.model_id, body.with_chat, body.agent)
     return investigation_out(db, settings, inv)
 
 

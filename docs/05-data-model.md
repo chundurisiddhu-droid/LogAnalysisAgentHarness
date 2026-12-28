@@ -1,6 +1,6 @@
 # 05 – Data model
 
-**As built, release 0.36.0** (migration `0030`). The tables are in
+**As built, release 0.37.0** (migration `0031`). The tables are in
 `backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
 table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
 
@@ -34,7 +34,7 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 
 | Table | What it holds |
 |-------|---------------|
-| `projects` | Key, name, tracker type, its Jira or RTC connection (`tracker_id`) and ticket prefixes, default agent and model, the model that new skills start with (`skill_model_id`, empty: the default one), the tag for tickets whose analysis is done and whether LUMINA adds it by itself (`ticket_tag`, `auto_tag`; empty and off at first), status (`active`, `locked`, `deleted`), whether a deleted project's reports were kept, file rules, the decision model's mode. (`graph_password_hash` and `admin_password_hash` hold the shared passwords from before 0.21, only for going back to 0.20) |
+| `projects` | Key, name, tracker type, its Jira or RTC connection (`tracker_id`) and ticket prefixes, default model, whether people may pick an older agent (`agent_choice`, off at first; `default_agent` is only there for going back to 0.36), the model that new skills start with (`skill_model_id`, empty: the default one), the tag for tickets whose analysis is done and whether LUMINA adds it by itself (`ticket_tag`, `auto_tag`; empty and off at first), status (`active`, `locked`, `deleted`), whether a deleted project's reports were kept, file rules, the decision model's mode. (`graph_password_hash` and `admin_password_hash` hold the shared passwords from before 0.21, only for going back to 0.20) |
 | `trackers` | Jira and RTC connections, kept once for all projects: name, address, login type, user, **encrypted** secret, CA file; mode `live` or `demo`; whether people may post report summaries with it (`post_summaries`, off at first) |
 | `tracker_connections` | The same per project, as 0.19 kept it. Not read any more, only there for going back to 0.19. When a login changes, its old copies are removed |
 | `llm_models` | Name, deployment, provider (`proxy`, `demo`), effort level (empty: none is sent, [09](09-analysis-engine.md#effort-level)), context window, soft and hard limit, enabled |

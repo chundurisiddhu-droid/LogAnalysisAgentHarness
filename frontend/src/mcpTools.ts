@@ -11,7 +11,7 @@ export const TOOL_GROUPS: { title: string; note: string; tools: GuideTool[] }[] 
     title: "Look something up",
     note: "Starts no investigation.",
     tools: [
-      { name: "list_projects", does: "Shows the projects, their agents and models, and whose key it is." },
+      { name: "list_projects", does: "Shows the projects, their models and code graphs, and whose key it is." },
       {
         name: "fetch_ticket",
         does: "Gets a ticket from Jira or RTC: description, comments, attachments, and earlier investigations of it.",
@@ -41,7 +41,7 @@ export const TOOL_GROUPS: { title: string; note: string; tools: GuideTool[] }[] 
       },
       {
         name: "start_investigation",
-        does: "Starts RCA, RCA + FTA, or FTA. If the ticket was investigated before, it shows you those investigations first. With a log of a run that worked, the agent looks for the first place where the two differ.",
+        does: "Starts an investigation, with logs or without. LUMINA picks its stages from the files and says which ones run. If the ticket was investigated before, it shows you those investigations first. With a log of a run that worked, the agent looks for the first place where the two differ.",
       },
       { name: "get_status", does: "Says how far it is: the plan, the agent's messages, reports and errors." },
       {

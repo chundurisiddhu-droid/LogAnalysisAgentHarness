@@ -111,7 +111,7 @@ class ProjectOut(Orm):
     name: str
     description: str
     tracker_type: TrackerType
-    default_agent: AgentType
+    agent_choice: bool = False  # people may pick an older agent, to compare it with the one flow
     default_model: ModelRef | None
     status: str
     locked_reason: str
@@ -152,7 +152,7 @@ class ProjectCreate(BaseModel):
     tracker_id: uuid.UUID | None = None
     tracker_type: TrackerType | None = None
     ticket_prefixes: list[str] = Field(default_factory=list, max_length=50)
-    default_agent: AgentType = AgentType.rca
+    agent_choice: bool = False
     default_model_id: uuid.UUID | None = None
 
     @field_validator("key", mode="before")
@@ -175,7 +175,7 @@ class ProjectUpdate(BaseModel):
     # The tag on tickets whose analysis is done ("" for none), and if LUMINA adds it by itself.
     ticket_tag: str | None = Field(default=None, max_length=100)
     auto_tag: bool | None = None
-    default_agent: AgentType | None = None
+    agent_choice: bool | None = None
     default_model_id: uuid.UUID | None = None
     # Set to true to remove the default model (default_model_id null means "no change").
     clear_default_model: bool = False
@@ -782,7 +782,8 @@ class InvestigationCreate(BaseModel):
     ticket_id: uuid.UUID | None = None
     description: str = Field(default="", max_length=50_000)
     additional_request: str = Field(default="", max_length=50_000)
-    agent: AgentType
+    # Only a project with agent_choice takes it; everything else is the one flow.
+    agent: AgentType | None = None
     model_id: uuid.UUID | None = None
     comment_ids: list[str] = Field(default_factory=list, max_length=5_000)
     files: list[FilePickIn] = Field(default_factory=list, max_length=50_000)
@@ -948,6 +949,7 @@ class RunOut(BaseModel):
 
     id: uuid.UUID
     number: int
+    agent: str
     model_name: str
     started_by: str
     created_at: datetime
@@ -967,6 +969,16 @@ class SaidOut(Orm):
     question: str  # of the agent, that this answers
 
 
+class FlowStageOut(Orm):
+    """A stage of the one flow, and why it is left out or what it has to do without."""
+
+    id: str
+    number: int
+    title: str
+    runs: bool
+    note: str
+
+
 class RunFromOut(BaseModel):
     """What a later run was started from, and what it got from there."""
 
@@ -983,6 +995,7 @@ class InvestigationOut(InvestigationBrief):
     updated_at: datetime
     files: list[InvestigationFileOut]
     missing: list[MissingOut] = []
+    stages: list[FlowStageOut] = []  # empty for the older agents
     model_id: uuid.UUID | None = None
     turns: list[TurnOut] = []
     question: QuestionOut | None = None
@@ -1006,6 +1019,7 @@ class RunPlanOut(BaseModel):
 class RunIn(BaseModel):
     model_id: uuid.UUID | None = None
     with_chat: bool = True  # what people wrote in the chat goes along
+    agent: AgentType | None = None  # as for a new investigation
 
 
 class CiteOut(Orm):
@@ -1164,6 +1178,7 @@ class ReportBrief(BaseModel):
     agent: str
     model_name: str
     label: str
+    cause: str = "Root cause"  # or "Leading cause", when no log could show what happened
     root_cause: str
     summary: str
     views: int = 0
@@ -1508,6 +1523,7 @@ class FeedbackQuestionOut(BaseModel):
     version: int
     agent: str
     label: str
+    cause: str  # "Root cause" or "Leading cause"
     root_cause: str
 
 

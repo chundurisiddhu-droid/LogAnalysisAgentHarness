@@ -10,7 +10,8 @@ workers) was dropped on 18 Dec 2026; why is in [14](14-roadmap.md#build-stack).
 | **Investigation** | One look into a bug: a ticket (or only files), its inputs, a conversation with the agent, and its reports |
 | **Turn** | One run of the agent in it, from a message to the reply. Older docs say *run*, and *session* for the investigation |
 | **Report version** | v1, v2, …; a turn that changes the findings makes the next one |
-| **RCA, FTA** | Root cause analysis; fault tree analysis, together with RCA or on its own ([16](16-analysis-types.md)) |
+| **RCA, FTA** | Root cause analysis; fault tree analysis. Until 0.36 two methods to choose from, since 0.37 one flow ([16](16-analysis-types.md)) |
+| **The one flow, stage** | How every investigation runs: up to five stages, which LUMINA picks from what there is ([16](16-analysis-types.md#the-five-stages)) |
 | **Agent setup** | A project's `AGENTS.md`, skills, sub-agents, docs and scripts, in versions |
 | **Code graph** | What [Graphify](08-graphify.md) makes of the source code: functions, calls, and the log statements in them |
 | **LUMINA Admin, Project Admin, Graph Manager** | The three roles. Any number of people can have each; they sign in with an ID and a password of their own, or with their company account when company sign-in is on ([07](07-lumina-admin.md#permissions)) |

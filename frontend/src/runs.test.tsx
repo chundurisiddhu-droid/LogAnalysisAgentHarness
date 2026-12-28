@@ -105,11 +105,11 @@ describe("Run again", () => {
     await waitFor(() => expect((dialog.getByLabelText("Model") as HTMLSelectElement).value).toBe("m2"));
     expect(dialog.getByRole("option", { name: "Model A (used in run 1)" })).toBeTruthy();
     expect(dialog.getByText("The ticket with 2 comments, and the 1 file. Nothing is downloaded again.")).toBeTruthy();
-    expect(dialog.getByText("The same agent (RCA) and the same code graph.")).toBeTruthy();
+    expect(dialog.getByText("One flow instead of RCA, and the same code graph.")).toBeTruthy();
     expect(dialog.getByText("“Also when it is cold.” Ravi K")).toBeTruthy();
     fireEvent.click(dialog.getByRole("checkbox"));
     fireEvent.click(dialog.getByRole("button", { name: "Start run 2" }));
-    await waitFor(() => expect(start).toHaveBeenCalledWith("i1", "m2", false));
+    await waitFor(() => expect(start).toHaveBeenCalledWith("i1", "m2", false, undefined));
     await waitFor(() => expect(address()).toBe("/investigations/i2"));
   });
 

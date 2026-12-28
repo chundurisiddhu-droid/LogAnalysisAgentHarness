@@ -113,6 +113,7 @@ them", after asking about the limits; [08](08-graphify.md#agent-graph-tools)). N
 Since 0.34.0 people build skills for their project in a chat, from the code graph and the SWAD, and an admin approves them ([20](20-skill-builder.md)).
 Since 0.35.0 LUMINA Admin has a [Health page](#the-health-page-between-phases-8-and-9).
 Since 0.36.0 the skill builder takes several files at once, works in fewer steps, and shows calls, tokens and cost ([below](#the-skill-builder-again-between-phases-8-and-9)).
+Since 0.37.0 there is one flow in place of RCA, RCA + FTA and FTA ([below](#one-flow-between-phases-8-and-9)).
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -425,7 +426,7 @@ Since release 0.12.1 it opens in a new browser tab instead, as he asked on 23 De
 
 ### FTA on its own, without logs (between phases 8 and 9)
 
-**As built (22 Dec 2026, release 0.12.0):** see [16](16-analysis-types.md#fta-on-its-own). Siddhu asked for a third
+**As built (22 Dec 2026, release 0.12.0):** see [16](16-analysis-types.md#the-agents-before-037). Siddhu asked for a third
 agent, FTA, that doesn't need log files; RCA and RCA + FTA still do (22 Dec). It replaces "no FTA on its own" (18 Dec).
 
 - Code: `AgentType.fta`, `harness/prompt.py` (the FTA texts and what changes without logs), `builtin/fta/`
@@ -995,3 +996,20 @@ other stuff as well", and after the clickable design "Implement it", as an answe
 - Proposed here, not confirmed by Siddhu one by one: the eight limits and their first values; the badge only at *Health*, no longer also at *Jira and RTC* and *Storage*;
   no sign-in by LUMINA itself after a refused login; *Switch it off* for a model that doesn't answer, if there is another one; *Try all again* only when somebody presses it;
   a day begins at midnight where the admin is.
+
+### One flow (between phases 8 and 9)
+
+**As built (28 Dec 2026, release 0.37.0, migration `0031`).** The question was why RCA, RCA + FTA and FTA, with and without logs, are separate at all, and why people have to choose.
+After an opinion with pros and cons, Siddhu: "okay plan and implement". How it works: [16](16-analysis-types.md).
+
+- **What is different for people:** no agent on the form. It shows the five stages, and which of them run with the files that are there. An investigation can start with only the ticket, or with only a
+  good run; the first log of the failure brings the other stages into the same investigation. One report, always with a fault tree.
+- **What is different for the agent:** one method, one skill (`one-flow`), and only the stages that run in its instructions. Each step of the expected path has the log lines that it should print, and LUMINA counts them
+  in the logs and in the good run.
+- Where it is: `services/flow.py` (which stages run), `harness/path_lines.py` (the lines of a step), `harness/prompt.py` (`FLOW_*`), `builtin/flow/`, `reports/template.py` (`FLOW`, `FLOW_NO_LOGS`);
+  `frontend/src/stages.ts`, `components/Stages.tsx`. Tests: `backend/tests/test_flow.py`, `frontend/src/start.test.tsx`, `fta.test.tsx`.
+- **After the update** investigations of the older agents keep them, also when they go on. *Run again* on one of them uses the one flow. The team's report template goes on working without a change; it doesn't show the new
+  stages and lines until somebody adds them ([19](19-report-template.md#the-stages-and-the-lines-of-a-step)).
+- **Going back to the release before works,** see `deploy/release/INSTALL.md`.
+- **Not tried:** a real model, which matters most: if one method is as good as the three were. A real code graph, real logs and a real good run. To find out: 5 to 10 solved tickets, each with the one flow and with the older agent, side by side.
+- Proposed here, not confirmed by Siddhu one by one: see [16](16-analysis-types.md#chosen-while-building-not-confirmed-by-siddhu).

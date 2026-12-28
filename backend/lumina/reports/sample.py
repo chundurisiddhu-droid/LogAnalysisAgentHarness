@@ -2,7 +2,8 @@
 
 Nothing here comes from a real bug. ``report(agent)`` fills every section; ``report(agent,
 small=True)`` only what a report must have, so that a template is also tried on a report
-without a code graph, alternatives or gaps. The FTA report (``sample_fta.py``) has no logs.
+without a code graph, alternatives or gaps. ``rca_fta`` is a report of the one flow with a log of
+the failure, ``fta`` (``sample_fta.py``) one without logs, and ``rca`` one of the older agent RCA.
 """
 
 from datetime import UTC, datetime
@@ -12,6 +13,7 @@ from lumina import __version__
 from lumina.fta import tree as ft
 from lumina.reports import render, sample_fta, template
 from lumina.reports.checks import CODE_PATH
+from lumina.services import flow
 
 LOG = "/inputs/device.log"
 SERVER = "/inputs/server.log"
@@ -133,6 +135,12 @@ def _excerpts(graph: bool) -> dict[str, Any]:
     return out
 
 
+def _line(text: str, level: str, found: int, when: str, good: int, node: str = "") -> Any:
+    return ft.ExpectedLine(
+        text=text, statement=node, level=level, found=found, when=when, good=good
+    )
+
+
 def _stages(graph: bool) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     stages = [
         {
@@ -142,6 +150,8 @@ def _stages(graph: bool) -> tuple[list[dict[str, Any]], dict[str, Any]]:
             "status": "healthy",
             "refs": _refs(412),
             "note": "The wake-up finds the waiting photos.",
+            "lines": [_line("wake-up, %d photos waiting", "I", 1, "09:14:02.118", 1)],
+            "good_refs": _refs(206, path=GOOD),
         },
         {
             "id": "S2",
@@ -149,6 +159,7 @@ def _stages(graph: bool) -> tuple[list[dict[str, Any]], dict[str, Any]]:
             "function": "state",
             "status": "healthy",
             "refs": _refs(415),
+            "lines": [_line("state CONNECTED (%s)", "I", 1, "09:14:02.121", 0)],
         },
         {
             "id": "S3",
@@ -158,6 +169,11 @@ def _stages(graph: bool) -> tuple[list[dict[str, Any]], dict[str, Any]]:
             "status": "diverged",
             "refs": _refs(420, 421),
             "note": "Returns the cached token although it is older than an hour.",
+            "lines": [
+                _line("read token, age=%d s", "D", 1, "09:14:02.155", 1),
+                _line("use cached token", "D", 1, "09:14:02.156", 1),
+            ],
+            "good_refs": _refs(214, 215, path=GOOD),
         },
         {
             "id": "S4",
@@ -166,6 +182,8 @@ def _stages(graph: bool) -> tuple[list[dict[str, Any]], dict[str, Any]]:
             "ipc": "HTTPS to the photo server",
             "status": "diverged",
             "refs": _refs(424),
+            "lines": [_line("HTTP 201 for id=%d", "I", 0, "", 1)],
+            "good_refs": _refs(219, path=GOOD),
         },
         {
             "id": "S5",
@@ -595,8 +613,9 @@ def _fault_tree(stages: list[dict[str, Any]], fence: dict[str, Any], small: bool
 
 def report(agent: str, small: bool = False) -> tuple[dict[str, Any], dict[str, Any], render.Meta]:
     """The made-up report: its content, the cited evidence and what LUMINA knows about it."""
-    tpl = template.for_agent(agent)
     logs = agent != "fta"
+    used = "rca" if agent == "rca" else "flow"
+    tpl = template.for_agent(used, failure=logs)
     meta = render.Meta(
         project_key="DEMO",
         project_name="Photo backup",
@@ -607,7 +626,7 @@ def report(agent: str, small: bool = False) -> tuple[dict[str, Any], dict[str, A
         started_at=WHEN,
         version=2 if not small else 1,
         created_at=WHEN,
-        agent=agent,
+        agent=used,
         model_name="Sample model",
         turn_number=2 if not small else 1,
         requested_by="Sam",
@@ -641,4 +660,8 @@ def report(agent: str, small: bool = False) -> tuple[dict[str, Any], dict[str, A
             **{k: v for k, v in excerpts.items() if v["kind"] in ("code", "path")},
             **sample_fta.excerpts(),
         }
-    return content(agent, small), excerpts, meta
+    out = content(agent, small)
+    if used == "flow":
+        has = flow.Inputs(graph=not small, good_run=logs and not small, failure=logs)
+        out[render.STAGES] = {"stages": [s.dump() for s in flow.stages(has)]}
+    return out, excerpts, meta

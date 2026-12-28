@@ -132,7 +132,7 @@ function detail(step: StartStep, s: StartStatus, waited: number): string {
     case "graph":
       return p.graph || "The code of the project";
     case "agent":
-      return `${AGENT_LABELS[s.agent]} agent with its skills, tools and helpers`;
+      return `${s.agent === "flow" ? "The" : AGENT_LABELS[s.agent]} agent with its skills, tools and helpers`;
   }
 }
 

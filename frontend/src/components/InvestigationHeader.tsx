@@ -127,7 +127,8 @@ export function InvestigationHeader({
   const actions = starting ? [] : all;
   const del = useDeleteInvestigation(inv, onDeleted, true);
   const source = inv.ticket_key ?? (inv.file_count ? "Local files" : "No ticket");
-  const rest = `${inv.project_name} · ${AGENT_LABELS[inv.agent]} · ${inv.started_by}, ${fmtWhen(inv.created_at)}`;
+  const agent = inv.agent === "flow" ? "" : ` · ${AGENT_LABELS[inv.agent]}`; // only an older one is worth a word
+  const rest = `${inv.project_name}${agent} · ${inv.started_by}, ${fmtWhen(inv.created_at)}`;
   return (
     <>
       <ShellHeader sidebar={sidebar} toggleSidebar={toggleSidebar} slim>

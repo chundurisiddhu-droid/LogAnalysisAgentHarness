@@ -1,95 +1,112 @@
-# 16 – Analysis types: RCA, RCA + FTA, or FTA
+# 16 – The one flow: how an investigation works
 
-> **Decision (Siddhu, 18 and 22 Dec 2026):** when starting an investigation, the user
-> picks which agent runs. There are **three options: root cause analysis (RCA)**,
-> **RCA + fault tree analysis (RCA + FTA)**, and **FTA** on its own. RCA and RCA + FTA
-> need log files; **FTA can start without any**. (On 18 Dec FTA on its own was left out;
-> on 22 Dec Siddhu asked for it: AT-9.) **Each type has its own report template** that the
-> agent fills in.
+> **Decision (Siddhu, 28 Dec 2026):** there is one investigation flow, and nobody picks a method. LUMINA
+> picks the stages from what an investigation has: a code graph, a good run, a log of the failure. Built in release 0.37.0.
 >
-> RCA + FTA was built in phase 7 (release 0.7.0), FTA in release 0.12.0.
+> Until 0.36 people picked one of three agents: root cause analysis (**RCA**), RCA + fault tree analysis (**RCA + FTA**), or **FTA** on
+> its own (AT-8, AT-9). Their investigations go on as they are: [the agents before 0.37](#the-agents-before-037).
 
-## The three types
+## The five stages
 
-| Type | Question it answers | Method | Main output |
-|------|---------------------|--------|-------------|
-| **RCA** | Why did this bug happen? | Evidence first: from the symptom back in time to the first anomaly, then confirm one root cause | Root cause with its evidence label, failure point, timeline, log and code evidence |
-| **RCA + FTA** | What could cause this failure, which causes do the logs support or rule out, and which one actually happened? | Two phases. **FTA phase:** top-down (deductive), in the style of IEC 61025: the failure is the **top event**, broken down through **AND / OR gates** into intermediate and **basic events**; every event is checked against the logs and the code graph. **RCA phase:** digs into the supported branch. The root cause must be a confirmed or hypothesis event in the tree | A fault tree with every event marked *confirmed*, *hypothesis*, *ruled out* or *no data*, plus the RCA sections, linked to each other |
-| **FTA** | What in the software could cause this failure, and what would tell the causes apart? | From the ticket to the code: find the code it is about, walk the path that should have run, and ask at each stage how it can fail. With logs, the tree is also checked against them | A fault tree, the **leading cause** (the one to check first, nearly always a hypothesis without logs), and which log, trace or test decides each open cause |
+The question is always the same: how should the software have got to the result that the user expected, where did it leave that
+path, and why? The **expected path** is the map. The **fault tree** holds the ways it can go wrong. The logs decide between them.
 
-**Which one?** With logs of the failure, RCA or RCA + FTA. Without logs, or before collecting them, FTA: it says what to
-collect. [FTA on its own](#fta-on-its-own) has the details.
+| Stage | Runs | What happens |
+|-------|------|--------------|
+| 1. **Expected path and possible causes** | always | From the code graph and the ticket: the path step by step, the log lines that show each step's result, and how each step could give exactly this failure |
+| 2. **Check the path with the good run** | with a good run | Each step is found in the good run. Where the good run shows another step or another order, it corrects the path |
+| 3. **Check the logs against the path** | with a log of the failure | Each step is *healthy*, *diverged* or *no data*, with its line. That carries over to the tree: proven causes are Confirmed, disproven ones Ruled out, the others stay open |
+| 4. **Find where it went wrong and go deeper** | with a log of the failure | The fence stands between the last step shown to work and the first one that isn't. Only from there on the causes are broken down further. If a line proves the cause, the agent stops there: a short tree |
+| 5. **Review and one report** | always | `reviewer` looks at the tree and the draft, then there is one report |
 
-Why FTA comes with RCA: FTA guards against tunnel vision. It shows the causes
-that were ruled out and the ones the logs can't decide. RCA gives depth on the
-cause that actually happened.
+**LUMINA's code picks the stages, not the model** (`services/flow.py`), so the same inputs always give the same stages. The agent decides only
+how deep it goes in one. A stage that is left out is shown with the reason: on the form before the start, in the *Plan* tab, in the report and
+over MCP.
 
-## Choosing the type
+| An investigation has | Stages | The report names |
+|----------------------|--------|------------------|
+| Only the ticket, or the ticket and a code graph | 1, 5 | the **leading cause**: the one to check first |
+| A good run, and no log of the failure | 1, 2, 5 | the leading cause |
+| A log of the failure | 1, 3, 4, 5 | the **root cause**, Confirmed or Hypothesis |
+| A log of the failure and a good run | all | the root cause |
 
-| Where | How |
-|-------|-----|
-| **New investigation** | *Agent*: RCA, RCA + FTA, or FTA. The project's default is chosen already. With FTA the log files are optional |
-| **Banner about earlier investigations** | Shows the type of each, so people see whether there is a fault tree |
-| **In an RCA investigation** | *Add FTA*: it becomes RCA + FTA from the next turn on, and can't go back (AT-3). Earlier report versions stay as they are |
-| **In an FTA investigation** | It stays FTA, and files can't be added later. Once there are logs, start a new investigation with them |
-| **MCP** | `start_investigation(…, agent="rca" \| "rca_fta" \| "fta")`, and `add_fta` for an RCA |
+**Without a code graph** the path comes from the ticket and the logs. It is weaker then, and the first stage says so.
 
-## How the agent runs each type
+**Files that come later** ([06](06-ticket-sources.md)) bring their stages into the same investigation: with the next turn the agent hears which
+stages are new, keeps its path and tree, and checks the open causes against the new files. The next report version follows.
 
-**RCA + FTA is one agent in two phases:** the FTA phase builds and checks the tree, then the RCA phase digs into the branches that
-are confirmed or a hypothesis. So there is one set of notes, no log is searched twice, and there is one answer.
-(Two agents side by side were considered: faster, but they repeat searches and can disagree.)
+### Rules that decide most
 
-| Part | RCA | RCA + FTA adds | FTA |
-|------|-----|----------------|-----|
-| Tools | Logs, code graph, files, notes, Python, questions, report | Fault-tree tools, `merge_results` | As RCA + FTA. The log tools only if there are logs |
-| Sub-agents | Those of the agent setup | `scope`, `branch-checker`, `reviewer` | Those of the agent setup, and its own `branch-checker` and `reviewer` |
-| Skills | Those of the agent setup | `fta-method`, `log-reading` | Those of the agent setup, `fta-from-code`, and with logs `log-reading` |
-| Notes | `/notes/` | `/notes/fault-tree.json` | As RCA + FTA |
+- **A step works only when a line shows its result.** "Sending" shows that it ran, not that it worked. Otherwise a value that is wrong and
+  shows only later would hide the cause.
+- **A missing line proves nothing.** It says where to look further.
+- **A good run corrects the path** and confirms or rules out no cause by itself. The code graph misses calls (callbacks, interfaces, messages
+  between processes), and the good run shows what really happens.
+- **The first divergence isn't always the cause.** The agent also goes back from the symptom.
+- **Whole path first, detail only where it is needed.** Before the logs were read, each step gets one event.
+
+### The lines of a step
+
+A step of the path (`fault_tree_set_path`) has `lines`: the log statements that show it. The agent names them, as `graph:<node>:L<line>` or as text;
+without that LUMINA takes those of the step's function in the code graph, at most 12. LUMINA (`harness/path_lines.py`) counts how many lines
+of the logs each one can have printed, apart from them in the good run, and says which steps are in the good run and not in the logs with the problem.
+The agent, the *Fault tree* tab and the report show the same numbers. They are pointers: the counts never set a step's status.
+
+### What it is made of
+
+| Part | What |
+|------|------|
+| Instructions | `harness/prompt.py`, `FLOW_*`: only the stages that run |
+| Skills | `one-flow` (the method), and `log-reading` when there are logs |
+| Sub-agents | Those of the agent setup, `scope`, `branch-checker` and `reviewer` |
+| Tools | The fault-tree tools always; the log tools with any log; `compare_runs` with a log of the failure and a good run |
+| Report template | `lumina-flow`, or `lumina-flow-no-logs` without a log of the failure. They have the sections of `lumina-rca-fta` and `lumina-fta`, so the team's HTML template shows them too |
+| Checks | Those of the tree, a review by `reviewer`, and *Logs and data to collect* while a cause is open. When a log line proved the root cause, that list may be empty |
+
+### Without a log of the failure
+
+- **The way into the code** is the words of the ticket: classes, functions, messages, component names. When nothing matches, the agent asks which
+  class, function or component this is about, once and only in the web app. Over MCP it goes on with an assumption that the report states.
+- **Labels.** The code shows what *can* happen, not that it *did*, and a good run shows what happens when it works. So a cause is a
+  **Hypothesis**, unless a line of the ticket or an engineer says that it happened. `fault_tree_set_status` refuses *Confirmed* without one.
+- **What decides it.** Each open cause says which log line, trace or test would confirm it or rule it out. *Logs and data to collect* lists them.
+
+### Comparing with the older agents
+
+A LUMINA Admin can switch on *Let people pick an older agent* for a project (*Projects*, the project, *Settings*). Then the form, *Run again* and MCP offer RCA,
+RCA + FTA and FTA next to the one flow. It is meant for solved tickets: run the same ticket both ways and put the reports side by
+side ([10](10-reports-and-sharing.md)). It is off at first, also after an update. *Run again* on an investigation of an older agent uses the one
+flow, so those can be compared without the switch.
+
+### Chosen while building, not confirmed by Siddhu
+
+The names of the stages; that it works without a code graph; the names *root cause* and *leading cause*; the switch for the older agents, off at
+first; that an agent named over MCP has no effect without the switch; that `reviewer` always looks at the result; at most 12 lines for a step.
+
+## The agents before 0.37
+
+Investigations that were started with one of them keep it, with its method, its skills and its report template.
+
+| Agent | Question it answers | Method | Main output |
+|-------|---------------------|--------|-------------|
+| **RCA** | Why did this bug happen? | From the symptom back in time to the first anomaly, then confirm one root cause | Root cause with its label, failure point, timeline, log and code evidence. No fault tree |
+| **RCA + FTA** | What could cause it, and which one happened? | First the tree, top-down in the style of IEC 61025, every event checked against logs and code. Then RCA on the branch that the evidence supports | The tree, and the RCA sections |
+| **FTA** | What in the software could cause it, and what would tell the causes apart? | From the ticket to the code, stage by stage. Checked against the logs if there are any | The tree, the leading cause, and what to collect |
+
+RCA and RCA + FTA need a log of the failure. *Add FTA* turns an RCA investigation into RCA + FTA for good (AT-3). An FTA that started without logs can get
+them later (since 0.23.0) and stays FTA.
+
+| Part | RCA | RCA + FTA | FTA |
+|------|-----|-----------|-----|
+| Skills | Those of the agent setup | and `fta-method`, `log-reading` | and `fta-from-code`, with logs `log-reading` |
+| Sub-agents | Those of the agent setup | and `scope`, `branch-checker`, `reviewer` | and its own `branch-checker`, `reviewer` |
 | Report template | `lumina-rca` | `lumina-rca-fta` | `lumina-fta` |
-| Checks | Evidence checks ([10](10-reports-and-sharing.md#checks-before-a-report-is-accepted)) | The checks of the tree, and a review by `reviewer` | As RCA + FTA, and what to collect for each open cause |
 
-The types are code (`AgentType`, `harness/prompt.py`, `fta/`, `builtin/`). Another type needs a developer (AT-2).
-
-## FTA on its own
-
-Siddhu asked for it on 22 Dec 2026: RCA and RCA + FTA need logs, FTA doesn't. **Built in release 0.12.0.**
-
-**What it works from:** the ticket, the comments picked for it, the extra request and the code graph. Log files are
-optional. With logs, the agent also has the log tools and checks the tree against them. Without a code graph the tree can
-only come from the ticket's own words and what the project's agent files say, and the report says so.
-
-**Without logs:**
-
-1. **The way into the code** is the words of the ticket: classes, functions, messages, component names. The agent looks
-   them up in the graph. When nothing matches, it asks which class, function or component this is about, once and only in
-   the web app. Over MCP it goes on with an assumption that the report states.
-2. **The expected path** comes from the graph. Its stages are *not in the logs*, and there is no failure fence.
-3. **The tree** asks at each stage how it can fail, and joins the causes with AND, OR or priority-AND. Causes outside the
-   software (hardware, network, another system) stay in as undeveloped events.
-4. **Labels.** The code shows what *can* happen, not that it *did*. So a cause is a **Hypothesis**, unless the ticket or an
-   engineer says that it happened. *Ruled out* needs the ticket or an engineer to say so, or code that makes the cause
-   impossible. The tools check this for *Confirmed*: without logs, `fault_tree_set_status` refuses it without a line of the
-   ticket or an engineer's statement. The evidence source of what the ticket says is `ticket`.
-5. **What decides it.** Each open cause says which log line, trace or test would confirm it or rule it out.
-
-**The report** (`lumina-fta`) has *Leading cause* in place of *Root cause*: the cause to check first, with its label, the
-evidence for and against and how to confirm it. *Logs and data to collect* is required while a cause of the tree is open.
-There are no sections for a failure point or findings, because they need logs. The sections are in
-[10](10-reports-and-sharing.md#report-sections). The download in the team's format says `hasFailureLog: false` and marks what the
-ticket confirmed as having no log coverage.
-
-**Your own HTML template** must cope with a report that has no failure point. An uploaded template that can't show FTA
-reports keeps working for the other agents; FTA reports then have LUMINA's own layout
-([19](19-report-template.md#fta-reports)).
-
-Choices made here, not confirmed by Siddhu yet: the name *Leading cause*; the rule for *Confirmed* without logs; that
-`reviewer` must look at the tree, as in RCA + FTA; and that an FTA can't get logs later or turn into RCA + FTA.
+The agents are code (`AgentType`, `harness/prompt.py`, `fta/`, `builtin/`). Another one needs a developer (AT-2).
 
 ## FTA in detail
 
-This is the **FTA phase** of RCA + FTA. FTA on its own uses the same tree, tools and checks; what differs without logs is
-[above](#fta-on-its-own).
+The one flow, RCA + FTA and FTA use the same tree, tools and checks.
 
 > **As built in phase 7 (21 Dec 2026, release 0.7.0):** option A, one agent in two
 > phases. The tree is `/notes/fault-tree.json`, changed only by the fault-tree tools;
@@ -101,7 +118,7 @@ This is the **FTA phase** of RCA + FTA. FTA on its own uses the same tree, tools
 > and No data. The report template is `lumina-rca-fta`; the tree also downloads in
 > the team's format. Details: [14](14-roadmap.md#phase-7-in-detail).
 
-**Method (system prompt for the FTA phase):** this adopts the phases of the team's
+**Method of RCA + FTA's first phase:** this adopts the phases of the team's
 existing FTA method (index, scope, call tree, branch expansion, log correlation
 and sequence, code deep dive and independent review, deliver), written new for
 LUMINA (see [09](09-analysis-engine.md)). No probabilities and no confidence
@@ -175,13 +192,13 @@ keep event IDs stable, and update the live tree in the UI):
 - Every *no data* event is listed in gaps, with the data that would decide it.
 - The suspect path runs from a basic event to the top event without passing through a ruled-out event.
 
-**Extra checks for RCA + FTA:** the root cause is a basic event on the suspect
+**Extra checks for a report with a root cause:** the root cause is a basic event on the suspect
 path, labelled confirmed or hypothesis, and the RCA timeline and the tree cite the same
 key evidence.
 
 ## Report templates
 
-The three templates are in the code (`reports/template.py`): sections with a kind, a guidance text for the agent, an example,
+The templates are in the code (`reports/template.py`): sections with a kind, a guidance text for the agent, an example,
 and whether they are required. The agent fills one at a time with `report_fill_section`; the draft is a note, so it
 survives compaction. `submit_report` checks it and makes the next version. Every report records its template and version.
 
@@ -190,8 +207,8 @@ survives compaction. `submit_report` checks it and makes the next version. Every
 
 ## Reports
 
-The sections of the templates are in [10](10-reports-and-sharing.md#report-sections). LUMINA adds to an RCA + FTA
-or FTA report, from the tree itself: the expected path and the failure fence, the tree as a picture (gates, events
+The sections of the templates are in [10](10-reports-and-sharing.md#report-sections). LUMINA adds to every
+report with a fault tree, from the tree itself: the expected path with the lines of each step, the failure fence, the tree as a picture (gates, events
 coloured by label, ruled-out ones struck through, the suspect path highlighted), a table of all events with their
 evidence, the minimal cut sets, the undecided events and the reviewer's open points. The picture is SVG inside the
 file, without scripts.
@@ -205,8 +222,8 @@ the tree with it and writes the next version.
 
 ## Cost
 
-RCA + FTA usually takes more tokens, because it checks many branches. The page shows the cost while it runs; there is no
-limit (A-8).
+A fault tree takes more tokens than RCA did, because more causes are checked. The one flow keeps it short for simple bugs. The page shows the cost while it
+runs; there is no limit (A-8).
 
 ## Open points
 
@@ -216,8 +233,9 @@ limit (A-8).
 | AT-2 | Only these types, or may admins add others later (for example crash triage, performance analysis, FMEA)? | Three now. The definition format already allows more; a new type needs a schema and report template from a developer |
 | AT-3 | Inside a session, may users add FTA to an RCA session for the next turn? | Yes; the session becomes RCA + FTA, and FTA can't be removed again |
 | AT-4 | Does your company use an FTA standard or tool the tree should match or export to (IEC 61025 symbols, a specific FTA tool, Excel)? | IEC 61025-style symbols in the report; tree also downloadable as JSON |
-| AT-5 | Default type for new projects? | RCA |
+| AT-5 | Default type for new projects? | RCA. Gone with the one flow (AT-10) |
 | AT-6 | What format are your RCA and FTA templates in today? | ✅ **Answered (18 Dec): HTML files.** LUMINA uses them: the LUMINA Admin uploads one ([19](19-report-template.md)). Siddhu shared the combined template; it stays out of this repository |
 | AT-7 | Is the shared template the one for both RCA and FTA, or is there also a separate FTA-only template? Can you share the fault-tree JSON schema file it refers to? | ✅ **Answered (18 Dec):** schemas shared (result and feedback); the toolkit's interactive viewer shows the fault tree. One combined template, tagged per type |
 | AT-8 | Which agents can users pick? | ✅ **Answered (18 Dec): RCA, and RCA + FTA.** No FTA on its own. Replaced by AT-9 |
-| AT-9 | FTA on its own as well? | ✅ **Answered (22 Dec): yes.** RCA and RCA + FTA need logs, FTA doesn't. Built in 0.12.0, [see above](#fta-on-its-own) |
+| AT-9 | FTA on its own as well? | ✅ **Answered (22 Dec): yes.** RCA and RCA + FTA need logs, FTA doesn't. Built in 0.12.0. Replaced by AT-10 |
+| AT-10 | Why are RCA, RCA + FTA and FTA separate at all? | ✅ **Answered (28 Dec): one flow.** People don't pick a method; the workflow decides which of its stages run. Built in 0.37.0, [see above](#the-five-stages) |

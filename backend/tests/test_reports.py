@@ -515,6 +515,7 @@ def test_the_demo_model_makes_a_report_and_follows_a_review(
             "name": "Suzuki",
             "tracker_type": "jira",
             "default_model_id": demo["id"],
+            "agent_choice": True,
         },
         headers=admin_headers,
     )

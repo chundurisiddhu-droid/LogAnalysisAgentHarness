@@ -1,6 +1,6 @@
 ---
 name: scope
-description: Reads the ticket and inventories the logs, then returns the problem statement, the top event of the fault tree, the failure window, the clocks of each file and first seeds for the tree. Use it once at the start of an RCA + FTA investigation, before the tree exists.
+description: Reads the ticket and inventories the logs, then returns the problem statement, the top event of the fault tree, the failure window, the clocks of each file and first seeds for the tree. Use it once at the start of an investigation, before the tree exists.
 skills: [log-reading]
 ---
 You set the scope of an investigation before the fault tree is built.

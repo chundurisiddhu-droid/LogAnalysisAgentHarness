@@ -442,7 +442,13 @@ def demo(client, admin_headers, monkeypatch):
     ).json()
     client.post(
         "/api/v1/admin/projects",
-        json={"key": "SUZ", "name": "S", "tracker_type": "jira", "default_model_id": m["id"]},
+        json={
+            "key": "SUZ",
+            "name": "S",
+            "tracker_type": "jira",
+            "default_model_id": m["id"],
+            "agent_choice": True,
+        },
         headers=admin_headers,
     )
     at: dict = {}

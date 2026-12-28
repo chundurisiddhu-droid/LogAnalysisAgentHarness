@@ -13,6 +13,11 @@ fault-tree event, and the fault tree itself with the expected path, which LUMINA
 FTA on its own has ``lumina-fta``: the fault tree with its leading cause, and what to collect
 to decide the causes that are still open. Nothing in it needs a log.
 
+The one flow (docs/16) has the same parts: ``lumina-flow`` once the logs of the failure were
+checked, with a root cause, and ``lumina-flow-no-logs`` before that, with a leading cause. So an
+investigation can start without logs and go on with them, and an HTML template that shows the
+reports of the older agents shows these too (``Template.like``).
+
 This is what a report says. How it looks is ``render.py`` (LUMINA's own layout) or the
 HTML template a LUMINA Admin uploaded (``layout.py``); both show the same content.
 """
@@ -37,6 +42,7 @@ TEMPLATE_ID = "lumina-rca"
 TEMPLATE_VERSION = "4"
 RCA_FTA_TEMPLATE_VERSION = "3"
 FTA_TEMPLATE_VERSION = "2"
+FLOW_TEMPLATE_VERSION = "1"
 
 Label = Literal["confirmed", "hypothesis", "ruled_out"]
 RootLabel = Literal["confirmed", "hypothesis"]
@@ -573,6 +579,13 @@ class Template:
     note: str = ""
     # Sections of the other agent's template that a draft may hold; they are left out.
     ignored: tuple[str, ...] = ()
+    # The older agent whose reports have the same parts: rca, rca_fta or fta.
+    like: str = "rca"
+
+    @property
+    def cause_title(self) -> str:
+        """Root cause, or Leading cause where no log could show what happened."""
+        return self.by_id["root_cause"].title
 
     @property
     def by_id(self) -> dict[str, Section]:
@@ -624,6 +637,7 @@ RCA_FTA = Template(
         "events not checked or other errors, and an RCA + FTA report without a review from "
         "this turn when the reviewer can run."
     ),
+    like="rca_fta",
 )
 
 _TICKET = "/inputs/ticket.md:12"
@@ -748,12 +762,49 @@ FTA = Template(
         "checked or other errors, and an FTA report without a review from this turn when the "
         "reviewer can run."
     ),
+    like="fta",
 )
-TEMPLATES = {t.id: t for t in (RCA, RCA_FTA, FTA)}
-_BY_AGENT = {"rca": RCA, "rca_fta": RCA_FTA, "fta": FTA}
+
+_FLOW_NOTE = (
+    "The expected path and the fault tree are not sections you fill: LUMINA copies "
+    "/notes/fault-tree.json into the report when you submit (the path with its expected log lines "
+    "and their counts, the fence, the tree, the events, the minimal cut sets and the reviewer's "
+    "open points), and says which stages ran. submit_report refuses a tree with events not checked "
+    "or other errors, and a report without a review from this turn when the reviewer can run."
+)
+_gaps = replace(
+    FTA.by_id["gaps"],
+    guidance=FTA.by_id["gaps"].guidance.replace(
+        "Required while a cause of the tree is a hypothesis or has no data.",
+        "Required while a cause of the tree is a hypothesis or has no data, unless the root cause "
+        "is confirmed.",
+    ),
+)
+FLOW = Template(
+    "lumina-flow",
+    FLOW_TEMPLATE_VERSION,
+    tuple(_gaps if s.id == "gaps" else s for s in RCA_FTA.sections),
+    ignored=("expected_path",),
+    note=_FLOW_NOTE,
+    like="rca_fta",
+)
+FLOW_NO_LOGS = Template(
+    "lumina-flow-no-logs",
+    FLOW_TEMPLATE_VERSION,
+    _FTA,
+    # A draft can have them when a log turned out to be a good run.
+    ignored=("expected_path", "failure_point", "findings", "alternatives"),
+    note=_FLOW_NOTE,
+    like="fta",
+)
+TEMPLATES = {t.id: t for t in (RCA, RCA_FTA, FTA, FLOW, FLOW_NO_LOGS)}
+_BY_AGENT = {"rca": RCA, "rca_fta": RCA_FTA, "fta": FTA, "flow": FLOW}
 
 
-def for_agent(agent: str) -> Template:
+def for_agent(agent: str, failure: bool = True) -> Template:
+    """``failure``: whether there is a log of the run with the problem (the one flow)."""
+    if agent == "flow" and not failure:
+        return FLOW_NO_LOGS
     return _BY_AGENT.get(agent, RCA)
 
 

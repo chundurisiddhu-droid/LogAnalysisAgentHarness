@@ -220,7 +220,7 @@ describe("LUMINA Admin, Report template", () => {
     expect(alert.textContent).toMatch(/house\.html was not saved.*line 3: Unknown names: nope/);
   });
 
-  it("makes a template live for one agent, and keeps a live one from being deleted", async () => {
+  it("makes a template live for one kind of report, and keeps a live one from being deleted", async () => {
     vi.spyOn(reportLayoutsApi, "list").mockResolvedValue(page());
     const live = vi
       .spyOn(reportLayoutsApi, "setLive")
@@ -228,9 +228,9 @@ describe("LUMINA Admin, Report template", () => {
     render(<AdminReportTemplate />);
     expect(await screen.findByText("Doesn't show: Gaps")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
-    const button = screen.getByRole("button", { name: "Make live for RCA + FTA" }) as HTMLButtonElement;
+    const button = screen.getByRole("button", { name: "Make live for: Reports with logs" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("RCA + FTA reports"), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText("Reports with logs"), { target: { value: "1" } });
     fireEvent.click(button);
     expect(live).toHaveBeenCalledWith("rca_fta", 1);
     await waitFor(() => expect(screen.queryByRole("button", { name: "Delete" })).toBeNull());

@@ -593,7 +593,7 @@ def _ledger_and_coverage(st: TurnState, notes: str) -> tuple[list[str], list[str
     if groups:
         grouped = [f"{name} ×{len(ns)} (#{ns[0]}–#{ns[-1]})" for name, ns in sorted(groups.items())]
         lines.insert(0, "Older calls, grouped: " + "; ".join(grouped))
-    return lines, _coverage(ordered, bool(st.tools.good_runs))
+    return lines, _coverage(ordered, bool(st.tools.good_runs and st.tools.aside))
 
 
 def _coverage(calls: list[dict[str, Any]], good_run: bool = False) -> list[str]:

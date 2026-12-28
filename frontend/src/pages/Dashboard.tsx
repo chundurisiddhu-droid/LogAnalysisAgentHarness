@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { AGENT_LABELS, api, TRACKER_LABELS, type Project, type ProjectStats } from "../api";
+import { api, TRACKER_LABELS, type Project, type ProjectStats } from "../api";
 import { useShell } from "../components/AppShell";
 import { InvestigationSearch } from "../components/InvestigationSearch";
 import { money } from "../components/RunPanels";
@@ -20,7 +20,7 @@ export function ProjectTile({ p, s }: { p: Project; s?: ProjectStats }) {
         )}
       </div>
       <span className="sub mono">
-        {p.key} · {TRACKER_LABELS[p.tracker_type]} · <span className="tag-ag">{AGENT_LABELS[p.default_agent]}</span>
+        {p.key} · {TRACKER_LABELS[p.tracker_type]}
       </span>
       {s && s.total > 0 ? (
         <>

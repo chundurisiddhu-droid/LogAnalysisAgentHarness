@@ -1,7 +1,7 @@
 # LUMINA
 
 A shared bug-investigation platform. An agent reads the logs of a Jira or RTC ticket, matches them with
-the project's code graph, and writes an HTML report (RCA, RCA + FTA, or FTA) that people share. Web app, REST
+the project's code graph, and writes one HTML report (the cause and a fault tree) that people share. Web app, REST
 API and MCP server in one Python process, with PostgreSQL and files on disk. Release: see
 `backend/lumina/__init__.py`. Phases 1 to 8 are built; phase 9 (known bugs to measure with, go-live) is
 next.
@@ -18,7 +18,7 @@ next.
 | Find out why something failed | `docs/13-security-and-operations.md`, "Finding out what went wrong" |
 | Know why something is the way it is | `docs/15-open-questions.md` (Siddhu's answers), `docs/14-roadmap.md` (what was built) |
 
-The docs describe release 0.36.0. 06, 08 and 09 began as designs and say where the build differs. When a doc and
+The docs describe release 0.37.0. 06, 08 and 09 began as designs and say where the build differs. When a doc and
 the code differ, the code is right: fix the doc. Words used everywhere are explained in `docs/04-architecture.md`.
 
 ## Rules
@@ -29,6 +29,7 @@ the code differ, the code is right: fix the doc. Words used everywhere are expla
   tracker secrets are entered in LUMINA Admin (stored encrypted), not in the env file.
 - **No confidence scores or percentages** for findings: only Confirmed, Hypothesis, Ruled out (and No data
   and Open in fault trees). A missing log line never rules something out.
+- **One flow** (28 Dec 2026): nobody picks a method. LUMINA's code picks the stages from the inputs (`docs/16-analysis-types.md`).
 - **The agent gets no shell and no internet.** Python only in the sandbox container.
 - **No cost, time or sub-agent limits**, nothing deleted automatically: Siddhu's decisions.
 - **Company sign-in (SSO) is built and switched off**; people type a name, and only LUMINA Admins, Project Admins and

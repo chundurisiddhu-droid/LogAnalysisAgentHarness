@@ -198,7 +198,11 @@ def test_open_causes_need_something_to_collect(tmp_path):
 
     def problems(needs_gaps: bool, **content) -> list[str]:
         attach = attach_fault_tree(
-            root, EvidenceReader(root), turn=1, review_required=False, needs_gaps=needs_gaps
+            root,
+            EvidenceReader(root),
+            turn=1,
+            review_required=False,
+            needs_gaps=lambda label: needs_gaps,
         )
         return attach(Checked(content={"root_cause": rc, **content}, problems=[]))
 

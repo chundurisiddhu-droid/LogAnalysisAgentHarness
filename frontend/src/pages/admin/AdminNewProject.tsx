@@ -1,10 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { adminApi, trackersApi, type AgentType } from "../../api";
+import { adminApi, trackersApi } from "../../api";
 import { Icon } from "../../components/Icon";
 import { TrackerSelect, trackerChange } from "../../components/TrackerSelect";
 import { useAsync } from "../../useAsync";
-import { AgentChoice } from "./project/AgentChoice";
 import { prefixesOf } from "./project/Tickets";
 
 /** A key made of a name: "Seat control" becomes SC, "Gateway" becomes GAT. */
@@ -30,7 +29,6 @@ export function AdminNewProject() {
   const [description, setDescription] = useState("");
   const [chosen, setChosen] = useState<string | null>(null);
   const [prefixes, setPrefixes] = useState("");
-  const [agent, setAgent] = useState<AgentType>("rca");
   const [modelId, setModelId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -53,7 +51,6 @@ export function AdminNewProject() {
         description,
         ...trackerChange(tracker),
         ticket_prefixes: type === "jira" ? prefixesOf(prefixes) : [],
-        default_agent: agent,
         default_model_id: model || null,
       });
       navigate(`/admin/projects/${p.key}`, { state: { said: `${p.name} is there. Below you see what it still needs.` } });
@@ -122,8 +119,7 @@ export function AdminNewProject() {
             </div>
           </div>
           <div>
-            <h2>How do its investigations start?</h2>
-            <AgentChoice value={agent} onChange={setAgent} />
+            <h2>What do its investigations run with?</h2>
             <label className="field">
               Model
               <select value={model} onChange={(e) => setModelId(e.target.value)}>

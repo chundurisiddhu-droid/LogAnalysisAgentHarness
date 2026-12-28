@@ -427,14 +427,15 @@ def for_report(root: Path, good_runs: Iterable[str]) -> dict[str, Any] | None:
 
 
 def attach_good_run(
-    ctx: ToolContext, reader: EvidenceReader, stopped: Callable[[], str]
+    ctx: ToolContext, reader: EvidenceReader, stopped: Callable[[], str], compares: bool = True
 ) -> Callable[[Checked], list[str]]:
     """Part of the ``attach`` of the report tools: a good run that people marked is compared, or
-    the report says why not."""
+    the report says why not. ``compares``: whether there is a log of the failure to compare it
+    with."""
 
     def attach(checked: Checked) -> list[str]:
         checked.content.pop(KEY, None)
-        if not ctx.good_runs:
+        if not ctx.good_runs or not compares:
             return []
         data = load(ctx.root)
         compared = {c["good"]["path"] for c in data["comparisons"]}

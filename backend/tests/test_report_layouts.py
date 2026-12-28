@@ -31,7 +31,8 @@ def upload(client, headers, html: str = GOOD, name: str = "house.html"):
 @pytest.mark.parametrize("small", [False, True])
 def test_the_made_up_reports_follow_the_rules_of_real_ones(agent, small):
     content, excerpts, meta = sample.report(agent, small)
-    tpl = template.for_agent(agent)
+    tpl = template.for_agent(meta.agent, failure=agent != "fta")
+    assert meta.agent == ("rca" if agent == "rca" else "flow") and meta.template_id == tpl.id
     for s in tpl.sections:
         if s.id not in content:
             assert not s.required, s.id
@@ -155,7 +156,7 @@ def test_upload_preview_make_live_and_go_back(client, admin_headers):
     assert page["live"] == {"rca": 1, "rca_fta": None, "fta": None}
     assert page["layouts"][0]["live_for"] == ["rca"]
     r = client.delete(f"{API}/1", headers=admin_headers)
-    assert r.status_code == 409 and "is live for RCA" in r.json()["detail"]
+    assert r.status_code == 409 and "is live for reports of the older agent RCA" in r.json()["detail"]
     file = client.get(f"{API}/1/file", headers=admin_headers)
     assert file.text == GOOD and "attachment" in file.headers["content-disposition"]
     assert live("rca", None).json()["live"]["rca"] is None
@@ -177,18 +178,18 @@ def test_a_template_from_before_fta_still_works_for_the_others(client, admin_hea
     old = in_body("{{ failure_point.component }}")
     found = layout.check(old)
     assert found.ok and list(found.fails) == ["fta"]
-    assert any("can't show FTA reports" in w for w in found.warnings)
+    assert any("can't show reports without logs" in w for w in found.warnings)
     r = upload(client, admin_headers, old).json()
-    assert r["errors"] == [] and "can't show FTA" in r["layout"]["warnings"][0]
+    assert r["errors"] == [] and "can't show reports without" in r["layout"]["warnings"][0]
 
     def live(agent):
         return client.put(f"{API}/live", json={"agent": agent, "number": 1}, headers=admin_headers)
 
     assert live("rca").status_code == 200 and live("rca_fta").status_code == 200
     r = live("fta")
-    assert r.status_code == 409 and "can't show FTA reports" in r.json()["detail"]
+    assert r.status_code == 409 and "can't show reports without logs" in r.json()["detail"]
     r = client.get(f"{API}/preview", params={"number": 1, "agent": "fta"}, headers=admin_headers)
-    assert r.status_code == 409 and "can't show FTA reports" in r.json()["detail"]
+    assert r.status_code == 409 and "can't show reports without logs" in r.json()["detail"]
     r = client.get(f"{API}/preview", params={"agent": "fta"}, headers=admin_headers).json()
     assert "Leading cause" in r["html"] and "No log files were given" in r["html"]
 

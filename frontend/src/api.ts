@@ -7,7 +7,9 @@ import { askCompany, signedInAgain, signInMissing } from "./companySignIn";
 import { getCompany, getLogin, getUserName, setLogin, type Login } from "./identity";
 
 export type TrackerType = "jira" | "rtc";
-export type AgentType = "rca" | "rca_fta" | "fta";
+/** "flow" is the one flow: LUMINA picks its stages. The others are the agents of earlier releases. */
+export type AgentType = "flow" | "rca" | "rca_fta" | "fta";
+export type OlderAgent = Exclude<AgentType, "flow">;
 export type ProjectStatus = "active" | "locked" | "deleted";
 
 export interface ModelRef {
@@ -24,7 +26,8 @@ export interface Project {
   name: string;
   description: string;
   tracker_type: TrackerType;
-  default_agent: AgentType;
+  /** People may pick an older agent, to compare it with the one flow. */
+  agent_choice: boolean;
   default_model: ModelRef | null;
   status: ProjectStatus;
   locked_reason: string;
@@ -304,6 +307,18 @@ export interface Investigation extends InvestigationBrief {
   test_setup?: string | null;
   /** How far its start is; null for test runs and investigations from before release 0.18.0. */
   start?: StartProgress | null;
+  /** Which stages of the one flow run; empty for the older agents. */
+  stages?: FlowStage[];
+}
+
+/** A stage of the one flow (backend: services/flow.py). */
+export interface FlowStage {
+  id: string;
+  number: number;
+  title: string;
+  runs: boolean;
+  /** Why it is left out, or what it has to do without. */
+  note: string;
 }
 
 export type StartStep = "space" | "ticket" | "logs" | "index" | "graph" | "agent";
@@ -357,6 +372,8 @@ export interface ReportBrief {
   agent: AgentType;
   model_name: string;
   label: RootLabel;
+  /** "Root cause", or "Leading cause" when no log could show what happened. */
+  cause?: string;
   root_cause: string;
   summary: string;
   views: number;
@@ -546,6 +563,11 @@ export interface FtStage {
   status: "healthy" | "diverged" | "no_data";
   refs: string[];
   note: string;
+  /** What the step should print, counted by LUMINA; null: no log to count it in, or too short.
+   * Trees from before 0.37 don't have them. */
+  lines?: { text: string; statement: string; level: string; found: number | null; when: string; good: number | null }[];
+  /** Lines of a good run that show the step. */
+  good_refs?: string[];
 }
 
 export interface FaultTreeData {
@@ -1029,9 +1051,11 @@ export interface GraphPage {
   updates: GraphUpdates | null;
 }
 
-export const AGENT_LABELS: Record<AgentType, string> = { rca: "RCA", rca_fta: "RCA + FTA", fta: "FTA" };
-/** An FTA has no proof from logs, so its report names the leading cause of the fault tree. */
+export const AGENT_LABELS: Record<AgentType, string> = { flow: "One flow", rca: "RCA", rca_fta: "RCA + FTA", fta: "FTA" };
+/** Without proof from logs a report names the leading cause of the fault tree. The one flow has reports
+ * of both kinds, and the report itself says which it is. */
 export const CAUSE_LABELS: Record<AgentType, string> = {
+  flow: "Cause",
   rca: "Root cause",
   rca_fta: "Root cause",
   fta: "Leading cause",
@@ -1160,7 +1184,8 @@ export const api = {
     ticket_id: string | null;
     description: string;
     additional_request: string;
-    agent: AgentType;
+    /** Only a project with agent_choice takes it. */
+    agent?: AgentType;
     model_id: string | null;
     comment_ids: string[];
     files: FilePick[];
@@ -1175,8 +1200,8 @@ export const api = {
   },
   investigation: (id: string) => request<Investigation>("GET", `/investigations/${id}`),
   runPlan: (id: string) => request<RunPlan>("GET", `/investigations/${id}/runs/plan`),
-  runAgain: (id: string, modelId: string | null, withChat: boolean) =>
-    request<Investigation>("POST", `/investigations/${id}/runs`, { model_id: modelId, with_chat: withChat }),
+  runAgain: (id: string, modelId: string | null, withChat: boolean, agent?: AgentType) =>
+    request<Investigation>("POST", `/investigations/${id}/runs`, { model_id: modelId, with_chat: withChat, agent }),
   /** The lists and the dashboard show this run from now on. */
   pickRun: (id: string) => request<Investigation>("POST", `/investigations/${id}/runs/use`),
   /** Two reports, named by run and version: "2.1". */
@@ -1504,7 +1529,6 @@ export const adminApi = {
     tracker_id?: string;
     tracker_type?: TrackerType;
     ticket_prefixes?: string[];
-    default_agent: AgentType;
     default_model_id: string | null;
   }) => request<AdminProject>("POST", "/admin/projects", body, true),
   updateProject: (
@@ -1518,7 +1542,7 @@ export const adminApi = {
       ticket_prefixes: string[];
       ticket_tag: string;
       auto_tag: boolean;
-      default_agent: AgentType;
+      agent_choice: boolean;
       default_model_id: string | null;
       clear_default_model: boolean;
     }>,
@@ -2388,6 +2412,7 @@ export interface FeedbackQuestion {
   version: number;
   agent: AgentType;
   label: EvidenceLabel;
+  cause: string;
   root_cause: string;
 }
 
@@ -2511,13 +2536,14 @@ export interface ReportLayout {
   leaves_out: string[];
   uploaded_by: string;
   created_at: string;
-  live_for: AgentType[];
+  live_for: OlderAgent[];
   reports: number;
 }
 
 export interface ReportLayouts {
-  /** The template new reports use, by agent; null is LUMINA's own layout. */
-  live: Record<AgentType, number | null>;
+  /** The template new reports use; null is LUMINA's own layout. "rca_fta" is for reports with a log
+   * of the failure, "fta" for those without one, "rca" for the older agent RCA. */
+  live: Record<OlderAgent, number | null>;
   layouts: ReportLayout[];
 }
 
@@ -2538,9 +2564,9 @@ export const reportLayoutsApi = {
       file,
       true,
     ),
-  setLive: (agent: AgentType, number: number | null) =>
+  setLive: (agent: OlderAgent, number: number | null) =>
     request<ReportLayouts>("PUT", "/admin/report-layouts/live", { agent, number }, true),
-  preview: (number: number | null, agent: AgentType, small: boolean) => {
+  preview: (number: number | null, agent: OlderAgent, small: boolean) => {
     const q = new URLSearchParams({ agent, small: String(small) });
     if (number !== null) q.set("number", String(number));
     return request<ReportLayoutPreview>("GET", `/admin/report-layouts/preview?${q}`, undefined, true);

@@ -45,6 +45,7 @@
 {% for c in fault_tree.cut_sets %}<p>{{ c.id }} {{ c.status_text }}</p>{% endfor %}
 <script type="application/json" id="data">{{ fault_tree.data | tojson }}</script>
 {% endif %}
+{% for s in stages %}<p>Stage {{ s.number }}: {{ s.title }}{% if not s.runs %} (left out){% endif %} {{ s.note }}</p>{% endfor %}
 <h2>Evidence</h2>
 {% for e in evidence %}<div id="{{ e.id }}">{{ e.n }} {{ e.name }}</div>{% endfor %}
 <script>document.title = {{ report.title | tojson }};</script>

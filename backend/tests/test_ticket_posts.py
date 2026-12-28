@@ -111,6 +111,7 @@ def case(client, admin_headers, db, tracker):
         )
         assert r.status_code == 201, r.text
         project = {"key": "IVI", "name": "Infotainment", "tracker_id": r.json()["id"]}
+        project["agent_choice"] = True
         if kind == "jira":
             project["ticket_prefixes"] = ["IVI", "GW"]
         r = client.post("/api/v1/admin/projects", json=project, headers=admin_headers)
@@ -138,7 +139,9 @@ def case(client, admin_headers, db, tracker):
     return make
 
 
-def add_report(db, inv: Investigation, version: int, **content) -> Report:
+def add_report(
+    db, inv: Investigation, version: int, template_id: str = "lumina-rca", **content
+) -> Report:
     content = {**CONTENT, **content}
     report = Report(
         investigation_id=inv.id,
@@ -147,7 +150,7 @@ def add_report(db, inv: Investigation, version: int, **content) -> Report:
         requested_by="Ana",
         agent=inv.agent,
         model_name="Model A",
-        template_id="t",
+        template_id=template_id,
         template_version="1",
         content=content,
         excerpts={},
@@ -229,9 +232,8 @@ def test_the_draft_says_what_the_report_found(client, case, tracker):
 def test_a_confirmed_cause_asks_for_nothing(client, case, db):
     inv_id = case()
     inv = db.get(Investigation, uuid.UUID(inv_id))
-    inv.agent = "fta"
     root_cause = {**CONTENT["root_cause"], "label": "confirmed"}
-    add_report(db, inv, 2, root_cause=root_cause, next_steps=[])
+    add_report(db, inv, 2, "lumina-fta", root_cause=root_cause, next_steps=[])
     draft = comment(client, inv_id, 2)
     assert text_of(draft)[0] == "Leading cause found (Confirmed)"
     assert {b["part"] for b in draft["blocks"]} == {"main"}

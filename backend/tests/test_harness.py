@@ -325,6 +325,7 @@ def test_the_demo_model_runs_a_whole_investigation(client, admin_headers, run_jo
             "name": "Suzuki",
             "tracker_type": "jira",
             "default_model_id": demo["id"],
+            "agent_choice": True,
         },
         headers=admin_headers,
     )

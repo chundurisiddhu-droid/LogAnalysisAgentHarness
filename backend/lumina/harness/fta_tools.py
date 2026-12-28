@@ -1,4 +1,4 @@
-"""The fault-tree tools of RCA + FTA and FTA.
+"""The fault-tree tools of the investigations with a fault tree.
 
 The main agent builds and labels the tree in ``/notes/fault-tree.json`` with the
 ``fault_tree_*`` tools and merges the sub-agents' results with ``merge_results``. Sub-agents
@@ -10,7 +10,7 @@ because a line is missing).
 
 import contextlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -19,6 +19,7 @@ from pydantic import ValidationError
 
 from lumina.fta import results as fr
 from lumina.fta import tree as ft
+from lumina.harness import path_lines
 from lumina.reports.checks import ABSENCE, CONFIDENCE, ENGINEER_REF, LINE_REF, EvidenceReader
 
 MAIN_TOOLS = (
@@ -73,18 +74,49 @@ def _wording(label: str, reasoning: str, where: str) -> list[str]:
     return out
 
 
-def _nothing_ran(label: str, source: str, refs: list[str], where: str) -> list[str]:
-    """Without logs only the ticket or a person can show that something happened: the code
-    graph shows what the code can do."""
+def _in(ref: str, files: Collection[str]) -> bool:
+    m = LINE_REF.match(ref.strip())
+    return bool(m) and m["path"] in files
+
+
+def _nothing_ran(
+    label: str, source: str, refs: list[str], where: str, good_runs: Collection[str] = ()
+) -> list[str]:
+    """Without a log of the failure only the ticket or a person can show that something happened:
+    the code graph shows what the code can do, and a good run what happens when it works."""
     if label != "confirmed" or source == "derived" or not refs:
         return []
-    if any(LINE_REF.match(r.strip()) or ENGINEER_REF.match(r.strip()) for r in refs):
+    if any(
+        (LINE_REF.match(r.strip()) and not _in(r, good_runs)) or ENGINEER_REF.match(r.strip())
+        for r in refs
+    ):
         return []
+    what = (
+        "no log of the failure. A good run shows what happens when it works, and the code graph"
+        if good_runs
+        else "no logs, and the code graph"
+    )
     return [
-        f"{where}: this investigation has no logs, and the code graph shows what the code can "
+        f"{where}: this investigation has {what} shows what the code can "
         "do, not what happened. Confirmed needs a line of the ticket (/inputs/ticket.md:<line>) "
         "or 'engineer: <who, what>'; without one it is a hypothesis."
     ]
+
+
+def _good_run_refs(stage: dict[str, Any], where: str, good_runs: Collection[str]) -> list[str]:
+    """A step's status is about the failure, so a good run can't show it."""
+    refs = [str(r) for r in stage.get("refs") or []]
+    out = []
+    if refs and all(_in(r, good_runs) for r in refs) and stage.get("status") != "no_data":
+        out.append(
+            f"{where}: refs has only lines of the good run. They show how the step looks when it "
+            "works, not what happened in the failure: put them into good_refs, and cite the "
+            "logs with the problem for the status, or set no_data."
+        )
+    wrong = [r for r in stage.get("good_refs") or [] if not _in(str(r), good_runs)]
+    if wrong:
+        out.append(f"{where}: good_refs takes lines of a good run, and {wrong[0]} isn't one.")
+    return out
 
 
 def _as_list(value: Any) -> Any:
@@ -101,9 +133,12 @@ def make_fta_tools(
     turn_number: int,
     on_change: Callable[[ft.Tree], None] | None = None,
     logs: bool = True,
+    lines: path_lines.PathLines | None = None,
 ) -> tuple[list[BaseTool], list[BaseTool]]:
     """(the main agent's tools, the tools only sub-agents get). Both lists hold
-    fault_tree_view. ``logs``: whether the investigation has log files (FTA may not)."""
+    fault_tree_view. ``logs``: whether the investigation has a log of the failure. ``lines``
+    finds what the steps of the expected path print, and counts it in the logs."""
+    steps = lines or path_lines.PathLines(None, None)
     lock = ft.lock_for(root)
 
     def changed(tree: ft.Tree) -> None:
@@ -265,7 +300,13 @@ def make_fta_tools(
         refs = [str(r) for r in (_as_list(refs) or [])]
         problems = _refs_problems(reader, refs, event) + _wording(label, reasoning, event)
         if not logs:
-            problems += _nothing_ran(label.strip().lower(), source.strip().lower(), refs, event)
+            problems += _nothing_ran(
+                label.strip().lower(),
+                source.strip().lower(),
+                refs,
+                event,
+                steps.good_runs(),
+            )
         if problems:
             return "Error: the label was not set.\n- " + "\n- ".join(problems)
         with lock:
@@ -328,7 +369,11 @@ def make_fta_tools(
             stages: In order. Each: {"id": "S1", "component": "...", "function": "...",
                 "graph_ref": "graph:<node id>" (if there is a code graph), "ipc": "how it
                 hands over to the next stage, if across processes", "status": "healthy",
-                "diverged" or "no_data", "refs": [lines that show the status], "note": "..."}.
+                "diverged" or "no_data", "refs": [lines that show the status], "note": "...",
+                "lines": [the log statements that show this step, as graph:<node id>:L<line>,
+                or their text], "good_refs": [lines of a good run that show it]}. Leave lines
+                out and LUMINA takes the log statements of graph_ref. It counts them in the
+                logs and in the good run, and tells you.
             fence: {"last_healthy": "S2", "first_divergent": "S3", "window_start": "time",
                 "window_end": "time", "summary": "..."}.
             platform: The platform, for example linux, android, qnx or hybrid.
@@ -341,9 +386,18 @@ def make_fta_tools(
         for i, s in enumerate(stages, start=1):
             refs = [str(r) for r in (s.get("refs") or [])]
             graph_ref = str(s.get("graph_ref") or "").strip()
-            problems += _refs_problems(reader, refs + ([graph_ref] if graph_ref else []), f"S{i}")
+            good = [str(r) for r in (s.get("good_refs") or [])]
+            cited = refs + good + ([graph_ref] if graph_ref else [])
+            wrong = _refs_problems(reader, cited, f"S{i}")
+            wrong += _good_run_refs(s, f"S{i}", steps.good_runs())
+            printed, problem = steps.expected(s)
+            if problem:
+                wrong.append(f"S{i}: {problem}")
+            stages[i - 1] = {**s, "lines": printed}
+            problems += wrong
         if problems:
             return "Error: the path was not set.\n- " + "\n- ".join(problems)
+        steps.count([ln for s in stages for ln in s["lines"]])
         with lock:
             tree = ft.load(root)
             try:
@@ -356,7 +410,7 @@ def make_fta_tools(
             where = (
                 f" Fence: after {tree.fence.last_healthy or '?'}, at {tree.fence.first_divergent}."
             )
-        return f"Set the expected path: {len(tree.stages)} stages.{where}"
+        return f"Set the expected path: {len(tree.stages)} stages.{where}" + path_lines.told(tree)
 
     @tool
     def merge_results(tool_call_id: Annotated[str, InjectedToolCallId] = "") -> str:
@@ -435,7 +489,7 @@ def make_fta_tools(
             problems += _refs_problems(reader, lp.refs, where)
             problems += _wording(lp.label, lp.reasoning, where)
             if not logs:
-                problems += _nothing_ran(lp.label, lp.source, lp.refs, where)
+                problems += _nothing_ran(lp.label, lp.source, lp.refs, where, steps.good_runs())
         if problems:
             return "Error: the result was not saved.\n- " + "\n- ".join(problems)
         path = fr.save_branch(root, result)

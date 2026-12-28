@@ -1,4 +1,4 @@
-"""The fault tree of an RCA + FTA or FTA investigation, and the fixed work done on it.
+"""The fault tree of an investigation, and the fixed work done on it.
 
 The tree lives in ``/notes/fault-tree.json``. Only the fault-tree tools and
 ``merge_results`` write it (sub-agents hand in results, they don't edit it). Everything
@@ -112,6 +112,19 @@ class Event(_M):
     review_prompt: str = Field(default="", max_length=1_000)
 
 
+class ExpectedLine(_M):
+    """A log line that a step of the expected path should print. LUMINA counts it in the logs
+    (``harness/path_lines.py``); None is a count that there is no log for, or that the text is
+    too short for."""
+
+    text: str = Field(min_length=1, max_length=600)  # the log statement, or the text itself
+    statement: str = Field(default="", max_length=700)  # graph:<node id>:L<line>
+    level: str = Field(default="", max_length=8)
+    found: int | None = None  # lines in the logs with the problem
+    when: str = Field(default="", max_length=200)  # the first and the last of them
+    good: int | None = None  # lines in the good runs
+
+
 class Stage(_M):
     id: str
     component: str = Field(min_length=1, max_length=200)
@@ -121,6 +134,13 @@ class Stage(_M):
     status: StageStatus = "no_data"
     refs: list[str] = []
     note: str = Field(default="", max_length=2_000)
+    lines: list[ExpectedLine] = []  # what the step should print (since 0.37)
+    good_refs: list[str] = []  # lines of a good run that show the step (since 0.37)
+
+    def seen(self, side: Literal["found", "good"]) -> tuple[int, int] | None:
+        """How many of its expected lines a log has, of how many that were counted there."""
+        counts = [n for ln in self.lines if (n := getattr(ln, side)) is not None]
+        return (sum(1 for n in counts if n), len(counts)) if counts else None
 
 
 class Fence(_M):
@@ -545,6 +565,16 @@ def set_path(
         tree.platform = platform.strip()[:40]
 
 
+def gone(tree: Tree) -> list[str]:
+    """The steps whose expected lines are in the good run and not in the logs with the problem,
+    in the order of the path. The first of them is where to look, not a proof."""
+    return [
+        s.id
+        for s in tree.stages
+        if (g := s.seen("good")) and g[0] and (f := s.seen("found")) and not f[0]
+    ]
+
+
 def _first_error(exc: ValidationError) -> str:
     err = exc.errors()[0]
     where = ".".join(str(p) for p in err.get("loc", ()))
@@ -841,7 +871,9 @@ def view(tree: Tree, event_id: str | None = None, analysis: Analysis | None = No
         if tree.stages:
             out.append(
                 "Expected path: "
-                + " → ".join(f"{s.id} {s.component}.{s.function} ({s.status})" for s in tree.stages)
+                + " → ".join(
+                    f"{s.id} {s.component}.{s.function} ({s.status}{_seen(s)})" for s in tree.stages
+                )
             )
         if tree.fence and (tree.fence.last_healthy or tree.fence.first_divergent):
             out.append(
@@ -871,6 +903,15 @@ def view(tree: Tree, event_id: str | None = None, analysis: Analysis | None = No
         if a.warnings:
             out.append("Notes: " + _some(a.warnings, 8))
     return "\n".join(out)
+
+
+def _seen(stage: Stage) -> str:
+    said = [
+        f"{got[0]} of {got[1]} expected lines in the {where}"
+        for side, where in (("found", "logs"), ("good", "good run"))
+        if (got := stage.seen(side)) is not None  # type: ignore[arg-type]
+    ]
+    return f"; {', '.join(said)}" if said else ""
 
 
 def _some(texts: list[str], limit: int) -> str:

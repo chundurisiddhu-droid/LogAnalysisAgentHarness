@@ -47,6 +47,7 @@ const QUESTION: FeedbackQuestion = {
   version: 2,
   agent: "rca",
   label: "hypothesis",
+  cause: "Root cause",
   root_cause: "The keep-alive timer is not restarted.",
 };
 const saved = (over: Partial<FeedbackAnswer> = {}): FeedbackAnswer => ({
@@ -125,7 +126,7 @@ describe("The question before a new investigation", () => {
   });
 
   it("asks an FTA about its fault tree", async () => {
-    await show({ ...QUESTION, agent: "fta", ticket_key: null });
+    await show({ ...QUESTION, cause: "Leading cause", ticket_key: null });
     expect(screen.getByRole("dialog", { name: "Was the real cause in the fault tree?" })).toBeTruthy();
     expect(screen.getByText(/The leading cause in the report/)).toBeTruthy();
     fireEvent.click(button("Skip"));
@@ -147,7 +148,7 @@ describe("The button in a report", () => {
   const show = async (own: FeedbackAnswer[], version = 2) => {
     vi.spyOn(feedbackApi, "own").mockResolvedValue(own);
     const answer = vi.spyOn(feedbackApi, "answer").mockResolvedValue(saved({ verdict: "partly", comment: "Half." }));
-    render(<ReportFeedback id="i1" name="GW-1180" version={version} agent="rca" />);
+    render(<ReportFeedback id="i1" name="GW-1180" version={version} cause="Root cause" />);
     await act(async () => undefined);
     return answer;
   };

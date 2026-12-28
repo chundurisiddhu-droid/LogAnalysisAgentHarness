@@ -1,18 +1,20 @@
 """LUMINA's system prompt and the message that starts an investigation.
 
-The method is the RCA method of docs/09 (Investigation method). RCA + FTA (phase 7) builds
-a fault tree first, then runs the RCA method on its suspect path; the method itself is
-LUMINA's fta-method skill. FTA on its own builds only the tree, from the ticket, the code
-graph and the logs if there are any (fta-from-code skill): its prompt has its own opening,
-method and report parts, and says what is different without logs. The evidence rules come
-from the team's experience (docs/09) and docs/10: no confidence scores, ever. They stay
-here, in LUMINA's own prompt, so no agent setup can replace them.
+The one flow (docs/16) has the stages that ``services/flow.py`` picked from the inputs, with
+what each asks for; its method is LUMINA's one-flow skill. The other methods are those of the
+releases before 0.37, and investigations of that time go on with them. RCA is the method of
+docs/09. RCA + FTA (phase 7) builds a fault tree first, then runs the RCA method on its suspect
+path (fta-method skill). FTA on its own builds only the tree, from the ticket, the code graph
+and the logs if there are any (fta-from-code skill). The evidence rules come from the team's
+experience (docs/09) and docs/10: no confidence scores, ever. They stay here, in LUMINA's own
+prompt, so no agent setup can replace them.
 """
 
 import json
 from pathlib import Path
 
 from lumina.reports import template
+from lumina.services import flow
 
 INTRO = """You are LUMINA, a software bug investigator. Engineers give you a bug ticket and its \
 logs; you find the root cause and show the evidence for it.
@@ -171,6 +173,93 @@ makes the next version, or lists what to fix.
 
 {template}
 """
+
+# The one flow: its opening and method. The report and everything else is shared with the others.
+FLOW_INTRO = """You are LUMINA, a software failure analyst. Engineers give you a bug ticket and \
+the logs they have. You lay out how the software should have worked, check that against the logs, \
+and show where it went wrong and why, with the evidence for it.
+"""
+
+FLOW_METHOD = """
+# One flow
+Every investigation goes through the same stages. LUMINA picks them from what the engineers
+gave: do each stage that runs, and don't do one that is left out. How deep you go inside a stage
+is your judgement. Read the one-flow skill (listed under Skills) before you start: it is the
+method. The stages of this turn:
+{stages}
+
+Read your notes from earlier turns first, if any. Plan with write_todos, one item for each stage
+that runs, named like the stage: the engineers follow in the plan where you are.
+{method}
+The expected path and the fault tree are /notes/fault-tree.json; only the fault-tree tools
+change it (fault_tree_add_event, fault_tree_update_event, fault_tree_set_status,
+fault_tree_remove_event, fault_tree_set_path, merge_results). fault_tree_view shows it with the
+minimal cut sets, the suspect path and what still blocks a report: LUMINA computes those, and
+the counts of the expected log lines, so don't work them out yourself.
+
+In later turns, change the path and the tree first when the evidence changes (an engineer's
+answer or review of an event is evidence: source engineer, cited as 'engineer: <who, what>'),
+then the report. Keep your notes current.
+"""
+
+FLOW_PATH = """
+Stage 1, expected path and possible causes. Restate the problem: expected behaviour (ticket,
+user's request) against actual behaviour. Find the code the ticket is about and check that it
+fits the failure; don't build on a guess. Lay out the whole path, step by step from the trigger
+to the result the user expected, each step with the log lines that show its result
+(fault_tree_set_path). Then set the top event (the observed failure) and the ways the steps could
+give exactly this failure (fault_tree_add_event)."""
+FLOW_PATH_LOGS = """ One event for each step that could be at fault is
+enough now: the logs show which of them need more."""
+FLOW_PATH_NO_LOGS = """ Without a log of the failure, break down
+every step that could be at fault until a log line, a test or an engineer can decide each cause."""
+
+FLOW_GOOD_RUN = """
+Stage 2, check the path with the good run. Find each step of the path in the good run and cite
+its line in good_refs. Where the good run shows another step, another order, or never comes to a
+step of yours, correct the path and say in the step's note what it corrected: the code graph
+misses calls, and the good run shows what really happens when it works."""
+
+FLOW_LOGS = """
+Stage 3, check the logs against the path. A step is healthy when a line shows its result, not
+only that it ran; diverged when a line shows that it went wrong; no_data when nothing shows it.
+Carry that into the tree: a cause that a line proves is confirmed, a cause whose step a line
+shows to have worked is ruled out with that line, and the others stay open, with what would
+decide them. A missing line rules nothing out: it says where to look further."""
+
+FLOW_DIVERGENCE = """
+Stage 4, find where it went wrong and go deeper. Place the fence between the last step shown to
+work and the first one that diverged or can't be seen. Break down the causes from there on until
+each can be decided, and go back from the symptom too: a step can run and leave a wrong value
+that shows only later, so the first divergence isn't always the cause. Give independent branches
+to the branch-checker sub-agent, then merge_results. Try to disprove the cause that leads. When a
+line proves the cause by itself (a crash with its stack trace, an error that names it), stop
+there: that branch and its direct alternatives are enough."""
+
+FLOW_REPORT = """
+Stage 5, review and one report. Settle every conflict and label every event. {cause}
+For every open cause say in gaps what to collect to decide it. Before
+submit_report, run the reviewer sub-agent on the tree and the draft; fix what it finds, or say
+in the report why you disagree. submit_report refuses a report without a review from this turn,
+and a tree with events not checked.
+"""
+FLOW_ROOT_CAUSE = """The root cause is a basic or
+undeveloped event of an active cut set: name it in root_cause.event, with the label it has in
+the tree."""
+FLOW_LEADING_CAUSE = """root_cause holds the leading
+cause: the basic or undeveloped event of an active cut set that the engineers should check
+first, with the label it has in the tree, a Hypothesis unless it is proven."""
+
+ONLY_GOOD_RUN = """
+# There is no log of the failure
+The only logs are from a good run ("good run" in log_inventory): the same steps, from a run that
+worked. They show what should happen, and nothing about the failure itself.
+- Use them for the expected path. No cause is Confirmed or Ruled out because of them.
+- Most causes stay a Hypothesis (it fits the ticket and the code) or No data (nothing speaks for
+  or against it), and that is fine: say it as it is. Confirmed needs a line of the ticket (source
+  ticket) or an engineer's statement (source engineer).
+- For every open cause, say in would_decide what to get: above all a log of the failure, with the
+  line to look for and what each outcome would mean. The gaps section lists the same."""
 
 GOOD_RUN = """
 # The good run
@@ -358,6 +447,24 @@ def python_rules(on: bool, script_tools: list[str]) -> str:
     return text
 
 
+def _flow_method(has: flow.Inputs) -> str:
+    """The stages that run, and what each asks for."""
+    listed = [
+        f"{s.number}. {s.title}"
+        + ("" if s.runs else " (left out)")
+        + (f". {s.note}" if s.note else "")
+        for s in flow.stages(has)
+    ]
+    method = [FLOW_PATH + (FLOW_PATH_LOGS if has.failure else FLOW_PATH_NO_LOGS)]
+    if has.good_run:
+        method.append(FLOW_GOOD_RUN)
+    if has.failure:
+        method += [FLOW_LOGS, FLOW_DIVERGENCE]
+    cause = FLOW_ROOT_CAUSE if has.failure else FLOW_LEADING_CAUSE
+    method.append(FLOW_REPORT.replace("{cause}", cause))
+    return FLOW_METHOD.replace("{stages}", "\n".join(listed)).replace("{method}", "".join(method))
+
+
 def system_prompt(
     agent: str,
     ui: bool,
@@ -366,35 +473,43 @@ def system_prompt(
     checks: str = "",
     logs: bool = True,
     good_run: bool = False,
+    failure: bool = True,
 ) -> str:
     """``checks``: what the agent is told about the decision model (harness/decision.py).
-    ``logs``: whether the investigation has log files (only FTA can do without).
-    ``good_run``: whether one of them is from a run that worked."""
-    fta = agent == "fta"
+    ``logs``: whether the investigation has log files (only FTA and the one flow can do without).
+    ``good_run``: whether one of them is from a run that worked. ``failure``: whether one of them
+    is from the run with the problem (only the one flow can do without)."""
+    failure = failure and logs
+    has = flow.Inputs(graph=bool(graph), good_run=good_run, failure=failure)
+    # The one flow without a log of the failure writes the same kind of report as FTA.
+    fta = agent == "fta" or (agent == "flow" and not failure)
+    intro, method = (FTA_INTRO, FTA_METHOD) if agent == "fta" else (INTRO, METHOD)
+    if agent == "flow":
+        intro, method = FLOW_INTRO, _flow_method(has)
     base = "".join(
         (
-            FTA_INTRO if fta else INTRO,
+            intro,
             WORKSPACE.replace("{inputs}", INPUTS if logs else NO_LOG_INPUTS).replace(
                 "{log_tools}", LOG_TOOLS if logs else ""
             ),
-            FTA_METHOD if fta else METHOD,
+            method,
             EVIDENCE,
             FTA_REPORT if fta else REPORT,
             REPLY,
         )
     )
-    parts = [base.replace("{template}", template.for_agent(agent).guide())]
+    parts = [base.replace("{template}", template.for_agent(agent, failure).guide())]
     parts.append(ASK_RULES if ui else NO_USER_RULES)
     if graph:
         counts = " and how many\n  lines of the logs they can have printed" if logs else ""
         parts.append(GRAPH_TOOLS.replace("{label}", graph).replace("{counts}", counts))
-        parts.append(GRAPH_RULES if logs else GRAPH_RULES_NO_LOGS)
+        parts.append(GRAPH_RULES if failure else GRAPH_RULES_NO_LOGS)
     else:
         parts.append(NO_GRAPH if logs else NO_GRAPH_NO_LOGS)
-    if good_run:
+    if good_run and failure:
         parts.append(GOOD_RUN)
-    if not logs:
-        parts.append(NO_LOGS)
+    if not failure:
+        parts.append(ONLY_GOOD_RUN if logs else NO_LOGS)
         parts.append(NO_LOGS_ASK if ui else NO_LOGS_NO_ASK)
     if agent == "rca_fta":
         parts.append(FTA_RULES)
@@ -461,7 +576,9 @@ def subagent_prompt(
     graph: str | None,
     checks: str = "",
     logs: bool = True,
+    failure: bool = True,
 ) -> str:
+    failure = failure and logs
     tool_text = (
         "read_file, grep, glob, ls, write_file, edit_file"
         + (", " + ", ".join(tools) if tools else "")
@@ -472,7 +589,7 @@ def subagent_prompt(
     if graph:
         tool_text += (
             f" The code graph is {graph}: cite code as graph:<node id>; the graph shows what "
-            "the code can do, " + ("only the logs show what ran." if logs else "not what ran.")
+            "the code can do, " + ("only the logs show what ran." if failure else "not what ran.")
         )
     parts = [
         SUBAGENT_BASE.replace("{name}", name)
@@ -480,6 +597,8 @@ def subagent_prompt(
         .replace("{cite}", SUBAGENT_CITE if logs else SUBAGENT_CITE_NO_LOGS)
         .replace("{tools}", tool_text)
     ]
+    if logs and not failure:
+        parts.append(ONLY_GOOD_RUN.strip())
     if checks:
         parts.append(checks)
     parts.append("# Your job\n" + body.strip())
@@ -597,6 +716,34 @@ FIRST_LOGS = """
 the evidence rules for logs count. Place the failure fence (fault_tree_set_path), then check \
 every event of the fault tree against the logs: many Hypothesis and No data events can be \
 decided now."""
+
+
+def stage_changes(before: flow.Inputs, now: flow.Inputs) -> str:
+    """LUMINA's note when new files or marks change which stages run in this turn."""
+    old, new = ({s.id: s for s in flow.stages(x)} for x in (before, now))
+    more = [s for s in new.values() if s.runs and not old[s.id].runs]
+    less = [s for s in new.values() if not s.runs and old[s.id].runs]
+    if not more and not less:
+        return ""
+
+    def names(those: list[flow.Stage]) -> str:
+        return " and ".join(f"stage {s.number} ({s.title})" for s in those)
+
+    out = []
+    if more:
+        out.append(
+            f"[LUMINA] New from this turn on: {names(more)}. Keep the path and the fault tree you "
+            "have. Set the path again first (fault_tree_set_path), so that its lines are counted "
+            "in the new files, then do these stages, and check every open event of the tree "
+            "against the new files."
+        )
+    if less:
+        out.append(
+            f"[LUMINA] Left out from this turn on: {names(less)}. {less[0].note} Take back what "
+            "you built on it."
+        )
+    out.append("The report's template follows the stages: look at its sections again.")
+    return "\n".join(out)
 
 
 def good_run_marks(good: list[str], not_any_more: list[str], report: bool) -> str:

@@ -4,14 +4,13 @@ import { adminApi, decisionApi, type AdminProject } from "../../../api";
 import { Dialog } from "../../../components/Dialog";
 import { useAsync } from "../../../useAsync";
 import { MODE_TEXT } from "../AdminDecision";
-import { AgentChoice } from "./AgentChoice";
 
 function Basics({ project, onSaved }: { project: AdminProject; onSaved: () => void }) {
   const models = useAsync(adminApi.models);
   const decision = useAsync(decisionApi.get);
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description ?? "");
-  const [agent, setAgent] = useState(project.default_agent);
+  const [agentChoice, setAgentChoice] = useState(project.agent_choice);
   const [modelId, setModelId] = useState(project.default_model?.id ?? "");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -27,7 +26,7 @@ function Basics({ project, onSaved }: { project: AdminProject; onSaved: () => vo
       await adminApi.updateProject(project.id, {
         name,
         description,
-        default_agent: agent,
+        agent_choice: agentChoice,
         ...(modelId ? { default_model_id: modelId } : { clear_default_model: true }),
       });
       onSaved();
@@ -57,7 +56,6 @@ function Basics({ project, onSaved }: { project: AdminProject; onSaved: () => vo
         Description
         <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} maxLength={4000} />
       </label>
-      <AgentChoice value={agent} onChange={setAgent} />
       <label className="field half">
         Model
         <select value={modelId} onChange={(e) => setModelId(e.target.value)}>
@@ -70,6 +68,16 @@ function Basics({ project, onSaved }: { project: AdminProject; onSaved: () => vo
           ))}
         </select>
         <span className="hint">People can pick another one.</span>
+      </label>
+      <label className={`choice${agentChoice ? " on" : ""}`}>
+        <input type="checkbox" checked={agentChoice} onChange={(e) => setAgentChoice(e.target.checked)} />
+        <span>
+          Let people pick an older agent
+          <small>
+            To compare RCA, RCA + FTA and FTA with the one flow on tickets you have solved. Off: LUMINA picks the stages
+            from the files, and nobody chooses a method.
+          </small>
+        </span>
       </label>
       <p className="sub">
         Leave out results that don't help: {mode ? MODE_TEXT[mode] : "Off"}. You change that where its numbers are, under{" "}

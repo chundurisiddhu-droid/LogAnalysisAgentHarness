@@ -65,6 +65,7 @@ from lumina.harness.middleware import (
     _text,
     record_call,
 )
+from lumina.harness.path_lines import PathLines
 from lumina.harness.report_tools import make_report_tools
 from lumina.harness.thinking import LuminaThinking
 from lumina.harness.tools import ToolContext, describe, make_ask_user, make_log_tools
@@ -81,10 +82,10 @@ from lumina.models import (
     TurnKind,
     TurnStatus,
 )
+from lumina.reports import render, template
 from lumina.reports import service as reports
-from lumina.reports import template
 from lumina.reports.checks import Checked, EvidenceReader
-from lumina.services import added_files, good_runs, starting
+from lumina.services import added_files, flow, good_runs, starting
 from lumina.services.investigations import size_text, workspace, write_manifest
 
 log = logging.getLogger("lumina.harness")
@@ -239,8 +240,8 @@ def _place_files(st: TurnState, settings: Settings, since: datetime | None) -> a
     return new
 
 
-def _news(new: added_files.New, index_path: Path, report: bool) -> str:
-    """What the agent hears of the new files."""
+def _news(new: added_files.New, index_path: Path, report: bool, one_flow: bool) -> str:
+    """What the agent hears of the new files. In the one flow the stages say what is new to do."""
     if not new.files:
         return ""
     index = logindex.LogIndex(index_path)
@@ -259,7 +260,7 @@ def _news(new: added_files.New, index_path: Path, report: bool) -> str:
             for f in new.files
             for path in [f"/inputs/{f.input_path}"]
         ],
-        first_logs=new.first_logs,
+        first_logs=new.first_logs and not one_flow,
         report=report,
     )
 
@@ -286,6 +287,23 @@ def _marks(files: list[InvestigationFile], new: added_files.New, report: bool) -
         [good_runs.path_of(f) for f in changed if not f.good_run],
         report,
     )
+
+
+def _stage_changes(files: list[InvestigationFile], new: added_files.New, has: flow.Inputs) -> str:
+    """What the agent hears when more or fewer stages run than in its last turn."""
+    known = {f.id for f in new.files}
+    marks = {f.told_good_run for f in files if f.id not in known}
+    return prompt.stage_changes(flow.Inputs(has.graph, True in marks, False in marks), has)
+
+
+def _stages_ran(has: flow.Inputs) -> Callable[[Checked], list[str]]:
+    """The report says which stages of the one flow ran."""
+
+    def attach(checked: Checked) -> list[str]:
+        checked.content[render.STAGES] = {"stages": [s.dump() for s in flow.stages(has)]}
+        return []
+
+    return attach
 
 
 def _good(files: list[InvestigationFile], now: bool = True) -> tuple[str, ...]:
@@ -443,7 +461,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         inv_id: uuid.UUID = inv.id
         agent_type, started_by = inv.agent, inv.started_by
         start_progress = inv.start_progress
-        logs = added_files.has_logs(db, inv.id, turn.number)  # only FTA can start without
+        logs = added_files.has_logs(db, inv.id, turn.number)  # FTA and the one flow start without
         number, kind, channel = turn.number, turn.kind, turn.channel
         requested_by, text, resume = turn.requested_by, turn.message, turn.resume
         model_name = turn.model_name
@@ -514,6 +532,11 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         files = _files_now(sessions, inv_id, number, inputs)
         # Also when the last good run lost its mark: a turn that goes on works with the old marks.
         has_good_run = any(f.good_run or f.told_good_run for f in files)
+        # Only the one flow goes on without a log of the failure: it has other stages then.
+        has = flow.Inputs.of(files, graph_index_path is not None)
+        one_flow = agent_type == AgentType.flow
+        failure = has.failure or not one_flow
+        compares = has_good_run and failure
         start = starting.Progress(sessions, inv_id, start_progress, st.check_cancel)
         lines = _index_logs(st, inputs, index_path, start) if logs else None
         found = {} if lines is None else {"lines": lines}
@@ -576,20 +599,24 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             return model_factory(m, proxy, key), m.name, ""
 
         fta = st.fault_tree
+        path_lines = PathLines(
+            graph, (lambda: tools_ctx.index) if logs else None, lambda: tools_ctx.good_runs
+        )
         fta_main, fta_sub = (
             make_fta_tools(
                 root,
                 reader,
                 turn_number=number,
                 on_change=lambda t: st.event("fault_tree", fta_tools.summary(t)),
-                logs=logs,
+                logs=logs and failure,
+                lines=path_lines,
             )
             if fta
             else ([], [])
         )
         tools = (
             (make_log_tools(tools_ctx) if logs else [])
-            + ([good_run.make_compare_runs(tools_ctx)] if has_good_run else [])
+            + ([good_run.make_compare_runs(tools_ctx)] if compares else [])
             + (
                 make_graph_tools(
                     graph,
@@ -607,7 +634,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
                 good_run.make_good_run_tools(
                     tools_ctx, number, on_change=lambda found: st.event("good_run", found)
                 )
-                if has_good_run
+                if compares
                 else []
             )
         )
@@ -620,6 +647,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             extra_tools=fta_sub,
             checks=decider.prompt_rules(),
             logs=logs,
+            failure=failure,
         )
         # A report with a fault tree needs a review from this turn first, when the reviewer
         # can hand one in.
@@ -627,7 +655,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             s["name"] == "reviewer" and any(t.name == "review_result" for t in s["tools"])
             for s in subagents
         )
-        tpl = template.for_agent(agent_type)
+        tpl = template.for_agent(agent_type, failure)
         tools += make_report_tools(
             root,
             lambda checked: (
@@ -643,11 +671,17 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
                     reader,
                     turn=number,
                     review_required=review_required,
-                    needs_gaps=agent_type == AgentType.fta,
+                    needs_gaps=lambda label: (
+                        agent_type == AgentType.fta or (one_flow and label != "confirmed")
+                    ),
+                    recount=path_lines.refresh,
                 )
                 if fta
                 else None,
-                good_run.attach_good_run(tools_ctx, reader, stopped=lambda: st.stopped_by),
+                good_run.attach_good_run(
+                    tools_ctx, reader, stopped=lambda: st.stopped_by, compares=compares
+                ),
+                _stages_ran(has) if one_flow else None,
             ),
             stopped=lambda: st.stopped_by,
         ) + ([make_ask_user()] if ui else [])
@@ -669,6 +703,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
                 checks=decider.prompt_rules(),
                 logs=logs,
                 good_run=has_good_run,
+                failure=failure,
             ),
             middleware=[
                 # Replaces Deep Agents' summarisation in the main agent (same name).
@@ -694,9 +729,11 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         has_message = any(getattr(m, "id", None) == marker for m in messages)
         missed = _missed(sessions, turn_id, agent_type, messages)
         reported = _has_report(sessions, inv_id)
-        news = _news(new, index_path, reported)
+        news = _news(new, index_path, reported, one_flow)
         # The first message lists all files with their marks.
         marks = _marks(files, new, reported) if messages else ""
+        if one_flow and messages:
+            marks = "\n\n".join(x for x in (marks, _stage_changes(files, new, has)) if x)
         # The first message of the investigation, if no turn has got as far as the agent yet.
         first = [] if messages else [prompt.start_message(root, started_by)]
         if resume is None and (q := _answer_not_heard(sessions, turn_id, snapshot)) is not None:

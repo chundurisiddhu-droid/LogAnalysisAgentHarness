@@ -1,6 +1,7 @@
-"""The demo model's steps of an FTA without logs: read the ticket, look its words up in the
-code graph (if there is one), ask which code it is about, build a small tree from what turned
-up, have it checked and reviewed, and report. Like the rest of the demo it decides nothing:
+"""The demo model's steps without a log of the failure (an FTA, or the one flow): read the ticket,
+look its words up in the code graph (if there is one), ask which code it is about, build a small
+tree from what turned up, have it checked and reviewed, and report. Like the rest of the demo it
+decides nothing:
 the reported failure is confirmed by the ticket's own title, every cause stays open.
 """
 
@@ -37,7 +38,7 @@ def step(tool_names: list[str], title: str, turn: list[BaseMessage], n: int) -> 
     names = {name for name, _, _ in done}
     if "write_todos" not in names:
         return AIMessage(
-            content="Demo model: there are no logs, so it starts from the ticket"
+            content="Demo model: there is no log of the failure, so it starts from the ticket"
             + (" and the code graph." if "graph_search" in tool_names else "."),
             tool_calls=[
                 _call("write_todos", {"todos": _plan("pending")}, n),
@@ -58,6 +59,8 @@ def step(tool_names: list[str], title: str, turn: list[BaseMessage], n: int) -> 
                     if "graph_search" in tool_names
                     else []
                 ),
+                # The one flow with only a good run
+                *([_call("log_inventory", {}, n, 3)] if "log_inventory" in tool_names else []),
             ],
         )
     code = _found([r for name, _, r in done if name == "graph_search"])
@@ -76,8 +79,9 @@ def step(tool_names: list[str], title: str, turn: list[BaseMessage], n: int) -> 
     if "write_file" not in names:
         answer = next((r for name, _, r in done if name == "ask_user"), "No question was asked.")
         notes = (
-            "# Findings (demo model)\n\nThere are no logs. The demo model only collects names; "
-            "it doesn't reason about them.\n\n## Code that matches the ticket's words\n\n"
+            "# Findings (demo model)\n\nThere is no log of the failure. The demo model only "
+            "collects names; it doesn't reason about them.\n\n"
+            "## Code that matches the ticket's words\n\n"
             + ("\n".join(f"- {name} ({ref})" for ref, name in code) or "- none")
             + f"\n\n## Answers\n\n{answer}\n"
         )
@@ -110,12 +114,12 @@ def step(tool_names: list[str], title: str, turn: list[BaseMessage], n: int) -> 
     where = f" in the code around {', '.join(name for _, name in code)}" if code else ""
     return AIMessage(
         content=(
-            "**Demo model, no LLM.** There are no logs, so I built a small fault tree from the "
-            f"ticket{where}, had branch-checker label the first cause and the reviewer look at "
-            f"it.{report}\n\nThe report names event {leading} as the cause to check first. A real "
-            "model would now walk the expected path in the code, ask how each stage can fail, and "
-            "say which log line decides each cause. Choose a model behind the LLM proxy for a "
-            "real investigation."
+            "**Demo model, no LLM.** There is no log of the failure, so I built a small fault "
+            f"tree from the ticket{where}, had branch-checker label the first cause and the "
+            f"reviewer look at it.{report}\n\nThe report names event {leading} as the cause to "
+            "check first. A real model would now walk the expected path in the code, ask how each "
+            "stage can fail, and say which log line decides each cause. Choose a model behind the "
+            "LLM proxy for a real investigation."
         )
     )
 
@@ -211,8 +215,8 @@ def _tree_step(
     if "task" in tool_names and first and not checked:
         brief = (
             f"Check the branch of event {first} ({causes[0]}) under the top event {top} "
-            f"({title[:120]}). There are no logs. The failure is in {TITLE_REF}. Hand in your "
-            "labels with branch_result."
+            f"({title[:120]}). There is no log of the failure. The failure is in "
+            f"{TITLE_REF}. Hand in your labels with branch_result."
         )
         return AIMessage(
             content="Demo model: handing the first cause to branch-checker.",
@@ -266,7 +270,7 @@ def _report(title: str, code: list[tuple[str, str]], leading: str) -> dict[str, 
     named = ", ".join(name for _, name in code)
     refs = [code[0][0]] if code else [TITLE_REF]
     out: dict[str, Any] = {
-        "summary": f"Demo report, made without an LLM and without logs, for: "
+        "summary": f"Demo report, made without an LLM and without a log of the failure, for: "
         f"{title[:200].rstrip('.')}. "
         + (f"The code that the ticket's words lead to is {named}. " if code else "")
         + "Every cause is a **Hypothesis** or has no data; a log of the failure would decide "

@@ -75,7 +75,7 @@ async def upload(
 
 @router.put("/live", response_model=ReportLayoutPage)
 def set_live(body: ReportLayoutLiveIn, admin: Admin, db: Db) -> ReportLayoutPage:
-    """Choose what new reports of an agent look like; ``number`` null is LUMINA's own layout."""
+    """Choose what new reports of a kind look like; ``number`` null is LUMINA's own layout."""
     layouts.set_live(db, body.agent, body.number, admin)
     return _page(db)
 

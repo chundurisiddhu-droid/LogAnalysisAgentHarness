@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
-import type { AdminHome, AdminNeed, AdminProjectUse } from "./api";
+import { adminApi, type AdminHome, type AdminNeed, type AdminProjectUse } from "./api";
 import { needText } from "./adminNeeds";
 import { badge, find, MENU } from "./adminPages";
 import { setCompany, setLogin, setUserName } from "./identity";
@@ -19,7 +19,7 @@ const use = (key: string, name: string, over: Partial<AdminProjectUse> = {}): Ad
 });
 const project = (id: string, key: string, name: string) => ({
   id, key, name, description: "", tracker_type: "rtc", tracker: { id: "t1", name: "Cluster RTC", mode: "live" }, ticket_prefixes: [],
-  default_agent: "rca", default_model: null, status: "active", locked_reason: "", graph: null,
+  agent_choice: false, default_model: null, status: "active", locked_reason: "", graph: null,
 });
 const setup = (key: string | null) => ({
   scope: key ? "project" : "global", project_key: key, project_name: key && "Suzuka",
@@ -219,6 +219,17 @@ describe("a project's page", () => {
     fireEvent.click(tabs.getByRole("link", { name: /^People/ }));
     fireEvent.change(await screen.findByLabelText("Go to another project"), { target: { value: "CLU" } });
     await waitFor(() => expect(at()).toBe("/admin/projects/CLU/people"));
+  });
+
+  it("lets an admin bring the older agents back, to compare them", async () => {
+    server["GET /admin/decision-model"] = { model_id: null, projects: [] };
+    const saved = vi.spyOn(adminApi, "updateProject").mockResolvedValue({} as Awaited<ReturnType<typeof adminApi.updateProject>>);
+    open("/admin/projects/SUZ/settings");
+    const choice = (await screen.findByRole("checkbox", { name: /Let people pick an older agent/ })) as HTMLInputElement;
+    expect(choice.checked).toBe(false);
+    fireEvent.click(choice);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(saved.mock.calls[0][1]).toMatchObject({ agent_choice: true }));
   });
 
   it("asks for the key before a project is deleted", async () => {
