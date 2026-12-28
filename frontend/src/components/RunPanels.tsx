@@ -246,7 +246,7 @@ function TreeTab({
   );
 }
 
-const STEP: Record<FtStage["status"], string> = { healthy: "Works", diverged: "Went wrong", no_data: "Not seen" };
+const STEP: Record<FtStage["status"], string> = { healthy: "Works", diverged: "Went wrong", no_data: "No data" };
 
 /** "2 of 3 lines in the logs, 3 of 3 in the good run" */
 function seenText(s: FtStage): string {

@@ -278,7 +278,7 @@ def _report(title: str, code: list[tuple[str, str]], leading: str) -> dict[str, 
         "use_case": {
             "problem": title[:2_000],
             "result": "As described in the ticket",
-            "scope": "The ticket" + (" and the code graph" if code else "") + ". No logs.",
+            "scope": f"The ticket{' and the code graph' if code else ''}. No log of the failure.",
             "missing": "A log of the failure.",
             "steps": [],
         },

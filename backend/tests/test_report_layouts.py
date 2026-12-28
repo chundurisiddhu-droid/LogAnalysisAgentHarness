@@ -156,7 +156,8 @@ def test_upload_preview_make_live_and_go_back(client, admin_headers):
     assert page["live"] == {"rca": 1, "rca_fta": None, "fta": None}
     assert page["layouts"][0]["live_for"] == ["rca"]
     r = client.delete(f"{API}/1", headers=admin_headers)
-    assert r.status_code == 409 and "is live for reports of the older agent RCA" in r.json()["detail"]
+    assert r.status_code == 409
+    assert "is live for reports of the older agent RCA" in r.json()["detail"]
     file = client.get(f"{API}/1/file", headers=admin_headers)
     assert file.text == GOOD and "attachment" in file.headers["content-disposition"]
     assert live("rca", None).json()["live"]["rca"] is None

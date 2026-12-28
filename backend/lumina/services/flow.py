@@ -22,7 +22,7 @@ TITLES = {
     REPORT: "Review and one report",
 }
 NO_GRAPH = "There is no code graph, so the path comes from the ticket"
-NO_GOOD_RUN = "There is no good run: a log of the same steps that worked."
+NO_GOOD_RUN = "There is no good run."
 NO_LOGS = "There is no log of the failure."
 
 

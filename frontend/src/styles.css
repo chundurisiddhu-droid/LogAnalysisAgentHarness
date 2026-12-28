@@ -372,7 +372,8 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .stg .off b { font-weight: 500; color: var(--muted-2); }
 /* On the form: side by side, as a row of steps. */
 .stg.wide { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
-.stg.wide li { border: 1px solid #cfcfcf; border-radius: 2px; padding: 8px 10px; }
+.stg.wide li { border: 1px solid #cfcfcf; border-radius: 2px; padding: 6px 10px; }
+.stg.wide .stg-t { line-height: 1.3; }
 .stg.wide li.off { border-style: dashed; background: #fafafa; }
 .stg.wide .stg-off { display: none; }
 .stg-old { margin: 0; font-size: 13.5px; }

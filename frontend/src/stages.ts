@@ -13,7 +13,7 @@ export interface StageInputs {
 }
 
 export function stagesFor({ graph, goodRun, failure }: StageInputs): FlowStage[] {
-  const noGood = goodRun ? "" : "There is no good run: a log of the same steps that worked.";
+  const noGood = goodRun ? "" : "There is no good run.";
   const noLogs = failure ? "" : "There is no log of the failure.";
   const noGraph = graph
     ? ""
