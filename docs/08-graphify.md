@@ -185,13 +185,14 @@ affected, and the commit before and after.
 | `graph_overview` | — | Stats, top nodes, communities, excerpt of `GRAPH_REPORT.md` |
 | `graph_search` | text, optional `file_type`, limit | Ranked nodes with label, file and location |
 | `graph_node` | node id | Node details plus a few top neighbours |
-| `graph_neighbors` | node id, relation filter, direction, depth (≤ 2) | Connected nodes and edges, with confidence |
-| `graph_path` | from, to | Shortest path(s) with relations and confidence |
+| `graph_neighbors` | node id, relation filter, direction, depth (≤ 2), limit (≤ 200) | Connected nodes and edges, with confidence. With both directions, callers and callees share the limit. When it was too low, the answer says how many edges there are of each |
+| `graph_path` | from, to, steps (≤ 10) | A shortest path with relations and confidence. "No path" only when the search looked at everything within the steps; it says so when it stopped before, because one step led to more than 20,000 nodes from both sides |
 | `graph_locate` | runtime log line, stack frame, logger name, file:line, or error text | Best-matching **log statements** (via `PRINTS_LOG`) and code nodes, with a match score and reason |
 | `graph_community` | community id | Members (capped) |
 
 All outputs are **capped** (e.g. 50 nodes) and always include the node ID and
-`source_file:location`, so the report can cite them.
+`source_file:location`, so the report can cite them. A tool that left something out, or stopped
+looking, says so: a missing edge or path must not look like a proof.
 
 ## How correlation works (analysis side)
 

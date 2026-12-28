@@ -108,6 +108,8 @@ change the model in middle of the investigation i got this message"; [09](09-ana
 The same release calls OpenAI's models that take tools only over the Responses API there (Siddhu's error with GPT-6.1 Sol, 26 Dec;
 [09](09-analysis-engine.md#chat-completions-and-the-responses-api)). Not tried with a real one, nor through the company's proxy.
 Since 0.33.0 the LUMINA Admin sets each model's effort level (Siddhu, 26 Dec: "set effort level in admin for these models").
+Since 0.33.1 the graph tools say when a list was cut or a search stopped, and *Add FTA* gives the agent its full instruction (Siddhu, 27 Dec: "Okay fix
+them", after asking about the limits; [08](08-graphify.md#agent-graph-tools)). Not tried with a real model.
 Since 0.34.0 people build skills for their project in a chat, from the code graph and the SWAD, and an admin approves them ([20](20-skill-builder.md)).
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
