@@ -1,6 +1,6 @@
 # 05 – Data model
 
-**As built, release 0.35.0** (migration `0029`). The tables are in
+**As built, release 0.36.0** (migration `0030`). The tables are in
 `backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
 table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
 
@@ -24,6 +24,7 @@ Investigation 0..1─* Investigation           (test runs, test_of_id)
 Investigation 0..1─* Investigation           (runs of the same problem, run_group_id)
 Project 1─* ProjectComponent, ProjectDocument          (what the skill builder knows)
 Project 1─* SkillChat 1─* SkillChatItem, SkillVersion  (one skill per chat)
+Project 1─* SkillUsage                       (what building skills used; stays without the chat)
 Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 ```
 
@@ -33,14 +34,15 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 
 | Table | What it holds |
 |-------|---------------|
-| `projects` | Key, name, tracker type, its Jira or RTC connection (`tracker_id`) and ticket prefixes, default agent and model, the tag for tickets whose analysis is done and whether LUMINA adds it by itself (`ticket_tag`, `auto_tag`; empty and off at first), status (`active`, `locked`, `deleted`), whether a deleted project's reports were kept, file rules, the decision model's mode. (`graph_password_hash` and `admin_password_hash` hold the shared passwords from before 0.21, only for going back to 0.20) |
+| `projects` | Key, name, tracker type, its Jira or RTC connection (`tracker_id`) and ticket prefixes, default agent and model, the model that new skills start with (`skill_model_id`, empty: the default one), the tag for tickets whose analysis is done and whether LUMINA adds it by itself (`ticket_tag`, `auto_tag`; empty and off at first), status (`active`, `locked`, `deleted`), whether a deleted project's reports were kept, file rules, the decision model's mode. (`graph_password_hash` and `admin_password_hash` hold the shared passwords from before 0.21, only for going back to 0.20) |
 | `trackers` | Jira and RTC connections, kept once for all projects: name, address, login type, user, **encrypted** secret, CA file; mode `live` or `demo`; whether people may post report summaries with it (`post_summaries`, off at first) |
 | `tracker_connections` | The same per project, as 0.19 kept it. Not read any more, only there for going back to 0.19. When a login changes, its old copies are removed |
 | `llm_models` | Name, deployment, provider (`proxy`, `demo`), effort level (empty: none is sent, [09](09-analysis-engine.md#effort-level)), context window, soft and hard limit, enabled |
 | `agent_configs`, `agent_config_versions` | The draft and the published versions of a bundle: `AGENTS.md`, skills, sub-agents, docs, scripts. One global, one per project. `off`: the skills of a project that an admin turned off, which stay in the bundle |
-| `project_components` | The parts of a project's software ([20](20-skill-builder.md#components)): name, other names, code folders, log tags, chapters, what each does, what it gets from and gives to others, and if people have decided that it belongs in the list |
-| `project_documents` | What the skill builder reads, such as the SWAD: number (`D1` in a source), label, file name, `status` (`reading`, `ready`, `failed`), what came out of it (pages, chapters, pictures, what couldn't be read). The file, its text and pictures are in `data/documents/<id>`. The row stays when it is removed (`removed_at`) |
-| `skill_chats`, `skill_chat_items` | A chat of the [skill builder](20-skill-builder.md): the skill's name and component, who started it, the version in use, if an admin's decision is `news` for them, cost and tokens; and everything in it in order (`user`, `say`, `ask`, `steps`, `state`, `error`) |
+| `project_components` | The parts of a project's software ([20](20-skill-builder.md#components)): name, other names, code folders, log tags, chapters, what each does, what it gets from and gives to others. (`decided` is from before 0.36, when people were asked if a component belongs in the list) |
+| `project_documents` | What the skill builder reads, such as the SWAD: number (`D1` in a source), label, file name, `status` (`reading`, `scanned`: a model still has to read its pictures, `ready`, `failed`), what came out of it (pages, chapters, pictures, what couldn't be read). The file, its text and pictures are in `data/documents/<id>`. The row stays when it is removed (`removed_at`) |
+| `skill_chats`, `skill_chat_items` | A chat of the [skill builder](20-skill-builder.md): the skill's name and component, who started it, the version in use, the model that people chose (`model_id`), if an admin's decision is `news` for them; and everything in it in order (`user`, `say`, `ask`, `steps`, `state`, `error`) |
+| `skill_usage` | One row for each answer in a skill chat: what it was about (`step`: `build`, `answers`, `files`, `message`, or `earlier` for everything before 0.36), the model, calls, tokens in, from the cache and out, cost. Counted while LUMINA works. It stays when the chat is thrown away, then with the skill's name and who started it. The same columns in `skill_chats` are from before 0.36, only for going back |
 | `skill_versions` | The versions of that skill: sections with their lines and a copy of what each source says, `status` (`draft`, `waiting`, `rejected`, `approved`), who sent and who decided it, the note and the reason. The agent reads the skill from `agent_config_versions`, where approving puts it |
 | `script_approvals` | The LUMINA Admin's yes or no to one exact script (by SHA-256) |
 | `graph_versions` | One uploaded code graph: status, date and version of the code, checks, counts, comparison with the live one, who made it live. The row stays when the files are deleted |

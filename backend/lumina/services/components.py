@@ -4,37 +4,25 @@ their code, log tags and chapters. The skill builder starts from them (docs/20).
 import uuid
 from collections.abc import Iterable
 from datetime import UTC, datetime
-from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from lumina.documents.library import Library
-from lumina.errors import Conflict, Invalid, NotFound
 from lumina.graphs.overview import Overview
 from lumina.harness.skill_builder import ComponentIn
-from lumina.harness.skill_sources import code_source
 from lumina.models import Project, ProjectComponent
 
 BY_LUMINA = "LUMINA"
 MAX = 200
-MESSAGES = 5
+TAGS = 6  # of one folder
 
 
 def of_project(db: Session, project_id: uuid.UUID) -> list[ProjectComponent]:
     c = ProjectComponent
     return list(
-        db.scalars(
-            select(c).where(c.project_id == project_id).order_by(c.decided, func.lower(c.name))
-        )
+        db.scalars(select(c).where(c.project_id == project_id).order_by(func.lower(c.name)))
     )
-
-
-def get(db: Session, project: Project, component_id: uuid.UUID) -> ProjectComponent:
-    c = db.get(ProjectComponent, component_id)
-    if c is None or c.project_id != project.id:
-        raise NotFound("That component isn't in the list any more.")
-    return c
 
 
 def _key(name: str) -> str:
@@ -98,7 +86,6 @@ def save(
         c.folders, c.tags, c.chapters = folders, tags, chapters
         c.what = " ".join(x.what.split())[:600]
         c.gets_from, c.gives_to = _texts(x.gets_from, 12), _texts(x.gives_to, 12)
-        c.decided = x.decided
         c.changed_by, c.changed_at = BY_LUMINA, datetime.now(UTC)
         saved += 1
     out = f"Saved {saved} components"
@@ -136,63 +123,26 @@ def _known(
     return folders, tags, chapters
 
 
-# -- what people change --------------------------------------------------------------------
-def put(
-    db: Session,
-    project: Project,
-    c: ProjectComponent | None,
-    values: dict[str, Any],
-    overview: Overview | None,
-    who: str,
-) -> ProjectComponent:
-    """Add a component, or change what is given of one."""
-    listed = [x for x in of_project(db, project.id) if c is None or x.id != c.id]
-    if "name" in values or c is None:
-        name = " ".join(str(values.get("name") or "").split())
-        if not name:
-            raise Invalid("Give the component a name.")
-        if any(_key(x.name) == _key(name) for x in listed):
-            raise Conflict(f"There is a component {name} already.")
-        values["name"] = name[:80]
-    if c is None:
-        if len(listed) >= MAX:
-            raise Invalid(f"The list has at most {MAX} components.")
-        c = ProjectComponent(
-            project_id=project.id, also=[], folders=[], tags=[], chapters=[],
-            gets_from=[], gives_to=[], what="",
-        )  # fmt: skip
-        db.add(c)
-    if values.get("folders") is not None:
-        folders = []
-        for path in _texts(values["folders"]):
-            clean = overview.clean(path) if overview else path
-            if clean is None:
-                raise Invalid(f"{path} isn't in the code graph. Check how it is written.")
-            folders.append(clean)
-        values["folders"] = folders
-    for key in ("name", "folders"):
-        if values.get(key) is not None:
-            setattr(c, key, values[key])
-    for key in ("also", "tags"):
-        if values.get(key) is not None:
-            setattr(c, key, _texts(values[key]))
-    c.decided = True
-    c.changed_by, c.changed_at = who, datetime.now(UTC)
-    db.flush()
-    return c
+# -- before a model has worked on them -----------------------------------------------------
+def from_code(overview: Overview) -> list[ProjectComponent]:
+    """What the folders of the code say, not saved."""
+    return [
+        ProjectComponent(
+            id=uuid.uuid4(), name=name[:80], also=[], folders=[f.path],
+            tags=[t for t, _ in f.tags.most_common(TAGS)], chapters=[], what="",
+            gets_from=[], gives_to=[], changed_by=BY_LUMINA,
+        )
+        for name, f in sorted(overview.parts()[:MAX], key=lambda x: x[0].casefold())
+    ]  # fmt: skip
 
 
-def details(c: ProjectComponent, overview: Overview | None) -> dict[str, Any]:
-    """How much code and which log messages it has."""
-    if overview is None or not (c.folders or c.tags):
-        return {"files": 0, "messages": 0, "first": []}
-    found, total = overview.messages(c.folders, c.tags, limit=MESSAGES * 6)
-    first: dict[str, dict[str, Any]] = {}
-    for s in found:
-        source = code_source(s.node, s)
-        first.setdefault(s.text, {"level": s.level, "text": s.text, "label": source["label"]})
-    return {
-        "files": overview.sizes(c.folders).files if c.folders else 0,
-        "messages": total,
-        "first": list(first.values())[:MESSAGES],
-    }
+def begin(db: Session, project_id: uuid.UUID, overview: Overview | None) -> None:
+    """A project without a list gets one from its code, for the model to go on with."""
+    if overview is None or of_project(db, project_id):
+        return
+    db.scalar(select(Project.id).where(Project.id == project_id).with_for_update())
+    if not of_project(db, project_id):  # another chat was faster
+        for c in from_code(overview):
+            c.project_id = project_id
+            db.add(c)
+    db.commit()

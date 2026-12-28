@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.35.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.36.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -162,15 +162,17 @@ app asks again every second or two. 409 while it works, while the skill waits fo
 | Method | Path | Purpose |
 |--------|------|---------|
 | GET | `/skill-builder` | Is it on, the projects and if a skill can be built there, all skills with their status, and the caller's chats without a skill |
+| GET | `/projects/{key}/skill-builder` | What a skill of this project can start from: code graph, components with their skills, documents, and the model it starts with |
 | GET | `/skill-builder/news` | Is it on, and how many decisions of an admin the caller hasn't seen |
-| POST | `/projects/{key}/skill-chats` | Start a chat: `{text, component}`, both can be left out |
-| GET, DELETE | `{chat}` | The chat with its items, components, documents and skill; throw the draft away (who started it, or the LUMINA Admin), `null` when the chat is gone too |
-| POST | `{chat}/messages` | `{text, answers: {item, picks}}`: write, answer the questions of an item, or both |
-| POST | `{chat}/documents?filename=` | Add a document (raw bytes); LUMINA reads it and answers in the chat |
+| POST | `/projects/{key}/skill-chats` | Start a chat, and LUMINA begins to build: `{text, documents, model_id, component}`. `documents` are the ids of files that are new with it; the project's other files are used anyway |
+| GET, DELETE | `{chat}` | The chat with its items, documents, skill, `model`, and `usage` (calls, tokens and cost: `total`, `steps`, `models`); throw the draft away (who started it, or the LUMINA Admin), `null` when the chat is gone too |
+| POST | `{chat}/messages` | `{text, answers: {item, picks}, documents, about}`: write, answer the questions of an item, add files, or several of them. `about` is the line of the skill that it is about. A pick is `null` when nobody knows |
+| PUT | `{chat}/model` | `{model_id}`: which model works from the next answer on |
 | POST | `{chat}/stop`, `/seen` | Stop the answer; the caller has seen the admin's decision |
 | PUT | `{chat}/skill` | Change it by hand: `{use_when, text}` |
 | POST | `{chat}/send`, `/take-back` | To the admin, with a `{note}`; back again |
-| GET, PUT, DELETE | `/projects/{key}/components/{id}` | One component with its log messages; change it; take it out. `POST …/components` adds one |
+| GET | `/projects/{key}/documents` | The documents of a project, with their `status` and what came out of them |
+| POST | `/projects/{key}/documents?filename=` | Add one (raw bytes). LUMINA reads it at once; ask again until it is no longer `reading` |
 | DELETE | `/projects/{key}/documents/{id}` | Remove a document (who added it, or the LUMINA Admin) |
 | GET | `/projects/{key}/documents/{id}/pictures/{p}` | A picture of it, or a page of a PDF (`p12`) |
 
@@ -180,6 +182,8 @@ For the LUMINA Admin, and the Project Admin of that project:
 |--------|------|---------|
 | GET | `/admin/skills`, `/projects/{key}/skills` | All skills of all projects (LUMINA Admin), or of one |
 | PUT | `/admin/skill-builder` | `{on}`: the chat for everyone (LUMINA Admin) |
+| GET | `/admin/skills/usage?days=&project=` | Calls, tokens and cost of the skill builder: in all, per project, model and skill (LUMINA Admin). 30 days when left out |
+| PUT | `/admin/projects/{key}/skill-model` | `{model_id}`: the model that new skills of a project start with, `null` for its default one (LUMINA Admin) |
 | GET | `/projects/{key}/skills/{name}` | One skill to check: the version that waits, else the one in use, its versions, and what is worth a second look (`look`) |
 | PUT | `/projects/{key}/skills/{name}/on` | `{on}`: turn it on or off |
 | POST | `/projects/{key}/skills/{name}/approve`, `/reject` | `{number, read, on}`; `{number, read, reason}`. `number` is the version that was read, and `read` its `changed_at`: 409 when it is another one or was changed since |

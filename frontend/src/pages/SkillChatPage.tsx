@@ -1,22 +1,23 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { skillsApi, type SkillChat } from "../api";
+import { api, skillsApi, type SkillChat, type SkillMessage } from "../api";
 import { useShell } from "../components/AppShell";
 import { Dialog } from "../components/Dialog";
 import { Icon } from "../components/Icon";
+import { Menu } from "../components/Menu";
 import { ShellHeader } from "../components/ShellHeader";
 import { ChatFeed } from "../components/skills/ChatFeed";
-import { Components } from "../components/skills/Components";
 import { EditText } from "../components/skills/EditText";
-import { HowToShow, SkillDoc } from "../components/skills/SkillDoc";
-import { Sources } from "../components/skills/Sources";
-import { ACCEPT, skillText, tabState } from "../components/skills/words";
+import { Chips, DropHere, useAdded, useChoose, useDrop } from "../components/skills/files";
+import { FilesDrawer } from "../components/skills/FilesDrawer";
+import { SkillPaper } from "../components/skills/SkillPaper";
+import { Meter, UsageDrawer } from "../components/skills/Usage";
+import { statusOf } from "../components/skills/words";
 import { useIsAdmin, useUserName } from "../identity";
+import { useAsync } from "../useAsync";
 
 const WORKING = 1500;
 const IDLE = 15_000; // an admin decides, or someone else writes in the same chat
-
-type Tab = "components" | "sources" | "skill";
 
 /** /skill-builder/:key/:id: a chat with LUMINA that builds one skill. */
 export function SkillChatPage() {
@@ -56,28 +57,22 @@ function useChat(key: string, id: string) {
 }
 
 function Chat({ projectKey, id }: { projectKey: string; id: string }) {
-  const { sidebar, toggleSidebar, projects } = useShell();
+  const { sidebar, toggleSidebar } = useShell();
   const { chat, error, load, show } = useChat(projectKey, id);
+  const models = useAsync(api.models);
+  const files = useAdded(projectKey);
   const navigate = useNavigate();
   const admin = useIsAdmin();
-  const [tab, setTab] = useState<Tab>("components");
+  const me = useUserName() ?? "";
   const [text, setText] = useState("");
+  const [about, setAbout] = useState(""); // a line of the skill
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
-  const [uploading, setUploading] = useState("");
-  const [skipped, setSkipped] = useState(false); // the SWAD
   const [raw, setRaw] = useState(false);
-  const [dialog, setDialog] = useState<"send" | "edit" | "throw" | null>(null);
-  const [over, setOver] = useState(false);
+  const [dialog, setDialog] = useState<"send" | "edit" | "throw" | "files" | "usage" | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
-  const file = useRef<HTMLInputElement>(null);
   const feed = useRef<HTMLDivElement>(null);
 
-  // When the skill is written or changed, it shows.
-  const written = chat?.skill ? `${chat.skill.number} ${chat.skill.changed_at}` : "";
-  useEffect(() => {
-    if (written) setTab("skill");
-  }, [written]);
   // The newest message stays in sight, unless someone reads further up.
   const last = chat?.items[chat.items.length - 1];
   const newest = last && `${last.id} ${last.kind === "steps" ? last.data.steps.length : ""}`;
@@ -98,7 +93,12 @@ function Chat({ projectKey, id }: { projectKey: string; id: string }) {
     el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
   }, [text]);
 
-  const me = useUserName() ?? "";
+  const working = chat?.status === "working";
+  const waits = (chat?.change || chat?.skill_status) === "waiting";
+  const talks = chat !== undefined && !chat.why_not && !waits; // the box is there
+  const open = talks && !working && !busy;
+  const { input, choose } = useChoose(files.add);
+  const over = useDrop(talks && !working && dialog === null ? files.add : null);
 
   /** Do it, and show the chat as it is afterwards. */
   async function act(what: () => Promise<SkillChat>): Promise<boolean> {
@@ -116,33 +116,70 @@ function Chat({ projectKey, id }: { projectKey: string; id: string }) {
       setBusy(false);
     }
   }
+  const say = (words: string, more: SkillMessage = {}) => act(() => skillsApi.write(projectKey, id, words, more));
 
+  const maySend = open && !files.sending && (text.trim() !== "" || files.ids.length > 0);
+  /** What is in the box, with the files and the line. Answers take it along. */
+  async function write(answers?: SkillMessage["answers"]) {
+    if (!answers && !maySend) return;
+    const more = { ...(answers && { answers }), ...(files.ids.length > 0 && { documents: files.ids }), ...(about && { about }) };
+    if (!(await say(text, more))) return;
+    setText("");
+    setAbout("");
+    files.clear();
+  }
+
+  const start = `/skill-builder?project=${projectKey}`;
+  const status = chat && statusOf(chat);
+  const skill = chat?.skill;
   const header = (
     <ShellHeader sidebar={sidebar} toggleSidebar={toggleSidebar} slim>
-      <div className="ph-h kb-ph">
-        <div className="ph-t">Skill builder</div>
-      </div>
-      <label className="kb-pj">
-        Project
-        <select
-          className="fld"
-          value={projectKey}
-          onChange={(e) => navigate(`/skill-builder?project=${e.target.value}`)}
-        >
-          {(projects.data ?? []).map((p) => (
-            <option key={p.key} value={p.key}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-      </label>
+      <nav className="kb-path" aria-label="Where you are">
+        <Link to="/skill-builder">Skill builder</Link>
+        <span>/</span>
+        <Link to={start}>{chat?.project_name ?? projectKey}</Link>
+        <span>/</span>
+        <b className={chat?.skill_name ? "mono" : ""}>{chat?.skill_name || "New skill"}</b>
+      </nav>
+      {status && <span className={`chip ${status[1]}`}>{status[0]}</span>}
       <span className="kb-sp" />
-      <Link className="ebtn" to="/skill-builder">
-        All skills
-      </Link>
-      <Link className="ebtn" to={`/skill-builder?project=${projectKey}`}>
-        New chat
-      </Link>
+      {chat && (
+        <button type="button" className="ebtn" onClick={() => setDialog("files")}>
+          <Icon name="file" size={16} />
+          Files
+          <span className="kb-n">{chat.documents.length}</span>
+        </button>
+      )}
+      {chat && skill && (
+        <Menu label="More" className="ebtn icon" button={<Icon name="dots" />}>
+          <button type="button" className="mn-i" onClick={() => setRaw(!raw)}>
+            {raw ? "Back to the review" : "See the file the agent gets"}
+          </button>
+          <button type="button" className="mn-i" disabled={!open} onClick={() => setDialog("edit")}>
+            Edit the text by hand
+          </button>
+          {(chat.mine || admin) && ["draft", "rejected"].includes(skill.status) && (
+            <button type="button" className="mn-i" disabled={!open} onClick={() => setDialog("throw")}>
+              {chat.in_use ? "Throw the change away" : "Throw it away"}
+            </button>
+          )}
+        </Menu>
+      )}
+      {chat && skill && ["draft", "rejected"].includes(skill.status) && !chat.why_not && (
+        <button type="button" className="ebtn red" disabled={!open} onClick={() => setDialog("send")}>
+          {chat.in_use ? "Send the change to the admin" : "Send to the admin"}
+        </button>
+      )}
+      {waits && !chat?.why_not && (
+        <button type="button" className="ebtn" disabled={busy} onClick={() => void act(() => skillsApi.takeBack(projectKey, id))}>
+          Take it back
+        </button>
+      )}
+      {skill?.status === "approved" && (
+        <Link className="ebtn dark" to={start}>
+          Build another skill
+        </Link>
+      )}
     </ShellHeader>
   );
   if (!chat)
@@ -157,49 +194,11 @@ function Chat({ projectKey, id }: { projectKey: string; id: string }) {
       </>
     );
 
-  const working = chat.status === "working";
-  const waits = (chat.change || chat.skill_status) === "waiting";
-  const open = !chat.why_not && !working && !waits && !busy;
-  const say = (words: string) => act(() => skillsApi.write(projectKey, id, words));
-  const create = chat.skill || !open ? undefined : (name: string) => void say(`Create the skill for ${name}.`);
-  const maySend = chat.skill !== null && ["draft", "rejected"].includes(chat.skill.status);
-  const wantsSwad =
-    open && !chat.skill && !skipped && chat.documents.length === 0 && ["say", "state"].includes(last?.kind ?? "");
-
-  async function write() {
-    if (!text.trim() || !open) return;
-    if (await say(text)) setText("");
-  }
-  async function add(given: File | undefined) {
-    if (!given || !open) return;
-    setUploading(given.name);
-    await act(() => skillsApi.addDocument(projectKey, id, given));
-    setUploading("");
-  }
-  const choose = () => file.current?.click();
-  const withFiles = (e: DragEvent) => open && e.dataTransfer.types.includes("Files");
-  const next = suggestions(chat);
-
   return (
     <>
       {header}
-      <div className="kb-in kb-u">
-        <section
-          className={over ? "kb-chat over" : "kb-chat"}
-          aria-label="Chat with LUMINA"
-          onDragOver={(e) => {
-            if (!withFiles(e)) return;
-            e.preventDefault();
-            setOver(true);
-          }}
-          onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(false)}
-          onDrop={(e) => {
-            if (!withFiles(e)) return;
-            e.preventDefault();
-            setOver(false);
-            void add(e.dataTransfer.files[0]);
-          }}
-        >
+      <div className={skill ? "kb-in kb-u pair" : "kb-in kb-u"}>
+        <section className="kb-chat" aria-label="Chat with LUMINA">
           <div
             className="kb-feed"
             ref={feed}
@@ -210,192 +209,138 @@ function Chat({ projectKey, id }: { projectKey: string; id: string }) {
               near.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
             }}
           >
-            <ChatFeed
-              items={chat.items}
-              me={me}
-              working={working}
-              canAnswer={open}
-              onAnswer={async (item, picks) => {
-                await act(() => skillsApi.write(projectKey, id, text, { item, picks })).then((ok) => ok && setText(""));
-              }}
-            />
-            {working && last?.kind !== "steps" && (
-              <div className="kb-think" role="status">
-                <i className="kb-dot" />
-                {chat.stopping ? "LUMINA stops…" : "LUMINA thinks…"}
-              </div>
-            )}
-            {uploading && (
-              <div className="kb-think" role="status">
-                <i className="kb-dot" />
-                Uploading {uploading}…
-              </div>
-            )}
-            {wantsSwad && !uploading && (
-              <div className="kb-drop">
-                <b>Add the SWAD of this project</b>
-                <span className="muted">Word, PDF, HTML, Markdown or text. It stays on your LUMINA server.</span>
-                <div>
-                  <button type="button" className="ebtn dark sm" onClick={choose}>
-                    <Icon name="up" size={16} />
-                    Choose the file
-                  </button>
-                  <button type="button" className="ebtn sm" onClick={() => setSkipped(true)}>
-                    Go on without it
-                  </button>
+            <div className="kb-col">
+              <ChatFeed
+                items={chat.items}
+                me={me}
+                working={working}
+                canAnswer={open || (talks && busy)}
+                onAnswer={(item, picks) => write({ item, picks })}
+                onDo={open ? (by) => void say(`Do what ${by} says.`) : undefined}
+              />
+              {working && last?.kind !== "steps" && (
+                <div className="kb-work" role="status">
+                  <p>
+                    <i className="kb-dot" />
+                    <b>{chat.stopping ? "LUMINA stops" : "LUMINA works"}</b>
+                  </p>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
           <div className="kb-dock">
-            {(problem || error) && (
-              <div className="error" role="alert">
-                {problem || error}
-              </div>
-            )}
-            {chat.why_not ? (
-              <p className="muted">{chat.why_not}</p>
-            ) : waits ? (
-              <p className="muted">An admin looks at the skill now. Take it back to change it.</p>
-            ) : (
-              <>
-                {open && next.length > 0 && (
-                  <div className="kb-next" aria-label="What you could say next">
-                    {next.map((t) => (
-                      <button key={t} type="button" onClick={() => void say(t)}>
-                        {t}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <div className="kb-box">
-                  <button type="button" className="plus" aria-label="Add a document" title="Add a document" disabled={!open} onClick={choose}>
-                    <Icon name="plus" size={18} />
+            <div className="kb-col">
+              {(problem || error) && (
+                <div className="error" role="alert">
+                  {problem || error}
+                </div>
+              )}
+              {chat.why_not ? (
+                <p className="muted">{chat.why_not}</p>
+              ) : waits ? (
+                <p className="muted">The admin looks at it now. Take it back if you want to change it.</p>
+              ) : working ? (
+                <div className="kb-stop">
+                  <span className="muted">LUMINA works. You can leave this page, it goes on.</span>
+                  <button
+                    type="button"
+                    className="ebtn sm"
+                    disabled={chat.stopping}
+                    onClick={() => void skillsApi.stop(projectKey, id).then(load)}
+                  >
+                    {chat.stopping ? "Stopping…" : "Stop"}
                   </button>
-                  <textarea
-                    ref={box}
-                    aria-label="Message to LUMINA"
-                    title="Enter sends it, Shift and Enter starts a new line"
-                    rows={1}
-                    value={text}
-                    placeholder={
-                      working
-                        ? "LUMINA works on it…"
-                        : chat.skill
-                          ? "What should be different?"
-                          : "For example: create the detection skill"
-                    }
-                    onChange={(e) => setText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-                      e.preventDefault();
-                      void write();
-                    }}
-                  />
-                  {working ? (
-                    <button
-                      type="button"
-                      className="ebtn sm"
-                      disabled={chat.stopping}
-                      onClick={() => void skillsApi.stop(projectKey, id).then(load)}
-                    >
-                      {chat.stopping ? "Stopping…" : "Stop"}
+                </div>
+              ) : (
+                <div className="kb-box">
+                  {about && (
+                    <div className="kb-ab1">
+                      <span>“{about.replace(/`/g, "")}”</span>
+                      <button type="button" aria-label="Write about the whole skill" onClick={() => setAbout("")}>
+                        <Icon name="x" size={14} />
+                      </button>
+                    </div>
+                  )}
+                  <Chips added={files.added} onRemove={files.remove} />
+                  <div className="kb-line">
+                    <button type="button" className="kb-plus" aria-label="Add files" title="Add files, several at once" onClick={choose}>
+                      <Icon name="plus" size={18} />
                     </button>
-                  ) : (
-                    <button type="button" className="btn-red kb-go" aria-label="Send" disabled={!open || !text.trim()} onClick={() => void write()}>
+                    <textarea
+                      ref={box}
+                      aria-label="Message to LUMINA"
+                      title="Enter sends it, Shift and Enter starts a new line"
+                      rows={1}
+                      value={text}
+                      placeholder={about ? "What should it say?" : skill ? "What should be different?" : "Which skill do you need?"}
+                      onChange={(e) => setText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+                        e.preventDefault();
+                        void write();
+                      }}
+                    />
+                    <button type="button" className="btn-red" aria-label="Send" disabled={!maySend} onClick={() => void write()}>
                       <Icon name="send" size={17} />
                     </button>
-                  )}
+                  </div>
+                  {input}
                 </div>
-              </>
-            )}
-            <input
-              ref={file}
-              type="file"
-              hidden
-              accept={ACCEPT}
-              aria-label="Document"
-              onChange={(e) => {
-                void add(e.target.files?.[0]);
-                e.target.value = "";
-              }}
-            />
+              )}
+              <Meter
+                chat={chat}
+                models={models.data ?? []}
+                onModel={talks ? (model) => void act(() => skillsApi.chooseModel(projectKey, id, model)) : undefined}
+                onOpen={() => setDialog("usage")}
+              />
+            </div>
           </div>
         </section>
-        <section className="kb-side" aria-label="Components, sources and skill">
-          <Tabs chat={chat} tab={tab} setTab={setTab} />
-          {tab === "components" && <Components chat={chat} onCreate={create} onChanged={() => void load()} />}
-          {tab === "sources" && <Sources chat={chat} onAdd={open ? choose : undefined} onChanged={() => void load()} />}
-          {tab === "skill" && !chat.skill && (
-            <div className="kb-wait">
-              <b>No skill yet</b>
-              <p>Say in the chat for which component you want one.</p>
-            </div>
-          )}
-          {tab === "skill" && chat.skill && (
-            <div className="kb-skill">
-              <div className="kb-sh">
-                <div>
-                  <h2 className="mono">{chat.skill_name}</h2>
-                  <p>{skillText(chat)}</p>
+        {skill && (
+          <section className="kb-side" aria-label="The skill">
+            {raw ? (
+              <>
+                <div className="kb-rawh">
+                  <b>The file the agent gets</b>
+                  <button type="button" className="kb-lk" onClick={() => setRaw(false)}>
+                    Back to the review
+                  </button>
                 </div>
-                <HowToShow raw={raw} onRaw={setRaw} />
-              </div>
-              <SkillDoc
-                skill={chat.skill}
-                raw={raw}
-                projectKey={projectKey}
-                documents={chat.documents}
+                <pre tabIndex={0} aria-label="The skill as the agent gets it">
+                  {skill.text}
+                </pre>
+              </>
+            ) : (
+              <SkillPaper
+                chat={chat}
+                skill={skill}
                 onChange={
                   open
-                    ? (section) => {
-                        setText(`In "${section}": `);
+                    ? (line) => {
+                        setAbout(line);
                         box.current?.focus();
                       }
                     : undefined
                 }
               />
-              <div className="kb-foot">
-                {waits ? (
-                  <>
-                    <span className="hint">Sent {chat.skill.sent_by && `by ${chat.skill.sent_by}`}. The admin sees what each line comes from.</span>
-                    <span className="kb-sp" />
-                    <button type="button" className="ebtn sm" disabled={busy} onClick={() => void act(() => skillsApi.takeBack(projectKey, id))}>
-                      Take it back
-                    </button>
-                  </>
-                ) : maySend ? (
-                  <>
-                    {(chat.mine || admin) && (
-                      <button type="button" className="elk" disabled={!open} onClick={() => setDialog("throw")}>
-                        {chat.in_use ? "Throw the change away" : "Throw it away"}
-                      </button>
-                    )}
-                    <span className="kb-sp" />
-                    <button type="button" className="ebtn sm" disabled={!open} onClick={() => setDialog("edit")}>
-                      Edit the text
-                    </button>
-                    <button type="button" className="ebtn red sm" disabled={!open} onClick={() => setDialog("send")}>
-                      {chat.in_use ? "Send the change to the admin" : "Send to the admin"}
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <span className="hint">
-                      Something wrong or missing? Say it in the chat, or edit the text. An admin checks your change before
-                      the agent gets it.
-                    </span>
-                    <span className="kb-sp" />
-                    <button type="button" className="ebtn sm" disabled={!open} onClick={() => setDialog("edit")}>
-                      Edit the text
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          )}
-        </section>
+            )}
+          </section>
+        )}
+        {over && <DropHere />}
       </div>
+      {dialog === "files" && (
+        <FilesDrawer
+          projectKey={projectKey}
+          projectName={chat.project_name}
+          graph={chat.graph}
+          mayAdd={!chat.why_not}
+          onClose={() => {
+            setDialog(null);
+            void load();
+          }}
+        />
+      )}
+      {dialog === "usage" && <UsageDrawer name={chat.skill_name} usage={chat.usage} onClose={() => setDialog(null)} />}
       {dialog === "send" && (
         <SendDialog
           chat={chat}
@@ -406,9 +351,9 @@ function Chat({ projectKey, id }: { projectKey: string; id: string }) {
           }}
         />
       )}
-      {dialog === "edit" && chat.skill && (
+      {dialog === "edit" && skill && (
         <EditText
-          skill={chat.skill}
+          skill={skill}
           onClose={() => setDialog(null)}
           onSave={async (useWhen, body) => {
             show(await skillsApi.edit(projectKey, id, useWhen, body));
@@ -425,7 +370,7 @@ function Chat({ projectKey, id }: { projectKey: string; id: string }) {
           <p>
             {chat.in_use
               ? `Version ${chat.in_use} stays in use, and the chat stays.`
-              : "The skill and this chat are gone for good. The components and documents of the project stay."}
+              : "The skill and this chat are gone for good. The files of the project stay."}
           </p>
           <div className="dlg-actions">
             <button type="button" className="ebtn" onClick={() => setDialog(null)}>
@@ -438,7 +383,7 @@ function Chat({ projectKey, id }: { projectKey: string; id: string }) {
                 setDialog(null);
                 void skillsApi
                   .throwAway(projectKey, id)
-                  .then((left) => (left ? show(left) : navigate(`/skill-builder?project=${projectKey}`)))
+                  .then((left) => (left ? show(left) : navigate(start)))
                   .catch((e: Error) => setProblem(e.message));
               }}
             >
@@ -451,47 +396,17 @@ function Chat({ projectKey, id }: { projectKey: string; id: string }) {
   );
 }
 
-/** Two or three things that people are likely to say now. */
-function suggestions(chat: SkillChat): string[] {
-  if (chat.skill || chat.items[chat.items.length - 1]?.kind === "ask") return [];
-  const known = chat.components.filter((c) => c.decided && !c.skill);
-  // Those that the document names as well come first: the agent knows most about them.
-  known.sort((a, b) => Number(b.chapters.length > 0) - Number(a.chapters.length > 0) || b.tags.length - a.tags.length);
-  return known.slice(0, 3).map((c) => `Create the skill for ${c.name}.`);
-}
-
-function Tabs({ chat, tab, setTab }: { chat: SkillChat; tab: Tab; setTab: (t: Tab) => void }) {
-  const state = tabState(chat);
-  const one = (t: Tab, name: string, more?: ReactNode) => (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={tab === t}
-      className={tab === t ? "runp-tab on" : "runp-tab"}
-      onClick={() => setTab(t)}
-    >
-      {name}
-      {more}
-    </button>
-  );
-  return (
-    <div className="runp-tabs" role="tablist">
-      {one("components", "Components", chat.components.length > 0 && <span className="runp-n">{chat.components.length}</span>)}
-      {one("sources", "Sources", <span className="runp-n">{chat.documents.length + Number(chat.graph !== null)}</span>)}
-      {one("skill", "Skill", state && <span className={`chip ${state[1]}`}>{state[0]}</span>)}
-    </div>
-  );
-}
-
 function SendDialog({ chat, onSend, onClose }: { chat: SkillChat; onSend: (note: string) => Promise<void>; onClose: () => void }) {
   const [note, setNote] = useState("");
   const change = chat.in_use !== null && chat.change !== "";
+  const isOpen = chat.skill?.sections.some((s) => s.lines.some((l) => !l.sources.length));
   return (
     <Dialog title={change ? "Send the change to the admin?" : "Send the skill to the admin?"} className="ra-dlg kb-u" onClose={onClose}>
       <p>
         {change
           ? `An admin of ${chat.project_name} sees what is different, and approves or rejects it. Until then the agent gets version ${chat.in_use}.`
           : `An admin of ${chat.project_name} reads it and approves or rejects it. The agent gets it only after that. You see here what they decide.`}
+        {isOpen && " Some things in it are still open. The admin sees that too."}
       </p>
       <label className="field">
         A note for the admin (if you like)

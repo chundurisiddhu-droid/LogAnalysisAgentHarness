@@ -50,7 +50,7 @@ from lumina.models import (
     LlmModel,
     Project,
     ProjectStatus,
-    SkillChat,
+    SkillUsage,
     StoredFile,
     Ticket,
     TicketAttachment,
@@ -620,9 +620,9 @@ def stats(db: Session) -> list[dict[str, Any]]:
         "cost",
         "last_at",
     )
-    # The chats that build skills, and what questions about the code cost (releases 0.19 to 0.30).
+    # The skill builder, and what questions about the code cost (releases 0.19 to 0.30).
     more: dict[str, float] = {}
-    for table in (SkillChat, CodeQuestion):
+    for table in (SkillUsage, CodeQuestion):
         for key, cost in db.execute(
             select(Project.key, func.sum(table.cost))
             .join(table, table.project_id == Project.id)

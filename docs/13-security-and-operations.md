@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.35.0. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.36.0. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -21,7 +21,7 @@ How LUMINA protects data and how to run it, as built in release 0.35.0. Setting 
 - **What people say about a root cause** ([07](07-lumina-admin.md#root-cause-feedback)) is the one thing that not everyone can read:
   only LUMINA Admins, the Project Admins of that project, and each person their own answer.
 - **Documents for the [skill builder](20-skill-builder.md)**, such as a SWAD, stay on the server. Everyone can read what a skill cites and look at the cited pictures. The
-  project's model gets the chapters and pictures that its agent reads, through the LLM proxy, the same way as log lines.
+  model of the chat gets the chapters and pictures that its agent reads, through the LLM proxy, the same way as log lines.
 - **MCP** needs a key per person, which the LUMINA Admin makes and can revoke. Only its SHA-256 is stored. With
   company sign-in on, a key stops when its person is blocked or hasn't signed in for 90 days ([11](11-mcp-server.md)).
 - **Restricted tickets:** LUMINA fetches tickets with one service account and shows them to everyone. An account
@@ -226,8 +226,8 @@ what it was doing. A traceback is indented under its line:
   ([09](09-analysis-engine.md#chat-completions-and-the-responses-api)).
 - **"Unsupported value: 'reasoning_effort'"** or another 400 that names the effort, since 0.33.0: the model doesn't have the level that is set
   for it. In LUMINA Admin, *Models*, *Edit* it, choose another and press *Test* ([09](09-analysis-engine.md#effort-level)).
-- **A document can't be read, in the skill builder:** the chat and *Sources* say why. "damaged" and "has a password" are about the file. A PDF whose pages "were
-  not read" is from a scanner, and the model or the LLM proxy takes no pictures: choose a default model that does, then remove the document and add it again
+- **A document can't be read, in the skill builder:** the file itself and *Files* say why. "damaged" and "has a password" are about the file. A PDF whose pages "were
+  not read" is from a scanner, and the model or the LLM proxy takes no pictures: choose a model that does below the chat, then remove the document and add it again
   ([20](20-skill-builder.md#what-lumina-reads)).
 - **A page showed "Something went wrong in LUMINA":** the message has the request id;
   search the log for it. Every answer also has it in the `X-Request-Id` header.

@@ -83,6 +83,7 @@ const PAGES: Findable[] = [
   { name: "Add a project", where: "Projects", to: "/admin/projects/new", words: "new create project" },
   { name: "All skills", where: "What each project has, turned on or off", to: "/admin/all-skills", words: "skill approve reject approval turn off on switch disable project" },
   { name: "Skill builder", where: "All skills", to: "/admin/all-skills", words: "chat build skills swad components turn off on" },
+  { name: "Skill builder: models and cost", where: "All skills", to: "/admin/all-skills/cost", words: "calls tokens cost money price model for new skills usage" },
   { name: "Root cause feedback", where: "How often the root cause was right", to: "/admin/feedback", words: "answers wrong quality statistics numbers results" },
   { name: "Skills", where: "Skills and instructions, for all projects", to: "/admin/skills", words: "skill upload agent setup know-how SKILL.md" },
   { name: "Instructions (AGENTS.md)", where: "Skills and instructions, for all projects", to: "/admin/skills?show=instructions", words: "agents.md prompt agent setup rules" },

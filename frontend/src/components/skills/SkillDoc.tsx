@@ -1,5 +1,5 @@
-// A skill, line by line with where each line comes from, or as the agent gets it. For the chat
-// that builds it and for the admin who checks it.
+// A skill for the admin who checks it: line by line with where each line comes from, or as the
+// agent gets it. In the chat that builds it, SkillPaper shows it.
 
 import { useEffect, useRef, useState } from "react";
 import { skillsApi, type SkillDocument, type SkillSource, type SkillVersion } from "../../api";
@@ -7,7 +7,7 @@ import { Icon } from "../Icon";
 import { Inline } from "../Md";
 
 const LOOK = { code: "", doc: " s", picture: " s", person: " y" };
-const label = (s: SkillSource) => (s.kind === "person" ? `${s.label} said it` : s.label);
+export const sourceLabel = (s: SkillSource) => (s.kind === "person" ? `${s.label} said it` : s.label);
 
 /** The switch between both. */
 export function HowToShow({ raw, onRaw }: { raw: boolean; onRaw: (raw: boolean) => void }) {
@@ -28,14 +28,11 @@ export function SkillDoc({
   raw,
   projectKey,
   documents,
-  onChange,
 }: {
   skill: SkillVersion;
   raw: boolean;
   projectKey: string;
   documents: SkillDocument[];
-  /** "Change this" at each section, when people can change it in the chat. */
-  onChange?: (section: string) => void;
 }) {
   const [open, setOpen] = useState<{ at: string; source: SkillSource } | null>(null);
   const doc = useRef<HTMLDivElement>(null);
@@ -63,14 +60,7 @@ export function SkillDoc({
         </div>
         {skill.sections.map((s, i) => (
           <section key={i}>
-            <h3>
-              {s.title}
-              {onChange && (
-                <button type="button" className="elk" aria-label={`Change this: ${s.title}`} onClick={() => onChange(s.title)}>
-                  Change this
-                </button>
-              )}
-            </h3>
+            <h3>{s.title}</h3>
             <ul>
               {s.lines.map((line, j) => (
                 <li key={j} className={line.fresh ? "new" : undefined}>
@@ -88,7 +78,7 @@ export function SkillDoc({
                           aria-expanded={open?.at === at}
                           onClick={() => setOpen(open?.at === at ? null : { at, source })}
                         >
-                          {label(source)}
+                          {sourceLabel(source)}
                         </button>
                       );
                     })}
@@ -134,17 +124,34 @@ function SourceBox({
   documents: SkillDocument[];
   onClose: () => void;
 }) {
-  const picture = pictureOf(source, documents);
-  const [shown, setShown] = useState(source.kind === "picture");
-  const place = source.kind === "person" ? "" : source.place;
   return (
     <aside className="kb-src" aria-label="Where it comes from">
       <div className="kb-src-h">
-        <b>{label(source)}</b>
+        <b>{sourceLabel(source)}</b>
         <button type="button" className="kb-x" aria-label="Close" onClick={onClose}>
           <Icon name="x" size={16} />
         </button>
       </div>
+      <SourceText source={source} projectKey={projectKey} documents={documents} />
+    </aside>
+  );
+}
+
+/** What a source says, with the picture or the page of the document. */
+export function SourceText({
+  source,
+  projectKey,
+  documents,
+}: {
+  source: SkillSource;
+  projectKey: string;
+  documents: SkillDocument[];
+}) {
+  const picture = pictureOf(source, documents);
+  const [shown, setShown] = useState(source.kind === "picture");
+  const place = source.kind === "person" ? "" : source.place;
+  return (
+    <>
       {source.kind === "code" ? (
         <pre>{source.text}</pre>
       ) : source.text && (
@@ -155,13 +162,13 @@ function SourceBox({
       {place && <p className="muted">{place}</p>}
       {picture &&
         (shown ? (
-          <Picture projectKey={projectKey} id={picture.id} name={picture.key} alt={label(source)} />
+          <Picture projectKey={projectKey} id={picture.id} name={picture.key} alt={sourceLabel(source)} />
         ) : (
           <button type="button" className="kb-link" onClick={() => setShown(true)}>
             Show the page
           </button>
         ))}
-    </aside>
+    </>
   );
 }
 

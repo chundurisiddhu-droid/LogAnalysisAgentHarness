@@ -123,18 +123,6 @@ class TurnState:
         trace.record(self.sessions, self.investigation_id, self.turn_id, kind, data)
 
 
-def _usage(message: AIMessage) -> tuple[int, int, int, int]:
-    usage = message.usage_metadata or {}
-    details_in = usage.get("input_token_details") or {}
-    details_out = usage.get("output_token_details") or {}
-    return (
-        int(usage.get("input_tokens") or 0),
-        int(details_in.get("cache_read") or 0),
-        int(usage.get("output_tokens") or 0),
-        int(details_out.get("reasoning") or 0),
-    )
-
-
 def _text(message: AIMessage) -> str:
     content = message.content
     if isinstance(content, str):
@@ -160,7 +148,7 @@ def record_call(
     ``text`` replaces the message's own text in the trace."""
     reported = (message.response_metadata or {}).get("lumina_cost")
     cost: Decimal | None = Decimal(str(reported)) if reported is not None else llm.take_cost()
-    tokens_in, cached, tokens_out, reasoning = _usage(message)
+    tokens_in, cached, tokens_out, reasoning = llm.usage_of(message)
     trace.record_model_call(
         st.sessions,
         st.investigation_id,

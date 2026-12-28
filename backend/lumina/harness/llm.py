@@ -23,7 +23,7 @@ from typing import Any
 import httpx
 import openai
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import BaseMessage
+from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatResult
 from langchain_openai import AzureChatOpenAI, ChatOpenAI
 from pydantic import Field
@@ -54,6 +54,19 @@ def take_cost() -> Decimal | None:
     cost = getattr(_last, "cost", None)
     _last.cost = None
     return cost
+
+
+def usage_of(message: AIMessage) -> tuple[int, int, int, int]:
+    """Tokens in, those of them from the cache, tokens out, those of them for reasoning."""
+    usage = message.usage_metadata or {}
+    details_in = usage.get("input_token_details") or {}
+    details_out = usage.get("output_token_details") or {}
+    return (
+        int(usage.get("input_tokens") or 0),
+        int(details_in.get("cache_read") or 0),
+        int(usage.get("output_tokens") or 0),
+        int(details_out.get("reasoning") or 0),
+    )
 
 
 def _to_decimal(value: Any) -> Decimal | None:

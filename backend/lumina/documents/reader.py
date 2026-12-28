@@ -113,7 +113,9 @@ def main(args: list[str]) -> int:
         if args[0] == "read":
             kind, path, folder = args[1], Path(args[2]), Path(args[3])
             text = json.dumps(_read(kind, path, folder), ensure_ascii=False)
-            (folder / "document.json").write_text(text, encoding="utf-8")
+            tmp = folder / "document.tmp"
+            tmp.write_text(text, encoding="utf-8")
+            tmp.rename(folder / "document.json")  # there only when it is whole
         else:
             from lumina.documents import pictures  # noqa: PLC0415
 
