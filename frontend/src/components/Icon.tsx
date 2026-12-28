@@ -15,6 +15,7 @@ const PATHS = {
   clock: "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M12 7v5l3 2",
   chat: "M4 5h16v11H9l-5 4z",
   send: "M5 12h14M13 6l6 6-6 6",
+  dots: "M5 12h.01M12 12h.01M19 12h.01",
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5",
 };
 

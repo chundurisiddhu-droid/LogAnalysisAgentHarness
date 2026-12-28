@@ -25,6 +25,7 @@ export function AllSkills({
   checkPath,
   setupPath,
   head,
+  tabs,
 }: {
   /** For a Project Admin. */
   projectKey?: string;
@@ -34,6 +35,7 @@ export function AllSkills({
   /** Where the skills and instructions of a project are. */
   setupPath: (key: string) => string;
   head: ReactNode;
+  tabs?: ReactNode;
 }) {
   const loaded = useAsync<SkillsPage>(() => skillsApi.all(projectKey), [projectKey]);
   const [changed, setChanged] = useState<Record<string, boolean>>({});
@@ -85,6 +87,7 @@ export function AllSkills({
           </div>
         )}
       </div>
+      {tabs}
       {(error || loaded.error) && <div className="error">{error || loaded.error}</div>}
       {said && (
         <div className="sv-said" role="status">

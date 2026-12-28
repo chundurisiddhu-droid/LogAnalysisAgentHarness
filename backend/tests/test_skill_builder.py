@@ -9,12 +9,16 @@ from types import SimpleNamespace
 import pytest
 import skill_data
 from agent_helpers import LOG, call, run_turns, upload_graph
+from alembic import command
 from conftest import USER
 from langchain_core.messages import AIMessage, ToolMessage
+from sqlalchemy import select
 
+from lumina import jobs, migrate
 from lumina.agentsetup import service as setup
+from lumina.db import get_engine, get_sessionmaker
 from lumina.harness import skill_builder
-from lumina.models import Investigation, SkillChat
+from lumina.models import Investigation, SkillChat, SkillUsage
 from lumina.services import investigations, projects, skill_chats
 
 API = "/api/v1"
@@ -45,12 +49,24 @@ def camera(client, admin_headers, run_jobs) -> dict:
     return p.json()
 
 
+ASK = "Create the detection skill"
+
+
+def upload(client, name: str, data: bytes, key="CAM", headers=USER) -> str:
+    r = client.post(
+        f"{API}/projects/{key}/documents?filename={name}", content=data, headers=headers
+    )
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
 class Chat:
     """A chat, as the web app uses it."""
 
-    def __init__(self, client, run_jobs, headers=USER, text="", key="CAM") -> None:
-        self.client, self.run_jobs, self.headers = client, run_jobs, headers
-        r = client.post(f"{API}/projects/{key}/skill-chats", json={"text": text}, headers=headers)
+    def __init__(self, client, run_jobs, headers=USER, text=ASK, key="CAM", **body) -> None:
+        self.client, self.run_jobs, self.headers, self.key = client, run_jobs, headers, key
+        body = {"text": text, **body}
+        r = client.post(f"{API}/projects/{key}/skill-chats", json=body, headers=headers)
         assert r.status_code == 201, r.text
         self.url = f"{API}/projects/{key}/skill-chats/{r.json()['id']}"
         self.id = r.json()["id"]
@@ -70,13 +86,9 @@ class Chat:
     def say(self, text: str) -> dict:
         return self.do("messages", text=text)
 
-    def add(self, name: str, data: bytes) -> dict:
-        r = self.client.post(
-            f"{self.url}/documents?filename={name}", content=data, headers=self.headers
-        )
-        assert r.status_code == 200, r.text
-        self.run_jobs()
-        return self.page()
+    def add(self, *files: tuple[str, bytes], text: str = "") -> dict:
+        ids = [upload(self.client, n, d, self.key, self.headers) for n, d in files]
+        return self.do("messages", text=text, documents=ids)
 
     def answer(self, *picks: str | None) -> dict:
         item = [i for i in self.page()["items"] if i["kind"] == "ask"][-1]
@@ -91,16 +103,13 @@ def lines(skill: dict) -> dict[str, list[str]]:
     return {s["title"]: [x["text"] for x in s["lines"]] for s in skill["sections"]}
 
 
-def with_swad(client, run_jobs, **more) -> Chat:
-    chat = Chat(client, run_jobs, **more)
-    chat.add("Camera_SWAD.docx", skill_data.swad_bytes())
-    return chat
+SWAD = ("Camera_SWAD.docx", skill_data.swad_bytes())
 
 
 def built(client, run_jobs, **more) -> Chat:
     """A chat with the skill for Detection."""
-    chat = with_swad(client, run_jobs, **more)
-    page = chat.say("Create the detection skill")
+    chat = Chat(client, run_jobs, documents=[upload(client, *SWAD)], **more)
+    page = chat.page()
     assert page["skill_name"] == "detection", said(page)
     return chat
 
@@ -124,46 +133,72 @@ def live(db, key="CAM") -> dict[str, str]:
 
 
 # -- the chat ------------------------------------------------------------------------------
-def test_components_come_from_the_code_and_the_swad(client, run_jobs, camera):
-    chat = Chat(client, run_jobs)
-    page = chat.page()
-    assert page["status"] == "idle"
+def project_page(client, key="CAM") -> dict:
+    r = client.get(f"{API}/projects/{key}/skill-builder", headers=USER)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_the_start_page_shows_the_components_without_a_model(client, run_jobs, camera):
+    page = project_page(client)
     assert [c["name"] for c in page["components"]] == [
         "Detect", "Framebuf", "Isp", "Sensor", "Timesync", "Track",
     ]  # fmt: skip
     detect = page["components"][0]
     assert (detect["folders"], detect["tags"]) == (["perception/detect/"], ["DETECT", "NPU"])
-    steps = [i for i in page["items"] if i["kind"] == "steps"]
-    assert [x["text"] for x in steps[0]["data"]["steps"]][0] == "Looks at the folders of the code"
-    assert steps[0]["data"]["done"] is True
+    assert (page["model"]["name"], page["documents"], page["why_not"]) == ("Demo", [], "")
 
-    page = chat.add("Camera_SWAD.docx", skill_data.swad_bytes())
-    doc = page["documents"][0]
-    assert (doc["status"], doc["label"], doc["facts"]["pictures"]) == ("ready", "SWAD", 1)
+    # The document gives the component its name and its chapter.
+    built(client, run_jobs)
+    page = project_page(client)
     by_name = {c["name"]: c for c in page["components"]}
-    assert by_name["Detection"]["also"] == ["Detect"]
+    assert (by_name["Detection"]["also"], by_name["Detection"]["skill"]) == (
+        ["Detect"],
+        "detection",
+    )
     assert by_name["Detection"]["chapters"] == [{"ref": "doc:D1/3.4", "label": "SWAD 3.4"}]
-    assert not by_name["Timesync"]["decided"]  # only in the code
-    assert not by_name["Blockage monitor"]["decided"]  # only in the SWAD
-    asked = next(i for i in page["items"] if i["kind"] == "ask")["data"]["questions"]
-    picks = ["Keep it" if "Timesync" in q["title"] else "Leave it out" for q in asked]
-    page = chat.answer(*picks)
-    names = [c["name"] for c in page["components"]]
-    assert "Timesync" in names
-    assert "Blockage monitor" not in names
+    assert by_name["Timesync"]["skill"] == ""
+    assert "Detect" not in by_name
 
-    # The next chat knows them already, and says so without asking the model.
-    page = Chat(client, run_jobs, BEN).page()
-    assert [c["name"] for c in page["components"]] == names
-    assert len(page["items"]) == 1
-    assert "Which skill" in said(page)[0]
 
-    # What the code has for it.
-    c = by_name["Detection"]
-    r = client.get(f"{API}/projects/CAM/components/{c['id']}").json()
-    assert (r["files"], r["messages"]) == (2, 7)
-    assert r["first"][0]["level"] == "E"
-    assert r["first"][0]["label"] == "infer_engine.cpp:173"
+def test_one_message_builds_the_skill_with_several_files(client, run_jobs, camera):
+    more = skill_data.swad_bytes()
+    files = [upload(client, *SWAD), upload(client, "Limits.docx", more)]
+    page = Chat(client, run_jobs, documents=files).page()
+    asked = page["items"][0]["data"]
+    assert [f["name"] for f in asked["files"]] == ["Camera_SWAD.docx", "Limits.docx"]
+    steps = next(i for i in page["items"] if i["kind"] == "steps")["data"]
+    read = [(x["text"], x["detail"]) for x in steps["steps"][:2]]
+    assert read == [
+        ("Reads Camera_SWAD.docx", "10 chapters, 1 picture"),
+        ("Reads Limits.docx", "10 chapters, 1 picture"),
+    ]
+    assert steps["done"] is True
+    assert (page["skill_name"], page["component"]) == ("detection", "Detection")
+    assert [d["label"] for d in page["documents"]] == ["SWAD", "Limits"]
+    questions = page["items"][-1]["data"]["questions"]
+    assert [q["several"] for q in questions] == [True, False]
+
+
+def test_more_files_later(client, run_jobs, camera):
+    chat = Chat(client, run_jobs)
+    assert "Limits" not in lines(chat.page()["skill"])  # the code says none
+    page = chat.add(SWAD)
+    asked = [i for i in page["items"] if i["kind"] == "user"][-1]
+    assert asked["data"]["text"] == "Use this file too."
+    assert "Processing one image takes at most 33 ms." in lines(page["skill"])["Limits"]
+    page = chat.add(("a.docx", SWAD[1]), ("b.docx", SWAD[1]))
+    asked = [i for i in page["items"] if i["kind"] == "user"][-1]
+    assert asked["data"]["text"] == "Use these files too."
+
+
+def test_one_line_of_the_skill_is_changed(client, run_jobs, camera):
+    chat = built(client, run_jobs)
+    line = "Processing one image takes at most 33 ms."
+    page = chat.do("messages", text="It takes at most 40 ms since May.", about=line)
+    assert page["items"][-3]["data"]["about"] == line
+    fresh = [x["text"] for s in page["skill"]["sections"] for x in s["lines"] if x["fresh"]]
+    assert fresh == ["It takes at most 40 ms since May."]
 
 
 def test_every_line_has_its_source(client, run_jobs, camera):
@@ -193,7 +228,7 @@ def test_every_line_has_its_source(client, run_jobs, camera):
 
 def test_answers_and_changes_mark_what_is_new(client, run_jobs, camera):
     chat = built(client, run_jobs)
-    page = chat.answer("`DETECT: model warmup slow`")
+    page = chat.answer("`DETECT: model warmup slow`", None)
     harmless = page["skill"]["sections"][-1]["lines"][0]
     assert harmless["text"] == "`DETECT: model warmup slow`, at a normal start."
     assert (harmless["fresh"], harmless["sources"][0]["label"]) == (True, "Test User")
@@ -202,6 +237,15 @@ def test_answers_and_changes_mark_what_is_new(client, run_jobs, camera):
     marked = [x["text"] for s in page["skill"]["sections"] for x in s["lines"] if x["fresh"]]
     assert marked == ["After a restart, look at Frame buffer first."]
     assert page["skill"]["number"] == 1  # nobody has approved it: still the first version
+
+
+def test_nobody_knows_the_answers(client, run_jobs, camera):
+    chat = built(client, run_jobs)
+    calls = chat.page()["usage"]["total"]["calls"]
+    page = chat.answer(None, None)
+    assert (page["status"], page["items"][-1]["data"]["what"]) == ("idle", "skipped")
+    assert page["usage"]["total"]["calls"] == calls  # the model has nothing to do
+    assert "Not known yet." in lines(page["skill"])["Harmless at a normal start"]
 
 
 def test_the_admin_sees_once_what_only_a_person_said(client, admin_headers, run_jobs, camera):
@@ -438,8 +482,7 @@ def test_only_whoever_started_it_throws_it_away(client, admin_headers, run_jobs,
 
 def test_two_chats_do_not_write_the_same_skill(client, run_jobs, camera):
     built(client, run_jobs)
-    chat = Chat(client, run_jobs, BEN)
-    page = chat.say("Create the detection skill")
+    page = Chat(client, run_jobs, BEN).page()
     assert page["skill"] is None
     assert "There is a skill detection already, from a chat of Test User" in said(page)[-1]
 
@@ -459,7 +502,7 @@ def test_a_locked_project_and_a_builder_that_is_off(client, admin_headers, run_j
         headers=admin_headers,
     )
     assert r.status_code == 200, r.text
-    r = client.post(f"{API}/projects/CAM/skill-chats", json={}, headers=USER)
+    r = client.post(f"{API}/projects/CAM/skill-chats", json={"text": ASK}, headers=USER)
     assert (r.status_code, "Moved" in r.json()["detail"]) == (409, True)
 
 
@@ -475,51 +518,50 @@ def test_a_project_without_a_graph_says_so(client, admin_headers, run_jobs, came
         },
         headers=admin_headers,
     )
-    chat = Chat(client, run_jobs, key="HUD")
+    page = project_page(client, "HUD")
+    assert (page["graph"], page["components"], page["why_not"]) == (None, [], "")
+    chat = Chat(client, run_jobs, key="HUD", documents=[upload(client, *SWAD, key="HUD")])
     page = chat.page()
-    assert "has **no code graph** yet" in said(page)[0]
-    page = chat.add("SWAD.docx", skill_data.swad_bytes())
-    assert page["documents"][0]["status"] == "ready"
+    assert page["skill_name"] == "detection"  # from the document alone
+    assert "Messages of a run that works" not in lines(page["skill"])
 
 
 def test_a_file_that_nobody_can_read(client, run_jobs, camera):
-    chat = Chat(client, run_jobs)
-    r = client.post(f"{chat.url}/documents?filename=old.doc", content=b"x", headers=USER)
+    url = f"{API}/projects/CAM/documents"
+    r = client.post(f"{url}?filename=old.doc", content=b"x", headers=USER)
     assert (r.status_code, ".docx" in r.json()["detail"]) == (422, True)
-    page = chat.add("broken.docx", b"not a zip")
-    assert page["documents"][0]["status"] == "failed"
-    assert page["items"][-1]["kind"] == "error"
-    assert page["status"] == "idle"
+    broken = upload(client, "broken.docx", b"not a zip")
+    # The chat begins before LUMINA has read it: the other file and the skill go on.
+    page = Chat(client, run_jobs, documents=[broken, upload(client, *SWAD)]).page()
+    assert [d["status"] for d in page["documents"]] == ["failed", "ready"]
+    assert page["skill_name"] == "detection"
+    unread = [i["data"]["text"] for i in page["items"] if i["data"].get("what") == "unread"]
+    assert [x.partition(": ")[0] for x in unread] == ["broken.docx"]
+    # With a later message, LUMINA knows it already, and says it again.
+    page = Chat(client, run_jobs, BEN, text="Hello", documents=[broken]).page()
+    assert page["items"][0]["data"]["files"] == []
+    assert page["items"][1]["data"]["text"].startswith("broken.docx: ")
     # Everyone may remove what they added.
-    url = f"{API}/projects/CAM/documents/{page['documents'][0]['id']}"
-    assert client.delete(url, headers=BEN).status_code == 403
-    assert client.delete(url, headers=USER).status_code == 204
-    assert chat.page()["documents"] == []
+    assert client.delete(f"{url}/{broken}", headers=BEN).status_code == 403
+    assert client.delete(f"{url}/{broken}", headers=USER).status_code == 204
+    assert [d["filename"] for d in project_page(client)["documents"]] == [SWAD[0]]
 
 
-def test_people_change_the_components(client, run_jobs, camera):
-    chat = Chat(client, run_jobs)
-    url = f"{API}/projects/CAM/components"
-    c = chat.page()["components"][0]
-    r = client.put(f"{url}/{c['id']}", json={"name": "Detection", "also": ["OD"]}, headers=USER)
-    assert (r.json()["name"], r.json()["also"], r.json()["tags"]) == (
-        "Detection",
-        ["OD"],
-        ["DETECT", "NPU"],
-    )
-    r = client.put(f"{url}/{c['id']}", json={"folders": ["nowhere/"]}, headers=USER)
-    assert (r.status_code, "isn't in the code graph" in r.json()["detail"]) == (422, True)
-    assert client.post(url, json={"name": "detection"}, headers=USER).status_code == 409
-    r = client.post(url, json={"name": "Heat", "folders": ["isp"]}, headers=USER)
-    assert (r.status_code, r.json()["folders"]) == (201, ["isp/"])
-    assert client.delete(f"{url}/{r.json()['id']}", headers=USER).status_code == 204
+def test_a_chat_does_not_wait_for_the_job_that_reads(client, camera, settings):
+    files = [upload(client, "broken.docx", b"not a zip"), upload(client, *SWAD)]
+    body = {"text": ASK, "documents": files}
+    made = client.post(f"{API}/projects/CAM/skill-chats", json=body, headers=USER).json()
+    assert jobs.run_one(get_sessionmaker(), settings, only=[skill_chats.JOB])
+    page = client.get(f"{API}/projects/CAM/skill-chats/{made['id']}", headers=USER).json()
+    assert [d["status"] for d in page["documents"]] == ["failed", "ready"]
+    unread = [i["data"]["text"] for i in page["items"] if i["data"].get("what") == "unread"]
+    assert [x.partition(": ")[0] for x in unread] == ["broken.docx"]
+    assert page["skill_name"] == "detection"
 
 
 def test_stop(client, run_jobs, camera, monkeypatch):
-    chat = with_swad(client, run_jobs)
-    r = client.post(
-        f"{chat.url}/messages", json={"text": "Create the detection skill"}, headers=USER
-    )
+    chat = Chat(client, run_jobs, text="Hello")
+    r = client.post(f"{chat.url}/messages", json={"text": ASK}, headers=USER)
     assert r.json()["status"] == "working"
     r = client.post(f"{chat.url}/messages", json={"text": "And more"}, headers=USER)
     assert (r.status_code, "still working" in r.json()["detail"]) == (409, True)
@@ -649,7 +691,7 @@ def test_the_model_looks_at_a_diagram(client, run_jobs, scripted):
         use,
         AIMessage("Done."),
     ]
-    page = chat.add("SWAD.docx", skill_data.swad_bytes())
+    page = chat.add(SWAD)
     assert said(page)[-1] == "Done.", said(page)
     source = page["skill"]["sections"][0]["lines"][0]["sources"][0]
     assert (source["kind"], source["ref"]) == ("picture", "doc:D1/p1")
@@ -669,7 +711,7 @@ def test_a_model_that_takes_no_pictures_goes_on_with_the_text(client, run_jobs, 
         Refused("image_url is not supported"),
         go_on,
     ]
-    page = chat.add("SWAD.docx", skill_data.swad_bytes())
+    page = chat.add(SWAD)
     assert said(page)[-1] == "I couldn't look at the diagram."
     scripted.script = [AIMessage("Yes.")]
     chat.say("Go on")
@@ -687,7 +729,7 @@ def test_a_scanned_pdf_is_read_by_the_model(client, run_jobs, scripted):
         AIMessage("1 Detection\nDetection finds objects within 33 ms."),
         AIMessage("I read it."),
     ]
-    page = chat.add("scan.pdf", out.getvalue())
+    page = chat.add(("scan.pdf", out.getvalue()))
     assert said(page)[-1] == "I read it.", said(page)
     assert page["documents"][0]["facts"]["from_pictures"] == 1
     scripted.script = [
@@ -704,8 +746,145 @@ def test_a_proxy_that_fails_is_said_in_the_chat(client, run_jobs, scripted):
     assert "The proxy said no" in page["items"][-1]["data"]["text"]
 
 
+# -- calls, tokens and cost ----------------------------------------------------------------
+def test_each_answer_shows_what_it_used(client, admin_headers, run_jobs, scripted, camera, db):
+    def writes(messages):
+        number = re.search(r"\[said:(\d+)\]", str(messages[1].content))[1]
+        return write(section("It finds objects.", {"ref": f"said:{number}"}))
+
+    scripted.script = [
+        AIMessage("", tool_calls=[call("code_folders", {})]),
+        writes,
+        AIMessage("Done."),
+    ]
+    chat = Chat(client, run_jobs, text="It finds objects. Write the skill.")
+    used = chat.page()["usage"]
+    assert (used["total"]["calls"], used["total"]["cost"]) == (3, pytest.approx(0.03))
+    assert [(x["step"], x["model_name"], x["calls"]) for x in used["steps"]] == [
+        ("build", "Real", 3)
+    ]
+
+    # Another model goes on, from the next answer on.
+    demo = next(m for m in client.get(f"{API}/models").json() if m["name"] == "Demo")
+    r = client.put(f"{chat.url}/model", json={"model_id": demo["id"]}, headers=BEN)
+    assert (r.status_code, r.json()["model"]["name"]) == (200, "Demo")
+    note = r.json()["items"][-1]
+    assert (note["by"], note["data"]["what"], note["data"]["text"]) == ("Ben", "model", "Demo")
+    page = chat.say("  Look at   the heat.")
+    used = page["usage"]
+    assert [(x["step"], x["said"], x["model_name"]) for x in used["steps"]] == [
+        ("build", "", "Real"),
+        ("message", "Look at the heat.", "Demo"),
+    ]
+    assert [x["model_name"] for x in used["models"]] == ["Real", "Demo"]
+    assert used["total"]["calls"] == sum(x["calls"] for x in used["steps"])
+    # The first model stays the one of the project.
+    assert project_page(client)["model"]["name"] == "Real"
+
+    # What it cost stays in the numbers when the skill is thrown away.
+    calls = used["total"]["calls"]
+    assert client.delete(chat.url, headers=USER).status_code == 200
+    page = numbers(client, admin_headers)
+    assert page["total"]["calls"] == calls
+    [row] = page["skills"]
+    assert (row["name"], row["started_by"], row["status"], row["models"]) == (
+        "detection",
+        "Test User",
+        "thrown_away",
+        ["Real", "Demo"],
+    )
+    stats = {r["key"]: r["cost"] for r in investigations.stats(db)}
+    assert stats["CAM"] == pytest.approx(used["total"]["cost"])
+
+
+def numbers(client, headers, **params) -> dict:
+    r = client.get(f"{API}/admin/skills/usage", params=params, headers=headers)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_the_model_chosen_twice_leaves_one_note(client, admin_headers, run_jobs, scripted):
+    scripted.script = [AIMessage("Hello.")]
+    chat = Chat(client, run_jobs, text="Hello")
+    models = {m["name"]: m["id"] for m in client.get(f"{API}/models").json()}
+    for name in ("Demo", "Demo", "Real", "Demo"):
+        client.put(f"{chat.url}/model", json={"model_id": models[name]}, headers=USER)
+    notes = [i["data"]["text"] for i in chat.page()["items"] if i["data"].get("what") == "model"]
+    assert notes == ["Demo"]
+    # A model that an admin turned off can't be chosen, and the project's one takes over.
+    url = f"{API}/admin/models/{models['Demo']}"
+    r = client.patch(url, json={"enabled": False}, headers=admin_headers)
+    assert r.status_code == 200, r.text
+    assert chat.page()["model"]["name"] == "Real"
+    r = client.put(f"{chat.url}/model", json={"model_id": models["Demo"]}, headers=USER)
+    assert (r.status_code, "Choose another one" in r.json()["detail"]) == (422, True)
+
+
+def test_an_admin_sees_the_numbers_and_chooses_the_first_model(
+    client, admin_headers, run_jobs, scripted, camera
+):
+    models = {m["name"]: m["id"] for m in client.get(f"{API}/models").json()}
+    url = f"{API}/admin/projects/CAM/skill-model"
+    assert client.put(url, json={"model_id": models["Demo"]}).status_code == 401
+    assert client.get(f"{API}/admin/skills/usage").status_code == 401
+    r = client.put(url, json={"model_id": models["Demo"]}, headers=admin_headers)
+    assert r.status_code == 204, r.text
+    assert project_page(client)["model"]["name"] == "Demo"
+
+    chat = built(client, run_jobs)
+    scripted.script = [AIMessage("Hello.")]
+    body = {"text": "Hello", "model_id": models["Real"]}
+    Chat(client, run_jobs, BEN, **body)
+    page = numbers(client, admin_headers, days=7, project="cam")
+    assert {(x["name"], x["status"], *x["models"]) for x in page["skills"]} == {
+        ("", "none", "Real"),
+        ("detection", "draft", "Demo"),
+    }
+    assert page["skills"][0]["cost"] >= page["skills"][1]["cost"]
+    assert {x["model_name"]: x["skills"] for x in page["models"]} == {"Demo": 1, "Real": 1}
+    [project] = page["projects"]
+    assert (project["key"], project["skills"]) == ("CAM", 2)
+    assert (project["skill_model"]["name"], project["default_model"]["name"]) == ("Demo", "Real")
+    assert project["calls"] == chat.page()["usage"]["total"]["calls"] + 1
+    assert numbers(client, admin_headers, project="HUD")["skills"] == []
+
+    client.put(url, json={"model_id": None}, headers=admin_headers)
+    assert project_page(client)["model"]["name"] == "Real"
+    log = client.get(f"{API}/admin/audit", headers=admin_headers).json()
+    assert "New skills of CAM start with the project's default model" in str(log)
+
+
 def test_its_cost_counts_for_the_project(client, admin_headers, run_jobs, scripted, db):
     scripted.script = [AIMessage("Hello.")]
     Chat(client, run_jobs, text="Hello")
     stats = {r["key"]: r["cost"] for r in investigations.stats(db)}
     assert stats["CAM"] == pytest.approx(0.01)
+
+
+def test_an_upgrade_keeps_what_the_chats_had_used(client, run_jobs, camera, db):
+    """Until 0.35 only the chat itself had its numbers. The migration makes one step of them."""
+    talked, silent = [
+        SkillChat(
+            project_id=uuid.UUID(camera["id"]),
+            started_by="Asha",
+            model_name=model,
+            model_calls=calls,
+            input_tokens=calls * 1000,
+            output_tokens=calls * 100,
+            cost=calls * 0.01,
+            cost_missing=calls > 0,
+        )
+        for model, calls in (("Model A", 11), ("", 0))
+    ]
+    db.add_all([talked, silent])
+    db.commit()
+    chat_id = talked.id
+    db.close()
+    script = migrate.alembic_config(get_engine().url.render_as_string(hide_password=False))
+    command.downgrade(script, "0029")
+    command.upgrade(script, "head")
+    with get_sessionmaker()() as new:
+        (row,) = new.scalars(select(SkillUsage)).all()
+        assert (row.chat_id, row.step, row.model_name) == (chat_id, "earlier", "Model A")
+        assert (row.calls, row.input_tokens, row.output_tokens) == (11, 11_000, 1100)
+        assert (float(row.cost), row.cost_missing) == (0.11, True)

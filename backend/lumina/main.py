@@ -39,7 +39,7 @@ from lumina.harness import turns
 from lumina.home import ensure_layout
 from lumina.identity import caller
 from lumina.mcp import server as mcp_server
-from lumina.services import deletion, graph_updates, skill_chats
+from lumina.services import deletion, documents, graph_updates, skill_chats
 from lumina.services import health as health_service
 from lumina.services import logins as login_service
 
@@ -120,11 +120,11 @@ def _start_up(settings: Settings) -> _Running:
         skill_chats.recover(session)
     if requeued:
         log.warning("%s background jobs were interrupted and are queued again.", requeued)
-    chat = skill_chats.JOB
+    skills = (skill_chats.JOB, documents.JOB)
     builders = skill_chats.WORKERS if settings.job_workers else 0
     workers = [
-        jobs.Workers(sessions, settings, settings.job_workers, without=chat),
-        jobs.Workers(sessions, settings, builders, only=chat),
+        jobs.Workers(sessions, settings, settings.job_workers, without=skills),
+        jobs.Workers(sessions, settings, builders, only=skills),
     ]
     for some in workers:
         some.start()

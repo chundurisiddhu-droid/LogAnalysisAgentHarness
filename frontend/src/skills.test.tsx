@@ -1,13 +1,17 @@
-// The skill builder: choosing a project, the chat with one skill, and what an admin decides (F-49).
+// The skill builder: the start page, the chat with one skill, its files and numbers, and what an
+// admin sees and decides (F-49, F-51).
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SkillBuilderHome, SkillChat, SkillCheck, SkillRow, SkillSource, SkillVersion, SkillsPage } from "./api";
+import type {
+  SkillBuilderHome, SkillChat, SkillCheck, SkillDocument, SkillNumbers, SkillProjectPage, SkillRow, SkillSource, SkillSum,
+  SkillVersion, SkillsPage,
+} from "./api";
 import { AppShell } from "./components/AppShell";
 import { lookText } from "./components/skills/SkillCheck";
-import { moreOf, stateText, tabState } from "./components/skills/words";
+import { cantRead, moreOf, shortCount, stateText, statusOf } from "./components/skills/words";
 import { setUserName } from "./identity";
-import { AdminAllSkills } from "./pages/admin/AdminAllSkills";
+import { AdminAllSkills, AdminSkillCost } from "./pages/admin/AdminAllSkills";
 import { SkillBuilder } from "./pages/SkillBuilder";
 import { SkillChatPage } from "./pages/SkillChatPage";
 
@@ -33,15 +37,23 @@ const version = (over: Partial<SkillVersion> = {}): SkillVersion => ({
   changed_by: "Asha", changed_at: AT, note: "", sent_by: "", sent_at: null, decided_by: "", decided_at: null, reason: "", ...over,
 });
 const component = (name: string, over = {}) => ({
-  id: name, name, also: [], folders: [`${name.toLowerCase()}/`], tags: [name.toUpperCase()], chapters: [], what: "",
-  gets_from: [], gives_to: [], decided: true, changed_by: "LUMINA", skill: "", skill_status: "" as const, ...over,
+  name, also: [], folders: [`${name.toLowerCase()}/`], tags: [name.toUpperCase()], chapters: [], skill: "", ...over,
+});
+const doc = (over: Partial<SkillDocument> = {}): SkillDocument => ({
+  id: "d1", name: "D1", label: "SWAD", filename: "Camera_SWAD.docx", kind: "docx", size: 2048, status: "ready", error: "",
+  facts: { pages: 12, chapters: 5, pictures: 1, lost: 0, from_pictures: 0, unread: 0 }, added_by: "Asha", created_at: AT, mine: true, ...over,
+});
+const OPUS = { id: "m1", name: "Claude Opus" };
+const SONNET = { id: "m2", name: "Claude Sonnet" };
+const sum = (over: Partial<SkillSum> = {}): SkillSum => ({
+  calls: 0, input_tokens: 0, cached_tokens: 0, output_tokens: 0, cost: 0, cost_missing: false, ...over,
 });
 const chat = (over: Partial<SkillChat> = {}): SkillChat => ({
   id: "chat-1", project_key: "CAM", project_name: "Camera", why_not: "", skill_name: "", component: "", status: "idle",
   stopping: false, started_by: "Asha", mine: true, news: false, in_use: null, skill_status: "", change: "",
-  items: [{ id: 1, kind: "say", data: { text: "These are the components." }, by: "", created_at: AT }],
-  components: [component("Detection"), component("Tracking")], graph: { number: 1, code_date: "2026-12-12" }, documents: [],
-  skill: null, created_at: AT, ...over,
+  items: [{ id: 1, kind: "say", data: { text: "Which one do you mean?" }, by: "", created_at: AT }],
+  graph: { number: 1, code_date: "2026-12-12" }, documents: [], skill: null, model: OPUS,
+  usage: { total: sum(), steps: [], models: [] }, created_at: AT, ...over,
 });
 const withSkill = (over: Partial<SkillChat> = {}) =>
   chat({ skill: version(), skill_name: "detection", skill_status: "draft", component: "Detection", ...over });
@@ -58,6 +70,7 @@ beforeEach(() => {
     "GET /projects": () => [{ key: "CAM", name: "Camera" }],
     "GET /investigations": () => [],
     "GET /skill-builder/news": () => ({ on: true, news: 0 }),
+    "GET /models": () => [OPUS, SONNET],
   };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     const at = new URL(String(url), "http://lumina.test");
@@ -86,6 +99,7 @@ function show(at: string) {
           <Route path="skill-builder/:key/:id" element={<SkillChatPage />} />
         </Route>
         <Route path="admin/all-skills" element={<AdminAllSkills />} />
+        <Route path="admin/all-skills/cost" element={<AdminSkillCost />} />
         <Route path="admin/all-skills/:key/:name" element={<AdminAllSkills />} />
         <Route path="*" element={null} />
       </Routes>
@@ -95,35 +109,90 @@ function show(at: string) {
 }
 const where = () => screen.getByTestId("at").textContent;
 
+/** Files as someone chooses them, all at once. */
+const choose = (...names: string[]) =>
+  fireEvent.change(screen.getByLabelText("Files"), { target: { files: names.map((n) => new File(["x"], n)) } });
+
 describe("the start page", () => {
   const home = (over: Partial<SkillBuilderHome> = {}): SkillBuilderHome => ({
     on: true,
-    projects: [
-      { key: "CAM", name: "Camera", why_not: "", graph: { number: 1, code_date: "2026-12-12" }, components: 0, documents: [] },
-      { key: "OLD", name: "Old", why_not: "An admin locked this project.", graph: null, components: 0, documents: [] },
+    projects: [{ key: "CAM", name: "Camera", why_not: "" }, { key: "OLD", name: "Old", why_not: "An admin locked this project." }],
+    skills: [
+      row({ news: true }),
+      row({ name: "tracking", status: "waiting", in_use: false, chat_id: "chat-2" }),
+      row({ name: "uplink", project_key: "OLD", project_name: "Old" }),
     ],
-    skills: [row({ news: true }), row({ name: "uplink", project_key: "OLD", project_name: "Old", status: "waiting", in_use: false })],
     unfinished: [],
     ...over,
   });
+  const page = (over: Partial<SkillProjectPage> = {}): SkillProjectPage => ({
+    key: "CAM", name: "Camera", why_not: "", graph: { number: 1, code_date: "2026-12-12" }, documents: [], model: OPUS,
+    components: [component("Detection", { skill: "detection", chapters: [{ ref: "doc:D1/5", label: "SWAD 5" }] }), component("Isp")], ...over,
+  });
 
-  it("asks for the project first, then starts the chat", async () => {
+  it("shows the skills of all projects until someone chooses one", async () => {
     server["GET /skill-builder"] = () => home();
+    server["GET /projects/OLD/skill-builder"] = () => page({ key: "OLD", name: "Old", why_not: "An admin locked this project." });
+    show("/skill-builder");
+    expect(await screen.findByText("Waits for admin approval")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Build the skill" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Build a skill for"), { target: { value: "OLD" } });
+    expect(await screen.findByText("An admin locked this project.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Build the skill" })).toBeNull();
+    expect(screen.queryByText("Waits for admin approval")).toBeNull(); // only the skills of this project are left
+  });
+
+  it("takes several files and the model along, and leaves out what can't be read", async () => {
+    let n = 0;
+    server["GET /skill-builder"] = () => home();
+    server["GET /projects/CAM/skill-builder"] = () => page();
+    server["POST /projects/CAM/documents"] = () => doc({ id: `d${++n}` });
     server["POST /projects/CAM/skill-chats"] = () => ({ id: "chat-1" });
     server["GET /projects/CAM/skill-chats/chat-1"] = () => chat();
-    show("/skill-builder");
-    const button = await screen.findByRole("button", { name: "Start the chat" });
-    expect(button).toHaveProperty("disabled", true);
-    expect(screen.getByText("Waits for admin approval")).toBeTruthy();
-    const choose = screen.getByLabelText("Which project is the skill for?");
-    fireEvent.change(choose, { target: { value: "OLD" } });
-    expect(button).toHaveProperty("disabled", true);
-    expect(screen.getByText("An admin locked this project.")).toBeTruthy();
-    fireEvent.change(choose, { target: { value: "CAM" } });
-    // Only the skills of this project are left.
-    expect(screen.queryByText("Waits for admin approval")).toBeNull();
-    fireEvent.click(button);
+    show("/skill-builder?project=CAM");
+    const build = await screen.findByRole("button", { name: "Build the skill" });
+    expect(build).toHaveProperty("disabled", true);
+    choose("Camera_SWAD.docx", "Notes.doc", "NPU.pdf");
+    expect(screen.getByText("Old Word format. Save it as .docx and add it again.")).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByText("12 pages, 5 chapters, 1 picture")).toHaveLength(2));
+    fireEvent.change(screen.getByLabelText("Which skill do you need?"), { target: { value: "Create the detection skill" } });
+    fireEvent.change(screen.getByLabelText("Model"), { target: { value: "m2" } });
+    fireEvent.click(build);
     await waitFor(() => expect(where()).toBe("/skill-builder/CAM/chat-1"));
+    expect(sent("POST /projects/CAM/skill-chats")).toEqual([
+      { text: "Create the detection skill", documents: ["d1", "d2"], model_id: "m2", component: "" },
+    ]);
+  });
+
+  it("takes a file away again when someone takes it out", async () => {
+    server["GET /skill-builder"] = () => home();
+    server["GET /projects/CAM/skill-builder"] = () => page();
+    server["POST /projects/CAM/documents"] = () => doc();
+    server["DELETE /projects/CAM/documents/d1"] = () => ({});
+    show("/skill-builder?project=CAM");
+    await screen.findByRole("button", { name: "Build the skill" });
+    choose("Camera_SWAD.docx");
+    await screen.findByText("12 pages, 5 chapters, 1 picture");
+    fireEvent.click(screen.getByRole("button", { name: "Take out Camera_SWAD.docx" }));
+    expect(screen.queryByText("Camera_SWAD.docx")).toBeNull();
+    await waitFor(() => expect(sent("DELETE /projects/CAM/documents/d1")).toHaveLength(1));
+  });
+
+  it("starts from a component, or opens the skill it has", async () => {
+    server["GET /skill-builder"] = () => home();
+    server["GET /projects/CAM/skill-builder"] = () => page();
+    server["POST /projects/CAM/skill-chats"] = () => ({ id: "chat-1" });
+    show("/skill-builder?project=CAM");
+    expect((await screen.findByRole("link", { name: "Open detection of Camera" })).getAttribute("href")).toBe("/skill-builder/CAM/chat-1");
+    expect(screen.getByText("Only in the code")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open tracking of Camera" })).toBeTruthy(); // about no component of the list
+    fireEvent.change(screen.getByLabelText("Find a component"), { target: { value: "isp" } });
+    expect(screen.queryByRole("link", { name: "Open detection of Camera" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Build a skill for Isp" }));
+    expect(screen.getByLabelText("Which skill do you need?")).toHaveProperty("value", "Create the skill for Isp.");
+    fireEvent.click(screen.getByRole("button", { name: "Build the skill" }));
+    await waitFor(() => expect(sent("POST /projects/CAM/skill-chats")).toHaveLength(1));
+    expect(sent("POST /projects/CAM/skill-chats")[0]).toMatchObject({ component: "Isp", model_id: null, documents: [] });
   });
 
   it("says when an admin turned it off, and has no link in the menu then", async () => {
@@ -131,7 +200,6 @@ describe("the start page", () => {
     server["GET /skill-builder/news"] = () => ({ on: false, news: 0 });
     show("/skill-builder");
     expect(await screen.findByText("The skill builder is turned off")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Start the chat" })).toBeNull();
     expect(screen.queryByRole("link", { name: /Skill builder/ })).toBeNull();
   });
 });
@@ -141,19 +209,8 @@ describe("the chat", () => {
   async function open(c: SkillChat) {
     server[`GET ${url}`] = () => c;
     show("/skill-builder/CAM/chat-1");
-    await screen.findByText("These are the components.");
+    await screen.findByText("Which one do you mean?");
   }
-
-  it("lists the components, and asks for one skill", async () => {
-    await open(chat());
-    server[`POST ${url}/messages`] = () => withSkill();
-    expect(screen.getByRole("button", { name: "Detection" })).toBeTruthy();
-    expect(screen.getByText("Add the SWAD of this project")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Create the skill for Detection" }));
-    await screen.findByText("Detection finds cars.");
-    expect(sent(`POST ${url}/messages`)).toEqual([{ text: "Create the skill for Detection.", answers: null }]);
-    expect(screen.getByText("Not sent yet")).toBeTruthy();
-  });
 
   it("sends with Enter, not with Shift and Enter", async () => {
     await open(chat());
@@ -164,8 +221,7 @@ describe("the chat", () => {
     expect(sent(`POST ${url}/messages`)).toEqual([]);
     fireEvent.keyDown(box, { key: "Enter" });
     expect(await screen.findByRole("button", { name: "Stop" })).toBeTruthy();
-    expect(sent(`POST ${url}/messages`)).toHaveLength(1);
-    expect(box).toHaveProperty("value", "");
+    expect(sent(`POST ${url}/messages`)).toEqual([{ text: "Create the detection skill" }]);
   });
 
   it("keeps the text when it could not be sent", async () => {
@@ -177,32 +233,104 @@ describe("the chat", () => {
     expect(box).toHaveProperty("value", "Hello");
   });
 
-  it("answers questions with a click", async () => {
+  it("sends more files without a word", async () => {
+    await open(withSkill());
+    server["POST /projects/CAM/documents"] = () => doc({ id: "d7" });
+    server[`POST ${url}/messages`] = () => withSkill({ status: "working" });
+    choose("Test_report.pdf");
+    await screen.findByText("12 pages, 5 chapters, 1 picture");
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(sent(`POST ${url}/messages`)).toEqual([{ text: "", documents: ["d7"] }]));
+  });
+
+  it("asks one question after the other, and sends the answers after the last", async () => {
     const questions = [
-      { title: "Isp is only in the code.", detail: "", options: ["Keep it", "Leave it out"] },
-      { title: "Heat is only in the SWAD.", detail: "", options: ["Keep it", "Leave it out"] },
+      { title: "Which are harmless?", detail: "", options: ["`warmup slow`", "`first frame dropped`", "None"], several: true },
+      { title: "Which limit counts?", detail: "They differ.", options: ["40 ms", "50 ms"] },
     ];
     const items = [...chat().items, { id: 7, kind: "ask" as const, data: { questions }, by: "", created_at: AT }];
     await open(chat({ items }));
     server[`POST ${url}/messages`] = () => chat();
-    const first = screen.getByRole("region", { name: "Isp is only in the code." });
-    fireEvent.click(within(first).getByRole("button", { name: "Leave it out" }));
-    fireEvent.click(screen.getByRole("button", { name: "Send my answers" }));
+    expect(screen.getByText("Question 1 of 2")).toBeTruthy();
+    expect(screen.queryByText("Which limit counts?")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "warmup slow" }));
+    fireEvent.click(screen.getByRole("button", { name: "first frame dropped" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "Skip, I don't know" }));
     await waitFor(() =>
-      expect(sent(`POST ${url}/messages`)).toEqual([{ text: "", answers: { item: 7, picks: ["Leave it out", null] } }]),
+      expect(sent(`POST ${url}/messages`)).toEqual([
+        { text: "", answers: { item: 7, picks: ["`warmup slow`, `first frame dropped`", null] } },
+      ]),
     );
   });
 
-  it("shows what a source says, and the file as the agent gets it", async () => {
+  it("shows what a line comes from, and changes that line in the chat", async () => {
     await open(withSkill());
-    fireEvent.click(await screen.findByRole("button", { name: "SWAD 3.4" }));
-    const box = screen.getByRole("complementary", { name: "Where it comes from" });
-    expect(box.textContent).toContain("“Detection finds cars.”");
-    expect(box.textContent).toContain("Camera_SWAD.docx");
-    fireEvent.click(screen.getByRole("button", { name: "Asha said it" }));
-    expect(screen.getByRole("complementary", { name: "Where it comes from" }).textContent).toContain("NPU first");
-    fireEvent.click(screen.getByRole("button", { name: "As the agent gets it" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Detection finds cars/ }));
+    expect(screen.getByText("“Detection finds cars.”")).toBeTruthy();
+    expect(screen.getByText("Detection · Camera_SWAD.docx")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Change this line" }));
+    const box = screen.getByLabelText("Message to LUMINA");
+    expect(document.activeElement).toBe(box);
+    server[`POST ${url}/messages`] = () => withSkill();
+    fireEvent.change(box, { target: { value: "It finds bicycles too" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() =>
+      expect(sent(`POST ${url}/messages`)).toEqual([{ text: "It finds bicycles too", about: "Detection finds cars." }]),
+    );
+  });
+
+  it("marks what nobody knows yet, and shows the file that the agent gets", async () => {
+    const open1 = { title: "Harmless", numbered: false, lines: [{ text: "Not known yet.", sources: [], fresh: false }] };
+    await open(withSkill({ skill: version({ sections: [open1] }) }));
+    expect((await screen.findByRole("button", { name: /Not known yet/ })).textContent).toContain("Open");
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("button", { name: "See the file the agent gets" }));
     expect(screen.getByLabelText("The skill as the agent gets it").textContent).toContain("name: detection");
+  });
+
+  it("shows calls, tokens and cost, and goes on with another model", async () => {
+    const step = { ...sum({ calls: 6, input_tokens: 90_000, output_tokens: 4_000, cost: 0.42 }), said: "", model_name: "Claude Opus" };
+    const usage = {
+      total: sum({ calls: 28, input_tokens: 380_000, cached_tokens: 200_000, output_tokens: 17_000, cost: 1.55 }),
+      steps: [{ ...step, step: "build" as const }, { ...step, step: "message" as const, said: "Look at the heat", model_name: "Claude Sonnet" }],
+      models: [{ ...step }, { ...step, model_name: "Claude Sonnet" }],
+    };
+    await open(withSkill({ usage }));
+    const button = screen.getByRole("button", { name: /28 calls/ });
+    expect(button.textContent).toBe("28 calls397k tokensCost 1.55");
+    fireEvent.click(button);
+    const drawer = within(screen.getByRole("dialog", { name: "Calls, tokens and cost" }));
+    expect(drawer.getByText("200,000 from the cache")).toBeTruthy();
+    expect(drawer.getByText("“Look at the heat”")).toBeTruthy();
+    expect(drawer.getAllByRole("table")).toHaveLength(2);
+    fireEvent.click(drawer.getByRole("button", { name: "Close" }));
+    server[`PUT ${url}/model`] = () => withSkill({ model: SONNET });
+    const select = screen.getByLabelText("Model for the next answers");
+    fireEvent.change(select, { target: { value: "m2" } });
+    await waitFor(() => expect(select).toHaveProperty("value", "m2"));
+    expect(sent(`PUT ${url}/model`)).toEqual([{ model_id: "m2" }]);
+  });
+
+  it("does what the admin wrote, with one click", async () => {
+    const no = { id: 9, kind: "state" as const, data: { what: "rejected", text: "Add the heat." }, by: "Ravi", created_at: AT };
+    await open(withSkill({ items: [...chat().items, no], skill_status: "rejected", skill: version({ status: "rejected", reason: "Add the heat." }) }));
+    server[`POST ${url}/messages`] = () => withSkill({ status: "working" });
+    fireEvent.click(screen.getByRole("button", { name: "Do what Ravi says" }));
+    await waitFor(() => expect(sent(`POST ${url}/messages`)).toEqual([{ text: "Do what Ravi says." }]));
+  });
+
+  it("lists the files of the project, and removes one", async () => {
+    server["GET /projects/CAM/documents"] = () => [doc(), doc({ id: "d2", filename: "Old.pdf", label: "Old", mine: false })];
+    server["DELETE /projects/CAM/documents/d1"] = () => ({});
+    await open(withSkill({ documents: [doc()] }));
+    fireEvent.click(screen.getByRole("button", { name: /^Files/ }));
+    const drawer = within(screen.getByRole("dialog", { name: "Files of Camera" }));
+    expect(await drawer.findByText("Old.pdf")).toBeTruthy();
+    expect(drawer.queryByRole("button", { name: "Remove Old.pdf" })).toBeNull(); // someone else's
+    fireEvent.click(drawer.getByRole("button", { name: "Remove Camera_SWAD.docx" }));
+    fireEvent.click(drawer.getByRole("button", { name: "Remove it" }));
+    await waitFor(() => expect(drawer.queryByText("Camera_SWAD.docx")).toBeNull());
   });
 
   it("goes to the admin with a note, and then waits", async () => {
@@ -230,7 +358,6 @@ describe("the chat", () => {
     await open(chat({ why_not: "An admin locked this project." }));
     expect(screen.getByText("An admin locked this project.")).toBeTruthy();
     expect(screen.queryByLabelText("Message to LUMINA")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Create the skill for Detection" })).toBeNull();
   });
 });
 
@@ -313,11 +440,39 @@ describe("All skills, for an admin", () => {
   });
 });
 
+describe("Models and cost, for an admin", () => {
+  it("shows what each project, model and skill used, and sets the first model", async () => {
+    const used = sum({ calls: 12, input_tokens: 80_000, output_tokens: 3_000, cost: 0.61, cost_missing: true });
+    const numbers = (over: Partial<SkillNumbers["projects"][number]> = {}): SkillNumbers => ({
+      total: used,
+      projects: [{ ...used, key: "CAM", name: "Camera", skills: 2, skill_model: null, default_model: OPUS, ...over }],
+      models: [{ ...used, model_name: "Claude Opus", skills: 2 }],
+      skills: [
+        { ...used, project_key: "CAM", project_name: "Camera", name: "detection", started_by: "Asha", status: "approved", models: ["Claude Opus"] },
+        { ...used, project_key: "CAM", project_name: "Camera", name: "", started_by: "Ben", status: "thrown_away", models: ["Claude Opus", "Claude Sonnet"] },
+      ],
+    });
+    server["GET /admin/projects"] = () => [{ id: "1", key: "CAM", name: "Camera", status: "active" }];
+    server["GET /admin/skills/usage"] = () => numbers();
+    show("/admin/all-skills/cost");
+    expect(await screen.findByText("Thrown away, by Ben")).toBeTruthy();
+    expect(screen.getAllByText("0.6100 *").length).toBeGreaterThan(3);
+    const select = await screen.findByLabelText("Model for new skills of Camera");
+    await within(select).findByRole("option", { name: "Claude Sonnet" });
+    expect(select.textContent).toContain("Project default (Claude Opus)");
+    server["PUT /admin/projects/CAM/skill-model"] = () => ({});
+    server["GET /admin/skills/usage"] = () => numbers({ skill_model: SONNET });
+    fireEvent.change(select, { target: { value: "m2" } });
+    await waitFor(() => expect(screen.getByLabelText("Model for new skills of Camera")).toHaveProperty("value", "m2"));
+    expect(sent("PUT /admin/projects/CAM/skill-model")).toEqual([{ model_id: "m2" }]);
+  });
+});
+
 describe("the words", () => {
   it("say the status the same way everywhere", () => {
     expect(moreOf(row({ change: "waiting" }))).toBe("A change waits for admin approval");
-    expect(tabState(withSkill({ skill_status: "approved", change: "rejected" }))).toEqual(["Rejected", "fail"]);
-    expect(tabState(chat())).toBeNull();
+    expect(statusOf(withSkill({ skill_status: "approved", change: "rejected" }))).toEqual(["Rejected", "fail"]);
+    expect(statusOf(chat())).toBeNull();
   });
 
   it("say what happened to a skill", () => {
@@ -325,7 +480,15 @@ describe("the words", () => {
       stateText({ id: 1, kind: "state", by: "Ben", created_at: AT, data: { what, text: "", ...more } })?.title;
     expect(state("sent", { change: true })).toBe("Ben sent the change to the admin");
     expect(state("approved")).toBe("Ben approved the skill");
+    expect(state("model", { text: "Claude Sonnet" })).toBe("From now on LUMINA works with Claude Sonnet");
     expect(state("something new")).toBeUndefined();
+  });
+
+  it("say what can't be read, and big numbers in short", () => {
+    expect([cantRead("a.docx"), cantRead("B.PDF"), cantRead("a.pptx"), cantRead("folder")]).toEqual([
+      "", "", "LUMINA can't read this kind of file.", "LUMINA can't read this kind of file.",
+    ]);
+    expect([999, 1_499, 397_200, 999_600, 1_240_000].map(shortCount)).toEqual(["999", "1k", "397k", "1.0M", "1.2M"]);
   });
 
   it("say what an admin should look at twice", () => {

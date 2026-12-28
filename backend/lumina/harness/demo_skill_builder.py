@@ -1,6 +1,6 @@
 """The demo model in the skill builder: it writes a skill with the real tools, without an LLM.
 
-It groups the code by folders, matches the chapters of a document by their titles, and puts
+It finds the component by its name, matches the chapters of a document by their titles, and puts
 together what the tools return: whole sentences of the document, log messages of the code. It
 understands nothing, and says so. It is for showing and testing LUMINA.
 """
@@ -16,11 +16,13 @@ from lumina.harness.demo_fta import pairs
 from lumina.harness.demo_model import DemoModel
 
 SAID = re.compile(r"\[said:(\d+)\] ([^:\n]+): ((?:(?!\[said:|\[LUMINA\]).)*)", re.S)
-FOLDER = re.compile(r"^(\S+/) · ([\d,]+) files?, [^\n]*?(?: · tags ([^\n]+))?$", re.M)
 CHAPTER = re.compile(r"^  (D\d+/\S+) (.+?)(?: \(page \d+\))?$", re.M)
 MESSAGE = re.compile(r"^(graph:.+?) · (\S+) · (.*)$", re.M)
-DECIDED = re.compile(r"^(.+?) is only in the (?:code|document)\. (Keep it|Leave it out)$", re.M)
 HARMLESS = "Which of these messages are harmless at a normal start?"
+WHEN = "When should the agent open this skill?"
+ABOUT = re.compile(r'^About the line "(.*?)" of the skill: (.*)$', re.S)
+ADDED = re.compile(r"\n?\(Added [^\n]+\.\)$")
+ONLY_FILES = ("Use this file too.", "Use these files too.")
 NONE = "None of them"
 NUMBER = re.compile(r"\d+ ?(?:ms|s|seconds?|images?|MB|°C|V)\b")
 
@@ -32,7 +34,6 @@ class _Component:
     tags: list[str] = field(default_factory=list)
     chapters: list[str] = field(default_factory=list)
     also: list[str] = field(default_factory=list)
-    decided: bool = True
 
     def given(self, **more: Any) -> dict[str, Any]:
         """As save_components takes it."""
@@ -42,7 +43,6 @@ class _Component:
             "folders": self.folders,
             "log_tags": self.tags,
             "chapters": self.chapters,
-            "decided": self.decided,
             **more,
         }
 
@@ -51,7 +51,7 @@ def _listed(state: str) -> list[_Component]:
     part = state.partition("# The components of ")[2].partition("\n# ")[0]
     out = []
     for name, facts in re.findall(r"^- (.+?): (.*)$", part, re.M):
-        c = _Component(name, decided="[people haven't decided on it]" not in facts)
+        c = _Component(name)
         for fact in facts.split("; "):
             for word, values in (
                 ("also called ", c.also),
@@ -72,9 +72,28 @@ def _alike(name: str, title: str) -> bool:
     return min(len(a), len(b)) >= 5 and (a.startswith(b) or b.startswith(a))
 
 
-def _name(folder: str) -> str:
-    text = re.sub(r"[_-]+", " ", folder.rstrip("/").rsplit("/", 1)[-1])
-    return text[:1].upper() + text[1:]
+def _wanted(state: str, text: str) -> tuple[_Component, str] | None:
+    """The component that the text names, and what the list calls it. A chapter with its name
+    gives its own name, when the list doesn't have that chapter."""
+    listed, chapters = _listed(state), CHAPTER.findall(state)
+    words = re.findall(r"[A-Za-z]+", text)
+    said = [*words, *(a + b for a, b in zip(words, words[1:], strict=False))]
+    named = [c for c in listed if any(_names(n, text) for n in (c.name, *c.also))] or [
+        c for c in listed if any(_alike(n, w) for n in (c.name, *c.also) for w in said)
+    ]
+    about = re.search(r"^This chat is about the component (.+)\.$", state, re.M)
+    if not named and about:
+        named = [c for c in listed if c.name == about[1]]
+    if not named:
+        fits = [(r, t) for r, t in chapters if _names(t, text)]
+        return (_Component(fits[0][1], chapters=[fits[0][0]]), "") if fits else None
+    c = named[0]
+    if not c.chapters:
+        for ref, title in chapters:
+            if any(_alike(n, title) for n in (c.name, *c.also)):
+                also = [*c.also, c.name] if c.name != title else c.also
+                return _Component(title, c.folders, c.tags, [ref], also), c.name
+    return c, c.name
 
 
 def _message(call: str) -> str:
@@ -99,100 +118,22 @@ class DemoSkillBuilder(DemoModel):
         item, _, text = said[-1] if said else ("", "", "")
         text = text.strip()
         done = pairs([m for m in turn if not isinstance(m, HumanMessage)])
+        if written := _skill(state):
+            return self._change(written, state, text, item, done)
+        if wanted := _wanted(state, text):
+            return self._write(state, *wanted, done)
         listed = _listed(state)
-        if not listed and not text and "code_folders" in self.tool_names:
-            return self._group(done)
-        if text.startswith("Here is ") and "read_chapter" in self.tool_names:
-            return self._compare(state, listed, done)
-        if (decided := DECIDED.findall(text)) and "write_skill" not in str(turn):
-            return self._decide(listed, decided, done)
-        written = _skill(state)
-        named = [c for c in listed if _names(c, text)]
-        if written:
-            return self._change(written, text, item, done)
-        if named:
-            return self._write(named[0], done)
         return AIMessage(
-            "I'm the demo model, so I only understand the name of a component from the list, "
-            "such as **" + (listed[0].name if listed else "Detection") + "**."
+            "I'm the demo model, so I only understand the name of a component, such as **"
+            + (listed[0].name if listed else "Detection")
+            + "**. Write it, and I put together what the code and the documents say about it."
         )
-
-    # -- components ------------------------------------------------------------------------
-    def _group(self, done: list[Any]) -> AIMessage:
-        if not done:
-            return _call("code_folders", depth=3)
-        if len(done) == 1:
-            found = [(p, t) for p, _, t in FOLDER.findall(done[0][2])]
-            # The deepest folders: one that has another one below it is only a place.
-            leaves = [
-                (p, t) for p, t in found if not any(o != p and o.startswith(p) for o, _ in found)
-            ]
-            given = [
-                _Component(_name(p), [p], t.split(" and ")[0].split(", ") if t else []).given()
-                for p, t in leaves[:25]
-            ]
-            if given:
-                return _call("save_components", components=given)
-        return AIMessage(
-            "These are the components I found in the code graph, by its folders. They are on the "
-            "right.\n\nNext, add the **SWAD** with the + button, so that I can use its names. Or "
-            "say which skill to build."
-        )
-
-    def _compare(self, state: str, listed: list[_Component], done: list[Any]) -> AIMessage:
-        if done:
-            open_ones = [c for c in listed if not c.decided]
-            only = done[0][1]["components"]
-            where = {True: "code", False: "document"}
-            asked = [
-                {
-                    "title": f"{c['name']} is only in the {where[bool(c['folders'])]}.",
-                    "detail": "Does it belong in the list?",
-                    "options": ["Keep it", "Leave it out"],
-                }
-                for c in only
-                if not c["decided"]
-            ][:4]
-            text = "I compared the document with the code, and took the names of the document."
-            if asked:
-                return _call("ask", say=text, questions=asked)
-            return AIMessage(f"{text} {len(open_ones)} are still open.\n\nWhich skill do we build?")
-        chapters = CHAPTER.findall(state)
-        given, taken = [], set()
-        for c in listed:
-            names = [c.name, *c.also]
-            fits = [(r, t) for r, t in chapters if any(_alike(n, t) for n in names)]
-            if fits:
-                ref, title = fits[0]
-                taken.add(ref)
-                also = [*c.also, c.name] if c.name != title else c.also
-                new = _Component(title, c.folders, c.tags, [ref], also)
-                given.append(new.given(was=c.name))
-            elif not c.chapters:
-                given.append(c.given(decided=False))
-        parents = {r.rpartition(".")[0] for r in taken if "." in r}
-        for ref, title in chapters:
-            if ref not in taken and ref.rpartition(".")[0] in parents:
-                given.append(_Component(title, chapters=[ref], decided=False).given())
-        if not given:
-            return AIMessage("I read it, and found no component in it. Which skill do we build?")
-        return _call("save_components", components=given)
-
-    def _decide(
-        self, listed: list[_Component], decided: list[tuple[str, str]], done: list[Any]
-    ) -> AIMessage:
-        if done:
-            return AIMessage("The list is right now. Which skill do we build?")
-        by_name = {c.name: c for c in listed}
-        keep = [
-            by_name[n].given(decided=True) for n, a in decided if a == "Keep it" and n in by_name
-        ]
-        out = [n for n, a in decided if a != "Keep it"]
-        return _call("save_components", components=keep, remove=out)
 
     # -- the skill -------------------------------------------------------------------------
-    def _write(self, c: _Component, done: list[Any]) -> AIMessage:
+    def _write(self, state: str, c: _Component, was: str, done: list[Any]) -> AIMessage:
         names = [name for name, _, _ in done]
+        if c.name != was and "save_components" not in names:
+            return _call("save_components", components=[c.given(was=was)])
         left = [t for t in ("log_messages", "read_chapter") if t in self.tool_names]
         left = [t for t in left if t not in names]
         if "log_messages" in left and (c.folders or c.tags):
@@ -210,34 +151,97 @@ class DemoSkillBuilder(DemoModel):
             "I'm the demo model: I put it together from the code graph and the document, without "
             "understanding it."
         )
-        warnings = [_message(t) for _, level, t in messages if level == "W"][:3]
-        if not warnings:
-            return AIMessage(text)
-        question = {
-            "title": HARMLESS,
-            "detail": "The code and the document don't say it.",
-            "options": [*(f"`{w}`" for w in warnings), NONE],
-        }
-        return _call("ask", say=text, questions=[question])
+        questions = []
+        if warnings := [_message(t) for _, level, t in messages if level == "W"][:3]:
+            questions.append(
+                {
+                    "title": HARMLESS,
+                    "detail": "The code and the documents don't say it.",
+                    "options": [*(f"`{w}`" for w in warnings), NONE],
+                    "several": True,
+                }
+            )
+        if c.tags:
+            options = [f"Only for tickets about {c.name}", "Also when the logs show its errors"]
+            questions.append({"title": WHEN, "options": options})
+        return _call("ask", say=text, questions=questions) if questions else AIMessage(text)
 
-    def _change(self, written: dict[str, Any], text: str, item: str, done: list[Any]) -> AIMessage:
-        if done:
+    def _change(
+        self, written: dict[str, Any], state: str, text: str, item: str, done: list[Any]
+    ) -> AIMessage:
+        names, sections = [name for name, _, _ in done], written["sections"]
+        if "write_skill" in names:
             return AIMessage("I changed the skill. What is new is marked.")
-        source = [{"ref": f"said:{item}"}]
-        sections = written["sections"]
-        if text.startswith(HARMLESS):
-            answer = text.removeprefix(HARMLESS).strip()
-            line = "None is known." if answer == NONE else f"{answer}, at a normal start."
+        source, more = [{"ref": f"said:{item}"}], []
+        text, added = ADDED.subn("", text)
+        if about := ABOUT.match(text):
             for s in sections:
-                if s["title"].startswith("Harmless"):
-                    s["lines"] = [{"text": line, "sources": source}]
-        else:
-            checks = next((s for s in sections if s["title"] == "What to check"), None)
-            if checks is None:
-                checks = {"title": "What to check", "numbered": True, "lines": []}
-                sections.append(checks)
-            checks["lines"].append({"text": " ".join(text.split())[:600], "sources": source})
+                for line in s["lines"]:
+                    if line["text"] == about[1]:
+                        line |= {"text": _one_line(about[2]), "sources": source}
+            return _call("write_skill", **written)
+        for line in text.splitlines():
+            if line.startswith(HARMLESS):
+                answer = line.removeprefix(HARMLESS).strip()
+                said = "None is known." if answer == NONE else f"{answer}, at a normal start."
+                for s in sections:
+                    if s["title"].startswith("Harmless"):
+                        s["lines"] = [{"text": said, "sources": source}]
+            elif line.startswith(WHEN):
+                if "Only for" in line:
+                    written["use_when"] = f"The ticket is about {written['component']}."
+            elif line.strip() not in ONLY_FILES:
+                more.append(line)
+        if rest := _one_line(" ".join(more)):
+            _section(sections, "What to check", True).append({"text": rest, "sources": source})
+        if added:
+            cited = {re.sub(r"^doc:|/.*", "", r) for r in re.findall(r"doc:D\d+/", str(sections))}
+            fits = [
+                ref
+                for ref, title in CHAPTER.findall(state)
+                if ref.partition("/")[0] not in cited and _alike(written["component"], title)
+            ]
+            if fits and "read_chapter" not in names:
+                return _call("read_chapter", chapter=fits[0])
+            if not fits and not rest:
+                return AIMessage(
+                    "I looked for a chapter with the name of the component in the new files, and "
+                    "found none. The skill stays as it is (demo model)."
+                )
+            for where, sentence in _sentences(done[0][2] if done else "")[:4]:
+                title = "Limits" if NUMBER.search(sentence) else "What it does"
+                _section(sections, title).append(_cited(where, sentence))
         return _call("write_skill", **written)
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())[:600]
+
+
+def _section(
+    sections: list[dict[str, Any]], title: str, numbered: bool = False
+) -> list[dict[str, Any]]:
+    """Its lines. A new one goes to the end."""
+    found = next((s for s in sections if s["title"] == title), None)
+    if found is None:
+        found = {"title": title, "numbered": numbered, "lines": []}
+        sections.append(found)
+    return found["lines"]
+
+
+def _sentences(chapter: str) -> list[tuple[str, str]]:
+    """What read_chapter returned, as (chapter, sentence)."""
+    ref, out = "", []
+    for line in chapter.splitlines():
+        if m := re.match(r"## (D\d+/\S+) ", line):
+            ref = m[1]
+        elif line and not line.startswith(("|", "[", "(")):
+            out += [(ref, s) for s in re.split(r"(?<=[.!?]) (?=[A-Z])", line)]
+    return out
+
+
+def _cited(ref: str, sentence: str) -> dict[str, Any]:
+    return {"text": sentence, "sources": [{"ref": f"doc:{ref}", "quote": sentence}]}
 
 
 def _written(m: BaseMessage) -> bool:
@@ -250,9 +254,8 @@ def _call(tool: str, /, **args: Any) -> AIMessage:
     return AIMessage("", tool_calls=[{"name": tool, "args": args, "id": f"demo-{tool}"}])
 
 
-def _names(c: _Component, text: str) -> bool:
-    plain = text.lower()
-    return any(re.search(rf"\b{re.escape(n.lower())}\b", plain) for n in (c.name, *c.also))
+def _names(name: str, text: str) -> bool:
+    return bool(re.search(rf"\b{re.escape(name.lower())}\b", text.lower()))
 
 
 def _skill(state: str) -> dict[str, Any] | None:
@@ -276,46 +279,34 @@ def _first(c: _Component, messages: list[tuple[str, str, str]], chapter: str) ->
     """A first version from what the tools returned."""
     sections: list[dict[str, Any]] = []
 
-    def add(
-        title: str, lines: list[tuple[str, list[dict[str, str]]]], numbered: bool = False
-    ) -> None:
+    def add(title: str, lines: list[dict[str, Any]], numbered: bool = False) -> None:
         if lines:
-            given = [{"text": text, "sources": sources} for text, sources in lines]
-            sections.append({"title": title, "numbered": numbered, "lines": given})
+            sections.append({"title": title, "numbered": numbered, "lines": lines})
 
-    ref, sentences = "", []
-    for line in chapter.splitlines():
-        if m := re.match(r"## (D\d+/\S+) ", line):
-            ref = m[1]
-        elif line and not line.startswith(("|", "[", "(")):
-            sentences += [(ref, s) for s in re.split(r"(?<=[.!?]) (?=[A-Z])", line)]
+    def line(text: str, *refs: str) -> dict[str, Any]:
+        return {"text": text, "sources": [{"ref": r} for r in refs]}
 
-    def cited(ref: str, sentence: str) -> tuple[str, list[dict[str, str]]]:
-        return sentence, [{"ref": f"doc:{ref}", "quote": sentence}]
-
-    limits = [cited(*s) for s in sentences if NUMBER.search(s[1])]
-    add("What it does", [cited(*s) for s in sentences if not NUMBER.search(s[1])][:4])
+    said = _sentences(chapter)
+    add("What it does", [_cited(*s) for s in said if not NUMBER.search(s[1])][:4])
     where = []
     for tag in c.tags:
         own = next((r for r, _, t in messages if f'"{tag}"' in t), None)
         if own:
-            where.append((f"Log tag `{tag}`.", [{"ref": own}]))
+            where.append(line(f"Log tag `{tag}`.", own))
     if c.folders and messages:
         code = ", ".join(f"`{f}`" for f in c.folders)
-        where.append((f"Code: {code}.", [{"ref": messages[0][0]}]))
+        where.append(line(f"Code: {code}.", messages[0][0]))
     add("Where to look", where)
-    good = [
-        (f"`{_message(t)}`", [{"ref": r}]) for r, level, t in messages if level in ("I", "D", "V")
-    ]
+    good = [line(f"`{_message(t)}`", r) for r, level, t in messages if level in ("I", "D", "V")]
     add("Messages of a run that works", good[:6])
     bad = [
-        (f"`{_message(t)}` is {'an error' if level in 'EF' else 'a warning'}.", [{"ref": r}])
+        line(f"`{_message(t)}` is {'an error' if level in 'EF' else 'a warning'}.", r)
         for r, level, t in messages
         if level in ("E", "F", "W")
     ]
     add("What to check", bad[:8], numbered=True)
-    add("Limits", limits[:4])
-    add("Harmless at a normal start", [("Not known yet.", [])])
+    add("Limits", [_cited(*s) for s in said if NUMBER.search(s[1])][:4])
+    add("Harmless at a normal start", [line("Not known yet.")])
     tags = f", or the logs show errors of {' or '.join(c.tags)}" if c.tags else ""
     return {
         "name": re.sub(r"[^a-z0-9]+", "-", c.name.lower()).strip("-")[:60] or "skill",

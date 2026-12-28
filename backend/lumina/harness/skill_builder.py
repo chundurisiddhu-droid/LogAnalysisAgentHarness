@@ -14,7 +14,6 @@ can look up (:mod:`lumina.harness.skill_sources`).
 import base64
 import logging
 import re
-import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -56,20 +55,22 @@ time, in a chat with its engineers.
 {have}
 
 # How the chat goes
-1. **Components first.** If the list below is empty, look at the folders (code_folders) and group
-   the code into 5 to 25 components, by folders and by which code calls which. Leave out third
-   party code and tests. Save them with save_components, then say in a few sentences what you
-   found. Don't write a skill before someone says which one they want.
-2. **A document, such as the SWAD** (the software architecture document). Compare it with the list:
-   use the names of the document, keep the names of the code as other names, and add the chapters,
-   what each component does, and what it gets from and gives to others. What is only in the code or
-   only in the document gets decided=false, and you ask about it with ask.
-3. **When someone wants a skill,** read everything about that component before you write: its
+1. **The list of components** below comes from the folders of the code, until a document says
+   more. When a document, such as the SWAD (the software architecture document), names the parts of
+   the software and the list doesn't have its chapters yet, bring the list in line first, with one
+   call of save_components: the names of the document, the names of the code as other names, the
+   chapters, what each component does, and what it gets from and gives to others. Add those that
+   only the document has. Don't ask about the list, and don't report on it.
+2. **When someone wants a skill,** read everything about that component before you write: its
    chapters and those that name it, their diagrams, its code, its log messages (log_messages), and
-   its neighbours. Then call write_skill once with the whole skill, and say in a few sentences what
-   is in it and what is open. Ask what you need to know with ask, after you have written it.
-4. **When someone wants a change,** call write_skill again with the whole skill. Lines that stay
-   keep their exact text and sources.
+   its neighbours. Then call write_skill once with the whole skill. When you can't tell which
+   component they mean, ask with the names that fit.
+3. **Then ask,** with ask, what only people can answer: what is open in the skill, and where the
+   documents and the code don't agree. Only what changes the skill, nothing about other components.
+   When nothing is open, say in one or two sentences that the skill is written.
+4. **When someone wants a change, answers, or adds files,** read what is new and call write_skill
+   again with the whole skill. Lines that stay keep their exact text and sources. Then say in one
+   or two sentences what is different.
 
 An admin of LUMINA approves the skill before the agent gets it. People send it themselves with a
 button; you can't. Build one skill in this chat. For another one, people start a new chat.
@@ -128,7 +129,6 @@ class ComponentIn(BaseModel):
     what: str = Field(default="", description="One sentence: what it does.")
     gets_from: list[str] = Field(default_factory=list, description="Names of components.")
     gives_to: list[str] = Field(default_factory=list, description="Names of components.")
-    decided: bool = Field(default=True, description="False while people have to decide on it.")
 
 
 class SourceIn(BaseModel):
@@ -151,6 +151,7 @@ class QuestionIn(BaseModel):
     title: str = Field(description="The question, in one short sentence.")
     detail: str = Field(default="", description="What you know about it, in one or two sentences.")
     options: list[str] = Field(description="Two to four short answers.")
+    several: bool = Field(default=False, description="True when more than one can be right.")
 
 
 @dataclass
@@ -176,27 +177,14 @@ class Chat(Protocol):
     def write_skill(self, skill: SkillIn) -> str: ...
 
 
-@dataclass
-class Spent:
-    calls: int = 0
-    input_tokens: int = 0
-    output_tokens: int = 0
-    cost: Decimal = Decimal(0)
-    cost_missing: bool = False
-    _lock: threading.Lock = field(default_factory=threading.Lock)  # pages are read at once
+@dataclass(frozen=True)
+class Used:
+    """What one call of the model used."""
 
-    def add(self, message: AIMessage) -> None:
-        usage = message.usage_metadata or {}
-        reported = (message.response_metadata or {}).get("lumina_cost")
-        cost = Decimal(str(reported)) if reported is not None else llm.take_cost()
-        with self._lock:
-            self.calls += 1
-            self.input_tokens += int(usage.get("input_tokens") or 0)
-            self.output_tokens += int(usage.get("output_tokens") or 0)
-            if cost is None:
-                self.cost_missing = True
-            else:
-                self.cost += cost
+    input_tokens: int
+    cached_tokens: int
+    output_tokens: int
+    cost: Decimal | None  # None: the proxy didn't say
 
 
 # -- pictures ------------------------------------------------------------------------------
@@ -232,7 +220,8 @@ class Model:
     chat: BaseChatModel
     name: str  # of the deployment
     window: int
-    spent: Spent = field(default_factory=Spent)
+    # Counts a call. Pages from a scanner are read at the same time, in other threads.
+    used: Callable[[Used], None] = lambda used: None
     # For the Health page: how long a call took, and why it got no answer (empty when it did).
     measured: Callable[[int, str], None] = lambda ms, problem: None
 
@@ -253,7 +242,10 @@ class Model:
             self.measured(round((time.monotonic() - started) * 1000), problem)
         if not isinstance(reply, AIMessage):
             raise Failed("The model's reply has a form LUMINA doesn't know.")
-        self.spent.add(reply)
+        reported = (reply.response_metadata or {}).get("lumina_cost")
+        cost = Decimal(str(reported)) if reported is not None else llm.take_cost()
+        tokens_in, cached, tokens_out, _ = llm.usage_of(reply)
+        self.used(Used(tokens_in, cached, tokens_out, cost))
         return reply
 
     def _answer(self, bound: Any, messages: list[BaseMessage]) -> Any:
@@ -446,13 +438,14 @@ def _chat_tools(work: Work) -> list[BaseTool]:
 
     @tool(parse_docstring=True)
     def ask(questions: list[QuestionIn], say: str = "") -> str:
-        """Ask the people in the chat. They see each question with buttons, and can also write.
+        """Ask the people in the chat. They see one question after the other, with buttons, and
+        can also write or skip one.
 
         This ends your answer, so call it last, once, with all your questions.
 
         Args:
             questions: One to five questions that neither the code nor the documents answer.
-            say: What you want to say before the questions, in a few sentences.
+            say: What you want to say before the questions, in one or two sentences.
         """
         raise NotImplementedError  # run() takes it
 
@@ -567,7 +560,7 @@ def run(
         tools += _document_tools(work, sees=not model.blind)
         have.append("- These documents, by their chapters:\n" + library.contents())
     else:
-        have.append("- No document yet. People can add the SWAD with the + button.")
+        have.append("- No document yet. People can add files with the + button.")
     by_name = {t.name: t for t in tools}
     bound = model.chat.bind_tools(tools)
     system = SYSTEM.format(project=project, have="\n".join(have), state=state)

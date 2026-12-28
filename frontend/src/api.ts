@@ -2719,9 +2719,15 @@ export interface SkillProject {
   name: string;
   /** Why no skill can be built there now, or "". */
   why_not: string;
+}
+
+/** What a skill of a project can start from. */
+export interface SkillProjectPage extends SkillProject {
   graph: SkillGraph | null;
-  components: number;
-  documents: string[];
+  components: ProjectComponent[];
+  documents: SkillDocument[];
+  /** The one that new skills start with. */
+  model: ModelRef | null;
 }
 
 export interface SkillRow {
@@ -2756,8 +2762,9 @@ export interface SkillBuilderHome {
     id: string;
     project_key: string;
     project_name: string;
-    component: string;
-    created_at: string;
+    /** How the first message begins. */
+    asked: string;
+    working: boolean;
     updated_at: string;
   }[];
 }
@@ -2766,6 +2773,8 @@ export interface SkillQuestion {
   title: string;
   detail: string;
   options: string[];
+  /** More than one answer can be right. */
+  several?: boolean;
 }
 
 interface SkillItemOf<K extends string, D> {
@@ -2781,7 +2790,9 @@ export type SkillChatItem =
       "user",
       {
         text: string;
-        file?: { id: string; name: string; size: number };
+        files?: { id: string; name: string; size: number }[];
+        /** The line of the skill that it is about. */
+        about?: string;
         answers?: { question: string; answer: string }[];
         /** What was written besides the answers. */
         said?: string;
@@ -2792,26 +2803,15 @@ export type SkillChatItem =
   | SkillItemOf<"steps", { steps: { text: string; detail: string }[]; done: boolean }>
   | SkillItemOf<"state", { what: string; text: string; version?: number; change?: boolean }>;
 
+/** A part of the software, from the code graph and the documents. */
 export interface ProjectComponent {
-  id: string;
   name: string;
   also: string[];
   folders: string[];
   tags: string[];
   chapters: { ref: string; label: string }[];
-  what: string;
-  gets_from: string[];
-  gives_to: string[];
-  decided: boolean;
-  changed_by: string;
+  /** The name of its skill, or "". */
   skill: string;
-  skill_status: SkillStatus | "";
-}
-
-export interface ComponentDetails {
-  files: number;
-  messages: number;
-  first: { level: string | null; text: string; label: string }[];
 }
 
 export interface SkillDocument {
@@ -2822,7 +2822,8 @@ export interface SkillDocument {
   filename: string;
   kind: string;
   size: number;
-  status: "reading" | "ready" | "failed";
+  /** "scanned": it has pages from a scanner, and the model of the next answer reads them. */
+  status: "reading" | "scanned" | "ready" | "failed";
   error: string;
   facts: {
     pages: number;
@@ -2869,6 +2870,52 @@ export interface SkillVersion {
   reason: string;
 }
 
+/** What the model used. */
+export interface SkillSum {
+  calls: number;
+  input_tokens: number;
+  cached_tokens: number;
+  output_tokens: number;
+  cost: number;
+  /** The proxy didn't report a cost for some calls. */
+  cost_missing: boolean;
+}
+
+export interface SkillUsage {
+  total: SkillSum;
+  /** One for each answer of LUMINA. */
+  steps: (SkillSum & {
+    step: "build" | "answers" | "files" | "message" | "earlier";
+    /** How the message begins, for "message". */
+    said: string;
+    model_name: string;
+  })[];
+  models: (SkillSum & { model_name: string })[];
+}
+
+/** Calls, tokens and cost of the skill builder, for LUMINA Admins. */
+export interface SkillNumbers {
+  total: SkillSum;
+  projects: (SkillSum & {
+    key: string;
+    name: string;
+    skills: number;
+    /** What an admin chose for new skills. None: the project's default model. */
+    skill_model: ModelRef | null;
+    default_model: ModelRef | null;
+  })[];
+  models: (SkillSum & { model_name: string; skills: number })[];
+  skills: (SkillSum & {
+    project_key: string;
+    project_name: string;
+    /** "": it never got one. */
+    name: string;
+    started_by: string;
+    status: SkillStatus | "none" | "thrown_away";
+    models: string[];
+  })[];
+}
+
 export interface SkillChat {
   id: string;
   project_key: string;
@@ -2886,10 +2933,12 @@ export interface SkillChat {
   skill_status: SkillStatus | "";
   change: SkillRow["change"];
   items: SkillChatItem[];
-  components: ProjectComponent[];
   graph: SkillGraph | null;
   documents: SkillDocument[];
   skill: SkillVersion | null;
+  /** Of the next answer. */
+  model: ModelRef | null;
+  usage: SkillUsage;
   created_at: string;
 }
 
@@ -2922,24 +2971,29 @@ export interface SkillCheck {
 const ofChat = (key: string, id: string) => `/projects/${encodeURIComponent(key)}/skill-chats/${id}`;
 const ofSkill = (key: string, name: string) =>
   `/projects/${encodeURIComponent(key)}/skills/${encodeURIComponent(name)}`;
-const ofComponents = (key: string) => `/projects/${encodeURIComponent(key)}/components`;
+const ofDocuments = (key: string) => `/projects/${encodeURIComponent(key)}/documents`;
+
+/** What goes along with a message. */
+export interface SkillMessage {
+  answers?: { item: number; picks: (string | null)[] };
+  /** Ids of documents of the project. */
+  documents?: string[];
+  about?: string;
+}
 
 const readOf = (v: SkillVersion) => ({ number: v.number, read: v.changed_at });
 
 export const skillsApi = {
   home: () => request<SkillBuilderHome>("GET", "/skill-builder"),
   news: () => request<{ on: boolean; news: number }>("GET", "/skill-builder/news"),
-  start: (key: string, body: { text?: string; component?: string } = {}) =>
+  project: (key: string) => request<SkillProjectPage>("GET", `/projects/${encodeURIComponent(key)}/skill-builder`),
+  start: (key: string, body: { text: string; documents: string[]; model_id: string | null; component: string }) =>
     request<{ id: string }>("POST", `/projects/${encodeURIComponent(key)}/skill-chats`, body),
   chat: (key: string, id: string) => request<SkillChat>("GET", ofChat(key, id)),
-  write: (key: string, id: string, text: string, answers?: { item: number; picks: (string | null)[] }) =>
-    request<SkillChat>("POST", `${ofChat(key, id)}/messages`, { text, answers: answers ?? null }),
-  addDocument: (key: string, id: string, file: File) =>
-    sendBytes<SkillChat>(
-      "POST",
-      `${ofChat(key, id)}/documents?filename=${encodeURIComponent(file.name.slice(-200))}`,
-      file,
-    ),
+  write: (key: string, id: string, text: string, more: SkillMessage = {}) =>
+    request<SkillChat>("POST", `${ofChat(key, id)}/messages`, { text, ...more }),
+  chooseModel: (key: string, id: string, model_id: string) =>
+    request<SkillChat>("PUT", `${ofChat(key, id)}/model`, { model_id }),
   stop: (key: string, id: string) => request<void>("POST", `${ofChat(key, id)}/stop`),
   seen: (key: string, id: string) => request<void>("POST", `${ofChat(key, id)}/seen`),
   edit: (key: string, id: string, use_when: string, text: string) =>
@@ -2951,20 +3005,15 @@ export const skillsApi = {
   throwAway: (key: string, id: string) =>
     request<SkillChat | null>("DELETE", ofChat(key, id), undefined, true),
 
-  component: (key: string, id: string) =>
-    request<ComponentDetails>("GET", `${ofComponents(key)}/${id}`),
-  putComponent: (
-    key: string,
-    id: string | null,
-    values: Partial<Pick<ProjectComponent, "name" | "also" | "folders" | "tags">>,
-  ) =>
-    request<ProjectComponent>(id ? "PUT" : "POST", id ? `${ofComponents(key)}/${id}` : ofComponents(key), values),
-  removeComponent: (key: string, id: string) => request<void>("DELETE", `${ofComponents(key)}/${id}`),
+  documents: (key: string) => request<SkillDocument[]>("GET", ofDocuments(key)),
+  /** For all skills of the project. */
+  addDocument: (key: string, file: File) =>
+    sendBytes<SkillDocument>("POST", `${ofDocuments(key)}?filename=${encodeURIComponent(file.name.slice(-200))}`, file),
   removeDocument: (key: string, id: string) =>
-    request<void>("DELETE", `/projects/${encodeURIComponent(key)}/documents/${id}`, undefined, true),
+    request<void>("DELETE", `${ofDocuments(key)}/${id}`, undefined, true),
   picture: async (key: string, id: string, picture: string): Promise<Blob> =>
     (
-      await send("GET", `/projects/${encodeURIComponent(key)}/documents/${id}/pictures/${picture}`, {
+      await send("GET", `${ofDocuments(key)}/${id}/pictures/${picture}`, {
         failed: "LUMINA can't show this picture.",
       })
     ).blob(),
@@ -2972,6 +3021,11 @@ export const skillsApi = {
   // For admins. Without a key: the skills of all projects.
   all: (key?: string) =>
     request<SkillsPage>("GET", key ? `/projects/${encodeURIComponent(key)}/skills` : "/admin/skills", undefined, true),
+  numbers: (days: string, project: string) =>
+    request<SkillNumbers>("GET", `/admin/skills/usage?${new URLSearchParams({ days, project })}`, undefined, true),
+  /** null: the project's default model. */
+  startModel: (key: string, model_id: string | null) =>
+    request<void>("PUT", `/admin/projects/${encodeURIComponent(key)}/skill-model`, { model_id }, true),
   switchBuilder: (on: boolean) => request<SkillsPage>("PUT", "/admin/skill-builder", { on }, true),
   switch: (key: string, name: string, on: boolean) =>
     request<void>("PUT", `${ofSkill(key, name)}/on`, { on }, true),

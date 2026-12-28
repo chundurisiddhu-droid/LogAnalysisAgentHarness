@@ -112,6 +112,7 @@ Since 0.33.1 the graph tools say when a list was cut or a search stopped, and *A
 them", after asking about the limits; [08](08-graphify.md#agent-graph-tools)). Not tried with a real model.
 Since 0.34.0 people build skills for their project in a chat, from the code graph and the SWAD, and an admin approves them ([20](20-skill-builder.md)).
 Since 0.35.0 LUMINA Admin has a [Health page](#the-health-page-between-phases-8-and-9).
+Since 0.36.0 the skill builder takes several files at once, works in fewer steps, and shows calls, tokens and cost ([below](#the-skill-builder-again-between-phases-8-and-9)).
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -952,6 +953,26 @@ through admin." First as a clickable design, twice, then: "implement it", and "w
 - Proposed here, not confirmed by Siddhu one by one: *Approved* as the name of the status (Siddhu: "not Added, give another name"), and *Not sent yet*, *Turned off*, *Taken out by an admin*; that SWAD means the software
   architecture document; a change of an approved skill needs approval again and the old version stays in use until then; a Project Admin may approve too; everyone may go on with a chat that someone else
   started; Enter sends in this chat; the project's default model writes the skills; documents belong to the project, not to one chat.
+
+### The skill builder again (between phases 8 and 9)
+
+**As built (28 Dec 2026, release 0.36.0, migration `0030`).** Siddhu, after the first version: "in skill builder give option to add multiple files, ux feels wrong think again". Then, to the new clickable
+design: "good in admin or in users or both we have to see the numbers, calls, token, cost, model selection. plan for those as well". How it works now: [20](20-skill-builder.md).
+
+- **What is different for people:** one box for the wish and several files, in place of a chat that first asks about all components. LUMINA reads and builds in one go, the skill opens beside
+  the chat on two thirds of the page, questions come one at a time and their answers go off by themselves, and a click on a line shows its source or changes it. The files are the project's and are used for
+  every skill. The start page lists the components with their skills.
+- **Taken out:** the tabs *Components* and *Sources* of the chat, and changing the list of components by hand. LUMINA keeps that list itself; when something in it is wrong, people say so in the chat.
+- **Calls, tokens and cost** of each skill for everyone, per step and model; of all projects for the LUMINA Admin in *All skills*, *Models and cost*. **The model** is chosen for each skill, and the LUMINA Admin
+  sets the one that a project's new skills start with.
+- **After the update** the chats of 0.34 and 0.35 go on as they are. What they have used is copied as one step.
+- **Going back to the release before works:** the migration only adds a table and two columns. 0.35 doesn't show the numbers of the time after the update, and works with the project's default model again.
+  A scanned PDF that no model has read yet has to be added again there.
+- **Tried:** the whole way in a browser with a made-up camera project and the demo model: several files with two broken ones among them, dropping files, answers, changing a line, files later on, another model in the middle,
+  sending, rejecting, approving, all numbers on both sides; a project without a code graph; a long project name; windows of 1440 x 900 and 1280 x 580. The update from 0.35.0 with a chat in it.
+- **Not tried:** a real model, a real SWAD, a real code graph, scanned pages and pictures through the company's proxy, and if the proxy reports the cost of these calls.
+- Proposed here, not confirmed by Siddhu one by one: everyone sees the cost of a skill; everyone may choose among all models that are turned on; *Models and cost* is only for LUMINA Admins, not for Project Admins; its numbers
+  are only those of the skill builder; skills that were thrown away count; the files that someone adds are used for all skills of the project.
 
 ### The Health page (between phases 8 and 9)
 

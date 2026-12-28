@@ -1,6 +1,6 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.35.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.36.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages
@@ -224,6 +224,9 @@ See the [sample](samples/project-config/).
   *Use version 1 again* goes back.
 - **The switch** turns a skill off and on, also one that an admin uploaded. It counts from the agent's next answer on. Nothing is deleted, and changes in *Skills and
   instructions* that are not live yet go on waiting.
+- **Models and cost** (a tab for the LUMINA Admin, since 0.36.0, F-51) shows what building skills used in the last 7 or 30 days or 12 months: calls, tokens in and out, and the cost that
+  the LLM proxy reports, for each project, model and skill, also for skills that were not sent or were thrown away. It counts only the skill builder, not the investigations. Here you also set **the model
+  that new skills of a project start with**; without one it is the project's default model. People can choose another one for their skill, from the models that are turned on.
 - **The switch *Skill builder*** takes the chat away from everyone, or gives it back. It is on at first.
 - A **Project Admin** has the same for their project: the button on `/manage/<KEY>`.
 
@@ -269,9 +272,9 @@ Good to know:
 | Projects, Jira and RTC connections, file rules, models, LLM proxy, sandbox, report template, MCP keys, *Storage*, company sign-in, people, audit log | ✔ | — | — | — |
 | *Health*, and trying failed investigations again there | ✔ | — | — | — |
 | Skills and instructions for all projects, approve scripts | ✔ | — | — | — |
-| Build a skill in the skill builder, change it, send it to an admin | ✔ | ✔ | ✔ | ✔ |
+| Build a skill in the skill builder, choose its model, see its calls, tokens and cost, change it, send it to an admin | ✔ | ✔ | ✔ | ✔ |
 | Approve or reject it, turn skills on and off | ✔ | own project | — | — |
-| Switch the skill builder on and off | ✔ | — | — | — |
+| Switch the skill builder on and off, see what all skills cost, set the model that a project's new skills start with | ✔ | — | — | — |
 | A project's skills and instructions, test runs | ✔ | own project | — | — |
 | Upload a code graph, make it live, roll back | ✔ | own project | own project | — |
 | Switch on that new graphs come in by themselves | ✔ | — | — | — |

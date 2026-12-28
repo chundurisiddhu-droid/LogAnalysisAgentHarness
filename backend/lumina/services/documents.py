@@ -1,26 +1,29 @@
 """The documents of a project that the skill builder reads (docs/20): adding, reading, removing.
 
-A document is read in a process of its own (documents/reader.py). A page from a scanner has no
-text, only a picture: the project's model reads it. Everything of a document is in one folder,
-``data/documents/<id>/``: the file as it was added, ``text.json`` with its chapters, and its
-pictures.
+A document is read as soon as it is there, in a process of its own (documents/reader.py) and
+without a model, so people see at once when LUMINA can't read it. A page from a scanner has no
+text, only a picture: the model of the next chat reads it. Everything of a document is in one
+folder, ``data/documents/<id>/``: the file as it was added, ``text.json`` with its chapters, and
+its pictures.
 """
 
 import json
 import logging
 import re
 import shutil
+import threading
 import uuid
+from collections import defaultdict
 from collections.abc import AsyncIterator, Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from lumina import audit
+from lumina import audit, jobs
 from lumina.config import Settings
 from lumina.documents import pdf, reader
 from lumina.documents.chapters import CantRead, Document
@@ -34,15 +37,27 @@ from lumina.services.uploads import clean_filename
 
 log = logging.getLogger("lumina.skills")
 
+JOB = "read_document"
 MAX_BYTES = 300 * 1024**2
 AT_ONCE = 4  # pages that the model reads at the same time
 BATCH = 8  # pages that are drawn at the same time
 SCANNED = (
     "This PDF has only pictures of pages, most likely from a scanner, and the model {model} "
-    "doesn't take pictures. Add the Word file that it was made from, or a PDF saved from Word."
+    "doesn't take pictures. Choose a model that does, or add the Word file that it was made from."
 )
 
-Progress = Callable[[str, str], None]
+Progress = Callable[[str], None]
+
+# A document is read once at a time: by its job, or by a chat that doesn't wait for the job.
+_reading: defaultdict[uuid.UUID, threading.Lock] = defaultdict(threading.Lock)
+
+
+class NeedsModel(Exception):
+    """It has pages from a scanner, and nobody gave a model."""
+
+
+class OnlyPictures(CantRead):
+    """All its pages are from a scanner, and this model takes no pictures."""
 
 
 def folder(settings: Settings, doc: ProjectDocument) -> Path:
@@ -102,16 +117,17 @@ async def receive(settings: Settings, body: AsyncIterator[bytes]) -> tuple[Path,
 def add(
     db: Session, settings: Settings, project: Project, who: Caller, filename: str, part: Path
 ) -> ProjectDocument:
-    """Keep a received file. :func:`read` makes text of it. The caller holds the project's row, so
-    that two files don't get the same number."""
+    """Keep a received file, and have it read. The caller commits and wakes the workers."""
     name, kind = check_name(filename)
+    # Two files don't get the same number.
+    db.scalar(select(Project.id).where(Project.id == project.id).with_for_update())
     d = ProjectDocument
     number = (db.scalar(select(func.max(d.number)).where(d.project_id == project.id)) or 0) + 1
     others = {x.label for x in of_project(db, project.id)}
     doc = ProjectDocument(
         project_id=project.id,
         number=number,
-        label=_label(name, kind, others),
+        label=_label(name, others),
         filename=name,
         kind=kind,
         size=part.stat().st_size,
@@ -122,6 +138,7 @@ def add(
     db.flush()
     folder(settings, doc).mkdir(parents=True, exist_ok=True)
     part.rename(_original(settings, doc))
+    jobs.enqueue(db, JOB, {"document_id": str(doc.id)})
     audit.record(
         db,
         actor=who.name,
@@ -134,11 +151,10 @@ def add(
     return doc
 
 
-def _label(name: str, kind: str, others: set[str]) -> str:
-    """What people see at a source. The first document of a project is its SWAD: LUMINA asks
-    for that one."""
+def _label(name: str, others: set[str]) -> str:
+    """What people see at a source."""
     stem = Path(name).stem
-    if kind != "picture" and "SWAD" not in others and ("swad" in stem.lower() or not others):
+    if "swad" in stem.lower() and "SWAD" not in others:
         return "SWAD"
     label, n = stem[:60], 2
     while label in others:
@@ -148,23 +164,39 @@ def _label(name: str, kind: str, others: set[str]) -> str:
 
 # -- reading -------------------------------------------------------------------------------
 def read(
-    settings: Settings, doc: ProjectDocument, model: skill_builder.Model, progress: Progress
+    settings: Settings,
+    doc: ProjectDocument,
+    model: skill_builder.Model | None = None,
+    progress: Progress = lambda detail: None,
 ) -> Document:
-    """Its text, from the file the first time. :class:`CantRead` says what to do about it."""
+    """Its text, from the file the first time. :class:`CantRead` says what to do about it, and
+    :class:`NeedsModel` that only a model can."""
+    with _reading[doc.id]:
+        return _read(settings, doc, model, progress)
+
+
+def _read(
+    settings: Settings, doc: ProjectDocument, model: skill_builder.Model | None, progress: Progress
+) -> Document:
     here = folder(settings, doc)
     done = here / "text.json"
     if done.is_file():
         return Document.from_json(json.loads(done.read_text(encoding="utf-8")))
     source = _original(settings, doc)
-    reader.read(doc.kind, source, here)
+    if not (here / "document.json").is_file():
+        reader.read(doc.kind, source, here)
     raw = json.loads((here / "document.json").read_text(encoding="utf-8"))
     if "document" in raw:
         found = Document.from_json(raw["document"])
     else:
         pages = pdf.Pages(**raw["pages"])
-        texts = _read_pictures(source, here, pages.only_pictures, model, progress)
-        if len(pages.only_pictures) == len(pages.texts) and not texts:
-            raise CantRead(SCANNED.format(model=model.name))
+        if pages.only_pictures and model is None:
+            raise NeedsModel
+        texts: dict[int, str] = {}
+        if model is not None:
+            texts = _read_pictures(source, here, pages.only_pictures, model, progress)
+        if model is not None and len(pages.only_pictures) == len(pages.texts) and not texts:
+            raise OnlyPictures(SCANNED.format(model=model.name))
         found = pdf.build(pages, texts)
     tmp = done.with_suffix(".tmp")
     tmp.write_text(json.dumps(found.to_json(), ensure_ascii=False), encoding="utf-8")
@@ -193,7 +225,7 @@ def _read_pictures(
     out: dict[int, str] = {}
     for at in range(0, len(numbers), BATCH):
         batch = numbers[at : at + BATCH]
-        progress("Reads pages from a scanner", f"Page {at + 1} of {len(numbers)}")
+        progress(f"Page {at + 1} of {len(numbers)}, from a scanner")
         missing = [n for n in batch if not (here / f"p{n}.png").is_file()]
         if missing:
             reader.draw_pages(source, here, missing)
@@ -206,6 +238,56 @@ def _read_pictures(
     return out
 
 
+def came_out(
+    db: Session, document_id: uuid.UUID, found: Document | None, problem: str = ""
+) -> ProjectDocument | None:
+    """Keep what became of reading it. None: someone has removed it in the meantime."""
+    doc = db.get(ProjectDocument, document_id, populate_existing=True)
+    if doc is None or doc.removed_at is not None:
+        return None
+    doc.status = DocumentStatus.ready if found else DocumentStatus.failed
+    doc.error = problem
+    doc.facts = facts(found) if found else None
+    db.commit()
+    return doc
+
+
+def needs_model(db: Session, document_id: uuid.UUID) -> None:
+    db.execute(
+        update(ProjectDocument)
+        .where(ProjectDocument.id == document_id, ProjectDocument.status == DocumentStatus.reading)
+        .values(status=DocumentStatus.scanned)
+    )
+    db.commit()
+
+
+def _job_failed(ctx: jobs.JobContext, payload: dict[str, Any], message: str) -> None:
+    with ctx.sessions() as db:
+        came_out(db, uuid.UUID(payload["document_id"]), None, message)
+
+
+@jobs.handler(JOB, on_failure=_job_failed)
+def read_document(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
+    """Read it without a model, right after it was added."""
+    document_id = uuid.UUID(payload["document_id"])
+    with ctx.sessions() as db:
+        doc = db.get(ProjectDocument, document_id)
+        if doc is None or doc.removed_at is not None or doc.status != DocumentStatus.reading:
+            return
+        db.expunge(doc)
+    found, problem = None, ""
+    try:
+        found = read(ctx.settings, doc)
+    except CantRead as exc:
+        problem = str(exc)
+    except NeedsModel:
+        with ctx.sessions() as db:
+            needs_model(db, document_id)
+        return
+    with ctx.sessions() as db:
+        came_out(db, document_id, found, problem)
+
+
 def facts(found: Document) -> dict[str, Any]:
     return {
         "pages": found.pages,
@@ -215,6 +297,12 @@ def facts(found: Document) -> dict[str, Any]:
         "from_pictures": found.from_pictures,
         "unread": found.unread,
     }
+
+
+def in_words(facts: dict[str, Any] | None) -> str:
+    said = [("pages", "page"), ("chapters", "chapter"), ("pictures", "picture")]
+    counted = [(int((facts or {}).get(key) or 0), word) for key, word in said]
+    return ", ".join(f"{n:,} {word}{'s' * (n != 1)}" for n, word in counted if n)
 
 
 def library(settings: Settings, docs: list[ProjectDocument]) -> Library:

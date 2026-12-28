@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.35.0**. Where this page and the code differ, the code is right: fix the
+It describes release **0.36.0**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -132,8 +132,8 @@ backend/lumina/
                   services/comparison.py (which ones), reports/compare.py (what belongs together)
                   "Was the root cause right?": services/feedback.py (when to ask, the answers, the numbers)
   documents/      reads Word, PDF, HTML and pictures, in a process of its own
-                  The skill builder (docs/20): services/skill_chats.py (the chat, versions), services/project_skills.py
-                  (what admins do), harness/skill_builder.py (its agent)
+                  The skill builder (docs/20): services/skill_chats.py (the chat, versions, calls and cost),
+                  services/project_skills.py (what admins do), skill_numbers.py (the sums), harness/skill_builder.py (its agent)
                   The Health page: services/health.py (what works), health_numbers.py (percentiles), work_times.py (where
                   the time of a turn went), meter.py (requests, counted in memory)
   trackers/       Jira, RTC, demo             files/   archives, file rules, lines of a big text file (lines.py)
@@ -172,7 +172,7 @@ What happens to an investigation: route `POST /investigations`, service `create`
 
 1. Change `models.py`. New columns are nullable or have a `server_default`.
 2. `cd backend && alembic revision --autogenerate -m "..."`, then edit it: the next number
-   (`0030`), a name like the others, a text on top that says what it is for and whether the
+   (`0031`), a name like the others, a text on top that says what it is for and whether the
    release before can still run on it. Index each foreign key that a delete follows.
 3. `alembic check` must find nothing more.
 4. Try it on a database from the release before, with data in it, not only on an empty one.

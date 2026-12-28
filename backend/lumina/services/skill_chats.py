@@ -10,6 +10,8 @@ import json
 import logging
 import uuid
 from datetime import UTC, datetime
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
@@ -46,6 +48,7 @@ from lumina.models import (
     SkillChatItem,
     SkillChatStatus,
     SkillStatus,
+    SkillUsage,
     SkillVersion,
     StepTime,
 )
@@ -91,17 +94,87 @@ def switch(db: Session, on: bool, *, actor: str, role: str) -> None:
     )
 
 
-def _open(db: Session, project: Project) -> LlmModel:
-    """May someone build skills there now? With which model?"""
-    if not is_on(db):
-        raise Conflict("An admin turned the skill builder off.")
+def why_not(on: bool, project: Project) -> str:
+    """Why nobody can build skills there now, or empty."""
+    if not on:
+        return "An admin turned the skill builder off."
     if project.status == ProjectStatus.locked:
-        reason = f": {project.locked_reason}" if project.locked_reason else ""
-        raise Conflict(f"{project.name} is locked{reason}. No skills can be built there.")
-    model = project.default_model
+        return f"This project is locked{': ' * bool(project.locked_reason)}{project.locked_reason}."
+    if starts_with(project) is None:
+        return "This project has no default model. The LUMINA Admin sets it."
+    return ""
+
+
+def _open(db: Session, project: Project) -> None:
+    if reason := why_not(is_on(db), project):
+        raise Conflict(reason)
+
+
+# -- the model -----------------------------------------------------------------------------
+def starts_with(project: Project) -> LlmModel | None:
+    """The model of new skills: the one an admin chose for them, else the project's default."""
+    found = (project.skill_model, project.default_model)
+    return next((m for m in found if m is not None and m.enabled), None)
+
+
+def model_of(chat: SkillChat) -> LlmModel | None:
+    """Of the next answer."""
+    if chat.model is not None and chat.model.enabled:
+        return chat.model
+    return starts_with(chat.project)
+
+
+def _chosen(db: Session, model_id: uuid.UUID) -> LlmModel:
+    model = db.get(LlmModel, model_id)
     if model is None or not model.enabled:
-        raise Conflict(f"{project.name} has no default model. The LUMINA Admin sets it.")
+        raise Invalid("That model can't be used now. Choose another one.")
     return model
+
+
+def choose_model(db: Session, chat_id: uuid.UUID, who: Caller, model_id: uuid.UUID) -> SkillChat:
+    """From the next answer on."""
+    chat = get(db, chat_id, lock=True)
+    _open(db, chat.project)
+    model = _chosen(db, model_id)
+    if model_of(chat) is not model:
+        last = db.scalar(
+            select(SkillChatItem)
+            .where(SkillChatItem.chat_id == chat.id)
+            .order_by(SkillChatItem.id.desc())
+            .limit(1)
+        )
+        if last is not None and last.kind == "state" and last.data["what"] == "model":
+            db.delete(last)  # chosen again before anyone wrote: one line is enough
+        _state_item(db, chat, "model", who.name, model.name)
+    chat.model_id = model.id
+    db.commit()
+    db.refresh(chat)
+    return chat
+
+
+def set_start_model(
+    db: Session, project: Project, model_id: uuid.UUID | None, *, actor: str, role: str
+) -> None:
+    """Which model new skills of a project start with. None: the project's default."""
+    before = project.skill_model
+    after = _chosen(db, model_id) if model_id else None
+    if before is after:
+        return
+    project.skill_model_id = after.id if after else None
+    audit.record(
+        db,
+        actor=actor,
+        actor_role=role,
+        action="project.skill_model",
+        entity="project",
+        entity_id=str(project.id),
+        summary=f"New skills of {project.key} start with "
+        + (after.name if after else "the project's default model"),
+        before={"model": before.name if before else ""},
+        after={"model": after.name if after else ""},
+    )
+    db.commit()
+    db.refresh(project)
 
 
 # -- chats and versions --------------------------------------------------------------------
@@ -141,6 +214,16 @@ def started(chat: SkillChat, who: Caller | None) -> bool:
     return people.same(Caller(chat.started_by, chat.started_by_id), who)
 
 
+def first_words(db: Session, chat_ids: list[uuid.UUID]) -> dict[uuid.UUID, str]:
+    """How each chat began."""
+    i = SkillChatItem
+    first = (
+        select(func.min(i.id)).where(i.chat_id.in_(chat_ids), i.kind == "user").group_by(i.chat_id)
+    )
+    rows = db.execute(select(i.chat_id, i.data).where(i.id.in_(first)))
+    return {chat_id: " ".join(data["text"].split())[:200] for chat_id, data in rows}
+
+
 def add_item(
     db: Session, chat_id: uuid.UUID, kind: str, data: dict[str, Any], by: str = ""
 ) -> SkillChatItem:
@@ -159,52 +242,62 @@ def _state_item(
 
 # -- talking -------------------------------------------------------------------------------
 def start(
-    db: Session, settings: Settings, project: Project, who: Caller, text: str = "",
-    component: str = "",
+    db: Session, project: Project, who: Caller, text: str, *,
+    files: list[uuid.UUID] | None = None, model_id: uuid.UUID | None = None, component: str = "",
 ) -> SkillChat:  # fmt: skip
-    model = _open(db, project)
+    """Begin with what someone wants, their files and their model."""
+    _open(db, project)
+    if not text.strip():
+        raise Invalid("Write which skill you need.")
+    chosen = _chosen(db, model_id) if model_id else None
     chat = SkillChat(
         project_id=project.id,
         component=component[:80],
         started_by=who.name,
         started_by_id=who.person_id,
-        model_name=model.name,
+        model_id=chosen.id if chosen and chosen is not starts_with(project) else None,
     )
     db.add(chat)
     db.flush()
     db.refresh(chat)
-    known = components.of_project(db, project.id)
-    graph = _graph_of(db, settings, project.id)
-    docs = [d for d in documents.of_project(db, project.id) if d.status == DocumentStatus.ready]
-    if text.strip():
-        _user_says(db, chat, who, text)
-    elif known:
-        add_item(db, chat.id, "say", {"text": _hello(db, project, known)})
-    elif graph is None and not docs:
-        add_item(
-            db,
-            chat.id,
-            "say",
-            {
-                "text": f"{project.name} has **no code graph** yet. With one, I can list its "
-                "components, their log tags and the messages they write. An admin uploads it on "
-                "the project's page.\n\nWith the SWAD alone I can still write skills, but they "
-                "name no code, and log messages only if the SWAD has them."
-            },
-        )
-    else:
-        _state_item(db, chat, "start", "")
-        _go(db, chat)
+    given, bad = _files(db, project, files)
+    _user_says(db, chat, who, text, files=given)
+    _say_unread(db, chat, bad)
     db.commit()
     jobs.wake()
     return chat
 
 
-def _hello(db: Session, project: Project, known: list[ProjectComponent]) -> str:
-    skills = len(live_skills(db, [project.id]).get(project.id, {}))
-    said = "1 component" if len(known) == 1 else f"{len(known)} components"
-    has = "It has no skill yet." if not skills else f"It has {skills} skill{'s' * (skills > 1)}."
-    return f"I know **{said}** of {project.name}, on the right. {has}\n\nWhich skill do we build?"
+def add_document(
+    db: Session, settings: Settings, project: Project, who: Caller, filename: str, part: Path
+) -> ProjectDocument:
+    """For all skills of the project. Which message it goes with, that message says."""
+    _open(db, project)
+    doc = documents.add(db, settings, project, who, filename, part)
+    db.commit()
+    jobs.wake()
+    return doc
+
+
+def _files(
+    db: Session, project: Project, ids: list[uuid.UUID] | None
+) -> tuple[list[dict[str, Any]], list[ProjectDocument]]:
+    """The documents that someone gives with a message, as the message keeps them, and those that
+    LUMINA can't read. They don't stop the others."""
+    found = [documents.get(db, project, i) for i in ids or []]
+    bad = [d for d in found if d.status == DocumentStatus.failed]
+    good = [{"id": str(d.id), "name": d.filename, "size": d.size} for d in found if d not in bad]
+    return good, bad
+
+
+def _say_unread(db: Session, chat: SkillChat, bad: list[ProjectDocument]) -> None:
+    for d in bad:
+        _state_item(db, chat, "unread", "", f"{d.filename}: {d.error}")
+
+
+def files_of(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """The files of a message. Until 0.35 a message had one at most."""
+    return data.get("files") or ([data["file"]] if data.get("file") else [])
 
 
 def _user_says(db: Session, chat: SkillChat, who: Caller, text: str, **more: Any) -> SkillChatItem:
@@ -235,12 +328,20 @@ def _may_talk(db: Session, chat: SkillChat) -> None:
 
 
 def write(
-    db: Session, chat_id: uuid.UUID, who: Caller, text: str, answers: dict[str, Any] | None = None
-) -> SkillChat:
-    """A message, or answers to the questions of one item: ``{item, picks: [answer or None]}``."""
+    db: Session, chat_id: uuid.UUID, who: Caller, text: str, *,
+    answers: dict[str, Any] | None = None, files: list[uuid.UUID] | None = None, about: str = "",
+) -> SkillChat:  # fmt: skip
+    """A message, with files or about one line of the skill, or answers to the questions of one
+    item: ``{item, picks: [answer or None]}``."""
     chat = get(db, chat_id, lock=True)
     _may_talk(db, chat)
     more: dict[str, Any] = {}
+    given, bad = _files(db, chat.project, files)
+    if given:
+        more["files"] = given
+        text = text.strip() or f"Use {'this file' if len(given) == 1 else 'these files'} too."
+    if about.strip():
+        more["about"] = about.strip()[:1000]
     if answers:
         asked = db.get(SkillChatItem, answers.get("item") or 0)
         if asked is None or asked.chat_id != chat.id or asked.kind != "ask":
@@ -252,30 +353,16 @@ def write(
             for q, p in zip(questions, picks, strict=False)
             if p
         ]
-        if not said and not text.strip():
-            raise Invalid("Choose an answer first.")
         asked.data = {**asked.data, "picks": picks}
-        more = {"answers": said, "said": text.strip()}  # what was written besides
+        more |= {"answers": said, "said": text.strip()}  # what was written besides
         lines = [f"{a['question']} {a['answer']}" for a in said]
         text = "\n".join([*lines, text.strip()]).strip()
+        if not text:  # skipped, all of them: nothing to work on
+            _state_item(db, chat, "skipped", who.name)
+            db.commit()
+            return chat
     _user_says(db, chat, who, text, **more)
-    db.commit()
-    jobs.wake()
-    return chat
-
-
-def add_document(
-    db: Session, settings: Settings, chat_id: uuid.UUID, who: Caller, filename: str, part: Any
-) -> SkillChat:
-    """Give LUMINA a received file. It reads it and goes on."""
-    chat = get(db, chat_id, lock=True)
-    _may_talk(db, chat)
-    db.scalar(select(Project.id).where(Project.id == chat.project_id).with_for_update())
-    doc = documents.add(db, settings, chat.project, who, filename, part)
-    text = f"Here is the {doc.label}." if doc.label == "SWAD" else f"Here is {doc.filename}."
-    _user_says(
-        db, chat, who, text, file={"id": str(doc.id), "name": doc.filename, "size": doc.size}
-    )
+    _say_unread(db, chat, bad)
     db.commit()
     jobs.wake()
     return chat
@@ -404,6 +491,12 @@ def throw_away(db: Session, chat_id: uuid.UUID, who: Caller, *, is_admin: bool) 
         summary=f"Threw away a chat that built a skill for {chat.project.key}"
         + (f": {chat.skill_name}" if chat.skill_name else ""),
     )
+    # What it has cost stays in the numbers.
+    db.execute(
+        update(SkillUsage)
+        .where(SkillUsage.chat_id == chat.id)
+        .values(skill_name=chat.skill_name, started_by=chat.started_by)
+    )
     db.delete(chat)
     db.commit()
     return True
@@ -477,6 +570,24 @@ def open_graph(db: Session, settings: Settings, project_id: uuid.UUID) -> GraphI
     return GraphIndex(graphs.index_path(settings, version)) if version else None
 
 
+def components_of(db: Session, settings: Settings, project: Project) -> list[ProjectComponent]:
+    """As LUMINA knows them, else what the folders of the code say."""
+    if listed := components.of_project(db, project.id):
+        return listed
+    version = _graph_of(db, settings, project.id)
+    return list(_from_code(graphs.index_path(settings, version))) if version else []
+
+
+@lru_cache(maxsize=32)
+def _from_code(index: Path) -> tuple[ProjectComponent, ...]:
+    """A version of a graph never changes, and a big one takes a moment."""
+    graph = GraphIndex(index)
+    try:
+        return tuple(components.from_code(Overview(graph)))
+    finally:
+        graph.close()
+
+
 # -- the answer ----------------------------------------------------------------------------
 class _Live:
     """What the agent does, in the database at once. Each step is a transaction of its own."""
@@ -516,6 +627,12 @@ class _Live:
                 detail = detail if not old or old == detail else f"{old}; {detail}"[-300:]
                 steps = steps[:-1]
             item.data = {**item.data, "steps": [*steps, {"text": text, "detail": detail}]}
+            db.commit()
+
+    def unread(self, text: str) -> None:
+        """A file that nobody can read. The others and the answer go on."""
+        with self.sessions() as db:
+            _state_item(db, self._here(db), "unread", "", text)
             db.commit()
 
     def page(self, text: str, detail: str) -> None:
@@ -674,8 +791,6 @@ def _component_line(c: ProjectComponent) -> str:
     out = f"- {c.name}: {said or 'nothing known'}."
     if c.what:
         out += f" {c.what}"
-    if not c.decided:
-        out += " [people haven't decided on it]"
     if c.changed_by != components.BY_LUMINA:
         out += f" [{c.changed_by} wrote this: keep it]"
     return out
@@ -704,7 +819,9 @@ def _with_sources(sections: list[dict[str, Any]]) -> str:
 
 
 STATES = {
-    "start": "The chat begins. Look at what there is, and make the list of components.",
+    "start": "The chat begins.",  # until 0.35
+    "skipped": "{by} doesn't know the answers. Leave these things open in the skill.",
+    "unread": "LUMINA can't read a file, so nothing of it is in the documents: {text}",
     "sent": "{by} sent the skill to the admin. {text}",
     "taken_back": "{by} took the skill back from the admin.",
     "approved": "The admin {by} approved the skill.",
@@ -724,13 +841,18 @@ def _history(items: list[SkillChatItem]) -> list[BaseMessage]:
     for i in items:
         d = i.data
         if i.kind == "user":
-            said.append(("human", f"[said:{i.id}] {i.by}: {d['text']}"))
+            text = d["text"]
+            if d.get("about"):
+                text = f'About the line "{d["about"]}" of the skill: {text}'
+            if files := files_of(d):
+                text += f"\n(Added {', '.join(f['name'] for f in files)}.)"
+            said.append(("human", f"[said:{i.id}] {i.by}: {text}"))
         elif i.kind == "say":
             said.append(("ai", d["text"]))
         elif i.kind == "ask":
             lines = [f"- {q['title']} ({' / '.join(q['options'])})" for q in d["questions"]]
             said.append(("ai", "I asked:\n" + "\n".join(lines)))
-        elif i.kind == "state" and d["what"] in STATES:
+        elif i.kind == "state" and STATES.get(d["what"]):
             text = STATES[d["what"]].format(by=i.by, text=d.get("text") or "")
             said.append(("human", f"[LUMINA] {text.strip()}"))
         elif i.kind == "error":
@@ -756,8 +878,53 @@ def _history(items: list[SkillChatItem]) -> list[BaseMessage]:
 
 
 # -- the job -------------------------------------------------------------------------------
-def _end(sessions: sessionmaker[Session], chat_id: uuid.UUID, spent: skill_builder.Spent | None,
-         error: str = "", stopped: bool = False) -> None:  # fmt: skip
+def _begin(db: Session, chat: SkillChat, model: LlmModel) -> int:
+    """The row that counts what this answer uses."""
+    asked = _last_message(db, chat.id)
+    data = asked.data if asked else {}
+    step, said = "message", " ".join(data.get("text", "").split())[:120]
+    if not versions_of(db, chat):
+        step = "build"
+    elif data.get("answers"):
+        step = "answers"
+    elif files_of(data):
+        step = "files"
+    row = SkillUsage(
+        project_id=chat.project_id, chat_id=chat.id, step=step,
+        said=said if step == "message" else "", model_name=model.name,
+    )  # fmt: skip
+    db.add(row)
+    db.flush()
+    return row.id
+
+
+def _last_message(db: Session, chat_id: uuid.UUID) -> SkillChatItem | None:
+    i = SkillChatItem
+    of = select(i).where(i.chat_id == chat_id, i.kind == "user")
+    return db.scalar(of.order_by(i.id.desc()).limit(1))
+
+
+def _count(sessions: sessionmaker[Session], usage_id: int, used: skill_builder.Used) -> None:
+    """At once, so that people see the numbers go up while LUMINA works."""
+    u = SkillUsage
+    values: dict[Any, Any] = {
+        u.calls: u.calls + 1,
+        u.input_tokens: u.input_tokens + used.input_tokens,
+        u.cached_tokens: u.cached_tokens + used.cached_tokens,
+        u.output_tokens: u.output_tokens + used.output_tokens,
+    }
+    if used.cost is None:
+        values[u.cost_missing] = True
+    else:
+        values[u.cost] = u.cost + used.cost
+    with sessions() as db:
+        db.execute(update(u).where(u.id == usage_id).values(values))
+        db.commit()
+
+
+def _end(
+    sessions: sessionmaker[Session], chat_id: uuid.UUID, error: str = "", stopped: bool = False
+) -> None:
     """The answer is there, or won't come."""
     with sessions() as db:
         chat = db.scalar(
@@ -778,17 +945,11 @@ def _end(sessions: sessionmaker[Session], chat_id: uuid.UUID, spent: skill_build
         elif stopped:
             _state_item(db, chat, "stopped", "")
         chat.status, chat.stopping = SkillChatStatus.idle, False
-        if spent is not None:
-            chat.model_calls += spent.calls
-            chat.input_tokens += spent.input_tokens
-            chat.output_tokens += spent.output_tokens
-            chat.cost += spent.cost
-            chat.cost_missing = chat.cost_missing or spent.cost_missing
         db.commit()
 
 
 def _failed(ctx: jobs.JobContext, payload: dict[str, Any], message: str) -> None:
-    _end(ctx.sessions, uuid.UUID(payload["chat_id"]), None, f"LUMINA couldn't answer: {message}")
+    _end(ctx.sessions, uuid.UUID(payload["chat_id"]), f"LUMINA couldn't answer: {message}")
 
 
 def recover(db: Session) -> int:
@@ -818,16 +979,16 @@ def answer(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
             chat = get(db, chat_id)
         except NotFound:
             return
-        row = chat.project.default_model
-        if row is None or not row.enabled:
+        row = model_of(chat)
+        if row is None:
             raise RuntimeError(f"{chat.project.name} has no default model any more.")
         proxy = hconfig.get_proxy(db)
         key = hconfig.proxy_key(ctx.settings, proxy) if proxy.key_encrypted else None
         chat.model_name = row.name
+        usage_id = _begin(db, chat, row)
         db.commit()
         db.refresh(row)
         db.expunge(row)
-    spent = skill_builder.Spent()
     error, stopped = "", False
     try:
         if row.provider == ModelProvider.demo:
@@ -840,18 +1001,18 @@ def answer(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
             chat_model,
             row.deployment,
             row.context_window,
-            spent,
+            lambda used: _count(ctx.sessions, usage_id, used),
             lambda ms, problem: _measured(ctx.sessions, row.name, ms, problem),
         )
         _answer(ctx, chat_id, model)
     except skill_builder.Stopped:
         stopped = True
-    except (skill_builder.Failed, CantRead, llm.ProxyNotConfigured, llm.ResponsesNotServed) as exc:
+    except (skill_builder.Failed, llm.ProxyNotConfigured, llm.ResponsesNotServed) as exc:
         error = str(exc)
     except Exception as exc:  # what the proxy says is the useful part
         log.warning("An answer of the skill builder failed (%s)", row.name, exc_info=True)
         error = f"The answer failed: {type(exc).__name__}: {exc}"
-    _end(ctx.sessions, chat_id, spent, error, stopped)
+    _end(ctx.sessions, chat_id, error, stopped)
 
 
 def _measured(sessions: sessionmaker[Session], model: str, ms: int, problem: str) -> None:
@@ -875,6 +1036,7 @@ def _answer(ctx: jobs.JobContext, chat_id: uuid.UUID, model: skill_builder.Model
         _read_new(ctx, live, model)
         with ctx.sessions() as db:
             chat = get(db, chat_id)
+            components.begin(db, chat.project_id, overview)
             docs = documents.of_project(db, chat.project_id)
             sources.library = documents.library(settings, docs)
             items, versions = items_of(db, chat), versions_of(db, chat)
@@ -906,31 +1068,37 @@ def _answer(ctx: jobs.JobContext, chat_id: uuid.UUID, model: skill_builder.Model
 
 
 def _read_new(ctx: jobs.JobContext, live: _Live, model: skill_builder.Model) -> None:
-    """Read the documents that people have added since the last answer."""
+    """Read what was added to the project since the last answer. The files of the message show as
+    steps in any case, so that people see that LUMINA has them all."""
     with ctx.sessions() as db:
-        chat = get(db, live.chat_id)
-        given = {i.data["file"]["id"] for i in items_of(db, chat) if i.data.get("file")}
-        new = [
-            d
-            for d in documents.of_project(db, chat.project_id)
-            if d.status == DocumentStatus.reading and str(d.id) in given
-        ]
+        asked = _last_message(db, live.chat_id)
+        given = {f["id"] for f in files_of(asked.data)} if asked else set()
+        found = documents.of_project(db, live.project_id)
         db.expunge_all()
-    for doc in new:
-        live.step("Reads the document", doc.filename)
-        problem = ""
-        found = None
+    for doc in found:
+        new = doc.status == DocumentStatus.reading or (
+            doc.status == DocumentStatus.scanned and not model.blind
+        )
+        if not new and str(doc.id) not in given:
+            continue
+        step = f"Reads {doc.filename}"
+        live.step(step)
+        if doc.status == DocumentStatus.ready:
+            live.page(step, documents.in_words(doc.facts))
+            continue
         try:
-            found = documents.read(ctx.settings, doc, model, live.page)
+            text = documents.read(
+                ctx.settings, doc, model, lambda detail, step=step: live.page(step, detail)
+            )
         except CantRead as exc:
-            problem = str(exc)
+            live.unread(f"{doc.filename}: {exc}")
+            with ctx.sessions() as db:
+                if isinstance(exc, documents.OnlyPictures):
+                    documents.needs_model(db, doc.id)  # another model may read it
+                else:
+                    documents.came_out(db, doc.id, None, str(exc))
+            continue
         with ctx.sessions() as db:
-            row = db.get(ProjectDocument, doc.id)
-            if row is None or row.removed_at is not None:
-                continue
-            row.status = DocumentStatus.ready if found else DocumentStatus.failed
-            row.error = problem
-            row.facts = documents.facts(found) if found else None
-            db.commit()
-        if problem:
-            raise CantRead(f"{doc.filename}: {problem}")
+            row = documents.came_out(db, doc.id, text)
+            if row is not None:
+                live.page(step, documents.in_words(row.facts))

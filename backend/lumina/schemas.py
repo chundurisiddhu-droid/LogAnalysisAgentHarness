@@ -2297,9 +2297,6 @@ class SkillProject(BaseModel):
     key: str
     name: str
     why_not: str  # why no skill can be built there now, or empty
-    graph: SkillGraph | None
-    components: int
-    documents: list[str]
 
 
 class SkillRow(BaseModel):
@@ -2330,8 +2327,8 @@ class SkillChatBrief(BaseModel):
     id: uuid.UUID
     project_key: str
     project_name: str
-    component: str
-    created_at: datetime
+    asked: str  # how the first message begins
+    working: bool
     updated_at: datetime
 
 
@@ -2348,7 +2345,9 @@ class SkillNews(BaseModel):
 
 
 class SkillChatIn(BaseModel):
-    text: str = Field(default="", max_length=20_000)
+    text: str = Field(max_length=20_000)
+    documents: list[uuid.UUID] = Field(default_factory=list, max_length=100)
+    model_id: uuid.UUID | None = None  # none: the one the project starts with
     component: str = Field(default="", max_length=80)
 
 
@@ -2364,6 +2363,16 @@ class SkillAnswersIn(BaseModel):
 class SkillMessageIn(BaseModel):
     text: str = Field(default="", max_length=20_000)
     answers: SkillAnswersIn | None = None
+    documents: list[uuid.UUID] = Field(default_factory=list, max_length=100)
+    about: str = Field(default="", max_length=1_000)  # a line of the skill
+
+
+class SkillModelIn(BaseModel):
+    model_id: uuid.UUID
+
+
+class SkillStartModelIn(BaseModel):
+    model_id: uuid.UUID | None  # none: the project's default model
 
 
 class SkillChatItemOut(Orm):
@@ -2375,40 +2384,15 @@ class SkillChatItemOut(Orm):
 
 
 class ComponentOut(BaseModel):
-    id: uuid.UUID
+    """A part of the software. Nobody has to keep the list: LUMINA makes it from the code, and
+    from the documents once it has read them."""
+
     name: str
     also: list[str]
     folders: list[str]
     tags: list[str]
     chapters: list[dict[str, str]]
-    what: str
-    gets_from: list[str]
-    gives_to: list[str]
-    decided: bool
-    changed_by: str
     skill: str  # the name of its skill, or empty
-    skill_status: str  # as in SkillRow
-
-
-class ComponentPut(BaseModel):
-    """What is left out stays as it is."""
-
-    name: str | None = Field(default=None, max_length=80)
-    also: list[str] | None = Field(default=None, max_length=40)
-    folders: list[str] | None = Field(default=None, max_length=40)
-    tags: list[str] | None = Field(default=None, max_length=40)
-
-
-class ComponentMessage(BaseModel):
-    level: str | None
-    text: str
-    label: str  # file:line
-
-
-class ComponentDetails(BaseModel):
-    files: int
-    messages: int
-    first: list[ComponentMessage]
 
 
 class SkillDocument(BaseModel):
@@ -2418,12 +2402,50 @@ class SkillDocument(BaseModel):
     filename: str
     kind: str
     size: int
-    status: str  # reading | ready | failed
+    status: str  # reading | scanned (a model has to read it) | ready | failed
     error: str
     facts: dict[str, Any] | None
     added_by: str
     created_at: datetime
     mine: bool
+
+
+class SkillProjectPage(SkillProject):
+    """What a skill of this project can start from."""
+
+    graph: SkillGraph | None
+    components: list[ComponentOut]
+    documents: list[SkillDocument]
+    model: ModelRef | None  # the one that new skills start with
+
+
+class SkillSum(Orm):
+    """What the model used."""
+
+    calls: int
+    input_tokens: int
+    cached_tokens: int
+    output_tokens: int
+    cost: float
+    cost_missing: bool  # the proxy didn't report a cost for some calls
+
+
+class SkillStep(SkillSum):
+    """One answer in a chat."""
+
+    step: str  # build | answers | files | message | earlier
+    said: str  # how the message begins, for message
+    model_name: str
+
+
+class SkillModelSum(SkillSum):
+    model_name: str
+
+
+class SkillUsageOut(BaseModel):
+    total: SkillSum
+    steps: list[SkillStep]
+    models: list[SkillModelSum]
 
 
 class SkillSource(BaseModel):
@@ -2482,10 +2504,11 @@ class SkillChatPage(BaseModel):
     skill_status: str  # as in SkillRow, or empty without a skill
     change: str
     items: list[SkillChatItemOut]
-    components: list[ComponentOut]
     graph: SkillGraph | None
     documents: list[SkillDocument]
     skill: SkillVersionOut | None
+    model: ModelRef | None  # of the next answer
+    usage: SkillUsageOut
     created_at: datetime
 
 
@@ -2505,6 +2528,36 @@ class SkillsPage(BaseModel):
     can_switch: bool
     projects: list[ProjectRef]
     skills: list[SkillRow]
+
+
+class SkillNumbersProject(SkillSum):
+    key: str
+    name: str
+    skills: int
+    skill_model: ModelRef | None  # what an admin chose for new skills
+    default_model: ModelRef | None
+
+
+class SkillNumbersModel(SkillModelSum):
+    skills: int
+
+
+class SkillNumbersSkill(SkillSum):
+    project_key: str
+    project_name: str
+    name: str  # empty: it never got one
+    started_by: str
+    status: str  # as in SkillRow, "none" without a skill, "thrown_away" without a chat
+    models: list[str]
+
+
+class SkillNumbers(BaseModel):
+    """Calls, tokens and cost of the skill builder, for LUMINA Admins."""
+
+    total: SkillSum
+    projects: list[SkillNumbersProject]
+    models: list[SkillNumbersModel]
+    skills: list[SkillNumbersSkill]
 
 
 class SkillLook(BaseModel):

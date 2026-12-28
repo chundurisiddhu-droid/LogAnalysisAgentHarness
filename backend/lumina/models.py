@@ -354,8 +354,17 @@ class Project(Base):
     # What "on" was turned on for (decision.basis): with another model or other
     # instructions the project goes back to watching until it is turned on again.
     decision_basis: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # The model that new skills start with in the skill builder. None = the default model.
+    skill_model_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("llm_models.id", ondelete="SET NULL"), nullable=True
+    )
 
-    default_model: Mapped[LlmModel | None] = relationship(lazy="joined")
+    default_model: Mapped[LlmModel | None] = relationship(
+        foreign_keys=[default_model_id], lazy="joined"
+    )
+    skill_model: Mapped[LlmModel | None] = relationship(
+        foreign_keys=[skill_model_id], lazy="joined"
+    )
     tracker: Mapped["Tracker | None"] = relationship(lazy="joined")
 
 
@@ -1486,6 +1495,7 @@ class CodeQuestion(Base):
 # -- skill builder -------------------------------------------------------------------------
 class DocumentStatus(StrEnum):
     reading = "reading"
+    scanned = "scanned"  # only pictures of pages: the model reads them for the next answer
     ready = "ready"
     failed = "failed"
 
@@ -1535,7 +1545,7 @@ class ProjectComponent(Base):
     what: Mapped[str] = mapped_column(Text, nullable=False, default="")
     gets_from: Mapped[Any] = mapped_column(JsonType, nullable=False)
     gives_to: Mapped[Any] = mapped_column(JsonType, nullable=False)
-    # False while people haven't said if it belongs here.
+    # Until 0.35 LUMINA asked people if a component belongs here. Nothing sets it any more.
     decided: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     changed_by: Mapped[str] = mapped_column(String(80), nullable=False)
     changed_at: Mapped[datetime] = _now_col()
@@ -1573,7 +1583,13 @@ class SkillChat(Base):
     news: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )
+    # The model that people chose for the next answer. None = the one the project starts with.
+    model_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("llm_models.id", ondelete="SET NULL"), nullable=True
+    )
     model_name: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    # Until 0.35 the numbers of a chat were only here. Migration 0030 copied them to SkillUsage;
+    # only an older release still reads these, after a rollback.
     model_calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     input_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     output_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
@@ -1585,6 +1601,7 @@ class SkillChat(Base):
     updated_at: Mapped[datetime] = _now_col()
 
     project: Mapped[Project] = relationship(lazy="joined")
+    model: Mapped[LlmModel | None] = relationship(lazy="joined")
 
 
 class SkillChatItem(Base):
@@ -1601,6 +1618,45 @@ class SkillChatItem(Base):
     kind: Mapped[str] = mapped_column(String(16), nullable=False)  # user|say|ask|steps|state|error
     data: Mapped[Any] = mapped_column(JsonType, nullable=False)
     by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    created_at: Mapped[datetime] = _now_col()
+
+
+class SkillUsage(Base):
+    """The model calls of one answer in a skill chat, counted while LUMINA works. The rows stay
+    when someone throws the chat away: it has cost that money."""
+
+    __tablename__ = "skill_usage"
+    __table_args__ = (
+        Index("ix_skill_usage_chat", "chat_id", "id"),
+        Index("ix_skill_usage_created", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    chat_id: Mapped[uuid.UUID] = mapped_column(nullable=False)  # it may be gone
+    # Filled in when the chat is thrown away: the name of its skill, and who started it.
+    skill_name: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="", server_default=""
+    )
+    started_by: Mapped[str] = mapped_column(
+        String(80), nullable=False, default="", server_default=""
+    )
+    # What the answer was about: build | answers | files | message, or earlier for everything
+    # before release 0.36. With "message", ``said`` is how the message begins.
+    step: Mapped[str] = mapped_column(String(16), nullable=False)
+    said: Mapped[str] = mapped_column(String(120), nullable=False, default="", server_default="")
+    model_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    input_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    cached_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    output_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    cost: Mapped[Any] = mapped_column(Numeric(14, 6), nullable=False, default=0)
+    # The proxy reported no cost for at least one call.
+    cost_missing: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     created_at: Mapped[datetime] = _now_col()
 
 

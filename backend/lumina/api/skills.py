@@ -1,12 +1,13 @@
 """The skill builder (docs/20): chats in which people build a skill for a project, the project's
-components and documents, and *All skills*, where admins approve, reject and switch them."""
+documents, and *All skills*, where admins approve, reject and switch them and see what they
+cost."""
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from lumina.agentsetup import bundle as bb
 from lumina.agentsetup import items as setup_items
@@ -14,7 +15,6 @@ from lumina.agentsetup import service as setup
 from lumina.agentsetup import skill_text
 from lumina.errors import NotFound
 from lumina.graphs import service as graphs
-from lumina.graphs.overview import Overview
 from lumina.harness import agent_setup, turns
 from lumina.identity import (
     Admin,
@@ -32,14 +32,14 @@ from lumina.models import (
     Project,
     ProjectComponent,
     ProjectDocument,
-    ProjectStatus,
     SkillChat,
+    SkillChatItem,
+    SkillChatStatus,
+    SkillUsage,
     SkillVersion,
 )
 from lumina.schemas import (
-    ComponentDetails,
     ComponentOut,
-    ComponentPut,
     ProjectRef,
     SkillAdminTextIn,
     SkillApproveIn,
@@ -54,16 +54,27 @@ from lumina.schemas import (
     SkillGraph,
     SkillLook,
     SkillMessageIn,
+    SkillModelIn,
+    SkillModelSum,
     SkillNews,
+    SkillNumbers,
+    SkillNumbersModel,
+    SkillNumbersProject,
+    SkillNumbersSkill,
     SkillOnIn,
     SkillProject,
+    SkillProjectPage,
     SkillRejectIn,
     SkillRow,
     SkillSection,
     SkillSendIn,
     SkillsPage,
+    SkillStartModelIn,
+    SkillStep,
+    SkillSum,
     SkillTextIn,
     SkillTryIn,
+    SkillUsageOut,
     SkillVersionBrief,
     SkillVersionOut,
 )
@@ -75,6 +86,7 @@ from lumina.services import (
     project_skills,
     projects,
     skill_chats,
+    skill_numbers,
 )
 from lumina.services.people import Caller
 
@@ -84,16 +96,6 @@ NO_CONTENT = status.HTTP_204_NO_CONTENT
 
 
 # -- what goes out -------------------------------------------------------------------------
-def _why_not(on: bool, p: Project) -> str:
-    if not on:
-        return "An admin turned the skill builder off."
-    if p.status == ProjectStatus.locked:
-        return f"This project is locked{': ' + p.locked_reason if p.locked_reason else ''}."
-    if p.default_model is None or not p.default_model.enabled:
-        return "This project has no default model. The LUMINA Admin sets it."
-    return ""
-
-
 def _graph_out(version: GraphVersion | None) -> SkillGraph | None:
     return SkillGraph(number=version.number, code_date=version.code_date) if version else None
 
@@ -155,24 +157,25 @@ def _version_out(
     )
 
 
-def _component_out(c: ProjectComponent, skills: list[project_skills.Row]) -> ComponentOut:
-    mine = [r for r in skills if r.chat and r.chat.component.casefold() == c.name.casefold()]
-    row = next((r for r in mine if r.in_use), mine[0] if mine else None)
-    return ComponentOut(
-        id=c.id,
-        name=c.name,
-        also=c.also,
-        folders=c.folders,
-        tags=c.tags,
-        chapters=c.chapters,
-        what=c.what,
-        gets_from=c.gets_from,
-        gives_to=c.gives_to,
-        decided=c.decided,
-        changed_by=c.changed_by,
-        skill=row.name if row else "",
-        skill_status=row.status if row else "",
-    )
+def _components_out(
+    listed: list[ProjectComponent], skills: list[project_skills.Row]
+) -> list[ComponentOut]:
+    built: dict[uuid.UUID, str] = {}
+    for row in sorted(skills, key=lambda r: not r.in_use):
+        about = components.find(listed, row.chat.component) if row.chat else None
+        if about is not None:
+            built.setdefault(about.id, row.name)
+    return [
+        ComponentOut(
+            name=c.name,
+            also=c.also,
+            folders=c.folders,
+            tags=c.tags,
+            chapters=c.chapters,
+            skill=built.get(c.id, ""),
+        )
+        for c in listed
+    ]
 
 
 def _document_out(d: ProjectDocument, who: Caller | None) -> SkillDocument:
@@ -192,36 +195,45 @@ def _document_out(d: ProjectDocument, who: Caller | None) -> SkillDocument:
     )
 
 
+def _item_out(i: SkillChatItem) -> SkillChatItemOut:
+    out = SkillChatItemOut.model_validate(i)
+    if i.kind == "user":
+        out.data = {**i.data, "files": skill_chats.files_of(i.data)}
+    return out
+
+
+def _sum(found: skill_numbers.Sum) -> dict[str, Any]:
+    return SkillSum.model_validate(found).model_dump()
+
+
+def _usage_out(rows: list[SkillUsage]) -> SkillUsageOut:
+    return SkillUsageOut(
+        total=SkillSum.model_validate(skill_numbers.total(rows)),
+        steps=[SkillStep.model_validate(r) for r in rows],
+        models=[
+            SkillModelSum(model_name=name, **_sum(found))
+            for name, found in skill_numbers.by(rows, lambda r: r.model_name).items()
+        ],
+    )
+
+
 # -- the start page ------------------------------------------------------------------------
 @router.get("/skill-builder", response_model=SkillBuilderHome)
 def home(db: Db) -> SkillBuilderHome:
     """The projects, their skills, and the chats of whoever asks that have no skill yet."""
     who, on = people.caller_of(db), skill_chats.is_on(db)
     listed = projects.list_projects(db)
-    ids = [p.id for p in listed]
-    live = graphs.live_by_project(db, ids)
-    c = ProjectComponent
-    counted = db.execute(
-        select(c.project_id, func.count()).where(c.project_id.in_(ids)).group_by(c.project_id)
-    )
-    known = {pid: count for pid, count in counted}
     open_chats = db.scalars(
         select(SkillChat)
-        .where(SkillChat.project_id.in_(ids), SkillChat.skill_name == "")
+        .where(SkillChat.project_id.in_([p.id for p in listed]), SkillChat.skill_name == "")
         .order_by(SkillChat.updated_at.desc())
     ).unique()
+    mine = [x for x in open_chats if skill_chats.started(x, who)]
+    asked = skill_chats.first_words(db, [x.id for x in mine])
     return SkillBuilderHome(
         on=on,
         projects=[
-            SkillProject(
-                key=p.key,
-                name=p.name,
-                why_not=_why_not(on, p),
-                graph=_graph_out(live.get(p.id)),
-                components=known.get(p.id, 0),
-                documents=[d.filename for d in documents.of_project(db, p.id)],
-            )
-            for p in listed
+            SkillProject(key=p.key, name=p.name, why_not=skill_chats.why_not(on, p)) for p in listed
         ],
         skills=[_row_out(r, who) for r in project_skills.rows(db, listed)],
         unfinished=[
@@ -229,13 +241,29 @@ def home(db: Db) -> SkillBuilderHome:
                 id=x.id,
                 project_key=x.project.key,
                 project_name=x.project.name,
-                component=x.component,
-                created_at=x.created_at,
+                asked=asked.get(x.id, ""),
+                working=x.status == SkillChatStatus.working,
                 updated_at=x.updated_at,
             )
-            for x in open_chats
-            if skill_chats.started(x, who)
+            for x in mine
         ],
+    )
+
+
+@router.get("/projects/{key}/skill-builder", response_model=SkillProjectPage)
+def project_page(key: str, db: Db, settings: AppSettings) -> SkillProjectPage:
+    """What a skill of this project can start from: its components, documents and model."""
+    p, who = projects.get_live_project_by_key(db, key), people.caller_of(db)
+    return SkillProjectPage(
+        key=p.key,
+        name=p.name,
+        why_not=skill_chats.why_not(skill_chats.is_on(db), p),
+        graph=_graph_out(graphs.live(db, p.id)),
+        components=_components_out(
+            skill_chats.components_of(db, settings, p), project_skills.rows(db, [p])
+        ),
+        documents=[_document_out(d, who) for d in documents.of_project(db, p.id)],
+        model=skill_chats.starts_with(p),
     )
 
 
@@ -264,8 +292,7 @@ def _chat_page(db: Db, chat: SkillChat) -> SkillChatPage:
     who, p = people.caller_of(db), chat.project
     versions = skill_chats.versions_of(db, chat)
     now, used = skill_chats.current(versions, chat), skill_chats.version_in_use(chat, versions)
-    skills = project_skills.rows(db, [p])
-    row = next((r for r in skills if r.chat and r.chat.id == chat.id), None)
+    row = next((r for r in project_skills.rows(db, [p]) if r.chat and r.chat.id == chat.id), None)
     out = None
     if now is not None:
         # A change: what is different from the version in use. Else what the last change did.
@@ -276,7 +303,7 @@ def _chat_page(db: Db, chat: SkillChat) -> SkillChatPage:
         id=chat.id,
         project_key=p.key,
         project_name=p.name,
-        why_not=_why_not(skill_chats.is_on(db), p),
+        why_not=skill_chats.why_not(skill_chats.is_on(db), p),
         skill_name=chat.skill_name,
         component=chat.component,
         status=chat.status,
@@ -287,22 +314,23 @@ def _chat_page(db: Db, chat: SkillChat) -> SkillChatPage:
         in_use=chat.in_use,
         skill_status=row.status if row else "",
         change=row.change if row else "",
-        items=[SkillChatItemOut.model_validate(i) for i in skill_chats.items_of(db, chat)],
-        components=[_component_out(c, skills) for c in components.of_project(db, p.id)],
+        items=[_item_out(i) for i in skill_chats.items_of(db, chat)],
         graph=_graph_out(graphs.live(db, p.id)),
         documents=[_document_out(d, who) for d in documents.of_project(db, p.id)],
         skill=out,
+        model=skill_chats.model_of(chat),
+        usage=_usage_out(skill_numbers.of_chat(db, chat.id)),
         created_at=chat.created_at,
     )
 
 
 @router.post("/projects/{key}/skill-chats", response_model=SkillChatStarted, status_code=201)
-def start_chat(
-    key: str, body: SkillChatIn, user: User, db: Db, settings: AppSettings
-) -> SkillChatStarted:
-    """Start a chat. It begins with the components of the project."""
-    project = projects.get_live_project_by_key(db, key)
-    chat = skill_chats.start(db, settings, project, user, body.text, body.component)
+def start_chat(key: str, body: SkillChatIn, user: User, db: Db) -> SkillChatStarted:
+    """Say which skill you need. LUMINA reads the code graph and the documents, and writes it."""
+    chat = skill_chats.start(
+        db, projects.get_live_project_by_key(db, key), user, body.text,
+        files=body.documents, model_id=body.model_id, component=body.component,
+    )  # fmt: skip
     return SkillChatStarted(id=chat.id)
 
 
@@ -313,33 +341,23 @@ def get_chat(key: str, chat_id: uuid.UUID, db: Db) -> SkillChatPage:
 
 @router.post("/projects/{key}/skill-chats/{chat_id}/messages", response_model=SkillChatPage)
 def write(key: str, chat_id: uuid.UUID, body: SkillMessageIn, user: User, db: Db) -> SkillChatPage:
-    """Say something, or answer questions. LUMINA works on it after this."""
+    """Say something, add documents, or answer questions. LUMINA works on it after this."""
     _chat(db, key, chat_id)
-    answers = body.answers.model_dump() if body.answers else None
-    return _chat_page(db, skill_chats.write(db, chat_id, user, body.text, answers))
+    chat = skill_chats.write(
+        db, chat_id, user, body.text,
+        answers=body.answers.model_dump() if body.answers else None,
+        files=body.documents, about=body.about,
+    )  # fmt: skip
+    return _chat_page(db, chat)
 
 
-@router.post("/projects/{key}/skill-chats/{chat_id}/documents", response_model=SkillChatPage)
-async def add_document(
-    key: str,
-    chat_id: uuid.UUID,
-    request: Request,
-    user: User,
-    db: Db,
-    settings: AppSettings,
-    filename: Annotated[str, Query(min_length=1, max_length=300)],
+@router.put("/projects/{key}/skill-chats/{chat_id}/model", response_model=SkillChatPage)
+def choose_model(
+    key: str, chat_id: uuid.UUID, body: SkillModelIn, user: User, db: Db
 ) -> SkillChatPage:
-    """Add a document (raw bytes), such as the SWAD. It belongs to the project from then on."""
-    await run_in_threadpool(_chat, db, key, chat_id)
-    documents.check_name(filename)
-    part, _ = await documents.receive(settings, request.stream())
-    try:
-        chat = await run_in_threadpool(
-            skill_chats.add_document, db, settings, chat_id, user, filename, part
-        )
-        return await run_in_threadpool(_chat_page, db, chat)
-    finally:
-        part.unlink(missing_ok=True)
+    """Which model works on this skill, from the next answer on."""
+    _chat(db, key, chat_id)
+    return _chat_page(db, skill_chats.choose_model(db, chat_id, user, body.model_id))
 
 
 @router.post("/projects/{key}/skill-chats/{chat_id}/stop", status_code=NO_CONTENT)
@@ -389,62 +407,34 @@ def throw_away(
     return None if gone else _chat_page(db, skill_chats.get(db, chat_id))
 
 
-# -- the components and documents of a project ---------------------------------------------
-def _with_overview(db: Db, settings: AppSettings, project: Project, act):
-    graph = skill_chats.open_graph(db, settings, project.id)
+# -- the documents of a project ------------------------------------------------------------
+@router.get("/projects/{key}/documents", response_model=list[SkillDocument])
+def list_documents(key: str, db: Db) -> list[SkillDocument]:
+    """What the skills of this project can be built from, besides the code graph."""
+    project, who = projects.get_live_project_by_key(db, key), people.caller_of(db)
+    return [_document_out(d, who) for d in documents.of_project(db, project.id)]
+
+
+@router.post("/projects/{key}/documents", response_model=SkillDocument, status_code=201)
+async def add_document(
+    key: str,
+    request: Request,
+    user: User,
+    db: Db,
+    settings: AppSettings,
+    filename: Annotated[str, Query(min_length=1, max_length=300)],
+) -> SkillDocument:
+    """Add a document (raw bytes), such as the SWAD, for the skills of this project."""
+    project = await run_in_threadpool(projects.get_live_project_by_key, db, key)
+    documents.check_name(filename)
+    part, _ = await documents.receive(settings, request.stream())
     try:
-        return act(Overview(graph) if graph else None)
+        doc = await run_in_threadpool(
+            skill_chats.add_document, db, settings, project, user, filename, part
+        )
     finally:
-        if graph:
-            graph.close()
-
-
-@router.get("/projects/{key}/components/{component_id}", response_model=ComponentDetails)
-def component(key: str, component_id: uuid.UUID, db: Db, settings: AppSettings) -> ComponentDetails:
-    """How much code and which log messages a component has."""
-    project = projects.get_live_project_by_key(db, key)
-    c = components.get(db, project, component_id)
-    found = _with_overview(db, settings, project, lambda o: components.details(c, o))
-    return ComponentDetails(**found)
-
-
-def _put_component(
-    db: Db, settings: AppSettings, project: Project, c: ProjectComponent | None,
-    body: ComponentPut, user: Caller,
-) -> ComponentOut:  # fmt: skip
-    values = body.model_dump(exclude_unset=True)
-    db.scalar(select(Project.id).where(Project.id == project.id).with_for_update())
-    c = _with_overview(
-        db, settings, project, lambda o: components.put(db, project, c, values, o, user.name)
-    )
-    db.commit()
-    return _component_out(c, project_skills.rows(db, [project]))
-
-
-@router.post("/projects/{key}/components", response_model=ComponentOut, status_code=201)
-def add_component(
-    key: str, body: ComponentPut, user: User, db: Db, settings: AppSettings
-) -> ComponentOut:
-    project = projects.get_live_project_by_key(db, key)
-    return _put_component(db, settings, project, None, body, user)
-
-
-@router.put("/projects/{key}/components/{component_id}", response_model=ComponentOut)
-def change_component(
-    key: str, component_id: uuid.UUID, body: ComponentPut, user: User, db: Db, settings: AppSettings
-) -> ComponentOut:
-    project = projects.get_live_project_by_key(db, key)
-    c = components.get(db, project, component_id)
-    return _put_component(db, settings, project, c, body, user)
-
-
-@router.delete("/projects/{key}/components/{component_id}", status_code=NO_CONTENT)
-def remove_component(key: str, component_id: uuid.UUID, _: User, db: Db) -> Response:
-    """Take it out of the list. Skills and code stay."""
-    project = projects.get_live_project_by_key(db, key)
-    db.delete(components.get(db, project, component_id))
-    db.commit()
-    return Response(status_code=NO_CONTENT)
+        part.unlink(missing_ok=True)
+    return _document_out(doc, user)
 
 
 @router.delete("/projects/{key}/documents/{document_id}", status_code=NO_CONTENT)
@@ -523,6 +513,61 @@ def switch_builder(body: SkillOnIn, db: Db, admin: Admin) -> SkillsPage:
 def skills_of(key: str, db: Db, ctx: OptionalSignIn, admin: OptionalAdmin) -> SkillsPage:
     project, _ = _as_admin(db, key, ctx)
     return _skills_page(db, [project], can_switch=admin is not None)
+
+
+@router.get("/admin/skills/usage", response_model=SkillNumbers)
+def numbers(
+    db: Db,
+    _: Admin,
+    days: Annotated[int, Query(ge=1, le=3660)] = 30,
+    project: Annotated[str, Query(max_length=40)] = "",
+) -> SkillNumbers:
+    """Calls, tokens and cost of the skill builder, of all projects or of one."""
+    listed = projects.list_projects(db)
+    if project:
+        listed = [p for p in listed if p.key == project.upper()]
+    page = skill_numbers.of_projects(db, listed, days)
+    of_project = skill_numbers.by(page.rows, lambda r: r.project_id)
+    states = {r.chat.id: r.status for r in project_skills.rows(db, listed) if r.chat}
+    return SkillNumbers(
+        total=SkillSum.model_validate(skill_numbers.total(page.rows)),
+        projects=[
+            SkillNumbersProject(
+                key=p.key,
+                name=p.name,
+                skills=len(found.chats),
+                skill_model=p.skill_model,
+                default_model=p.default_model,
+                **_sum(found),
+            )
+            for p in listed
+            for found in [of_project.get(p.id, skill_numbers.Sum())]
+        ],
+        models=[
+            SkillNumbersModel(model_name=name, skills=len(found.chats), **_sum(found))
+            for name, found in skill_numbers.by(page.rows, lambda r: r.model_name).items()
+        ],
+        skills=[
+            SkillNumbersSkill(
+                project_key=b.project.key,
+                project_name=b.project.name,
+                name=b.skill_name,
+                started_by=b.started_by,
+                status="thrown_away" if b.gone else states.get(b.chat_id, "none"),
+                models=b.models,
+                **_sum(b.sum),
+            )
+            for b in page.built
+        ],
+    )
+
+
+@router.put("/admin/projects/{key}/skill-model", status_code=NO_CONTENT)
+def start_model(key: str, body: SkillStartModelIn, db: Db, admin: Admin) -> Response:
+    """The model that new skills of this project start with."""
+    project = projects.get_live_project_by_key(db, key)
+    skill_chats.set_start_model(db, project, body.model_id, actor=admin.actor, role=admin.role)
+    return Response(status_code=NO_CONTENT)
 
 
 def _check(db: Db, settings: AppSettings, project: Project, name: str) -> SkillCheckPage:

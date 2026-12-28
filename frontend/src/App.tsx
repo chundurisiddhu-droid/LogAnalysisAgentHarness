@@ -23,7 +23,7 @@ import { ReportPage } from "./pages/ReportPage";
 import { SkillBuilder } from "./pages/SkillBuilder";
 import { SkillChatPage } from "./pages/SkillChatPage";
 import { Welcome } from "./pages/Welcome";
-import { AdminAllSkills } from "./pages/admin/AdminAllSkills";
+import { AdminAllSkills, AdminSkillCost } from "./pages/admin/AdminAllSkills";
 import { AdminAudit } from "./pages/admin/AdminAudit";
 import { AdminGraphUpdates } from "./pages/admin/AdminGraphUpdates";
 import { AdminHealth } from "./pages/admin/AdminHealth";
@@ -113,6 +113,7 @@ function Pages() {
         <Route path="projects/:key" element={<AdminProject />} />
         <Route path="projects/:key/:part" element={<AdminProject />} />
         <Route path="all-skills" element={<AdminAllSkills />} />
+        <Route path="all-skills/cost" element={<AdminSkillCost />} />
         <Route path="all-skills/:key/:name" element={<AdminAllSkills />} />
         <Route path="skills" element={<AdminSkills />} />
         <Route path="scripts" element={<AdminScripts />} />

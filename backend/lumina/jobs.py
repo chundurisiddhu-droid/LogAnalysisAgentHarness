@@ -11,7 +11,7 @@ import os
 import socket
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -69,12 +69,14 @@ def wake() -> None:
     _wake.set()
 
 
-def _claim(db: Session, worker: str, only: str = "", without: str = "") -> Job | None:
+def _claim(
+    db: Session, worker: str, only: Sequence[str] = (), without: Sequence[str] = ()
+) -> Job | None:
     query = select(Job).where(Job.status == JobStatus.queued)
     if only:
-        query = query.where(Job.kind == only)
+        query = query.where(Job.kind.in_(only))
     if without:
-        query = query.where(Job.kind != without)
+        query = query.where(Job.kind.not_in(without))
     job = db.scalar(query.order_by(Job.id).limit(1).with_for_update(skip_locked=True))
     if job is None:
         db.rollback()
@@ -105,10 +107,10 @@ def run_one(
     sessions: sessionmaker[Session],
     settings: Settings,
     worker: str = "",
-    only: str = "",
-    without: str = "",
+    only: Sequence[str] = (),
+    without: Sequence[str] = (),
 ) -> bool:
-    """Run the oldest queued job (only of this kind, or of any other one). Returns False when
+    """Run the oldest queued job (only of these kinds, or of any other one). Returns False when
     there was none."""
     with sessions() as db:
         job = _claim(db, worker or worker_name(), only, without)
@@ -167,16 +169,16 @@ def recover(db: Session, live_workers: set[str]) -> int:
 
 
 class Workers:
-    """A few threads that run jobs while the LUMINA process runs: only one kind of them, or all
-    but one, so that jobs of many minutes don't keep the others waiting."""
+    """A few threads that run jobs while the LUMINA process runs: only some kinds of them, or all
+    the others, so that jobs of many minutes don't keep the others waiting."""
 
     def __init__(
         self,
         sessions: sessionmaker[Session],
         settings: Settings,
         count: int,
-        only: str = "",
-        without: str = "",
+        only: Sequence[str] = (),
+        without: Sequence[str] = (),
     ) -> None:
         self.sessions, self.settings, self.count = sessions, settings, count
         self.only, self.without = only, without
@@ -186,7 +188,9 @@ class Workers:
     def start(self) -> None:
         for i in range(self.count):
             thread = threading.Thread(
-                target=self._loop, name=f"lumina-{self.only or 'job'}-{i}", daemon=True
+                target=self._loop,
+                name=f"lumina-{self.only[0] if self.only else 'job'}-{i}",
+                daemon=True,
             )
             thread.start()
             self._threads.append(thread)
