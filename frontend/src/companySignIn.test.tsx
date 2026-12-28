@@ -43,6 +43,7 @@ async function serve(url: string, init: RequestInit = {}): Promise<Response> {
     const by_password = !server.admin;
     return answer({ role: "lumina_admin", actor: server.name ?? "password only", expires_at: "", by_password, login_id: null, shared: false });
   }
+  if (path === "/admin/home") return answer({ health: [], needs: [], projects: [], this_week: 0, running: 0 });
   if (path.startsWith("/admin/people")) {
     if (path.endsWith("/role")) server.settings = { ...server.settings, test: { ...server.settings.test!, is_admin: true } };
     return answer({ people: [], total: 0, typed_names: [], sign_in_on: server.company });

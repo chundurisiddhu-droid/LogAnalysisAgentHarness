@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 
-from lumina import __version__, jobs, links
+from lumina import __version__, jobs, links, logs
 from lumina import db as dbmod
 from lumina.config import Settings
 from lumina.errors import Invalid, LuminaError
@@ -516,6 +516,7 @@ async def _until(seconds: int, attempt: Callable[[bool], dict[str, Any] | None])
         if out is not None:
             return out
         await anyio.sleep(1)
+        logs.waited(1)
 
 
 # --- Events -------------------------------------------------------------------------------

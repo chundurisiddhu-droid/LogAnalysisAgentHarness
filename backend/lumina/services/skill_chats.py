@@ -47,6 +47,7 @@ from lumina.models import (
     SkillChatStatus,
     SkillStatus,
     SkillVersion,
+    StepTime,
 )
 from lumina.services import components, documents, people
 from lumina.services.people import Caller
@@ -835,7 +836,13 @@ def answer(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
             chat_model: Any = DemoSkillBuilder(model_name=row.name)
         else:
             chat_model = model_factory(row, proxy, key)
-        model = skill_builder.Model(chat_model, row.deployment, row.context_window, spent)
+        model = skill_builder.Model(
+            chat_model,
+            row.deployment,
+            row.context_window,
+            spent,
+            lambda ms, problem: _measured(ctx.sessions, row.name, ms, problem),
+        )
         _answer(ctx, chat_id, model)
     except skill_builder.Stopped:
         stopped = True
@@ -845,6 +852,13 @@ def answer(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
         log.warning("An answer of the skill builder failed (%s)", row.name, exc_info=True)
         error = f"The answer failed: {type(exc).__name__}: {exc}"
     _end(ctx.sessions, chat_id, spent, error, stopped)
+
+
+def _measured(sessions: sessionmaker[Session], model: str, ms: int, problem: str) -> None:
+    """The Health page takes it as an answer of the model, or as a failure."""
+    with sessions() as db:
+        db.add(StepTime(kind="skill_builder", name=model, ms=ms, problem=problem[:40]))
+        db.commit()
 
 
 def _answer(ctx: jobs.JobContext, chat_id: uuid.UUID, model: skill_builder.Model) -> None:

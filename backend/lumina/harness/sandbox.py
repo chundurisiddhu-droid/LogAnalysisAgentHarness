@@ -298,6 +298,29 @@ def run(
     return result
 
 
+def missing(cfg: SandboxConfig) -> str:
+    """What the sandbox lacks to run a script, or nothing. Quick, because it runs none: a test does
+    (:func:`self_test`)."""
+    if not cfg.on or cfg.engine == "process":
+        return ""
+    exe = cfg.command or cfg.engine
+    if shutil.which(exe) is None:
+        return f"The sandbox engine {exe!r} isn't installed on this server."
+    try:
+        found = subprocess.run(  # noqa: S603  (fixed argv, no shell)
+            [exe, "image", "inspect", "--format", "{{.Id}}", cfg.image],
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"{exe} doesn't answer: {type(exc).__name__}."
+    if found.returncode == 0:
+        return ""
+    said = found.stderr.decode(errors="replace").strip().split("\n")[-1][:300]
+    return f"{exe} can't find the image {cfg.image}. It says: {said or 'nothing'}"
+
+
 SELF_TEST = """import sys, platform
 print("python", sys.version.split()[0], platform.machine())
 missing = []

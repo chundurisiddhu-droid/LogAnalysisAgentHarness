@@ -18,6 +18,7 @@ Runs (25 Dec 2026): the same problem investigated again, and which run stands fo
 Feedback (25 Dec 2026): what people say about a report's root cause once they know the real one.
 Skill builder (27 Dec 2026): a chat that writes a skill for a project, what it reads for that, and
 the versions of the skill that an admin approves or rejects.
+Health (27 Dec 2026): how long each step takes, and a look at every part of LUMINA every 5 minutes.
 """
 
 import uuid
@@ -31,6 +32,7 @@ from sqlalchemy import (
     Boolean,
     Date,
     DateTime,
+    Double,
     ForeignKey,
     Index,
     Integer,
@@ -972,6 +974,7 @@ class ModelCall(Base):
     __table_args__ = (
         Index("ix_model_calls_investigation", "investigation_id", "id"),
         Index("ix_model_calls_turn", "turn_id"),
+        Index("ix_model_calls_created", "created_at"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -1636,3 +1639,104 @@ class SkillVersion(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     reason: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     created_at: Mapped[datetime] = _now_col()
+
+
+# --- Health: how long things take, and what works ------------------------------------------------
+
+
+class WorkTime(Base):
+    """Where the time of one piece of work went: a turn that ended with a reply or a failure, or
+    files that couldn't be prepared (then there is no turn). Counted from the trace once it has
+    ended (services/work_times.py). The parts never overlap, so together they are at most
+    ``total_ms``; the time that people took for an answer is in none of them.
+    """
+
+    __tablename__ = "work_times"
+    __table_args__ = (
+        Index("ix_work_times_ended", "ended_at"),
+        Index("ix_work_times_investigation", "investigation_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False
+    )
+    turn_id: Mapped[int | None] = mapped_column(
+        ForeignKey("turns.id", ondelete="CASCADE"), unique=True, nullable=True
+    )
+    # The job that prepared the files, when that failed. Not a foreign key: only to count it once.
+    job_id: Mapped[int | None] = mapped_column(BigInteger, unique=True, nullable=True)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # TurnKind, or "files"
+    model_name: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    # Why it failed (work_times.REASONS), empty when it didn't, and in whose words.
+    reason: Mapped[str] = mapped_column(String(16), nullable=False, default="")
+    error: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    ended_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    total_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    wait_ms: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    files_ms: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    index_ms: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    model_ms: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    tools_ms: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    report_ms: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+
+
+class StepTime(Base):
+    """One tool call, one model call that got no answer (those with one are in
+    :class:`ModelCall`), a test of a model that an admin started, or a model call of the skill
+    builder. The trace has those of investigations too, but together with what they showed, so
+    counting there would read all of it."""
+
+    __tablename__ = "step_times"
+    __table_args__ = (
+        Index("ix_step_times_kind_created", "kind", "created_at"),
+        Index("ix_step_times_investigation", "investigation_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    # tool | model | model_test | skill_builder
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    investigation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("investigations.id", ondelete="CASCADE"), nullable=True
+    )
+    name: Mapped[str] = mapped_column(String(80), nullable=False)  # of the tool or the model
+    ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Empty when it worked. Tools: "error" or "time" (stopped at the time limit). Models: the HTTP
+    # status, or what kind of error it was.
+    problem: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    created_at: Mapped[datetime] = _now_col()
+
+
+class RequestTime(Base):
+    """How long requests took in one quarter of an hour (lumina/meter.py): the pages and the API,
+    MCP, the database, each Jira and RTC. There are too many to keep each one, and percentiles of
+    percentiles are wrong, so this counts how many fell into each range of time."""
+
+    __tablename__ = "request_times"
+
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(100), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, nullable=False)
+    failed: Mapped[int] = mapped_column(Integer, nullable=False)
+    longest_ms: Mapped[float] = mapped_column(Double, nullable=False)
+    ranges: Mapped[Any] = mapped_column(JsonType, nullable=False)  # {number of the range: count}
+
+
+class HealthCheck(Base):
+    """What LUMINA found when it looked at all its parts (services/health.py), every 5 minutes."""
+
+    __tablename__ = "health_checks"
+    __table_args__ = (Index("ix_health_checks_at", "at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = _now_col()
+    # Empty where the server doesn't say it (it isn't Linux).
+    cpu: Mapped[float | None] = mapped_column(Double, nullable=True)  # percent, since the last one
+    memory: Mapped[float | None] = mapped_column(Double, nullable=True)  # percent
+    busy: Mapped[int] = mapped_column(Integer, nullable=False)  # investigations at work
+    connections: Mapped[int] = mapped_column(Integer, nullable=False)  # most since the last one
+    disk_free: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    # {id of the part: {"state", "since", "used"}}
+    states: Mapped[Any] = mapped_column(JsonType, nullable=False)
+    # What takes too long to find out each time someone opens the page.
+    facts: Mapped[Any] = mapped_column(JsonType, nullable=False)

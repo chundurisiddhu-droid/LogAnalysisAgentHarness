@@ -26,12 +26,12 @@ from lumina.models import (
     ProjectStatus,
     ScriptApproval,
 )
-from lumina.services import deletion, graph_updates, investigations, project_skills, trackers
+from lumina.services import graph_updates, health, investigations, project_skills
+from lumina.services.health import Part
 
 DAYS = 30
 # Something doesn't work, someone waits, or something is not finished. In this order.
 LEVELS = ["fail", "warn", "info"]
-LOW_DISK_SHARE, LOW_DISK_BYTES = 0.05, 5 * 1024**3
 
 
 @dataclass
@@ -42,7 +42,7 @@ class Need:
     level: str  # one of LEVELS
     project_key: str | None = None
     project_name: str | None = None
-    name: str = ""  # of the connection
+    name: str = ""
     count: int = 0
     message: str = ""
     by: str = ""
@@ -68,6 +68,7 @@ class InUse:
 
 @dataclass
 class Home:
+    health: list[Part] = field(default_factory=list)  # what doesn't work or needs a look
     needs: list[Need] = field(default_factory=list)
     projects: list[InUse] = field(default_factory=list)
     this_week: int = 0
@@ -106,10 +107,9 @@ def home(db: Session, settings: Settings) -> Home:
         )
     out.this_week, out.running = _now(db)
     active = [p for p in projects if p.status == ProjectStatus.active]
+    out.health = [part for part in health.parts(db, settings) if part.bad]
     out.needs = [
-        *_broken_connections(db),
         *_models(db),
-        *_disk(settings),
         *_scripts(db, projects),
         *(
             Need(
@@ -199,23 +199,6 @@ def _not_live_yet(db: Session) -> dict[str, tuple[str, datetime | None]]:
 
 
 # -- what needs someone --------------------------------------------------------------------
-def _broken_connections(db: Session) -> list[Need]:
-    said = trackers.states(db)
-    used = trackers.projects_by_tracker(db)
-    return [
-        Need(
-            "tracker",
-            "fail",
-            name=t.name,
-            count=len(used.get(t.id, [])),
-            message=said[t.id]["message"],
-            at=datetime.fromisoformat(said[t.id]["since"]),
-        )
-        for t in trackers.list_trackers(db)
-        if t.id in said and not said[t.id]["ok"]
-    ]
-
-
 def _models(db: Session) -> list[Need]:
     providers = set(db.scalars(select(LlmModel.provider).where(LlmModel.enabled.is_(True))))
     if not providers:
@@ -227,13 +210,6 @@ def _models(db: Session) -> list[Need]:
         if proxy.key_encrypted is None:
             return [Need("no_proxy_key", "warn")]
     return []
-
-
-def _disk(settings: Settings) -> list[Need]:
-    disk = deletion.disk(settings)
-    if disk.free >= max(disk.total * LOW_DISK_SHARE, LOW_DISK_BYTES):
-        return []
-    return [Need("disk", "warn", count=disk.free)]
 
 
 def _scripts(db: Session, projects: list[Project]) -> list[Need]:

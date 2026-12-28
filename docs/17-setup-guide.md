@@ -4,7 +4,7 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.34.1** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.35.0** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
@@ -145,7 +145,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.34.1                                   # the version in the zip's name
+V=0.35.0                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -903,7 +903,8 @@ key still works.
 
 | When | What |
 |------|------|
-| Daily, or in the company's monitoring | `GET /api/v1/health` is `ok`; `systemctl is-failed lumina lumina-backup postgresql nginx`; free space on `/srv` (`df -h`) |
+| Daily | *Health* in LUMINA Admin: what doesn't work, what needs a look, what failed ([07](07-lumina-admin.md#health)). LUMINA sends no mail about it |
+| In the company's monitoring | `GET /api/v1/health` is `ok`; `systemctl is-failed lumina lumina-backup postgresql nginx`; free space on `/srv` (`df -h`) |
 | Weekly | `grep -c ' ERROR ' /srv/lumina/logs/lumina.log`, and read the new ones |
 | When the disk fills | *Storage* in LUMINA Admin deletes old investigations and unused downloads ([13](13-security-and-operations.md#freeing-the-disk)). Don't delete files under `data/` by hand |
 | New release | [INSTALL.md](../deploy/release/INSTALL.md), *Upgrade*. Tell people first: running investigations continue after the restart, but wait for it |

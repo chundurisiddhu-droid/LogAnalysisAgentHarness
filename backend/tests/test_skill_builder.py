@@ -610,6 +610,27 @@ def test_what_has_no_source_is_not_saved(client, run_jobs, scripted):
     assert scripted.script == []
 
 
+def test_a_model_that_fails_here_shows_on_the_health_page(
+    client, admin_headers, run_jobs, scripted
+):
+    class Refused(RuntimeError):
+        status_code = 503
+
+    def state() -> tuple[str, bool, str]:
+        page = client.get(f"{API}/admin/health", headers=admin_headers).json()
+        [found] = [p for p in page["parts"] if p["name"] == "Real"]
+        return found["state"], found["used"], found["facts"]["problem"]
+
+    assert state() == ("ok", False, "")
+    scripted.script = [Refused("proxy said 503")]
+    chat = Chat(client, run_jobs, text="Write the skill.")
+    assert "proxy said 503" in str(chat.page())
+    assert state() == ("fail", True, "503")
+    scripted.script = [AIMessage("What does it do?")]
+    chat.say("Hello?")
+    assert state() == ("ok", True, "")
+
+
 def test_the_model_looks_at_a_diagram(client, run_jobs, scripted):
     def look(messages):
         assert "[picture p1]" in last_result(messages)

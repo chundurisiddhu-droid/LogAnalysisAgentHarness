@@ -214,7 +214,6 @@ export function AdminLayout() {
 function Frame({ session }: { session: AdminSession }) {
   const { pathname } = useLocation();
   const { data, error, reload } = useAsync(adminApi.home, [pathname]);
-  const needs = data?.needs ?? [];
   const state = useMemo(() => ({ home: data, error, reload }), [data, error, reload]);
   return (
     <HomeContext.Provider value={state}>
@@ -231,7 +230,7 @@ function Frame({ session }: { session: AdminSession }) {
           <Fragment key={group.head ?? ""}>
             {group.head && <span className="adm-lbl">{group.head}</span>}
             {group.pages.map((p) => (
-              <MenuLink key={p.to} to={p.to} end={p.to === "/admin"} badge={badge(p, needs)}>
+              <MenuLink key={p.to} to={p.to} end={p.to === "/admin"} badge={data ? badge(p, data) : 0}>
                 {p.name}
               </MenuLink>
             ))}

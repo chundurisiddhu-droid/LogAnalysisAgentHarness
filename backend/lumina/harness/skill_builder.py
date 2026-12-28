@@ -15,6 +15,7 @@ import base64
 import logging
 import re
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -232,6 +233,8 @@ class Model:
     name: str  # of the deployment
     window: int
     spent: Spent = field(default_factory=Spent)
+    # For the Health page: how long a call took, and why it got no answer (empty when it did).
+    measured: Callable[[int, str], None] = lambda ms, problem: None
 
     @property
     def blind(self) -> bool:
@@ -240,8 +243,22 @@ class Model:
     def call(self, bound: Any, messages: list[BaseMessage]) -> AIMessage:
         """Call it. ``messages`` changes when it can't read something that is in there."""
         llm.take_cost()  # forget anything left from an earlier call in this thread
+        started, problem = time.monotonic(), ""
         try:
-            reply = bound.invoke(messages)
+            reply = self._answer(bound, messages)
+        except Exception as exc:
+            problem = llm.problem_of(exc)
+            raise
+        finally:
+            self.measured(round((time.monotonic() - started) * 1000), problem)
+        if not isinstance(reply, AIMessage):
+            raise Failed("The model's reply has a form LUMINA doesn't know.")
+        self.spent.add(reply)
+        return reply
+
+    def _answer(self, bound: Any, messages: list[BaseMessage]) -> Any:
+        try:
+            return bound.invoke(messages)
         except Exception as exc:
             if thinking.refused(exc):
                 log.warning("The model can't read its earlier thinking; it is left out: %s", exc)
@@ -252,11 +269,7 @@ class Model:
                 _blind.add(self.name)
             else:
                 raise
-            reply = bound.invoke(messages)
-        if not isinstance(reply, AIMessage):
-            raise Failed("The model's reply has a form LUMINA doesn't know.")
-        self.spent.add(reply)
-        return reply
+            return bound.invoke(messages)
 
 
 READ_PAGE = """\

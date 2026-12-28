@@ -44,7 +44,7 @@ beforeEach(() => {
     "GET /admin/session": () => session(),
     "GET /auth/session": () => ({ company: false }),
     "GET /admin/company-sign-in": () => ({ mode: "off" }),
-    "GET /admin/home": () => ({ needs: [], projects: [], this_week: 0, running: 0 }),
+    "GET /admin/home": () => ({ health: [], needs: [], projects: [], this_week: 0, running: 0 }),
   };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     const what = `${init?.method} ${String(url).replace("/api/v1", "")}`;

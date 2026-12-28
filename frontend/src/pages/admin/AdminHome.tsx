@@ -7,6 +7,7 @@ import { Icon } from "../../components/Icon";
 import { UploadDialog } from "../../components/setup/UploadDialog";
 import { placeOf } from "../../components/setup/words";
 import { count, inText } from "../../format";
+import { partPage, partText } from "../../health";
 import { useAsync } from "../../useAsync";
 import { useAdminHome } from "./AdminLayout";
 
@@ -20,7 +21,15 @@ export function AdminHome() {
   const last = useAsync(() => adminApi.audit({ entity: CHANGES, limit: 12 }));
   const [dialog, setDialog] = useState<"skill" | "graph" | null>(null);
   const navigate = useNavigate();
-  const needs = home?.needs ?? [];
+  // What is open with new code graphs is told for each project already.
+  const broken = (home?.health ?? []).filter((p) => p.kind !== "graphs");
+  const needs = [
+    ...broken.map((p) => {
+      const { title, text } = partText(p);
+      return { key: p.id, level: p.state, title, text, button: "What to do", to: partPage(p.id) };
+    }),
+    ...(home?.needs ?? []).map((n, i) => ({ key: String(i), level: n.level, ...needText(n) })),
+  ];
   const projects = [...(home?.projects ?? [])].sort((a, b) => b.investigations - a.investigations);
   const most = Math.max(1, ...projects.map((p) => p.investigations));
   const total = projects.reduce((sum, p) => sum + p.investigations, 0);
@@ -40,21 +49,18 @@ export function AdminHome() {
         <section className="card home-card" aria-labelledby="home-needs">
           <h2 id="home-needs">Needs you</h2>
           <ul className="home-list">
-            {needs.map((n, i) => {
-              const t = needText(n);
-              return (
-                <li key={i} className="need">
-                  <span className={`need-dot ${n.level}`} aria-hidden="true" />
-                  <span className="need-t">
-                    <b>{t.title}</b>
-                    <span>{t.text}</span>
-                  </span>
-                  <Link className="btn" to={t.to} aria-label={`${t.button}: ${t.title}`}>
-                    {t.button}
-                  </Link>
-                </li>
-              );
-            })}
+            {needs.map((n) => (
+              <li key={n.key} className="need">
+                <span className={`need-dot ${n.level}`} aria-hidden="true" />
+                <span className="need-t">
+                  <b>{n.title}</b>
+                  <span>{n.text}</span>
+                </span>
+                <Link className="btn" to={n.to} aria-label={`${n.button}: ${n.title}`}>
+                  {n.button}
+                </Link>
+              </li>
+            ))}
             {home && needs.length === 0 && (
               <li className="home-empty">Every project has its tickets and its code, and no script waits.</li>
             )}

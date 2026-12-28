@@ -112,6 +112,8 @@ export interface AdminProjectUse {
 }
 
 export interface AdminHome {
+  /** What doesn't work or needs a look. health.ts has the words. */
+  health: HealthPart[];
   needs: AdminNeed[];
   projects: AdminProjectUse[];
   this_week: number;
@@ -2177,6 +2179,200 @@ export const storageApi = {
     request<DeletePlan>("POST", "/admin/storage/investigations/plan", { ids }, true),
   remove: (ids: string[], mode: DeleteMode) =>
     request<DeleteResult>("POST", "/admin/storage/investigations/delete", { ids, mode }, true),
+};
+
+// --- Health: does LUMINA work, and how long does everything take? ---------------------------------
+// Times are in milliseconds. What the values mean: backend/lumina/services/health.py and
+// health_numbers.py.
+
+export type HealthState = "fail" | "warn" | "ok" | "off";
+export type HealthHour = "" | "idle" | "ok" | "warn" | "fail";
+export type HealthDays = "1" | "7" | "30";
+
+/** Something that LUMINA needs in order to work. */
+export interface HealthPart {
+  id: string;
+  kind: string;
+  name: string;
+  state: HealthState;
+  /** When it began to be like this. */
+  since: string;
+  /** False: nobody needed it lately, so nothing says that it works. */
+  used: boolean;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  facts: Record<string, any>;
+}
+
+export interface HealthNow {
+  checked_at: string | null;
+  parts: (HealthPart & { hours: HealthHour[] })[];
+  running: {
+    id: string;
+    title: string;
+    ticket_key: string | null;
+    project_name: string;
+    test_run: boolean;
+    seconds: number;
+    doing: string;
+    name: string;
+    step_seconds: number;
+  }[];
+  waiting: number;
+  places: number;
+  /** The last 24 hours, and the 24 hours before. */
+  days: { done: number; failed: number; p50: number | null; longest_wait: number | null }[];
+  /** What failed because of a part that works again. */
+  again: { part_id: string; name: string; kind: string; investigations: string[] }[];
+}
+
+export type HealthLimits = Record<string, number>;
+
+export interface HealthSpread {
+  count: number;
+  p50: number | null;
+  p95: number | null;
+  p99: number | null;
+  longest: number | null;
+}
+
+export interface HealthNumber {
+  key: string;
+  group: "work" | "models" | "tools" | "connections" | "lumina";
+  name: string;
+  /** All, also those that went wrong. The times are only of those that worked. */
+  count: number;
+  errors: number;
+  now: HealthSpread;
+  before: HealthSpread;
+  trend: (number | null)[];
+  tokens_per_second: number | null;
+  read_p95: number | null;
+  cached_share: number | null;
+  limited: number;
+}
+
+export interface HealthLevel {
+  kind: "cpu" | "memory" | "busy" | "connections";
+  full: number;
+  now: number | null;
+  p95: number | null;
+  most: number | null;
+  trend: (number | null)[];
+}
+
+export interface HealthFailure {
+  /** Of the work, for its timeline. */
+  id: number;
+  investigation_id: string;
+  title: string;
+  ticket_key: string | null;
+  project_name: string;
+  model_name: string;
+  reason: string;
+  error: string;
+  by: string;
+  at: string;
+  kind: string;
+  status: string;
+  can: boolean;
+}
+
+export interface HealthFailures {
+  edges: string[];
+  parts: { done: number; failed: number }[];
+  now: { done: number; failed: number };
+  before: { done: number; failed: number };
+  failures: HealthFailure[];
+  tool_errors: number;
+  time_limits: number;
+  tags: number;
+  downloads: number;
+}
+
+export interface HealthTimes {
+  done: number;
+  steps: { step: string; now: number | null; before: number | null }[];
+  /** All projects first, with no name. */
+  logs: { name: string; now: number | null; before: number | null }[];
+  longest: {
+    id: number;
+    title: string;
+    ticket_key: string | null;
+    agent: AgentType;
+    model_name: string;
+    total_ms: number;
+  }[];
+  numbers: HealthNumber[];
+}
+
+export interface HealthTimeline {
+  investigation_id: string;
+  title: string;
+  ticket_key: string | null;
+  project_name: string;
+  agent: AgentType;
+  model_name: string;
+  by: string;
+  start: string;
+  kind: string;
+  reason: string;
+  error: string;
+  took: Record<string, number>;
+  usual: Record<string, { p50: number | null; p95: number | null }>;
+  bars: { lane: string; start_ms: number; ms: number; name: string; agent: string; failed: boolean }[];
+}
+
+/** Which time and project the numbers are of. A day begins at midnight here. */
+export interface HealthFilter {
+  days: HealthDays;
+  /** Empty: all projects. */
+  project: string;
+}
+
+function healthQuery(f: HealthFilter, more: Record<string, string> = {}) {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return new URLSearchParams({
+    ...more,
+    days: f.days,
+    ...(zone ? { zone } : {}),
+    ...(f.project ? { project_id: f.project } : {}),
+  });
+}
+
+export const healthApi = {
+  now: () => request<HealthNow>("GET", "/admin/health", undefined, true),
+  /** Looks at everything now, which can take some seconds. */
+  check: () => request<HealthNow>("POST", "/admin/health/check", undefined, true),
+  chart: (partId: string) =>
+    request<{ at: string; value: number | null }[]>(
+      "GET",
+      `/admin/health/parts/${encodeURIComponent(partId)}/chart`,
+      undefined,
+      true,
+    ),
+  tryAgain: (ids: string[]) =>
+    request<{ count: number; problems: string[] }>("POST", "/admin/health/try-again", { investigation_ids: ids }, true),
+  limits: () =>
+    request<{ limits: HealthLimits; choices: Record<string, number[]> }>("GET", "/admin/health/limits", undefined, true),
+  saveLimits: (limits: HealthLimits) => request<unknown>("PUT", "/admin/health/limits", limits, true),
+  failures: (f: HealthFilter) =>
+    request<HealthFailures>("GET", `/admin/health/failures?${healthQuery(f)}`, undefined, true),
+  times: (f: HealthFilter) => request<HealthTimes>("GET", `/admin/health/times?${healthQuery(f)}`, undefined, true),
+  numbers: (f: HealthFilter) =>
+    request<{ edges: string[]; numbers: HealthNumber[]; server: HealthLevel[] }>(
+      "GET",
+      `/admin/health/numbers?${healthQuery(f)}`,
+      undefined,
+      true,
+    ),
+  numberChart: (f: HealthFilter, key: string) =>
+    request<{ edges: string[]; parts: HealthSpread[] }>(
+      "GET",
+      `/admin/health/numbers/chart?${healthQuery(f, { key })}`,
+      undefined,
+      true,
+    ),
+  work: (id: string) => request<HealthTimeline>("GET", `/admin/health/work/${id}`, undefined, true),
 };
 
 // --- Root cause feedback: was the root cause right? -----------------------------------------------

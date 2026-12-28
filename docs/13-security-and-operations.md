@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.34.1. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.35.0. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -196,7 +196,8 @@ Admin and a Delete button for users).
 
 ## Finding out what went wrong
 
-**As built (release 0.10.1).** Two places, used together:
+**As built (release 0.10.1).** Start with *Health*, *What failed* in LUMINA Admin ([07](07-lumina-admin.md#health)): it has what failed by reason, the message,
+and where each one stopped. Two places have the details, used together:
 
 | Place | Holds |
 |-------|-------|
@@ -230,6 +231,8 @@ what it was doing. A traceback is indented under its line:
   ([20](20-skill-builder.md#what-lumina-reads)).
 - **A page showed "Something went wrong in LUMINA":** the message has the request id;
   search the log for it. Every answer also has it in the `X-Request-Id` header.
+- **LUMINA is slow:** *Health*, *How long it takes* says which step takes longer than before, *All numbers* has p50, p95 and p99 of each model,
+  tool, Jira and RTC, the pages and the database, and a click on an investigation shows where its time went.
 - **A page opens slowly:** the line of a request says how long LUMINA worked on it (`in 45 ms`), without the way to
   the browser. If that is short, the time goes into the connection. In the browser, F12, *Network* shows it: a long
   *Waiting* or *Queueing* before a short answer, or a long *Content download*. Since 0.20.1 LUMINA sends text
@@ -250,7 +253,7 @@ what it was doing. A traceback is indented under its line:
 | Area | How |
 |------|-----|
 | **Is it up?** | `GET /api/v1/health`; `lumina status` on the server; `systemctl status lumina` |
-| **What to watch** | Free space on the disk of `/srv/lumina`, new lines with ` ERROR ` in `logs/lumina.log`, last night's backup, the end date of the TLS certificate and of the secret or certificate for company sign-in. LUMINA sends no alerts itself |
+| **What to watch** | Free space on the disk of `/srv/lumina`, new lines with ` ERROR ` in `logs/lumina.log`, last night's backup, the end date of the TLS certificate and of the secret or certificate for company sign-in. Except for the log and the certificates, *Health* in LUMINA Admin watches these and Jira, RTC, the models, the memory and the sandbox ([07](07-lumina-admin.md#health)). LUMINA sends no mail or alert itself: let the company's monitoring ask `/api/v1/health` |
 | **Backups** | `lumina backup` dumps the database; the nightly job and the restore are in [17, step 14](17-setup-guide.md#14-backups-and-proof-that-they-work). LUMINA makes a dump by itself only before a schema change |
 | **Upgrade, roll back** | [INSTALL.md](../deploy/release/INSTALL.md). One release at a time; the database is backed up first |
 | **Restart** | `systemctl restart lumina`. Running investigations and downloads continue afterwards |
@@ -258,5 +261,5 @@ what it was doing. A traceback is indented under its line:
 | **Forgotten password** | A LUMINA Admin gives a new one on the page *People* |
 | **No LUMINA Admin can sign in** | On the server: `sudo -u lumina LUMINA_HOME=/srv/lumina /opt/lumina/current/venv/bin/lumina set-admin-password`. It sets a new password for the ID `admin`, or makes that ID again, and it opens LUMINA Admin whatever was changed before. `--id meera.iyer --name "Meera Iyer"` does it for one person's ID |
 | **Cost** | On each investigation, per model call. There is no report over all of them yet |
-| **Tracing** | The trace and LUMINA's own log (above). OpenTelemetry later, if LUMINA grows to several servers or the company has a collector; only inside the company (M-4) |
+| **Tracing** | The trace, LUMINA's own log (above) and *Health*. OpenTelemetry later, if LUMINA grows to several servers or the company has a collector; only inside the company (M-4) |
 | **Raising `deepagents` or a model version** | Both are fixed on purpose. Compare on known bugs first ([18](18-adding-a-feature.md#a-new-python-or-npm-package)) |

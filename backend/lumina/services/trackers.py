@@ -2,6 +2,7 @@
 Each project uses one of them (T-1, F-13, F-14, F-39)."""
 
 import re
+import time
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -87,12 +88,14 @@ def states(db: Session) -> dict[uuid.UUID, dict[str, Any]]:
     return {uuid.UUID(row.key.removeprefix(STATE)): row.value for row in rows}
 
 
-def _remember(db: Session, tracker_id: uuid.UUID, ok: bool, message: str = "") -> None:
+def _remember(
+    db: Session, tracker_id: uuid.UUID, ok: bool, message: str = "", refused: bool = False
+) -> None:
     now = datetime.now(UTC).isoformat()
     row = db.get(AppSetting, f"{STATE}{tracker_id}")
     was = row.value if row is not None else None
     since = was["since"] if was and was["ok"] == ok else now
-    value = {"ok": ok, "message": message[:1000], "at": now, "since": since}
+    value = {"ok": ok, "message": message[:1000], "at": now, "since": since, "refused": refused}
     if row is None:
         db.add(AppSetting(key=f"{STATE}{tracker_id}", value=value))
     else:
@@ -108,7 +111,7 @@ def login_refused(db: Session, project_id: uuid.UUID, exc: LoginRefused) -> None
     Admin sees it without testing. Commits, because the caller gives up now."""
     project = db.get(Project, project_id)
     if project is not None and project.tracker_id is not None:
-        _remember(db, project.tracker_id, False, str(exc))
+        _remember(db, project.tracker_id, False, str(exc), refused=True)
         db.commit()
 
 
@@ -273,6 +276,7 @@ def config_for(settings: Settings, tracker: Tracker) -> ConnectionConfig:
     return ConnectionConfig(
         kind=tracker.tracker_type,
         mode=tracker.mode,
+        id=str(tracker.id),
         base_url=tracker.base_url,
         auth_type=tracker.auth_type,
         username=tracker.username,
@@ -351,7 +355,7 @@ def test_tracker(
     """Sign in to the server once, and ask for the right to add comments if people may post
     summaries. Says whether it worked, and what the server said."""
     tracker = get_tracker(db, tracker_id)
-    message, signed_in = "", False
+    message, signed_in, refused = "", False, False
     try:
         adapter = _adapter(settings, tracker)
         try:
@@ -364,8 +368,9 @@ def test_tracker(
         ok = True
     except (LuminaError, TrackerError) as exc:
         message, ok = f"{message} {exc}".strip(), False
+        refused = isinstance(exc, LoginRefused)
     # Without the right to add comments, tickets still come in: the connection works.
-    _remember(db, tracker.id, ok or signed_in, message)
+    _remember(db, tracker.id, ok or signed_in, message, refused and not signed_in)
     _record(
         db,
         admin,
@@ -375,3 +380,44 @@ def test_tracker(
         after={"ok": ok, "message": message},
     )
     return ok, message
+
+
+PROBE_SECONDS = 20  # nobody waits for the answer longer than this when LUMINA looks by itself
+
+
+def may_probe(state: dict[str, Any] | None) -> bool:
+    """May LUMINA sign in by itself, to see if a connection works? Not after its login was refused:
+    trying the same password every few minutes can lock the service account. Then a test, real work
+    or another password says when it works again. (States from before 0.35 don't know why.)"""
+    return state is None or state["ok"] or state.get("refused") is False
+
+
+def probe(db: Session, settings: Settings, tracker_id: uuid.UUID) -> float | None:
+    """Sign in once, without anyone having asked for it, and remember whether it worked. The
+    milliseconds it took, or None if it didn't work."""
+    tracker = get_tracker(db, tracker_id)
+    started, before = time.monotonic(), _login_of(tracker)
+    try:
+        config = config_for(settings, tracker)
+        config.timeout_seconds = min(config.timeout_seconds, PROBE_SECONDS)
+        db.commit()  # no transaction stays open while the server thinks
+        adapter = make_adapter(config)
+        try:
+            ok, message, refused = True, adapter.test_connection(), False
+        finally:
+            adapter.close()
+    except (LuminaError, TrackerError) as exc:
+        ok, message, refused = False, str(exc), isinstance(exc, LoginRefused)
+    ms = (time.monotonic() - started) * 1000
+    # Somebody may have changed or deleted the connection meanwhile.
+    tracker = db.get(Tracker, tracker_id, populate_existing=True)
+    if tracker is None or _login_of(tracker) != before:
+        db.commit()
+        return None
+    _remember(db, tracker_id, ok, message, refused)
+    db.commit()
+    return ms if ok else None
+
+
+def _login_of(tracker: Tracker) -> tuple[Any, ...]:
+    return tuple(getattr(tracker, key) for key in LOGIN) + (tracker.secret_encrypted,)

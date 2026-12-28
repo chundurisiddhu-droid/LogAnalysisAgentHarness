@@ -36,9 +36,9 @@ def test_an_empty_lumina_says_what_is_missing(client, admin, monkeypatch):  # no
         ("no_graph", "AAA"),
         ("no_tracker", "AAA"),
     ]
-    monkeypatch.setattr(deletion, "disk", lambda _: deletion.Disk(total=10**12, free=10**9))
-    [disk] = [n for n in admin("GET", URL)["needs"] if n["kind"] == "disk"]
-    assert (disk["level"], disk["count"]) == ("warn", 10**9)
+    monkeypatch.setattr(deletion, "disk", lambda _: deletion.Disk(total=10**12, free=2 * 10**9))
+    [disk] = admin("GET", URL)["health"]
+    assert (disk["kind"], disk["state"], disk["facts"]["free"]) == ("disk", "warn", 2 * 10**9)
 
 
 def test_what_a_project_has_and_is_used_for(
@@ -105,8 +105,9 @@ def test_a_refused_login_is_remembered(client, admin):  # noqa: F811
         assert "refused the service account" in first["message"]
         assert fetch() == 502
         assert state()["since"] == first["since"]
-        [need] = [n for n in admin("GET", URL)["needs"] if n["kind"] == "tracker"]
-        assert (need["name"], need["count"], need["level"]) == ("Company Jira", 1, "fail")
+        [broken] = admin("GET", URL)["health"]
+        assert (broken["name"], broken["state"]) == ("Company Jira", "fail")
+        assert broken["facts"]["projects"] == ["Project AAA"]
         # A missing ticket says nothing about the login.
         answer["code"] = 404
         assert fetch() == 404
@@ -114,7 +115,7 @@ def test_a_refused_login_is_remembered(client, admin):  # noqa: F811
         answer["code"] = 200
         assert fetch() == 200
         assert state()["ok"]
-        assert "tracker" not in [n["kind"] for n in admin("GET", URL)["needs"]]
+        assert admin("GET", URL)["health"] == []
         # A test counts too, and another password starts from nothing.
         answer["code"] = 401
         assert not admin("POST", f"/api/v1/admin/trackers/{jira['id']}/test")["ok"]

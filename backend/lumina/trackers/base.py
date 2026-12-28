@@ -1,6 +1,7 @@
 """What every tracker adapter provides (docs/06-ticket-sources.md)."""
 
 import re
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -8,6 +9,7 @@ from typing import IO, Any, Protocol
 
 import httpx
 
+from lumina.meter import TRACKER, meter
 from lumina.trackers.comments import Block
 
 
@@ -82,6 +84,7 @@ class ConnectionConfig:
 
     kind: str  # jira | rtc
     mode: str  # live | demo
+    id: str = ""  # the connection's, to count how long its server takes
     base_url: str = ""
     auth_type: str = "basic"
     username: str = ""
@@ -157,10 +160,26 @@ def parse_ref(text: str, prefixes: list[str], numeric: bool = False) -> str:
     return key
 
 
+class _Measured(httpx.Client):
+    """Counts how long the server takes for each answer, for the Health page. Of a download only
+    until it begins."""
+
+    measured_as = ""
+
+    def send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:
+        started, failed = time.monotonic(), True
+        try:
+            response = super().send(request, **kwargs)
+            failed = response.status_code == 401 or response.status_code >= 500
+            return response
+        finally:
+            meter.add(self.measured_as, (time.monotonic() - started) * 1000, failed)
+
+
 def http_client(config: ConnectionConfig, transport: httpx.BaseTransport | None) -> httpx.Client:
     verify: bool | str = config.ca_bundle or config.verify_tls
     try:
-        return httpx.Client(
+        client = _Measured(
             base_url=config.base_url.rstrip("/"),
             timeout=httpx.Timeout(config.timeout_seconds, connect=min(config.timeout_seconds, 20)),
             verify=verify,
@@ -168,6 +187,8 @@ def http_client(config: ConnectionConfig, transport: httpx.BaseTransport | None)
             transport=transport,
             headers={"User-Agent": "LUMINA"},
         )
+        client.measured_as = TRACKER + config.id
+        return client
     except OSError as exc:  # also ssl.SSLError
         raise TrackerError(
             f"The company CA bundle {config.ca_bundle} can't be used ({exc.strerror or exc}). "

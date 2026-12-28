@@ -5,6 +5,8 @@ const PATHS = {
   plus: "M12 5v14M5 12h14",
   up: "M12 16V4M7 9l5-5 5 5M4 16v4h16v-4",
   check: "M5 13l4 4L19 7",
+  down: "M5 9l7 7 7-7",
+  minus: "M6 12h12",
   warn: "M12 6v8M12 18v.01",
   alert: "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M12 7.5v5M12 16v.01",
   tag: "M4 4h8l8.5 8.5-8 8L4 12zM8.2 8.2v.01",

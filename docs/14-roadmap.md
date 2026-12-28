@@ -111,6 +111,7 @@ Since 0.33.0 the LUMINA Admin sets each model's effort level (Siddhu, 26 Dec: "s
 Since 0.33.1 the graph tools say when a list was cut or a search stopped, and *Add FTA* gives the agent its full instruction (Siddhu, 27 Dec: "Okay fix
 them", after asking about the limits; [08](08-graphify.md#agent-graph-tools)). Not tried with a real model.
 Since 0.34.0 people build skills for their project in a chat, from the code graph and the SWAD, and an admin approves them ([20](20-skill-builder.md)).
+Since 0.35.0 LUMINA Admin has a [Health page](#the-health-page-between-phases-8-and-9).
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -951,3 +952,25 @@ through admin." First as a clickable design, twice, then: "implement it", and "w
 - Proposed here, not confirmed by Siddhu one by one: *Approved* as the name of the status (Siddhu: "not Added, give another name"), and *Not sent yet*, *Turned off*, *Taken out by an admin*; that SWAD means the software
   architecture document; a change of an approved skill needs approval again and the old version stays in use until then; a Project Admin may approve too; everyone may go on with a chat that someone else
   started; Enter sends in this chat; the project's default model writes the skills; documents belong to the project, not to one chat.
+
+### The Health page (between phases 8 and 9)
+
+**As built (27 Dec 2026, release 0.35.0, migration `0029`).** Siddhu: "We have to add open telemetry or something like that, think about it and tell me."
+Advice: a page in LUMINA first, because OpenTelemetry only collects and needs a second program to look at it. Then: "design Health page", "include p99 and p95 and
+other stuff as well", and after the clickable design "Implement it", as an answer to "like this, or add emails for warnings too?". So warnings stay inside LUMINA. How it works: [07](07-lumina-admin.md#health).
+
+- Where it is: `services/health.py` (parts, limits, the check), `services/health_numbers.py` (percentiles, failures, the timeline), `services/work_times.py` (where the time
+  of a turn went), `services/request_times.py`, `meter.py`, `load.py`, `api/health.py`; `frontend/src/health.ts` (all words), `pages/admin/AdminHealth.tsx`, `AdminHealthWork.tsx`,
+  `components/health/`. Tests: `backend/tests/test_health.py`, `frontend/src/health.test.tsx`.
+- **After the update** the page has numbers for the last 61 days at once, counted from the trace of older investigations. Requests, CPU, memory and the 24 hours of
+  each part begin with the update.
+- **Going back to the release before works:** the migration only adds four tables and an index.
+- **The skill builder** (0.34.0) came into `main` while this was built. A model that gives it no answer shows on the page too, and an answer says that it is over. Its calls aren't in the numbers
+  of *How long it takes* and *All numbers*, which are about investigations.
+- **Tried:** 1,331 made-up investigations of 60 days with 48,000 model and tool calls and 2 months of requests: every answer of the page took at most a third of a second.
+  All tabs, dialogs and *Try again* in a browser, windows of 1536 x 730 and 1280 x 580. The updates from 0.33.0 and 0.34.0 with investigations in it, and back.
+- **Not tried:** a real model, Jira or RTC, Podman on RHEL, and a server under real load. Look first if the limits of *When to warn* fit: too many warnings are
+  worse than none.
+- Proposed here, not confirmed by Siddhu one by one: the eight limits and their first values; the badge only at *Health*, no longer also at *Jira and RTC* and *Storage*;
+  no sign-in by LUMINA itself after a refused login; *Switch it off* for a model that doesn't answer, if there is another one; *Try all again* only when somebody presses it;
+  a day begins at midnight where the admin is.

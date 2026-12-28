@@ -29,6 +29,7 @@ from langchain_openai import AzureChatOpenAI, ChatOpenAI
 from pydantic import Field
 
 from lumina.harness.config import ProxyConfig
+from lumina.meter import LIMITED, meter
 from lumina.models import LlmModel, ModelProvider
 
 log = logging.getLogger("lumina.harness")
@@ -161,13 +162,22 @@ class ProxyNotConfigured(RuntimeError):
 
 
 def http_client(
-    cfg: ProxyConfig, transport: httpx.BaseTransport | None = None, api_key: str | None = None
+    cfg: ProxyConfig,
+    transport: httpx.BaseTransport | None = None,
+    api_key: str | None = None,
+    model_name: str = "",
 ) -> httpx.Client:
-    """With ``api_key``, calls carry it as Azure wants it and not as ``Authorization``."""
+    """With ``api_key``, calls carry it as Azure wants it and not as ``Authorization``. With
+    ``model_name``, the answers "too many requests" are counted: the client asks again by itself,
+    so nobody else sees them."""
 
     def as_azure(request: httpx.Request) -> None:
         request.headers.pop("Authorization", None)
         request.headers["api-key"] = api_key or ""
+
+    def count_limited(response: httpx.Response) -> None:
+        if model_name and response.status_code == 429:
+            meter.add(LIMITED + model_name, 0, failed=True)
 
     verify: Any = cfg.ca_bundle or cfg.verify_tls
     return httpx.Client(
@@ -176,7 +186,7 @@ def http_client(
         transport=transport,
         event_hooks={
             "request": [as_azure] if api_key else [],
-            "response": [_cost_hook(cfg)],
+            "response": [_cost_hook(cfg), count_limited],
         },
     )
 
@@ -213,10 +223,13 @@ def proxy_model(
         use_responses_api=True,
         store=False,
         include=["reasoning.encrypted_content"],
-        http_client=http_client(cfg, transport, key if azure else None),
+        http_client=http_client(cfg, transport, key if azure else None, model.name),
         **common,
     )
-    common |= {"http_client": http_client(cfg, transport), "responses": responses}
+    common |= {
+        "http_client": http_client(cfg, transport, model_name=model.name),
+        "responses": responses,
+    }
     if azure:
         chat: BaseChatModel = ProxyAzureChatOpenAI(
             azure_endpoint=cfg.base_url,
@@ -278,9 +291,14 @@ TEST_TOOL = {
 }
 
 
+def problem_of(exc: Exception) -> str:
+    """In one word why a call got no answer: the HTTP status, or what kind of error it was."""
+    return str(getattr(exc, "status_code", None) or type(exc).__name__)
+
+
 def test_model(model: LlmModel, cfg: ProxyConfig, key: str | None) -> dict[str, Any]:
     """Send one tiny request through the proxy: is it reachable, does it take tools, and what
-    does it report?"""
+    does it report? ``problem``: the HTTP status or the kind of error, if the call failed."""
     if model.provider == ModelProvider.demo:
         return {"ok": True, "message": "Demo model: scripted steps, no LLM involved."}
     try:
@@ -290,7 +308,9 @@ def test_model(model: LlmModel, cfg: ProxyConfig, key: str | None) -> dict[str, 
     except ProxyNotConfigured as exc:
         return {"ok": False, "message": str(exc)}
     except Exception as exc:  # the proxy's own error text is the useful part
-        return {"ok": False, "message": f"The proxy call failed: {exc}"[:600]}
+        problem = problem_of(exc)
+        message = f"The proxy call failed: {exc}"[:600]
+        return {"ok": False, "message": message, "problem": problem}
     usage = getattr(reply, "usage_metadata", None) or {}
     cost = take_cost()
     effort = f" with {model.effort} effort" if model.effort else ""

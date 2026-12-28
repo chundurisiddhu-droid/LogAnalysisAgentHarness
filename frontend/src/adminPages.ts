@@ -1,12 +1,12 @@
 // The menu of LUMINA Admin, and what its search box finds (F-42). A new page or setting belongs in
 // both: with the words that someone would type who doesn't know what it's called here.
 
-import type { AdminNeed, AdminProjectUse } from "./api";
+import type { AdminHome, AdminProjectUse } from "./api";
 
 export interface AdminPage {
   to: string;
   name: string;
-  /** What "Needs you" has for this page is counted in the menu. */
+  /** What "Needs you" has for this page is counted in the menu. Of "health", each part counts. */
   needs?: string[];
 }
 
@@ -14,6 +14,7 @@ export const MENU: { head?: string; pages: AdminPage[] }[] = [
   {
     pages: [
       { to: "/admin", name: "Home" },
+      { to: "/admin/health", name: "Health", needs: ["health"] },
       { to: "/admin/projects", name: "Projects" },
       { to: "/admin/all-skills", name: "All skills", needs: ["skill_waiting"] },
       { to: "/admin/feedback", name: "Root cause feedback" },
@@ -30,7 +31,7 @@ export const MENU: { head?: string; pages: AdminPage[] }[] = [
   {
     head: "Connections",
     pages: [
-      { to: "/admin/trackers", name: "Jira and RTC", needs: ["tracker"] },
+      { to: "/admin/trackers", name: "Jira and RTC" },
       {
         to: "/admin/graph-updates",
         name: "New code graphs",
@@ -50,15 +51,16 @@ export const MENU: { head?: string; pages: AdminPage[] }[] = [
   {
     head: "Server",
     pages: [
-      { to: "/admin/storage", name: "Storage", needs: ["disk"] },
+      { to: "/admin/storage", name: "Storage" },
       { to: "/admin/audit", name: "Audit log" },
     ],
   },
 ];
 
 /** How much on a page needs someone now. Of scripts, each one counts. */
-export function badge(page: AdminPage, needs: AdminNeed[]): number {
-  return needs
+export function badge(page: AdminPage, home: Pick<AdminHome, "health" | "needs">): number {
+  if (page.needs?.includes("health")) return home.health.length;
+  return home.needs
     .filter((n) => page.needs?.includes(n.kind))
     .reduce((sum, n) => sum + (n.kind === "scripts" ? n.count : 1), 0);
 }
@@ -73,6 +75,10 @@ export interface Findable {
 
 const PAGES: Findable[] = [
   { name: "Home", where: "What needs you, and the numbers", to: "/admin", words: "start dashboard analytics" },
+  { name: "Health", where: "What works and what doesn't", to: "/admin/health", words: "status monitoring down broken slow check opentelemetry cpu memory" },
+  { name: "What failed", where: "Health", to: "/admin/health/failed", words: "errors failures reasons try again investigations" },
+  { name: "How long it takes", where: "Health", to: "/admin/health/times", words: "slow speed time duration p50 p95 p99 performance" },
+  { name: "All numbers", where: "Health", to: "/admin/health/numbers", words: "p50 p95 p99 percentile latency metrics tokens cpu memory database api 429" },
   { name: "Projects", where: "All projects", to: "/admin/projects", words: "project list key" },
   { name: "Add a project", where: "Projects", to: "/admin/projects/new", words: "new create project" },
   { name: "All skills", where: "What each project has, turned on or off", to: "/admin/all-skills", words: "skill approve reject approval turn off on switch disable project" },

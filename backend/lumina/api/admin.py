@@ -1,5 +1,6 @@
 """LUMINA Admin routes. All but status need a LUMINA Admin."""
 
+import time
 import uuid
 from collections.abc import Sequence
 from dataclasses import asdict
@@ -16,7 +17,7 @@ from lumina.harness import config as hconfig
 from lumina.harness import decision, llm
 from lumina.identity import Admin, AdminContext, AppSettings, Db, OpenDb
 from lumina.mcp import keys as mcp_keys
-from lumina.models import AuditEvent, LlmModel, McpKey, Project, Tracker
+from lumina.models import AuditEvent, LlmModel, McpKey, Project, StepTime, Tracker
 from lumina.schemas import (
     AdminHome,
     AdminSessionOut,
@@ -366,7 +367,13 @@ def _test_model(
 ) -> TrackerTestOut:
     cfg = hconfig.get_proxy(db)
     key = hconfig.proxy_key(settings, cfg) if cfg.key_encrypted else None
+    started = time.monotonic()
     result = llm.test_model(model, cfg, key)
+    if model.id is not None and (result["ok"] or "problem" in result):
+        # The Health page takes it as an answer of the model, or as a failure.
+        ms = round((time.monotonic() - started) * 1000)
+        problem = result.get("problem", "")
+        db.add(StepTime(kind="model_test", name=model.name, ms=ms, problem=problem[:40]))
     audit.record(
         db,
         actor=admin.actor,
@@ -378,7 +385,7 @@ def _test_model(
         after={"ok": result["ok"], "message": result["message"]},
     )
     db.commit()
-    return TrackerTestOut(**result)
+    return TrackerTestOut(ok=result["ok"], message=result["message"])
 
 
 @router.get("/harness", response_model=HarnessSettings)

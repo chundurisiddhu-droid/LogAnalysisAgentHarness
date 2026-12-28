@@ -1,6 +1,6 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.34.1.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.35.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages
@@ -11,6 +11,7 @@ that a page had before 0.26 (try *agent setup*).
 | Group | Page | What for |
 |-------|------|----------|
 | | **Home** | What needs you, with a button that goes there; the usual jobs, such as *Upload a skill*; how much each project was used in the last 30 days; the last changes |
+| | **Health** | What works and what doesn't, what failed and why, how long everything takes, with p50, p95 and p99. [Below](#health) |
 | | **Projects** | All projects. A click opens [the project's page](#a-projects-page), which has everything about it |
 | | **All skills** | The skills of all projects: what people built in the [skill builder](20-skill-builder.md) and waits for approval, and a switch for each skill in use. [Below](#all-skills) |
 | | **Root cause feedback** | If the agent's root causes were right, as people say once they know the real one. [Below](#root-cause-feedback) |
@@ -29,17 +30,59 @@ that a page had before 0.26 (try *agent setup*).
 At the bottom of the menu: who you are, *Sign out*, *My password* (you stay signed in; every other sign-in with your ID ends),
 the release, and the way back to LUMINA.
 
-**A number in the menu** says how much on that page needs someone. What belongs to one project, such as a missing code graph, is
+**A number in the menu** says how much on that page needs someone. Everything that is broken counts at *Health*, also a Jira or a full disk. What belongs to one project, such as a missing code graph, is
 on Home, and has a dot on the tab of the project's page.
 
 **The addresses from before 0.26** (`/admin/agent-setup`, `/admin/sandbox`, `/admin/decision-model`, `/admin/projects/<ID>`) lead to the new ones.
 
 ### What needs you
 
-LUMINA looks again each time a page of LUMINA Admin opens (`services/admin_home.py`), and calls nothing outside the server for it. What stops
-work comes first: a connection to Jira or RTC that doesn't work, no model, no address of the LLM proxy, new code graphs that can't come in.
-Then what waits for someone: a skill or a change of one that somebody sent, scripts to approve, a code graph that a check stopped or that isn't live yet, no key for the proxy, a disk that is nearly
-full. Then what is good to know: a project without a code graph or without a connection, and changes of skills that nobody made live.
+LUMINA looks again each time a page of LUMINA Admin opens (`services/admin_home.py`), and calls nothing outside the server for it. First comes
+what is wrong on the [Health](#health) page, each with *What to do*. Then what stops
+work: no model, no address of the LLM proxy, new code graphs that can't come in.
+Then what waits for someone: a skill or a change of one that somebody sent, scripts to approve, a code graph that a check stopped or that isn't live yet, no key for the proxy. Then what is good to know: a project without a code graph or without a connection, and changes of skills that nobody made live.
+
+## Health
+
+`/admin/health`, only for LUMINA Admins. Siddhu, 27 Dec: "We have to add open telemetry or something like that", then "design Health page" and "include p99
+and p95 and other stuff as well". LUMINA measures itself: no other service, nothing leaves the server, and **LUMINA sends no mail**. If LUMINA or its database is
+down, this page is down too, so the server's own monitoring should ask `/api/v1/health` ([13](13-security-and-operations.md#operations)).
+
+LUMINA looks at every part each 5 minutes (`services/health.py`), and at once with *Check now*. An open page reads the state again every 30 seconds, as long as
+somebody sees it.
+
+| Tab | What it shows |
+|-----|---------------|
+| **Now** | *Doesn't work*, *Needs a look* and *Works*, each part with its last 24 hours. A click says what it stops, what to do, and has the button that goes there. Beside it: what runs this moment and in which step, and the last 24 hours in short |
+| **What failed** | Investigations that failed, by reason, each with *Try again* and *Where it stopped*. Beside it what went wrong without stopping one: tool errors, scripts that ran too long, tags that aren't on their ticket, attachments that weren't downloaded |
+| **How long it takes** | The usual time of an investigation, the slow ones, where the time goes beside the time before, the longest investigations, models and slowest tools |
+| **All numbers** | Number, p50, p95, p99, longest and errors of each step, model, tool, Jira and RTC, the pages and the API, MCP and the database; a click on a row shows it over time. CPU, memory, busy places, connections to the database. Tokens per second, tokens read, how much came from the cache, and how often the proxy said "too many requests" (429) |
+
+The last three have a period (24 hours, 7 or 30 days) and a project, both also in the address. A click on an investigation shows it as a timeline
+(`/admin/health/work/<number>`): each step, each sub-agent, and how long similar ones take.
+
+**p50** is the usual time: half are faster. **p95** and **p99** are the slow ones: 95 or 99 of 100 are faster. With fewer than 100 values p99 is in
+italics, because then it is only a hint. Brown means a third longer than in the time before, and only if there are enough values to say so.
+
+### What LUMINA looks at
+
+| Part | Doesn't work | Needs a look |
+|------|--------------|--------------|
+| Each **Jira and RTC** | The last sign-in or request failed. LUMINA signs in every 5 minutes, but not while the login is refused, because that could lock the account: an admin presses *Test now* | |
+| Each **model** | A call got no answer, and none came since. Judged only by the work of the agents and of the [skill builder](20-skill-builder.md), never by test questions, because those cost money | An answer takes three times as long as usual |
+| **Disk** | Less than 1 GB is free | At the pace of the last 30 days it is full in 14 days, or less than 5 % or 5 GB is free |
+| **LUMINA** | | 5 of 100 requests take longer than 2 seconds |
+| **Server** | | More than 90 % of the memory is used, for 15 minutes |
+| **Database** | If it doesn't answer, no page opens | |
+| **Python sandbox** | Its engine or image is missing | |
+| **New code graphs** | | One waits for someone |
+| **Backup of the database** | | The newest dump in `backups/` is older than 2 days |
+| **Investigations** | | One shows no step for 20 minutes, one waits for a place for 30 minutes, or 3 failed within an hour |
+
+*When to warn* changes these limits. What doesn't work always shows. A part that is switched off, or that nobody used, is grey.
+
+When a model works again, or the disk has room again, the page offers *Try all again* for the investigations that failed because of it in the last 24 hours. LUMINA doesn't
+start them by itself.
 
 ## A project's page
 
@@ -224,6 +267,7 @@ Good to know:
 | See what people said about root causes | ✔ | own project | — | own answer |
 | Cancel or delete an investigation | ✔ | — | — | who started it |
 | Projects, Jira and RTC connections, file rules, models, LLM proxy, sandbox, report template, MCP keys, *Storage*, company sign-in, people, audit log | ✔ | — | — | — |
+| *Health*, and trying failed investigations again there | ✔ | — | — | — |
 | Skills and instructions for all projects, approve scripts | ✔ | — | — | — |
 | Build a skill in the skill builder, change it, send it to an admin | ✔ | ✔ | ✔ | ✔ |
 | Approve or reject it, turn skills on and off | ✔ | own project | — | — |

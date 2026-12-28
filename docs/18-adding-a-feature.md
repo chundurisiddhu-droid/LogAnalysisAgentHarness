@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.34.1**. Where this page and the code differ, the code is right: fix the
+It describes release **0.35.0**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -134,6 +134,8 @@ backend/lumina/
   documents/      reads Word, PDF, HTML and pictures, in a process of its own
                   The skill builder (docs/20): services/skill_chats.py (the chat, versions), services/project_skills.py
                   (what admins do), harness/skill_builder.py (its agent)
+                  The Health page: services/health.py (what works), health_numbers.py (percentiles), work_times.py (where
+                  the time of a turn went), meter.py (requests, counted in memory)
   trackers/       Jira, RTC, demo             files/   archives, file rules, lines of a big text file (lines.py)
                   The log view: services/log_view.py
   agentsetup/     AGENTS.md, skills, sub-agents, scripts    builtin/   LUMINA's own ones
@@ -150,6 +152,7 @@ frontend/src/
   components/GoodRun.tsx   the mark, the card and the panel; pages/GoodRunPage.tsx, goodRunRows.ts   both logs side by side
   components/Redirect.tsx   a message or Stop that waits for the working agent, and the question before a cancel
   runs.ts, components/Runs.tsx   more runs of an investigation: the menu, the dialog, the note. pages/ComparePage.tsx compares
+  health.ts   the words of the Health page; components/health/ has its tabs, pages/admin/AdminHealthWork.tsx the timeline
   components/Feedback.tsx   the question before a new investigation, and the button in a report. FeedbackResults.tsx is for admins
   pages/SkillBuilder.tsx, SkillChatPage.tsx, components/skills/   the skill builder, and All skills for admins
   mcpTools.ts, mcpClients.ts   the MCP guide's tools and connection steps (pages/McpGuide.tsx)
@@ -169,7 +172,7 @@ What happens to an investigation: route `POST /investigations`, service `create`
 
 1. Change `models.py`. New columns are nullable or have a `server_default`.
 2. `cd backend && alembic revision --autogenerate -m "..."`, then edit it: the next number
-   (`0029`), a name like the others, a text on top that says what it is for and whether the
+   (`0030`), a name like the others, a text on top that says what it is for and whether the
    release before can still run on it. Index each foreign key that a delete follows.
 3. `alembic check` must find nothing more.
 4. Try it on a database from the release before, with data in it, not only on an empty one.
@@ -330,6 +333,15 @@ No test tells you whether it is better. Run the same three to five known bugs wi
 and after, and read the reports. Until there is a golden set (phase 9), say in the pull request what
 you compared. Raise `RULES_VERSION` in `harness/decision.py` when the decision model's instructions
 change, or old measurements count for the new ones.
+
+### Something that can break or be slow
+
+- **A part that LUMINA needs** (another server, a program, a folder): a `Part` in `parts()` of `services/health.py`, and its words in `partText` of
+  `frontend/src/health.ts`: what it stops, what to do, and where. What a query can tell is asked each time; what takes longer goes into `_find_out`, every 5 minutes.
+- **A new step of an investigation:** `services/work_times.py` puts each event of the trace into one of six lanes. A new kind of event that takes time needs a lane, else
+  its time is in "Everything else".
+- **A new reason to fail:** `REASONS` in `work_times.py`, and its words in `health.ts`.
+- Tools, models and requests are measured without doing anything. Never average percentiles: count them again from the values, or from the ranges of `meter.py`.
 
 ### Special cases
 
