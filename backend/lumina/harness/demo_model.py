@@ -104,7 +104,7 @@ class DemoModel(BaseChatModel):
         n = len(turn)
         fta = "fault_tree_add_event" in self.tool_names
         # Add FTA (phase 7): run the whole method again, now with the fault tree.
-        add_fta = fta and "Add a fault tree (FTA)" in human
+        add_fta = fta and "added a fault tree (FTA)" in human
         first_turn = "## Bug description" in human or "Start the investigation" in human or add_fta
         # The ticket, for titles: this turn's message, or the first one after Add FTA.
         ticket = next(

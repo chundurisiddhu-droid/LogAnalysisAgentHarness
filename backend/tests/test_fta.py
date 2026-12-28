@@ -8,11 +8,13 @@ from pathlib import Path
 import pytest
 from agent_helpers import events, run_turns, start
 from conftest import USER
+from langchain_core.messages import AIMessage
 
 from lumina.fta import export
 from lumina.fta import results as fr
 from lumina.fta import tree as ft
 from lumina.fta.report import attach_fault_tree
+from lumina.fta.service import ADD_FTA_MESSAGE
 from lumina.harness import fta_tools
 from lumina.reports import template
 from lumina.reports.checks import Checked, EvidenceReader
@@ -524,3 +526,36 @@ def test_add_fta_turns_rca_into_rca_fta(client, admin_headers, run_jobs, setting
     report = client.get(f"/api/v1/investigations/{inv['id']}/reports/0").json()
     assert report["version"] == 2 and report["template_id"] == "lumina-rca-fta"
     assert report["content"]["fault_tree"]["tree"]["top"] == "E1"
+
+
+@pytest.mark.parametrize("dropped", [False, True])
+def test_add_fta_tells_the_agent_what_to_use(client, project, run_jobs, model, settings, dropped):
+    """The chat shows one plain sentence; the agent gets the instruction, also when the turn was
+    cancelled in the queue and someone presses Try again."""
+    inv = start(client, run_jobs)
+    model.script = [AIMessage(content="Done.")]
+    run_turns(settings)
+    url = f"/api/v1/investigations/{inv['id']}"
+    assert client.post(f"{url}/add-fta", json={}, headers=USER).status_code == 201
+    if dropped:
+        assert client.post(f"{url}/cancel", headers=USER).status_code == 200
+        assert client.post(f"{url}/retry", json={}, headers=USER).status_code == 201
+    model.script = [AIMessage(content="Done.")]
+    run_turns(settings)
+    told = str(model.seen[-1][-1].content)
+    assert told.startswith("[LUMINA] Test User added a fault tree (FTA) to this investigation")
+    assert "fault_tree_set_path" in told and "fault_tree_set_path" in model.tool_names
+    assert "wrote:" not in told
+    turns = client.get(url).json()["turns"]
+    assert turns[1]["message"].startswith("Add a fault tree (FTA) to this investigation.")
+
+
+def test_the_words_of_add_fta_in_an_rca_stay_a_message(client, project, run_jobs, model, settings):
+    inv = start(client, run_jobs)
+    model.script = [AIMessage(content="Done."), AIMessage(content="Done.")]
+    run_turns(settings)
+    text = {"text": ADD_FTA_MESSAGE}
+    r = client.post(f"/api/v1/investigations/{inv['id']}/messages", json=text, headers=USER)
+    assert r.status_code == 201
+    run_turns(settings)
+    assert str(model.seen[-1][-1].content) == f"Test User wrote:\n\n{ADD_FTA_MESSAGE}"

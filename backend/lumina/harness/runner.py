@@ -37,6 +37,7 @@ from lumina import jobs
 from lumina.agentsetup import service as agentsetup
 from lumina.config import Settings
 from lumina.fta.report import attach_fault_tree
+from lumina.fta.service import ADD_FTA_MESSAGE
 from lumina.graphs import service as graphs
 from lumina.graphs.query import GraphIndex
 from lumina.harness import (
@@ -302,7 +303,17 @@ def _both(
     return run
 
 
-def _missed(sessions: sessionmaker[Session], turn_id: int, messages: list[Any]) -> list[str]:
+def _from_chat(agent: AgentType, author: str, text: str) -> str:
+    """A message of the chat, as the agent gets it. Add FTA stands there in one plain sentence for
+    people; the agent gets the instruction with the tools and fields to use."""
+    if text == ADD_FTA_MESSAGE and agent == AgentType.rca_fta:
+        return prompt.ADD_FTA.format(who=author)
+    return prompt.chat_message(author, text)
+
+
+def _missed(
+    sessions: sessionmaker[Session], turn_id: int, agent: AgentType, messages: list[Any]
+) -> list[str]:
     """Try again after turns that ended before the agent heard of them (cancelled in the queue, or
     their files couldn't be read): what people wrote there."""
     heard = {str(getattr(m, "id", "")) for m in messages}
@@ -320,7 +331,7 @@ def _missed(sessions: sessionmaker[Session], turn_id: int, messages: list[Any]) 
             if not stopped or f"turn-{t.id}" in heard:
                 break
             if t.kind == TurnKind.message:
-                out.insert(0, prompt.chat_message(t.requested_by, t.message))
+                out.insert(0, _from_chat(agent, t.requested_by, t.message))
     return out
 
 
@@ -681,7 +692,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         messages = (snapshot.values or {}).get("messages", [])
         marker = f"turn-{turn_id}"
         has_message = any(getattr(m, "id", None) == marker for m in messages)
-        missed = _missed(sessions, turn_id, messages)
+        missed = _missed(sessions, turn_id, agent_type, messages)
         reported = _has_report(sessions, inv_id)
         news = _news(new, index_path, reported)
         # The first message lists all files with their marks.
@@ -716,7 +727,8 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         ):
             agent_input = None  # continue from the last step (restart or failure)
         else:
-            said = [prompt.chat_message(requested_by, text)] if kind == TurnKind.message else missed
+            asked_now = kind == TurnKind.message
+            said = [_from_chat(agent_type, requested_by, text)] if asked_now else missed
             if not said and not first:
                 said = [prompt.CONTINUE]
             elif missed and snapshot.next:

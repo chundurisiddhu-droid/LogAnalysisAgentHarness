@@ -16,13 +16,24 @@ from typing import Annotated
 from langchain_core.tools import BaseTool, InjectedToolCallId, tool
 
 from lumina.graphs import explore
-from lumina.graphs.query import Edge, GraphIndex, Node, Statement, neighbours_bfs
+from lumina.graphs.query import (
+    MAX_FRONTIER,
+    Edge,
+    GraphIndex,
+    Neighbours,
+    Node,
+    PathTooWide,
+    Statement,
+    neighbours_bfs,
+)
 from lumina.harness import codelines
 from lumina.harness.logindex import LogIndex
 from lumina.harness.output import Entry
 
 Fit = Callable[..., str]
 MAX_RESULTS = 50
+MAX_EDGES = 200  # of one graph_neighbors call
+MAX_STATEMENTS = 60  # of one node
 
 
 def _full(node: Node) -> str:
@@ -65,6 +76,27 @@ def _edge(edge: Edge, here: Node) -> Entry:
         arrow, other = f"←{edge.rel}─", edge.src
     at = f" (line {edge.line})" if edge.line else ""
     return _node(other, f"  {arrow} ", f"{at}{edge.flag}")
+
+
+def _left_out(found: Neighbours, limit: int) -> str:
+    """What graph_neighbors doesn't show, for the line under its title; nothing if it shows all."""
+    if not found.cut and not found.more_steps:
+        return ""
+    said = []
+    if found.cut:
+        sides = [
+            f"{shown:,} of {total:,} {what}"
+            for (shown, total), what in ((found.out, "outgoing"), (found.into, "incoming"))
+            if total
+        ]
+        said.append(f"NOT ALL EDGES: {' and '.join(sides)} edges are listed.")
+    if found.more_steps:
+        said.append("Step 2 is not complete.")
+    ways = "one direction or fewer relations"
+    if limit < MAX_EDGES:
+        ways = f"a higher limit (at most {MAX_EDGES}), {ways}"
+    said.append(f"To see others: {ways}. A node that isn't listed can still be connected.")
+    return "\n" + " ".join(said)
 
 
 def _plain(text: str) -> Entry:
@@ -163,6 +195,15 @@ def explored_lines(
             out.append(_plain(f"   not listed here: {', '.join(rest)}"))
     out.append(_plain(""))
     for w in x.ways:
+        if not w.steps and w.stopped:
+            out.append(
+                _plain(
+                    f"NOT KNOWN if there is a way from {number(w.start)} to {number(w.end)}: the "
+                    "search stopped, because too much code is connected with them. Try places "
+                    "that are closer to each other."
+                )
+            )
+            continue
         if not w.steps:
             out.append(
                 _plain(
@@ -172,6 +213,8 @@ def explored_lines(
             )
             continue
         turned = " (only this way round)" if w.turned else ""
+        if w.turned and w.stopped:
+            turned = " (this way round; the search for the other one stopped, so it isn't known)"
         out.append(_plain("Way" + turned + ": " + " → ".join(number(n) for n in w.steps)))
     if x.left_out:
         total = f"more than {len(x.reached):,}" if x.more else f"{len(x.reached):,}"
@@ -306,9 +349,12 @@ def make_graph_tools(
         if node.community is not None:
             about += f"; community {node.community}"
         lines: list[Entry] = []
-        stmts = graph.statements_of(node, 60)
+        stmts = graph.statements_of(node, MAX_STATEMENTS + 1)
         if stmts:
-            lines.append(_plain(f"Log statements ({len(stmts)}; cite one as {node.ref}:L<line>):"))
+            many = str(len(stmts))
+            if len(stmts) > MAX_STATEMENTS:
+                stmts, many = stmts[:MAX_STATEMENTS], f"the first {MAX_STATEMENTS}, there are more"
+            lines.append(_plain(f"Log statements ({many}; cite one as {node.ref}:L<line>):"))
             for s in stmts:
                 text = f"{s.level or '?'} · {s.text[:240]}"
                 lines.append(
@@ -347,7 +393,8 @@ def make_graph_tools(
             direction: "in" (who calls or uses it), "out" (what it calls or uses), or "both".
             relations: Only these relations, e.g. ["calls"]. Default: all but PRINTS_LOG.
             depth: 1 or 2 steps (default 1).
-            limit: At most this many edges (default 50, at most 200).
+            limit: At most this many edges (default 50, at most 200). The answer says when
+                there are more.
             looking_for: One sentence: what you hope to find or settle with this call.
         """
         node = graph.node(ref)
@@ -355,15 +402,14 @@ def make_graph_tools(
             return _missing(ref)
         if direction not in ("in", "out", "both"):
             return 'Error: direction is "in", "out" or "both".'
-        rows = neighbours_bfs(
-            graph, node, direction, relations, min(max(depth, 1), 2), min(max(limit, 1), 200)
-        )
-        if not rows:
+        limit = min(max(limit, 1), MAX_EDGES)
+        found = neighbours_bfs(graph, node, direction, relations, min(max(depth, 1), 2), limit)
+        if not found.rows:
             return f"{node.title} has no {direction} edges" + (
                 f" with relations {', '.join(relations)}." if relations else "."
             )
         lines: list[Entry] = []
-        for d, edge in rows:
+        for d, edge in found.rows:
             if d == 1:
                 lines.append(_edge(edge, node))
                 continue
@@ -379,7 +425,7 @@ def make_graph_tools(
         return fit(
             tool_call_id,
             lines,
-            title=f"From {_short(node)}:",
+            title=f"From {_short(node)}:{_left_out(found, limit)}",
             narrow="one direction, fewer relations, depth 1 or a lower limit",
         )
 
@@ -407,7 +453,17 @@ def make_graph_tools(
             return _missing(from_ref)
         if b is None:
             return _missing(to_ref)
-        path = graph.path(a, b, min(max(max_steps, 1), 10), relations, directed)
+        max_steps = min(max(max_steps, 1), explore.MAX_PATH)
+        try:
+            path = graph.path(a, b, max_steps, relations, directed)
+        except PathTooWide:
+            return (
+                f"NOT KNOWN if there is a path from {a.title} to {b.title}: the search stopped, "
+                f"because one step led to more than {MAX_FRONTIER:,} nodes from both sides. This "
+                "doesn't show that they aren't connected. Try "
+                + ("" if directed else "directed=true, ")
+                + 'relations=["calls"], or a start or an end that is closer to the other one.'
+            )
         if path is None:
             return (
                 f"No {'directed ' if directed else ''}path from {a.title} to {b.title} within "
