@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate, useOutletContext } from "react-router-dom";
-import { api, type DeleteMode, type InvestigationBrief, type Project } from "../api";
+import { api, skillsApi, type DeleteMode, type InvestigationBrief, type Project } from "../api";
 import { fmtWhen } from "../format";
 import { useIsAdmin } from "../identity";
 import { useAsync, type AsyncState } from "../useAsync";
@@ -34,6 +34,7 @@ const TITLES: Record<string, string> = {
   "/investigations": "Investigations",
   "/active": "Active runs",
   "/new": "New investigation",
+  "/skill-builder": "Skill builder",
   "/guide/mcp": "MCP guide",
 };
 
@@ -46,8 +47,11 @@ export function AppShell() {
   const admin = useIsAdmin();
   const [sidebar, setSidebar] = useStoredFlag("lumina.sidebar", true);
   const toggleSidebar = () => setSidebar(!sidebar);
-  // The investigation page puts its own title and buttons in the header.
-  const ownHeader = useMatch("/investigations/:id") !== null;
+  // The investigation page and a skill chat put their own title and buttons in the header.
+  const investigation = useMatch("/investigations/:id") !== null;
+  const skillChat = useMatch("/skill-builder/:key/:id") !== null;
+  const ownHeader = investigation || skillChat;
+  const builder = useAsync(skillsApi.news);
   const list = projects.data ?? [];
   const all = investigations.data ?? [];
   const active = all.filter((i) => isAtWork(statusOf(i)));
@@ -58,18 +62,23 @@ export function AppShell() {
   const current = inProjects === "projects" ? list.find((p) => p.key === projectKey) : undefined;
   const subtitle = TITLES[location.pathname] ?? current?.name ?? "";
   const reload = investigations.reload;
+  const reloadNews = builder.reload;
   // The dialog is not part of the list: the list reloads, and the investigation can leave it meanwhile.
   const [deleting, setDeleting] = useState<InvestigationBrief | null>(null);
   const [deletions, setDeletions] = useState(0);
 
   // Keep the sidebar's counts fresh while people start and finish investigations.
   useEffect(() => {
-    const timer = window.setInterval(reload, 15_000);
+    const timer = window.setInterval(() => {
+      reload();
+      reloadNews();
+    }, 15_000);
     return () => window.clearInterval(timer);
-  }, [reload]);
+  }, [reload, reloadNews]);
   useEffect(() => {
     reload();
-  }, [location.pathname, reload]);
+    reloadNews();
+  }, [location.pathname, reload, reloadNews]);
 
   function projectCount(p: Project) {
     if (p.status === "locked") return "locked";
@@ -125,6 +134,16 @@ export function AppShell() {
             <span>Active runs</span>
             <span className="ps-n">{active.length}</span>
           </NavLink>
+          {builder.data?.on && (
+            <NavLink className="ps-link" to="/skill-builder">
+              <span>Skill builder</span>
+              {builder.data.news > 0 && (
+                <span className="kb-badge" title="An admin decided on a skill of yours">
+                  {builder.data.news}
+                </span>
+              )}
+            </NavLink>
+          )}
         </nav>
         <div className="ps-h">
           Projects <span>{list.length}</span>

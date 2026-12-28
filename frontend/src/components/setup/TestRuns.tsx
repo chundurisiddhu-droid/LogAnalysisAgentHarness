@@ -5,6 +5,15 @@ import { fmtWhen } from "../../format";
 import { useAsync } from "../../useAsync";
 import { LabelChip } from "../LabelChip";
 
+const ranWith = (source: string) =>
+  source.startsWith("v")
+    ? `Version ${source.slice(1)}`
+    : source.startsWith("the skill")
+      ? `The live version and ${source}`
+      : source === "live"
+        ? "The live version"
+        : "Changes that were not live";
+
 /** Runs a copy of a past investigation with changes that are not live yet. */
 export function TestRuns({
   scope,
@@ -112,7 +121,7 @@ export function TestRuns({
                     {fmtWhen(t.created_at)}
                     <div className="muted" style={{ fontSize: 12 }}>{t.started_by}</div>
                   </td>
-                  <td>{t.source.startsWith("v") ? `Version ${t.source.slice(1)}` : "Changes that were not live"}</td>
+                  <td>{ranWith(t.source)}</td>
                   <td className="as-rc">
                     {t.of_id ? <Link to={`/investigations/${t.of_id}`}>{t.of_ticket_key ?? t.of_title}</Link> : "—"}
                     <div>

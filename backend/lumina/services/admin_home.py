@@ -26,7 +26,7 @@ from lumina.models import (
     ProjectStatus,
     ScriptApproval,
 )
-from lumina.services import deletion, graph_updates, investigations, trackers
+from lumina.services import deletion, graph_updates, investigations, project_skills, trackers
 
 DAYS = 30
 # Something doesn't work, someone waits, or something is not finished. In this order.
@@ -111,6 +111,19 @@ def home(db: Session, settings: Settings) -> Home:
         *_models(db),
         *_disk(settings),
         *_scripts(db, projects),
+        *(
+            Need(
+                "skill_waiting",
+                "warn",
+                project_key=chat.project.key,
+                project_name=chat.project.name,
+                name=chat.skill_name,
+                count=1 if chat.in_use is not None else 0,  # a change of one that is in use
+                by=v.sent_by,
+                at=v.sent_at,
+            )
+            for chat, v in project_skills.waiting(db, projects)
+        ),
         *_graphs(db, settings, active, live),
         *_changes(projects, waiting),
         *(

@@ -60,6 +60,13 @@ export function needText(n: AdminNeed, here = false): NeedText {
         button: "Read",
         to: "/admin/scripts",
       };
+    case "skill_waiting":
+      return {
+        title: of(`${n.count ? "a change of " : ""}the skill ${n.name} waits for your approval`),
+        text: `Sent ${by(n)}`,
+        button: "Check it",
+        to: `/admin/all-skills/${n.project_key}/${n.name}`,
+      };
     case "graph_waiting":
       return {
         title: of("a new code graph waits for you"),

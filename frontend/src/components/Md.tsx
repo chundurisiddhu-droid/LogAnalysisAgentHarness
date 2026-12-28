@@ -24,6 +24,11 @@ function inline(text: string, key: string, id?: string): ReactNode[] {
   return out;
 }
 
+/** One line of it. */
+export function Inline({ text }: { text: string }) {
+  return <>{inline(text, "l")}</>;
+}
+
 /** A small, safe Markdown subset for agent replies and notes: headings, lists, code
  * blocks, paragraphs, bold and inline code. With ``log``, the id of an investigation, cited lines
  * open its log. */

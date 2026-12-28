@@ -372,6 +372,8 @@ def _new_version(
     db.add(version)
     before = cfg.live_number
     cfg.live_number = number
+    if cfg.off:  # a skill that is gone and comes back later is on
+        cfg.off = [n for n in cfg.off if items.main_of(items.SKILL, n) in files]
     for path, text in files.items():
         if bb.is_python(path):
             request_approval(db, cfg, path, text, actor, AdminRole.project_admin)
@@ -706,7 +708,9 @@ def label(record: dict[str, Any] | None) -> str:
         if test.get("scope") == scope:
             parts.append(f"{scope} {test.get('of', 'draft')} (test run)")
         elif record.get(scope) is not None:
-            parts.append(f"{scope} v{record[scope]}")
+            off = record.get(f"{scope}_off")
+            without = f" without {', '.join(off)}" if off else ""
+            parts.append(f"{scope} v{record[scope]}{without}")
         else:
             parts.append(f"{scope}: none")
     return ", ".join(parts)
@@ -717,6 +721,43 @@ def _approved(db: Session, cfg: AgentConfig, files: dict[str, str], scope: str) 
     return {
         (scope, p): bb.sha256(files[p]) for p, status in statuses.items() if status == "approved"
     }
+
+
+def without_off(cfg: AgentConfig, files: dict[str, str]) -> dict[str, str]:
+    """The files without the skills that an admin turned off."""
+    gone = tuple(items.root_of(items.SKILL, n) for n in cfg.off or [])
+    return {p: t for p, t in files.items() if not p.startswith(gone)} if gone else files
+
+
+def switch_skill(
+    db: Session,
+    cfg: AgentConfig,
+    project: Project | None,
+    name: str,
+    on: bool,
+    *,
+    actor: str,
+    role: str,
+) -> bool:
+    """Turn a live skill on or off for new turns. Its files stay. False: it was so already."""
+    if items.main_of(items.SKILL, name) not in live_files(db, cfg):
+        raise NotFound(f"There is no skill {name} in use here.")
+    off = set(cfg.off or [])
+    if on == (name not in off):
+        return False
+    cfg.off = sorted(off - {name} if on else off | {name})
+    audit.record(
+        db,
+        actor=actor,
+        actor_role=role,
+        action="skill.on" if on else "skill.off",
+        entity="agent_setup",
+        entity_id=cfg.scope,
+        summary=f"Turned the skill {name} {'on' if on else 'off'}, {_where(project)}",
+        before={"on": not on},
+        after={"on": on},
+    )
+    return True
 
 
 def for_turn(db: Session, inv: Investigation, logs: bool) -> TurnSetup:
@@ -738,8 +779,10 @@ def for_turn(db: Session, inv: Investigation, logs: bool) -> TurnSetup:
             setup.record["test"] = {"scope": scope, "of": test.note or "draft"}
             setup.record[scope] = None
         else:
-            files = live_files(db, cfg)
+            files = without_off(cfg, live_files(db, cfg))
             setup.record[scope] = cfg.live_number
+            if cfg.off:
+                setup.record[f"{scope}_off"] = list(cfg.off)
         parsed = bb.parse(files)
         if scope == "global":
             setup.global_bundle = parsed
@@ -759,9 +802,11 @@ def start_test_run(
     *,
     actor: str,
     role: str,
+    skill: items.Spec | None = None,
 ) -> Investigation:
     """Run the draft (or a version) on a copy of an investigation's inputs. The copy is a
-    test run: left out of lists, the dashboard and stats."""
+    test run: left out of lists, the dashboard and stats. ``skill``: with this one as well, which
+    is not live yet."""
     from lumina.harness import turns  # noqa: PLC0415
     from lumina.services.investigations import workspace  # noqa: PLC0415
 
@@ -778,14 +823,21 @@ def start_test_run(
     src = workspace(settings, of.id) / "inputs"
     if not (src / "ticket.md").is_file():
         raise Conflict("That investigation has no inputs to copy.")
-    files = files_of(db, cfg, source)
-    what = "the draft" if source == "draft" else f"v{source.lstrip('v')}"
+    files = without_off(cfg, files_of(db, cfg, source))
+    what = "the draft" if source == "draft" else "the live version" if source == "live" else ""
+    what = what or f"v{source.lstrip('v')}"
+    note = source if source in ("draft", "live") else f"v{source.lstrip('v')}"
+    if skill is not None:
+        root = items.root_of(items.SKILL, skill.name)
+        files = {p: t for p, t in files.items() if not p.startswith(root)}
+        files |= items.build(skill, files)
+        what = note = f"the skill {skill.name}"
     snapshot = AgentConfigVersion(
         config_id=cfg.id,
         number=None,
         kind="test",
         files=files,
-        note="draft" if source == "draft" else f"v{source.lstrip('v')}",
+        note=note,
         created_by=actor,
         created_role=role,
     )

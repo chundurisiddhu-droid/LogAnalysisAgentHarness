@@ -110,6 +110,7 @@ The same release calls OpenAI's models that take tools only over the Responses A
 Since 0.33.0 the LUMINA Admin sets each model's effort level (Siddhu, 26 Dec: "set effort level in admin for these models").
 Since 0.33.1 the graph tools say when a list was cut or a search stopped, and *Add FTA* gives the agent its full instruction (Siddhu, 27 Dec: "Okay fix
 them", after asking about the limits; [08](08-graphify.md#agent-graph-tools)). Not tried with a real model.
+Since 0.34.0 people build skills for their project in a chat, from the code graph and the SWAD, and an admin approves them ([20](20-skill-builder.md)).
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -927,3 +928,23 @@ the rest". So only LUMINA Admin shows it. How it works: [09](09-analysis-engine.
 - **Not tried:** a real model, at any level, and the company's proxy.
 - Proposed here, not confirmed by Siddhu one by one: the list of levels, the *Test* button, the column *Effort* in the table of models, and that the
   same level counts for sub-agents, compaction and the decision model that use the model.
+
+### Skill builder (between phases 8 and 9)
+
+**As built (27 Dec 2026, release 0.34.0, migration `0028`).** Siddhu, 26 Dec: "first we have to create skill builder [...] its like a chat interface", which lays out all
+components from the graph, takes the SWAD from the user, creates only the skill that was asked for, and asks for review. 27 Dec: "Can we make this in user platform only rather than admin,
+first give a drop down to for project selection, and then say that after creating skill, admin will verify and add into all skills, see these are project specific skills, and turning it off or on
+through admin." First as a clickable design, twice, then: "implement it", and "we can send images also to our llm so think about it as well". How it works: [20](20-skill-builder.md).
+
+- Where it is: [20](20-skill-builder.md#where-it-is). New packages: `pypdf`, `pypdfium2` and `pillow`; the release zip has them.
+- **After the update** everyone has *Skill builder* in the menu. A LUMINA Admin can switch it off in *All skills*. No skill changes by itself.
+- **Going back to the release before works:** the migration only adds tables and a column. A skill that was turned off is on again there, because 0.33 doesn't know the switch.
+- **Tried:** the whole way in a browser with a made-up camera project, a Word and a PDF file and the demo model: building, answering, editing, sending, rejecting, approving, a second version, going
+  back, turning off, *Try it first*, as LUMINA Admin and as Project Admin; long names; windows of 1536 x 730 and 1280 x 580. Pictures, a scanned PDF and a model that refuses pictures only in the tests, with a
+  scripted model.
+- **Not tried:** a real model, which matters most: how good its components and skills are. A real SWAD, a real code graph, and pictures through the company's proxy.
+- **Limits that come from the code graph:** it has no source text, so a time limit comes only from the SWAD or a person. It knows a log tag only when it is written in the call, not as a constant (`TAG`) or a DLT
+  context.
+- Proposed here, not confirmed by Siddhu one by one: *Approved* as the name of the status (Siddhu: "not Added, give another name"), and *Not sent yet*, *Turned off*, *Taken out by an admin*; that SWAD means the software
+  architecture document; a change of an approved skill needs approval again and the old version stays in use until then; a Project Admin may approve too; everyone may go on with a chat that someone else
+  started; Enter sends in this chat; the project's default model writes the skills; documents belong to the project, not to one chat.

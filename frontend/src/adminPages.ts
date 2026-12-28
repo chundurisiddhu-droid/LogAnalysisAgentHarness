@@ -15,6 +15,7 @@ export const MENU: { head?: string; pages: AdminPage[] }[] = [
     pages: [
       { to: "/admin", name: "Home" },
       { to: "/admin/projects", name: "Projects" },
+      { to: "/admin/all-skills", name: "All skills", needs: ["skill_waiting"] },
       { to: "/admin/feedback", name: "Root cause feedback" },
     ],
   },
@@ -74,6 +75,8 @@ const PAGES: Findable[] = [
   { name: "Home", where: "What needs you, and the numbers", to: "/admin", words: "start dashboard analytics" },
   { name: "Projects", where: "All projects", to: "/admin/projects", words: "project list key" },
   { name: "Add a project", where: "Projects", to: "/admin/projects/new", words: "new create project" },
+  { name: "All skills", where: "What each project has, turned on or off", to: "/admin/all-skills", words: "skill approve reject approval turn off on switch disable project" },
+  { name: "Skill builder", where: "All skills", to: "/admin/all-skills", words: "chat build skills swad components turn off on" },
   { name: "Root cause feedback", where: "How often the root cause was right", to: "/admin/feedback", words: "answers wrong quality statistics numbers results" },
   { name: "Skills", where: "Skills and instructions, for all projects", to: "/admin/skills", words: "skill upload agent setup know-how SKILL.md" },
   { name: "Instructions (AGENTS.md)", where: "Skills and instructions, for all projects", to: "/admin/skills?show=instructions", words: "agents.md prompt agent setup rules" },

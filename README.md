@@ -13,8 +13,8 @@ their own.
 - **LUMINA MCP**: the same capabilities as tools for AI assistants (Claude, IDE agents).
 - **LUMINA Admin**: setup (LLM proxy and models, Jira and RTC connections, projects, agent files and skills, Graphify graphs, MCP keys).
 
-> **Status:** release 0.33.1. Everything up to the MCP server (phases 1 to 8) is built: ticket intake, the
-> agent, reports, the Graphify code graph, agent setup, RCA + FTA, FTA without logs, adding files to an investigation, comparing a log with one of a run that worked, running an investigation again with another model and comparing the reports, asking people if the root cause was right, a tag on tickets whose analysis is done, deleting old investigations, and three things that are switched off: company sign-in (SSO), taking new code graphs from a folder, and posting a report's summary to its Jira or RTC ticket. **Next:**
+> **Status:** release 0.34.0. Everything up to the MCP server (phases 1 to 8) is built: ticket intake, the
+> agent, reports, the Graphify code graph, agent setup, RCA + FTA, FTA without logs, adding files to an investigation, comparing a log with one of a run that worked, running an investigation again with another model and comparing the reports, asking people if the root cause was right, a tag on tickets whose analysis is done, building skills in a chat from the code graph and the SWAD, deleting old investigations, and three things that are switched off: company sign-in (SSO), taking new code graphs from a folder, and posting a report's summary to its Jira or RTC ticket. **Next:**
 > setting it up on the company server. Not tried for real yet: the company's LLM proxy, Jira, attachments from RTC, a real code
 > graph, and the RHEL install itself. Then phase 9 (known bugs to measure with, go-live).
 
@@ -87,6 +87,7 @@ These describe what is built. The first design (plan, overview, workflows, requi
 | 17 | [**Setup guide**](docs/17-setup-guide.md) | From an empty server to a working LUMINA: every step with its check, and what to do when it fails |
 | 18 | [**Adding a feature**](docs/18-adding-a-feature.md) | What a change has to consider, rules that must not break, what else to touch, how to test and release |
 | 19 | [Your own report template](docs/19-report-template.md) | Reports that look like your team's: the fields, the rules, how to upload one |
+| 20 | [Skill builder](docs/20-skill-builder.md) | The chat that writes a project's skills from the code graph and the SWAD, and how an admin approves them |
 | — | [Deep Agents features](docs/deep-agents-features.md) | Reference for the agent framework LUMINA is built on (0.7.53) |
 | — | [Sample report](docs/samples/sample-report.html) | What a finished LUMINA report looks like (RCA + FTA) |
 | — | [Sample FTA report](docs/samples/sample-report-fta.html) | An FTA made without logs |
