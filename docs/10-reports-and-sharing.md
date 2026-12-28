@@ -146,6 +146,9 @@ Nothing goes out before you press *Post to* and the ticket's number there.
 
 - **The comment** has the root cause with its label, what happened, the next steps, the link to the report, and who posted it. For a
   *Hypothesis* it also says how to confirm it, and asks for the logs that are missing. It says that an AI agent wrote it.
+- **Which files it is based on** (since 0.34.1): every comment names the logs and files that were taken for this report. An archive shows the
+  files that were taken out of it, a file that wasn't taken from the ticket is marked *uploaded in LUMINA*, and a good run as well. If the
+  agent read comments of the ticket, their number is there too. Without any files the comment says so. This part can't be left out.
 - **You can** leave out the next steps and the question for logs, and put a note on top. *Copy text* takes the same text along for
   a ticket you want to write in yourself.
 - **Afterwards** the card says who posted it and when, with a link to the ticket. A newer report can be posted too, and says that it

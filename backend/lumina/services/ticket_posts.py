@@ -19,9 +19,11 @@ from sqlalchemy.orm import Session
 from lumina import audit, links
 from lumina.config import Settings
 from lumina.errors import Conflict
+from lumina.files import archives
 from lumina.harness import turns
 from lumina.models import (
     Investigation,
+    InvestigationFile,
     Report,
     Ticket,
     TicketPost,
@@ -47,6 +49,9 @@ MAIN, NEXT_STEPS, ASK_FOR_LOGS = "main", "next_steps", "ask_for_logs"
 MAX_TEXT = 3_000
 MAX_ITEM = 600
 MAX_ITEMS = 12
+# Of an archive, that many of the files that were taken out of it are named.
+MAX_NAMES = 5
+MAX_NAME = 160
 
 
 @dataclass(frozen=True)
@@ -144,8 +149,64 @@ def _head(report: Report) -> str:
     return f"{cause} found ({template.LABEL_TEXT[report.root_cause_label]})"
 
 
+def _names(files: Sequence[InvestigationFile]) -> Line:
+    """What was taken from one attachment or upload, by the name that people know it by."""
+    first = files[0]
+    out = [_name(first.source_name)]
+    if first.member:
+        inside = [_name(f.member.replace(archives.SEPARATOR, "/")) for f in files[:MAX_NAMES]]
+        out.append(Span(": "))
+        for i, name in enumerate(inside):
+            out += [Span(", "), name] if i else [name]
+        if len(files) > MAX_NAMES:
+            out.append(Span(f" and {len(files) - MAX_NAMES} more"))
+    # As the agent heard it: somebody may have changed the mark since.
+    good = sum(f.told_good_run for f in files)
+    notes = []
+    if good:
+        notes.append("good run" if good == len(files) else f"{good} of them from a good run")
+    if first.source == "upload":
+        notes.append("uploaded in LUMINA")
+    if notes:
+        out.append(Span(f" ({'; '.join(notes)})"))
+    return tuple(out)
+
+
+def _name(value: str) -> Span:
+    """A file name as it is: nothing in it is bold or a link."""
+    return Span(_clip(" ".join(value.split()), MAX_NAME), code=True)
+
+
+def _taken(files: Sequence[InvestigationFile], comments: int, graph: bool) -> list[Block]:
+    """Which files the analysis is based on, so that people see what LUMINA didn't have.
+    ``comments``: how many of the ticket's comments the agent read."""
+    title = "Logs and files taken for this analysis"
+    if not files:
+        parts = ["the text of this ticket"]
+        if comments:
+            parts.append(f"{comments} of its comments")
+        if graph:
+            parts.append("the code")
+        only = " and ".join(([", ".join(parts[:-1])] if parts[1:] else []) + parts[-1:])
+        return [Block("text", ((Span(f"{title}:", bold=True), Span(f" none, only {only}.")),))]
+    by_source: dict[tuple[str, uuid.UUID], list[InvestigationFile]] = {}
+    for f in files:
+        by_source.setdefault((f.source, f.source_id), []).append(f)
+    groups = list(by_source.values())
+    lines = [_names(g) for g in groups[:MAX_ITEMS]]
+    if len(groups) > MAX_ITEMS:
+        rest = sum(len(g) for g in groups[MAX_ITEMS:])
+        lines.append((Span(f"{rest} more files, listed in the report"),))
+    if comments:
+        text = f"{comments} comments" if comments > 1 else "1 comment"
+        lines.append((Span(f"{text} of this ticket"),))
+    return [_bold(title), Block("list", tuple(lines))]
+
+
 def _parts(
     report: Report,
+    files: Sequence[InvestigationFile],
+    comments: int,
     missing: Sequence[str],
     replaces: int | None,
     link: str,
@@ -183,6 +244,8 @@ def _parts(
     if hypothesis and missing:
         ask = _bold("Please add to this ticket, if you have it")
         parts += [Part(ASK_FOR_LOGS, ask), Part(ASK_FOR_LOGS, _items(missing))]
+
+    parts += [Part(MAIN, b) for b in _taken(files, comments, bool(report.graph_label))]
 
     which = f"run {run} with {report.model_name}, " if run else ""
     more_line = (
@@ -258,6 +321,8 @@ def draft(
         ticket=ticket,
         parts=_parts(
             report,
+            added_files.of_turn(db, inv.id, report.turn_number),
+            len(inv.comment_ids or []),
             missing,
             replaces,
             link,

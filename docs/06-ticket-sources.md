@@ -167,6 +167,9 @@ The LUMINA Admin switches it on for each connection ([07](07-lumina-admin.md#jir
 - **Not** for an investigation without a ticket, a test run of an agent setup, a locked or deleted project, while the agent still
   works on that report, and when the ticket came from another server than the one the project uses now: there the same key
   can be another ticket.
+- **Every comment names the files that the analysis is based on** (Siddhu, 27 Dec, since 0.34.1), so that people see in the ticket which logs LUMINA had, and which
+  it didn't. They are the files of that report's turn: one that was added later isn't in the list. One line for each attachment or upload, 12 at most, and up to 5 names out of an
+  archive; the report has all of them.
 - **LUMINA knows its own comments** by their last sentence. A later investigation of the ticket shows them as *Summary from LUMINA*, and
   if someone ticks one, `ticket.md` says that it is an earlier conclusion and not a new observation.
 
