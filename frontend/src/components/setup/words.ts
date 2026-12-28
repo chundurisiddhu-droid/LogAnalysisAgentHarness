@@ -109,7 +109,7 @@ export function stateTag(i: SetupItem): { cls: string; text: string } {
   if (i.problems) return { cls: "fail", text: i.problems === 1 ? "1 thing to fix" : `${i.problems} things to fix` };
   if (i.state === "removed") return { cls: "fail", text: "Deleted, not live yet" };
   if (i.approval && i.approval !== "approved") return APPROVAL[i.approval];
-  if (i.state === "live") return { cls: "ok", text: "Live" };
+  if (i.state === "live") return i.off ? { cls: "old", text: "Turned off" } : { cls: "ok", text: "Live" };
   return { cls: "warn", text: i.state === "new" ? "Not live yet" : "Change not live yet" };
 }
 

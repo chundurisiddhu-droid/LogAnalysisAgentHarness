@@ -69,14 +69,13 @@ def wake() -> None:
     _wake.set()
 
 
-def _claim(db: Session, worker: str) -> Job | None:
-    job = db.scalar(
-        select(Job)
-        .where(Job.status == JobStatus.queued)
-        .order_by(Job.id)
-        .limit(1)
-        .with_for_update(skip_locked=True)
-    )
+def _claim(db: Session, worker: str, only: str = "", without: str = "") -> Job | None:
+    query = select(Job).where(Job.status == JobStatus.queued)
+    if only:
+        query = query.where(Job.kind == only)
+    if without:
+        query = query.where(Job.kind != without)
+    job = db.scalar(query.order_by(Job.id).limit(1).with_for_update(skip_locked=True))
     if job is None:
         db.rollback()
         return None
@@ -102,10 +101,17 @@ def _finish(sessions: sessionmaker[Session], job_id: int, error: str = "") -> No
         db.commit()
 
 
-def run_one(sessions: sessionmaker[Session], settings: Settings, worker: str = "") -> bool:
-    """Run the oldest queued job. Returns False when there was none."""
+def run_one(
+    sessions: sessionmaker[Session],
+    settings: Settings,
+    worker: str = "",
+    only: str = "",
+    without: str = "",
+) -> bool:
+    """Run the oldest queued job (only of this kind, or of any other one). Returns False when
+    there was none."""
     with sessions() as db:
-        job = _claim(db, worker or worker_name())
+        job = _claim(db, worker or worker_name(), only, without)
         if job is None:
             return False
         job_id, kind, payload = job.id, job.kind, dict(job.payload or {})
@@ -161,16 +167,27 @@ def recover(db: Session, live_workers: set[str]) -> int:
 
 
 class Workers:
-    """A few threads that run jobs while the LUMINA process runs."""
+    """A few threads that run jobs while the LUMINA process runs: only one kind of them, or all
+    but one, so that jobs of many minutes don't keep the others waiting."""
 
-    def __init__(self, sessions: sessionmaker[Session], settings: Settings, count: int) -> None:
+    def __init__(
+        self,
+        sessions: sessionmaker[Session],
+        settings: Settings,
+        count: int,
+        only: str = "",
+        without: str = "",
+    ) -> None:
         self.sessions, self.settings, self.count = sessions, settings, count
+        self.only, self.without = only, without
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
 
     def start(self) -> None:
         for i in range(self.count):
-            thread = threading.Thread(target=self._loop, name=f"lumina-job-{i}", daemon=True)
+            thread = threading.Thread(
+                target=self._loop, name=f"lumina-{self.only or 'job'}-{i}", daemon=True
+            )
             thread.start()
             self._threads.append(thread)
 
@@ -178,7 +195,7 @@ class Workers:
         worker = worker_name()
         while not self._stop.is_set():
             try:
-                ran = run_one(self.sessions, self.settings, worker)
+                ran = run_one(self.sessions, self.settings, worker, self.only, self.without)
             except Exception:
                 log.exception("Job worker error")
                 ran = False

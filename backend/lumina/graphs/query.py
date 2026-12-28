@@ -35,6 +35,10 @@ class GraphQueryError(Exception):
     pass
 
 
+class PathTooWide(GraphQueryError):
+    """The search for a path reached too many nodes to go on: whether there is one isn't known."""
+
+
 @dataclass
 class Node:
     n: int
@@ -390,12 +394,7 @@ class GraphIndex:
         limit: int = 200,
     ) -> list[Edge]:
         out: list[Edge] = []
-        rel_sql, rel_args = "", []
-        if relations:
-            rel_sql = f" AND e.rel IN ({','.join('?' * len(relations))})"
-            rel_args = list(relations)
-        else:
-            rel_sql, rel_args = " AND e.rel != ?", [LOG_RELATION]
+        rel_sql, rel_args = _relations(relations)
         cols = ", ".join("o." + c.strip() for c in NODE_COLS.split(","))
         if direction in ("out", "both"):
             for row in self._all(
@@ -412,6 +411,23 @@ class GraphIndex:
             ):
                 out.append(Edge(self._node(row[3:]), node, row[0], row[1], row[2]))
         return out
+
+    def count_edges(
+        self, node: Node, direction: str = "both", relations: list[str] | None = None
+    ) -> tuple[int, int]:
+        """How many edges ``edges_of`` finds without a limit: (outgoing, incoming)."""
+        rel_sql, rel_args = _relations(relations)
+
+        def count(col: str) -> int:
+            row = self._one(
+                f"SELECT count(*) FROM edges e WHERE e.{col} = ?{rel_sql}", [node.n, *rel_args]
+            )
+            return int(row[0]) if row else 0
+
+        return (
+            count("src") if direction in ("out", "both") else 0,
+            count("dst") if direction in ("in", "both") else 0,
+        )
 
     def edge_between(self, a: Node, b: Node) -> Edge | None:
         """An edge a → b, or else b → a (the direction is in the result)."""
@@ -454,7 +470,8 @@ class GraphIndex:
         relations: list[str] | None = None,
         directed: bool = True,
     ) -> list[Edge] | None:
-        """A shortest path a → b (bidirectional search). None if none within max_depth."""
+        """A shortest path a → b (bidirectional search). None if none within max_depth;
+        ``PathTooWide`` if the search had to stop before that was clear."""
         if a.n == b.n:
             return []
         skip = (LOG_RELATION, *STRUCTURAL) if not relations else ()
@@ -465,6 +482,8 @@ class GraphIndex:
         for _ in range(max_depth):
             expand_f = len(front_f) <= len(front_b)
             front = front_f if expand_f else front_b
+            if len(front) > MAX_FRONTIER:  # and the other side has even more
+                raise PathTooWide
             parents = parents_f if expand_f else parents_b
             other = parents_b if expand_f else parents_f
             steps = self._step(front, expand_f, relations, skip)
@@ -483,7 +502,7 @@ class GraphIndex:
                     break
             if meet is not None:
                 break
-            if not nxt or len(nxt) > MAX_FRONTIER:
+            if not nxt:
                 return None
             if expand_f:
                 front_f = nxt
@@ -581,6 +600,37 @@ class GraphIndex:
         ]
 
 
+@dataclass
+class Neighbours:
+    """Edges around a node, nearest first, and what the limit left out."""
+
+    rows: list[tuple[int, Edge]] = field(default_factory=list)  # (step, edge)
+    out: tuple[int, int] = (0, 0)  # outgoing edges of the node itself: (shown, all)
+    into: tuple[int, int] = (0, 0)  # the same for the incoming ones
+    more_steps: bool = False  # the limit left out edges of the second step
+
+    @property
+    def cut(self) -> bool:
+        return self.out[0] < self.out[1] or self.into[0] < self.into[1]
+
+
+def _relations(relations: list[str] | None) -> tuple[str, list[str]]:
+    """The condition for these relations, or for all but the log statements."""
+    if relations:
+        return f" AND e.rel IN ({','.join('?' * len(relations))})", list(relations)
+    return " AND e.rel != ?", [LOG_RELATION]
+
+
+def _shares(out: int, into: int, limit: int) -> tuple[int, int]:
+    """How many of the outgoing and the incoming edges fit. Each side gets half, and what the
+    other side doesn't need, so many callees never push out the callers."""
+    if out + into <= limit:
+        return out, into
+    half = limit // 2
+    first = min(out, max(limit - half, limit - into))
+    return first, min(into, limit - first)
+
+
 def neighbours_bfs(
     graph: GraphIndex,
     node: Node,
@@ -588,19 +638,26 @@ def neighbours_bfs(
     relations: list[str] | None,
     depth: int,
     limit: int,
-) -> list[tuple[int, Edge]]:
+) -> Neighbours:
     """Edges reached within ``depth`` steps, nearest first, at most ``limit``."""
-    out: list[tuple[int, Edge]] = []
+    found = Neighbours()
     seen = {node.n}
     queue: deque[tuple[Node, int]] = deque([(node, 1)])
-    while queue and len(out) < limit:
-        here, d = queue.popleft()
-        for edge in graph.edges_of(here, direction, relations, limit=limit):
+    while queue:
+        here, step = queue.popleft()
+        out, into = graph.count_edges(here, direction, relations)
+        some_out, some_in = _shares(out, into, limit - len(found.rows))
+        edges = graph.edges_of(here, "out", relations, some_out) if some_out else []
+        edges += graph.edges_of(here, "in", relations, some_in) if some_in else []
+        found.rows += [(step, e) for e in edges]
+        if here.n == node.n:
+            found.out, found.into = (some_out, out), (some_in, into)
+        if some_out + some_in < out + into:  # the limit is used up
+            found.more_steps = depth > 1
+            break
+        for edge in edges:
             other = edge.dst if edge.src.n == here.n else edge.src
-            out.append((d, edge))
-            if len(out) >= limit:
-                break
-            if other.n not in seen and d < depth:
+            if other.n not in seen and step < depth:
                 seen.add(other.n)
-                queue.append((other, d + 1))
-    return out
+                queue.append((other, step + 1))
+    return found

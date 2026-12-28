@@ -291,6 +291,11 @@ TEST_TOOL = {
 }
 
 
+def problem_of(exc: Exception) -> str:
+    """In one word why a call got no answer: the HTTP status, or what kind of error it was."""
+    return str(getattr(exc, "status_code", None) or type(exc).__name__)
+
+
 def test_model(model: LlmModel, cfg: ProxyConfig, key: str | None) -> dict[str, Any]:
     """Send one tiny request through the proxy: is it reachable, does it take tools, and what
     does it report? ``problem``: the HTTP status or the kind of error, if the call failed."""
@@ -303,7 +308,7 @@ def test_model(model: LlmModel, cfg: ProxyConfig, key: str | None) -> dict[str, 
     except ProxyNotConfigured as exc:
         return {"ok": False, "message": str(exc)}
     except Exception as exc:  # the proxy's own error text is the useful part
-        problem = str(getattr(exc, "status_code", None) or type(exc).__name__)
+        problem = problem_of(exc)
         message = f"The proxy call failed: {exc}"[:600]
         return {"ok": False, "message": message, "problem": problem}
     usage = getattr(reply, "usage_metadata", None) or {}

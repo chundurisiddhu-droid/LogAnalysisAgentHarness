@@ -13,6 +13,7 @@ that a page had before 0.26 (try *agent setup*).
 | | **Home** | What needs you, with a button that goes there; the usual jobs, such as *Upload a skill*; how much each project was used in the last 30 days; the last changes |
 | | **Health** | What works and what doesn't, what failed and why, how long everything takes, with p50, p95 and p99. [Below](#health) |
 | | **Projects** | All projects. A click opens [the project's page](#a-projects-page), which has everything about it |
+| | **All skills** | The skills of all projects: what people built in the [skill builder](20-skill-builder.md) and waits for approval, and a switch for each skill in use. [Below](#all-skills) |
 | | **Root cause feedback** | If the agent's root causes were right, as people say once they know the real one. [Below](#root-cause-feedback) |
 | For all projects | **Skills and instructions** | What the agent knows in every project. [Below](#skills-and-instructions) |
 | | **Python scripts** | *Approvals*: yes or no to one exact Python file. *Where scripts run*: the Python sandbox, its engine, image, limits and a test. Off at first |
@@ -39,7 +40,7 @@ on Home, and has a dot on the tab of the project's page.
 LUMINA looks again each time a page of LUMINA Admin opens (`services/admin_home.py`), and calls nothing outside the server for it. First comes
 what is wrong on the [Health](#health) page, each with *What to do*. Then what stops
 work: no model, no address of the LLM proxy, new code graphs that can't come in.
-Then what waits for someone: scripts to approve, a code graph that a check stopped or that isn't live yet, no key for the proxy. Then what is good to know: a project without a code graph or without a connection, and changes of skills that nobody made live.
+Then what waits for someone: a skill or a change of one that somebody sent, scripts to approve, a code graph that a check stopped or that isn't live yet, no key for the proxy. Then what is good to know: a project without a code graph or without a connection, and changes of skills that nobody made live.
 
 ## Health
 
@@ -68,7 +69,7 @@ italics, because then it is only a hint. Brown means a third longer than in the 
 | Part | Doesn't work | Needs a look |
 |------|--------------|--------------|
 | Each **Jira and RTC** | The last sign-in or request failed. LUMINA signs in every 5 minutes, but not while the login is refused, because that could lock the account: an admin presses *Test now* | |
-| Each **model** | A call got no answer, and none came since. Judged only by the work of the agents, never by test questions, because those cost money | An answer takes three times as long as usual |
+| Each **model** | A call got no answer, and none came since. Judged only by the work of the agents and of the [skill builder](20-skill-builder.md), never by test questions, because those cost money | An answer takes three times as long as usual |
 | **Disk** | Less than 1 GB is free | At the pace of the last 30 days it is full in 14 days, or less than 5 % or 5 GB is free |
 | **LUMINA** | | 5 of 100 requests take longer than 2 seconds |
 | **Server** | | More than 90 % of the memory is used, for 15 minutes |
@@ -213,6 +214,19 @@ both. In the code and the API this is the **agent setup**, and a set of files is
 
 See the [sample](samples/project-config/).
 
+## All skills
+
+*Added in release 0.34.0* (F-49). People build skills for their project in the [skill builder](20-skill-builder.md), and an admin approves each one.
+
+- **What waits** is on top, on Home and as a number in the menu. *Check it* shows the skill with the source of every line, what is worth a second look, and what
+  the person wrote. Then *Approve*, *Reject* with a reason, *Edit the text* first, or *Try it first* on a past investigation.
+- **A change** of an approved skill comes as a new version. Only what is different is marked, the version in use stays until the change is approved, and
+  *Use version 1 again* goes back.
+- **The switch** turns a skill off and on, also one that an admin uploaded. It counts from the agent's next answer on. Nothing is deleted, and changes in *Skills and
+  instructions* that are not live yet go on waiting.
+- **The switch *Skill builder*** takes the chat away from everyone, or gives it back. It is on at first.
+- A **Project Admin** has the same for their project: the button on `/manage/<KEY>`.
+
 ## Root cause feedback
 
 *Added in release 0.30.0* (F-46). Nobody knows if a root cause is right when the report is new. So LUMINA asks later.
@@ -255,6 +269,9 @@ Good to know:
 | Projects, Jira and RTC connections, file rules, models, LLM proxy, sandbox, report template, MCP keys, *Storage*, company sign-in, people, audit log | ✔ | — | — | — |
 | *Health*, and trying failed investigations again there | ✔ | — | — | — |
 | Skills and instructions for all projects, approve scripts | ✔ | — | — | — |
+| Build a skill in the skill builder, change it, send it to an admin | ✔ | ✔ | ✔ | ✔ |
+| Approve or reject it, turn skills on and off | ✔ | own project | — | — |
+| Switch the skill builder on and off | ✔ | — | — | — |
 | A project's skills and instructions, test runs | ✔ | own project | — | — |
 | Upload a code graph, make it live, roll back | ✔ | own project | own project | — |
 | Switch on that new graphs come in by themselves | ✔ | — | — | — |

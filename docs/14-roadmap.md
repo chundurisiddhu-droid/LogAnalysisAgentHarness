@@ -108,6 +108,9 @@ change the model in middle of the investigation i got this message"; [09](09-ana
 The same release calls OpenAI's models that take tools only over the Responses API there (Siddhu's error with GPT-6.1 Sol, 26 Dec;
 [09](09-analysis-engine.md#chat-completions-and-the-responses-api)). Not tried with a real one, nor through the company's proxy.
 Since 0.33.0 the LUMINA Admin sets each model's effort level (Siddhu, 26 Dec: "set effort level in admin for these models").
+Since 0.33.1 the graph tools say when a list was cut or a search stopped, and *Add FTA* gives the agent its full instruction (Siddhu, 27 Dec: "Okay fix
+them", after asking about the limits; [08](08-graphify.md#agent-graph-tools)). Not tried with a real model.
+Since 0.34.0 people build skills for their project in a chat, from the code graph and the SWAD, and an admin approves them ([20](20-skill-builder.md)).
 Since 0.35.0 LUMINA Admin has a [Health page](#the-health-page-between-phases-8-and-9).
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
@@ -927,6 +930,26 @@ the rest". So only LUMINA Admin shows it. How it works: [09](09-analysis-engine.
 - Proposed here, not confirmed by Siddhu one by one: the list of levels, the *Test* button, the column *Effort* in the table of models, and that the
   same level counts for sub-agents, compaction and the decision model that use the model.
 
+### Skill builder (between phases 8 and 9)
+
+**As built (27 Dec 2026, release 0.34.0, migration `0028`).** Siddhu, 26 Dec: "first we have to create skill builder [...] its like a chat interface", which lays out all
+components from the graph, takes the SWAD from the user, creates only the skill that was asked for, and asks for review. 27 Dec: "Can we make this in user platform only rather than admin,
+first give a drop down to for project selection, and then say that after creating skill, admin will verify and add into all skills, see these are project specific skills, and turning it off or on
+through admin." First as a clickable design, twice, then: "implement it", and "we can send images also to our llm so think about it as well". How it works: [20](20-skill-builder.md).
+
+- Where it is: [20](20-skill-builder.md#where-it-is). New packages: `pypdf`, `pypdfium2` and `pillow`; the release zip has them.
+- **After the update** everyone has *Skill builder* in the menu. A LUMINA Admin can switch it off in *All skills*. No skill changes by itself.
+- **Going back to the release before works:** the migration only adds tables and a column. A skill that was turned off is on again there, because 0.33 doesn't know the switch.
+- **Tried:** the whole way in a browser with a made-up camera project, a Word and a PDF file and the demo model: building, answering, editing, sending, rejecting, approving, a second version, going
+  back, turning off, *Try it first*, as LUMINA Admin and as Project Admin; long names; windows of 1536 x 730 and 1280 x 580. Pictures, a scanned PDF and a model that refuses pictures only in the tests, with a
+  scripted model.
+- **Not tried:** a real model, which matters most: how good its components and skills are. A real SWAD, a real code graph, and pictures through the company's proxy.
+- **Limits that come from the code graph:** it has no source text, so a time limit comes only from the SWAD or a person. It knows a log tag only when it is written in the call, not as a constant (`TAG`) or a DLT
+  context.
+- Proposed here, not confirmed by Siddhu one by one: *Approved* as the name of the status (Siddhu: "not Added, give another name"), and *Not sent yet*, *Turned off*, *Taken out by an admin*; that SWAD means the software
+  architecture document; a change of an approved skill needs approval again and the old version stays in use until then; a Project Admin may approve too; everyone may go on with a chat that someone else
+  started; Enter sends in this chat; the project's default model writes the skills; documents belong to the project, not to one chat.
+
 ### The Health page (between phases 8 and 9)
 
 **As built (27 Dec 2026, release 0.35.0, migration `0029`).** Siddhu: "We have to add open telemetry or something like that, think about it and tell me."
@@ -939,10 +962,10 @@ other stuff as well", and after the clickable design "Implement it", as an answe
 - **After the update** the page has numbers for the last 61 days at once, counted from the trace of older investigations. Requests, CPU, memory and the 24 hours of
   each part begin with the update.
 - **Going back to the release before works:** the migration only adds four tables and an index.
-- **The migration's number:** `0028` belongs to the skill builder (0.34.0), which wasn't in `main` when this was built. The one that is merged second gets its
-  `down_revision` set to the other one.
+- **The skill builder** (0.34.0) came into `main` while this was built. A model that gives it no answer shows on the page too, and an answer says that it is over. Its calls aren't in the numbers
+  of *How long it takes* and *All numbers*, which are about investigations.
 - **Tried:** 1,331 made-up investigations of 60 days with 48,000 model and tool calls and 2 months of requests: every answer of the page took at most a third of a second.
-  All tabs, dialogs and *Try again* in a browser, windows of 1536 x 730 and 1280 x 580. The update from 0.33.0 with investigations in it.
+  All tabs, dialogs and *Try again* in a browser, windows of 1536 x 730 and 1280 x 580. The updates from 0.33.0 and 0.34.0 with investigations in it, and back.
 - **Not tried:** a real model, Jira or RTC, Podman on RHEL, and a server under real load. Look first if the limits of *When to warn* fit: too many warnings are
   worse than none.
 - Proposed here, not confirmed by Siddhu one by one: the eight limits and their first values; the badge only at *Health*, no longer also at *Jira and RTC* and *Storage*;

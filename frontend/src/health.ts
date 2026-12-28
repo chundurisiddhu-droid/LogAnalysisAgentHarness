@@ -148,7 +148,7 @@ const WORDS: Record<string, (p: HealthPart) => PartText> = {
           ? `Since ${since(p.since)}, an answer takes ${inWords(f.now_ms)}${usual}.`
           : p.state === "off"
             ? "Somebody switched it off, so no investigation can use it."
-            : `${f.day_ms != null ? `In the last 24 hours, an answer took ${inWords(f.day_ms)}${usual}.` : "Nobody used it in the last 24 hours."} LUMINA counts this from the work of the agents. It asks no test questions by itself, because they cost money.`,
+            : `${f.day_ms != null ? `In the last 24 hours, an answer took ${inWords(f.day_ms)}${usual}.` : f.answered_at ? "It answered in the last 24 hours." : "Nobody used it in the last 24 hours."} LUMINA sees this from the work of the agents and of the skill builder. It asks no test questions by itself, because they cost money.`,
       stops: fail
         ? "Investigations with this model stop and fail, after LUMINA has tried several times."
         : "Nothing. Investigations with this model only take longer.",

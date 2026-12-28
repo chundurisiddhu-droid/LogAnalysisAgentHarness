@@ -50,6 +50,7 @@ from lumina.models import (
     LlmModel,
     Project,
     ProjectStatus,
+    SkillChat,
     StoredFile,
     Ticket,
     TicketAttachment,
@@ -619,18 +620,18 @@ def stats(db: Session) -> list[dict[str, Any]]:
         "cost",
         "last_at",
     )
-    # What questions about the code cost (releases 0.19 to 0.30) was spent all the same.
-    asked = {
-        key: float(cost)
+    # The chats that build skills, and what questions about the code cost (releases 0.19 to 0.30).
+    more: dict[str, float] = {}
+    for table in (SkillChat, CodeQuestion):
         for key, cost in db.execute(
-            select(Project.key, func.sum(CodeQuestion.cost))
-            .join(CodeQuestion, CodeQuestion.project_id == Project.id)
+            select(Project.key, func.sum(table.cost))
+            .join(table, table.project_id == Project.id)
             .where(Project.deleted_at.is_(None))
             .group_by(Project.key)
-        )
-    }
+        ):
+            more[key] = more.get(key, 0.0) + float(cost)
     return [
-        dict(zip(keys, r, strict=True)) | {"cost": float(r[10] or 0) + asked.get(r[0], 0.0)}
+        dict(zip(keys, r, strict=True)) | {"cost": float(r[10] or 0) + more.get(r[0], 0.0)}
         for r in rows
     ]
 

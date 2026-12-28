@@ -30,6 +30,7 @@ from lumina.api import (
     reports,
     runs,
     sign_in,
+    skills,
     storage,
 )
 from lumina.config import Settings, get_settings
@@ -38,7 +39,7 @@ from lumina.harness import turns
 from lumina.home import ensure_layout
 from lumina.identity import caller
 from lumina.mcp import server as mcp_server
-from lumina.services import deletion, graph_updates
+from lumina.services import deletion, graph_updates, skill_chats
 from lumina.services import health as health_service
 from lumina.services import logins as login_service
 
@@ -53,7 +54,7 @@ class _Running:
     def __init__(
         self,
         heartbeat: releases.Heartbeat,
-        workers: jobs.Workers,
+        workers: list[jobs.Workers],
         agents: turns.TurnWorkers,
         watcher: graph_updates.Watcher,
         looks: health_service.Watcher,
@@ -65,7 +66,8 @@ class _Running:
         self.looks.stop()
         self.watcher.stop()
         self.agents.stop()
-        self.workers.stop()
+        for workers in self.workers:
+            workers.stop()
         self.heartbeat.stop()
 
 
@@ -115,10 +117,17 @@ def _start_up(settings: Settings) -> _Running:
     # 4. Background jobs: queue again what was running when LUMINA last stopped.
     with sessions() as session:
         requeued = jobs.recover(session, live_workers={jobs.worker_name()})
+        skill_chats.recover(session)
     if requeued:
         log.warning("%s background jobs were interrupted and are queued again.", requeued)
-    workers = jobs.Workers(sessions, settings, settings.job_workers)
-    workers.start()
+    chat = skill_chats.JOB
+    builders = skill_chats.WORKERS if settings.job_workers else 0
+    workers = [
+        jobs.Workers(sessions, settings, settings.job_workers, without=chat),
+        jobs.Workers(sessions, settings, builders, only=chat),
+    ]
+    for some in workers:
+        some.start()
 
     # Finish a delete that a stop cut off.
     deletion.purge_trash(settings)
@@ -226,6 +235,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         fta,
         graphs,
         agentsetup,
+        skills,
         storage,
         health,
         report_layouts,

@@ -107,12 +107,13 @@ class Link:
 @dataclass
 class Way:
     """The way between two places. ``steps`` is empty when the graph has none; ``turned``: it
-    only has one in the other direction."""
+    only has one in the other direction; ``stopped``: too much code to look at all of it."""
 
     start: Node
     end: Node
     steps: list[Node] = field(default_factory=list)
     turned: bool = False
+    stopped: bool = False
 
 
 @dataclass
@@ -347,6 +348,7 @@ def _walk(
 
 def way(graph: GraphIndex, starts: list[Node], ends: list[Node], most: int = MAX_PATH) -> Way:
     """The shortest way from any of the starts to any of the ends; else the way back."""
+    stopped = False
     for turned, a, b in ((False, starts, ends), (True, ends, starts)):
         goal = {n.n for n in b} | set(_members(graph, [n.n for n in b]))
         front = list(dict.fromkeys([n.n for n in a] + _members(graph, [n.n for n in a])))
@@ -365,7 +367,8 @@ def way(graph: GraphIndex, starts: list[Node], ends: list[Node], most: int = MAX
                     meet = there
                     break
             front = new
-            if len(parent) > MAX_REACHED * 10:
+            if meet is None and len(parent) > MAX_REACHED * 10:
+                stopped = True
                 break
         if meet is None:
             continue
@@ -374,8 +377,8 @@ def way(graph: GraphIndex, starts: list[Node], ends: list[Node], most: int = MAX
             chain.append(parent[chain[-1]])
         nodes = graph.nodes_by_n(chain)
         steps = [nodes[n] for n in reversed(chain)]
-        return Way(steps[0], steps[-1], steps, turned)
-    return Way(starts[0], ends[0])
+        return Way(steps[0], steps[-1], steps, turned, stopped)
+    return Way(starts[0], ends[0], stopped=stopped)
 
 
 # -- describing ------------------------------------------------------------------------------

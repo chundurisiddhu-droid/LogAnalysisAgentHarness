@@ -1,6 +1,6 @@
 # 05 – Data model
 
-**As built, release 0.35.0** (migration `0029`; there is no `0028` here, see [14](14-roadmap.md#the-health-page-between-phases-8-and-9)). The tables are in
+**As built, release 0.35.0** (migration `0029`). The tables are in
 `backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
 table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
 
@@ -22,6 +22,8 @@ Investigation 1─* WorkTime *─0..1 Turn, 1─* StepTime      (how long it too
 Investigation 1─0..1 FeedbackQuestion        (was the root cause right?)
 Investigation 0..1─* Investigation           (test runs, test_of_id)
 Investigation 0..1─* Investigation           (runs of the same problem, run_group_id)
+Project 1─* ProjectComponent, ProjectDocument          (what the skill builder knows)
+Project 1─* SkillChat 1─* SkillChatItem, SkillVersion  (one skill per chat)
 Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 ```
 
@@ -35,7 +37,11 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 | `trackers` | Jira and RTC connections, kept once for all projects: name, address, login type, user, **encrypted** secret, CA file; mode `live` or `demo`; whether people may post report summaries with it (`post_summaries`, off at first) |
 | `tracker_connections` | The same per project, as 0.19 kept it. Not read any more, only there for going back to 0.19. When a login changes, its old copies are removed |
 | `llm_models` | Name, deployment, provider (`proxy`, `demo`), effort level (empty: none is sent, [09](09-analysis-engine.md#effort-level)), context window, soft and hard limit, enabled |
-| `agent_configs`, `agent_config_versions` | The draft and the published versions of a bundle: `AGENTS.md`, skills, sub-agents, docs, scripts. One global, one per project |
+| `agent_configs`, `agent_config_versions` | The draft and the published versions of a bundle: `AGENTS.md`, skills, sub-agents, docs, scripts. One global, one per project. `off`: the skills of a project that an admin turned off, which stay in the bundle |
+| `project_components` | The parts of a project's software ([20](20-skill-builder.md#components)): name, other names, code folders, log tags, chapters, what each does, what it gets from and gives to others, and if people have decided that it belongs in the list |
+| `project_documents` | What the skill builder reads, such as the SWAD: number (`D1` in a source), label, file name, `status` (`reading`, `ready`, `failed`), what came out of it (pages, chapters, pictures, what couldn't be read). The file, its text and pictures are in `data/documents/<id>`. The row stays when it is removed (`removed_at`) |
+| `skill_chats`, `skill_chat_items` | A chat of the [skill builder](20-skill-builder.md): the skill's name and component, who started it, the version in use, if an admin's decision is `news` for them, cost and tokens; and everything in it in order (`user`, `say`, `ask`, `steps`, `state`, `error`) |
+| `skill_versions` | The versions of that skill: sections with their lines and a copy of what each source says, `status` (`draft`, `waiting`, `rejected`, `approved`), who sent and who decided it, the note and the reason. The agent reads the skill from `agent_config_versions`, where approving puts it |
 | `script_approvals` | The LUMINA Admin's yes or no to one exact script (by SHA-256) |
 | `graph_versions` | One uploaded code graph: status, date and version of the code, checks, counts, comparison with the live one, who made it live. The row stays when the files are deleted |
 | `graph_inboxes` | What a project says about graphs that come in by themselves ([08](08-graphify.md#new-graphs-by-themselves)): stay on the live one (`hold`, who and when), the number up to which someone has read what was wrong, after how many days without a new graph to say so, when LUMINA looked last, why the last file couldn't be taken. No row: the defaults |
@@ -79,7 +85,7 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 | Table | What it holds |
 |-------|---------------|
 | `work_times` | One row for each turn that ended with a reply or a failure, and for files that couldn't be prepared: how long it took in all, and how much of it was waiting for a place, files, index, model, tools and report. The time until a person answered is in none of them. If it failed, the `reason` (`model`, `limit`, `key`, `request`, `setup`, `files`, `disk`, `stopped`, `other`) and the message. Counted from the trace once the turn has ended (`services/work_times.py`) |
-| `step_times` | One row for each tool call, each model call without an answer, and each test of a model by an admin: which one, how long, and what was wrong. A model call with an answer is in `model_calls`. The trace has all of this too, but together with what each step showed, so counting there would read everything |
+| `step_times` | One row for each tool call, each model call without an answer, each test of a model by an admin, and each model call of the skill builder: which one, how long, and what was wrong. A model call with an answer is in `model_calls`. The trace has all of this too, but together with what each step showed, so counting there would read everything |
 | `request_times` | How long requests took in one quarter of an hour, for the pages and the API (`web`), MCP (`mcp`), the database (`db`), each Jira and RTC (`tracker:<id>`), and how often the LLM proxy said "too many requests" (`limited:<model>`). Not one row per request: how many fell into each range of time (`ranges`), because percentiles can't be added up (`lumina/meter.py`) |
 | `health_checks` | What LUMINA found every 5 minutes: CPU, memory, busy places, connections to the database, free disk, and the state of each part |
 

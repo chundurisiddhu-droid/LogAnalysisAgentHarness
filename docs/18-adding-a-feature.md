@@ -131,6 +131,9 @@ backend/lumina/
                   Another run of an investigation, and which one stands for it: services/runs.py. Two reports side by side:
                   services/comparison.py (which ones), reports/compare.py (what belongs together)
                   "Was the root cause right?": services/feedback.py (when to ask, the answers, the numbers)
+  documents/      reads Word, PDF, HTML and pictures, in a process of its own
+                  The skill builder (docs/20): services/skill_chats.py (the chat, versions), services/project_skills.py
+                  (what admins do), harness/skill_builder.py (its agent)
                   The Health page: services/health.py (what works), health_numbers.py (percentiles), work_times.py (where
                   the time of a turn went), meter.py (requests, counted in memory)
   trackers/       Jira, RTC, demo             files/   archives, file rules, lines of a big text file (lines.py)
@@ -151,6 +154,7 @@ frontend/src/
   runs.ts, components/Runs.tsx   more runs of an investigation: the menu, the dialog, the note. pages/ComparePage.tsx compares
   health.ts   the words of the Health page; components/health/ has its tabs, pages/admin/AdminHealthWork.tsx the timeline
   components/Feedback.tsx   the question before a new investigation, and the button in a report. FeedbackResults.tsx is for admins
+  pages/SkillBuilder.tsx, SkillChatPage.tsx, components/skills/   the skill builder, and All skills for admins
   mcpTools.ts, mcpClients.ts   the MCP guide's tools and connection steps (pages/McpGuide.tsx)
   opening/        the animation on the first visit, over any page; when.ts says when it plays
   starting/       the start screen of an investigation and its small card; flow.ts says what they show

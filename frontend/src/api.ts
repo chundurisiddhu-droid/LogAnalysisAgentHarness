@@ -1696,6 +1696,8 @@ export interface SetupItem {
   problems: number;
   approval: ApprovalStatus | null;
   overrides_global: boolean;
+  /** A skill that an admin turned off in All skills. */
+  off?: boolean;
 }
 
 /** What LUMINA found in an uploaded file. "files": several things. */
@@ -2700,4 +2702,289 @@ export const peopleApi = {
     request<Person>("POST", `${person(id)}/typed-names`, { name }, true),
   unlinkName: (id: string, name: string) =>
     request<Person>("DELETE", `${person(id)}/typed-names?name=${encodeURIComponent(name)}`, undefined, true),
+};
+
+// --- The skill builder, and the skills of projects (docs/20) --------------------------------
+
+/** "off": approved and turned off. "gone": approved, and an admin took it out of the project. */
+export type SkillStatus = "draft" | "waiting" | "rejected" | "approved" | "off" | "gone";
+
+export interface SkillGraph {
+  number: number;
+  code_date: string;
+}
+
+export interface SkillProject {
+  key: string;
+  name: string;
+  /** Why no skill can be built there now, or "". */
+  why_not: string;
+  graph: SkillGraph | null;
+  components: number;
+  documents: string[];
+}
+
+export interface SkillRow {
+  project_key: string;
+  project_name: string;
+  name: string;
+  use_when: string;
+  status: SkillStatus;
+  /** Of a newer version, while this one is in use. */
+  change: "" | "draft" | "waiting" | "rejected";
+  in_use: boolean;
+  on: boolean;
+  /** None: an admin added it without a chat. */
+  chat_id: string | null;
+  started_by: string;
+  sent_by: string;
+  sent_at: string | null;
+  decided_by: string;
+  decided_at: string | null;
+  reason: string;
+  note: string;
+  /** An admin decided, and this person hasn't seen it. */
+  news: boolean;
+}
+
+export interface SkillBuilderHome {
+  on: boolean;
+  projects: SkillProject[];
+  skills: SkillRow[];
+  /** This person's chats that have no skill yet. */
+  unfinished: {
+    id: string;
+    project_key: string;
+    project_name: string;
+    component: string;
+    created_at: string;
+    updated_at: string;
+  }[];
+}
+
+export interface SkillQuestion {
+  title: string;
+  detail: string;
+  options: string[];
+}
+
+interface SkillItemOf<K extends string, D> {
+  id: number;
+  kind: K;
+  data: D;
+  by: string;
+  created_at: string;
+}
+
+export type SkillChatItem =
+  | SkillItemOf<
+      "user",
+      {
+        text: string;
+        file?: { id: string; name: string; size: number };
+        answers?: { question: string; answer: string }[];
+        /** What was written besides the answers. */
+        said?: string;
+      }
+    >
+  | SkillItemOf<"say" | "error", { text: string }>
+  | SkillItemOf<"ask", { questions: SkillQuestion[]; picks?: string[] }>
+  | SkillItemOf<"steps", { steps: { text: string; detail: string }[]; done: boolean }>
+  | SkillItemOf<"state", { what: string; text: string; version?: number; change?: boolean }>;
+
+export interface ProjectComponent {
+  id: string;
+  name: string;
+  also: string[];
+  folders: string[];
+  tags: string[];
+  chapters: { ref: string; label: string }[];
+  what: string;
+  gets_from: string[];
+  gives_to: string[];
+  decided: boolean;
+  changed_by: string;
+  skill: string;
+  skill_status: SkillStatus | "";
+}
+
+export interface ComponentDetails {
+  files: number;
+  messages: number;
+  first: { level: string | null; text: string; label: string }[];
+}
+
+export interface SkillDocument {
+  id: string;
+  /** D1, as in the ref of a source. */
+  name: string;
+  label: string;
+  filename: string;
+  kind: string;
+  size: number;
+  status: "reading" | "ready" | "failed";
+  error: string;
+  facts: {
+    pages: number;
+    chapters: number;
+    pictures: number;
+    lost: number;
+    from_pictures: number;
+    unread: number;
+  } | null;
+  added_by: string;
+  created_at: string;
+  mine: boolean;
+}
+
+export interface SkillSource {
+  ref: string;
+  kind: "code" | "doc" | "picture" | "person";
+  label: string;
+  text: string;
+  place: string;
+}
+
+export interface SkillVersion {
+  number: number;
+  status: "draft" | "waiting" | "rejected" | "approved";
+  use_when: string;
+  use_when_changed: boolean;
+  sections: {
+    title: string;
+    numbered: boolean;
+    lines: { text: string; sources: SkillSource[]; fresh: boolean }[];
+  }[];
+  /** The whole file, as the agent gets it. */
+  text: string;
+  /** What people edit. */
+  body: string;
+  changed_by: string;
+  changed_at: string;
+  note: string;
+  sent_by: string;
+  sent_at: string | null;
+  decided_by: string;
+  decided_at: string | null;
+  reason: string;
+}
+
+export interface SkillChat {
+  id: string;
+  project_key: string;
+  project_name: string;
+  why_not: string;
+  skill_name: string;
+  component: string;
+  status: "idle" | "working";
+  stopping: boolean;
+  started_by: string;
+  mine: boolean;
+  news: boolean;
+  /** The version that the agent gets. */
+  in_use: number | null;
+  skill_status: SkillStatus | "";
+  change: SkillRow["change"];
+  items: SkillChatItem[];
+  components: ProjectComponent[];
+  graph: SkillGraph | null;
+  documents: SkillDocument[];
+  skill: SkillVersion | null;
+  created_at: string;
+}
+
+export interface SkillsPage {
+  /** The skill builder. */
+  on: boolean;
+  can_switch: boolean;
+  projects: { id: string; key: string; name: string }[];
+  skills: SkillRow[];
+}
+
+export interface SkillCheck {
+  row: SkillRow;
+  component: string;
+  skill: SkillVersion;
+  in_use: number | null;
+  versions: {
+    number: number;
+    status: SkillVersion["status"];
+    sent_by: string;
+    decided_by: string;
+    decided_at: string | null;
+  }[];
+  look: { kind: string; text: string; detail: string; count: number; names: string[] }[];
+  /** "code", "person", or the name of a document. */
+  sources: string[];
+  documents: SkillDocument[];
+}
+
+const ofChat = (key: string, id: string) => `/projects/${encodeURIComponent(key)}/skill-chats/${id}`;
+const ofSkill = (key: string, name: string) =>
+  `/projects/${encodeURIComponent(key)}/skills/${encodeURIComponent(name)}`;
+const ofComponents = (key: string) => `/projects/${encodeURIComponent(key)}/components`;
+
+const readOf = (v: SkillVersion) => ({ number: v.number, read: v.changed_at });
+
+export const skillsApi = {
+  home: () => request<SkillBuilderHome>("GET", "/skill-builder"),
+  news: () => request<{ on: boolean; news: number }>("GET", "/skill-builder/news"),
+  start: (key: string, body: { text?: string; component?: string } = {}) =>
+    request<{ id: string }>("POST", `/projects/${encodeURIComponent(key)}/skill-chats`, body),
+  chat: (key: string, id: string) => request<SkillChat>("GET", ofChat(key, id)),
+  write: (key: string, id: string, text: string, answers?: { item: number; picks: (string | null)[] }) =>
+    request<SkillChat>("POST", `${ofChat(key, id)}/messages`, { text, answers: answers ?? null }),
+  addDocument: (key: string, id: string, file: File) =>
+    sendBytes<SkillChat>(
+      "POST",
+      `${ofChat(key, id)}/documents?filename=${encodeURIComponent(file.name.slice(-200))}`,
+      file,
+    ),
+  stop: (key: string, id: string) => request<void>("POST", `${ofChat(key, id)}/stop`),
+  seen: (key: string, id: string) => request<void>("POST", `${ofChat(key, id)}/seen`),
+  edit: (key: string, id: string, use_when: string, text: string) =>
+    request<SkillChat>("PUT", `${ofChat(key, id)}/skill`, { use_when, text }),
+  send: (key: string, id: string, note: string) =>
+    request<SkillChat>("POST", `${ofChat(key, id)}/send`, { note }),
+  takeBack: (key: string, id: string) => request<SkillChat>("POST", `${ofChat(key, id)}/take-back`),
+  /** null: the chat is gone too. */
+  throwAway: (key: string, id: string) =>
+    request<SkillChat | null>("DELETE", ofChat(key, id), undefined, true),
+
+  component: (key: string, id: string) =>
+    request<ComponentDetails>("GET", `${ofComponents(key)}/${id}`),
+  putComponent: (
+    key: string,
+    id: string | null,
+    values: Partial<Pick<ProjectComponent, "name" | "also" | "folders" | "tags">>,
+  ) =>
+    request<ProjectComponent>(id ? "PUT" : "POST", id ? `${ofComponents(key)}/${id}` : ofComponents(key), values),
+  removeComponent: (key: string, id: string) => request<void>("DELETE", `${ofComponents(key)}/${id}`),
+  removeDocument: (key: string, id: string) =>
+    request<void>("DELETE", `/projects/${encodeURIComponent(key)}/documents/${id}`, undefined, true),
+  picture: async (key: string, id: string, picture: string): Promise<Blob> =>
+    (
+      await send("GET", `/projects/${encodeURIComponent(key)}/documents/${id}/pictures/${picture}`, {
+        failed: "LUMINA can't show this picture.",
+      })
+    ).blob(),
+
+  // For admins. Without a key: the skills of all projects.
+  all: (key?: string) =>
+    request<SkillsPage>("GET", key ? `/projects/${encodeURIComponent(key)}/skills` : "/admin/skills", undefined, true),
+  switchBuilder: (on: boolean) => request<SkillsPage>("PUT", "/admin/skill-builder", { on }, true),
+  switch: (key: string, name: string, on: boolean) =>
+    request<void>("PUT", `${ofSkill(key, name)}/on`, { on }, true),
+  check: (key: string, name: string) => request<SkillCheck>("GET", ofSkill(key, name), undefined, true),
+  // With the text that the admin read: someone can change it meanwhile.
+  approve: (key: string, name: string, v: SkillVersion, on: boolean) =>
+    request<SkillCheck>("POST", `${ofSkill(key, name)}/approve`, { ...readOf(v), on }, true),
+  reject: (key: string, name: string, v: SkillVersion, reason: string) =>
+    request<SkillCheck>("POST", `${ofSkill(key, name)}/reject`, { ...readOf(v), reason }, true),
+  editWaiting: (key: string, name: string, v: SkillVersion, use_when: string, text: string) =>
+    request<SkillCheck>("PUT", `${ofSkill(key, name)}/text`, { ...readOf(v), use_when, text }, true),
+  useVersion: (key: string, name: string, number: number) =>
+    request<SkillCheck>("POST", `${ofSkill(key, name)}/use/${number}`, undefined, true),
+  tryIt: (key: string, name: string, investigationId: string) =>
+    request<{ id: string }>("POST", `${ofSkill(key, name)}/try`, { investigation_id: investigationId }, true),
 };

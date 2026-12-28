@@ -14,6 +14,7 @@ next.
 | Upgrade or roll back a running one | `deploy/release/INSTALL.md` |
 | **Add or change a feature** | `docs/18-adding-a-feature.md` first, then the doc of that part |
 | Prepare an HTML template for the reports | `docs/19-report-template.md` |
+| Change the skill builder, or what reads Word and PDF files | `docs/20-skill-builder.md` |
 | Find out why something failed | `docs/13-security-and-operations.md`, "Finding out what went wrong" |
 | Know why something is the way it is | `docs/15-open-questions.md` (Siddhu's answers), `docs/14-roadmap.md` (what was built) |
 

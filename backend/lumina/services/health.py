@@ -65,6 +65,7 @@ MONTH = timedelta(days=30)
 FEW_ANSWERS, USUAL_ANSWERS, FEW_REQUESTS = 3, 20, 20
 # With one of these the proxy or the model refused one request, which says nothing about the rest.
 NOT_THE_MODEL = ("400", "404", "413", "422")
+MODEL_STEPS = ("model", "model_test", "skill_builder")
 STATES = ("fail", "warn", "ok", "off")  # in this order on the page
 
 
@@ -223,17 +224,22 @@ def _models(db: Session, limits: Limits, facts: dict[str, Any]) -> list[Part]:
             .group_by(call.model_name)
         )
     }
+    # Tests by an admin and the skill builder aren't in ModelCall, also when the model answered.
+    of_models = (step.kind.in_(MODEL_STEPS), step.created_at >= now - DAY)
+    for name, at in db.execute(
+        select(step.name, func.max(step.created_at))
+        .where(*of_models, step.problem == "")
+        .group_by(step.name)
+    ):
+        answered[name] = max(at, answered.get(name, at))
     failures: dict[str, list[tuple[datetime, str]]] = {}
-    for kind, name, at, problem in db.execute(
-        select(step.kind, step.name, step.created_at, step.problem)
-        .where(step.kind.in_(("model", "model_test")), step.created_at >= now - DAY)
+    for name, at, problem in db.execute(
+        select(step.name, step.created_at, step.problem)
+        .where(*of_models, step.problem.not_in(("", *NOT_THE_MODEL)))
         .order_by(step.created_at.desc())
         .limit(500)
     ):
-        if kind == "model_test" and not problem:
-            answered[name] = max(at, answered.get(name, at))
-        elif problem and problem not in NOT_THE_MODEL:
-            failures.setdefault(name, []).append((at, problem))
+        failures.setdefault(name, []).append((at, problem))
     proxy = db.scalar(select(AppSetting.updated_at).where(AppSetting.key == "llm_proxy"))
     out = []
     models = db.scalars(select(LlmModel).order_by(func.lower(LlmModel.name))).all()
@@ -259,7 +265,7 @@ def _models(db: Session, limits: Limits, facts: dict[str, Any]) -> list[Part]:
                 m.name,
                 state,
                 since=failed[-1][0] if state == "fail" else None,
-                used=bool(count or failed),
+                used=bool(count or failed or answered.get(m.name, now - DAY) >= now - RECENT),
                 facts={
                     "model_id": str(m.id),
                     "others": sum(o.enabled for o in models if o is not m),

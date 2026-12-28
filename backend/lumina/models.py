@@ -16,6 +16,8 @@ on 26 Dec 2026; the table stays.
 Logins (25 Dec 2026): an ID and a password for each LUMINA Admin, Project Admin and Graph Manager.
 Runs (25 Dec 2026): the same problem investigated again, and which run stands for all of them.
 Feedback (25 Dec 2026): what people say about a report's root cause once they know the real one.
+Skill builder (27 Dec 2026): a chat that writes a skill for a project, what it reads for that, and
+the versions of the skill that an admin approves or rejects.
 Health (27 Dec 2026): how long each step takes, and a look at every part of LUMINA every 5 minutes.
 """
 
@@ -1357,6 +1359,8 @@ class AgentConfig(Base):
     draft_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
     draft_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     live_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Names of skills that an admin turned off: they stay in the bundle, and no turn gets them.
+    off: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
     created_at: Mapped[datetime] = _now_col()
 
 
@@ -1479,6 +1483,164 @@ class CodeQuestion(Base):
     investigation: Mapped[Investigation | None] = relationship(lazy="joined")
 
 
+# -- skill builder -------------------------------------------------------------------------
+class DocumentStatus(StrEnum):
+    reading = "reading"
+    ready = "ready"
+    failed = "failed"
+
+
+class ProjectDocument(Base):
+    """A document about a project that the skill builder reads, such as its SWAD. The file, its
+    text and its pictures are in ``data/documents/<id>/``."""
+
+    __tablename__ = "project_documents"
+    __table_args__ = (UniqueConstraint("project_id", "number", name="uq_project_documents_number"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    number: Mapped[int] = mapped_column(Integer, nullable=False)  # D1, D2 in a source
+    label: Mapped[str] = mapped_column(String(80), nullable=False)  # what people call it: SWAD
+    filename: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default=DocumentStatus.reading)
+    error: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    # What came out: pages, chapters, pictures, and what couldn't be read.
+    facts: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
+    added_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    added_by_id: Mapped[uuid.UUID | None] = _person_col()
+    created_at: Mapped[datetime] = _now_col()
+    # Its files are gone. The skills that cite it keep what they cite.
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ProjectComponent(Base):
+    """A part of a project's software, as people there call it, and where its code is."""
+
+    __tablename__ = "project_components"
+    __table_args__ = (Index("ix_project_components_project", "project_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    also: Mapped[Any] = mapped_column(JsonType, nullable=False)  # other names for it
+    folders: Mapped[Any] = mapped_column(JsonType, nullable=False)
+    tags: Mapped[Any] = mapped_column(JsonType, nullable=False)  # of its log messages
+    chapters: Mapped[Any] = mapped_column(JsonType, nullable=False)  # [{ref, label}]
+    what: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    gets_from: Mapped[Any] = mapped_column(JsonType, nullable=False)
+    gives_to: Mapped[Any] = mapped_column(JsonType, nullable=False)
+    # False while people haven't said if it belongs here.
+    decided: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    changed_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    changed_at: Mapped[datetime] = _now_col()
+
+
+class SkillChatStatus(StrEnum):
+    idle = "idle"
+    working = "working"
+
+
+class SkillChat(Base):
+    """A chat with LUMINA that builds one skill for a project."""
+
+    __tablename__ = "skill_chats"
+    __table_args__ = (Index("ix_skill_chats_project", "project_id", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    # The name of its skill, once there is one.
+    skill_name: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    component: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    started_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    started_by_id: Mapped[uuid.UUID | None] = _person_col()
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default=SkillChatStatus.idle)
+    # Someone pressed Stop while LUMINA works.
+    stopping: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    job_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # The version of the skill that an admin approved last, or went back to.
+    in_use: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # An admin decided, and who started the chat hasn't seen it.
+    news: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    model_name: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    model_calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    input_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    output_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    cost: Mapped[Any] = mapped_column(Numeric(14, 6), nullable=False, default=0)
+    cost_missing: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    created_at: Mapped[datetime] = _now_col()
+    updated_at: Mapped[datetime] = _now_col()
+
+    project: Mapped[Project] = relationship(lazy="joined")
+
+
+class SkillChatItem(Base):
+    """One thing in the chat: what someone wrote, what LUMINA said, asked or did, or what
+    happened to the skill."""
+
+    __tablename__ = "skill_chat_items"
+    __table_args__ = (Index("ix_skill_chat_items_chat", "chat_id", "id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    chat_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("skill_chats.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # user|say|ask|steps|state|error
+    data: Mapped[Any] = mapped_column(JsonType, nullable=False)
+    by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    created_at: Mapped[datetime] = _now_col()
+
+
+class SkillStatus(StrEnum):
+    draft = "draft"
+    waiting = "waiting"
+    rejected = "rejected"
+    approved = "approved"
+
+
+class SkillVersion(Base):
+    """A version of the skill of a chat. Only an approved one gets into the project's bundle."""
+
+    __tablename__ = "skill_versions"
+    __table_args__ = (UniqueConstraint("chat_id", "number", name="uq_skill_versions_number"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    chat_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("skill_chats.id", ondelete="CASCADE"), nullable=False
+    )
+    number: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default=SkillStatus.draft)
+    use_when: Mapped[str] = mapped_column(Text, nullable=False)  # the agent decides by this line
+    # [{title, numbered, lines: [{text, sources}]}], with a copy of what each source says.
+    sections: Mapped[Any] = mapped_column(JsonType, nullable=False)
+    # The same before the last change, to mark what is new in it.
+    before: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
+    changed_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    changed_at: Mapped[datetime] = _now_col()
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    sent_by: Mapped[str] = mapped_column(String(80), nullable=False, default="", server_default="")
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decided_by: Mapped[str] = mapped_column(
+        String(80), nullable=False, default="", server_default=""
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    created_at: Mapped[datetime] = _now_col()
+
+
 # --- Health: how long things take, and what works ------------------------------------------------
 
 
@@ -1521,8 +1683,9 @@ class WorkTime(Base):
 
 class StepTime(Base):
     """One tool call, one model call that got no answer (those with one are in
-    :class:`ModelCall`), or a test of a model that an admin started. The trace has them too, but
-    together with what they showed, so counting there would read all of it."""
+    :class:`ModelCall`), a test of a model that an admin started, or a model call of the skill
+    builder. The trace has those of investigations too, but together with what they showed, so
+    counting there would read all of it."""
 
     __tablename__ = "step_times"
     __table_args__ = (
@@ -1531,7 +1694,8 @@ class StepTime(Base):
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # tool | model | model_test
+    # tool | model | model_test | skill_builder
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
     investigation_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("investigations.id", ondelete="CASCADE"), nullable=True
     )

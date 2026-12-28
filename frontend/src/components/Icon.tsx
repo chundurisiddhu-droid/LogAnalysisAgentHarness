@@ -11,6 +11,10 @@ const PATHS = {
   alert: "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M12 7.5v5M12 16v.01",
   tag: "M4 4h8l8.5 8.5-8 8L4 12zM8.2 8.2v.01",
   x: "M6 6l12 12M18 6L6 18",
+  file: "M6 3h8l4 4v14H6zM14 3v5h4M9 13h6M9 17h6",
+  clock: "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M12 7v5l3 2",
+  chat: "M4 5h16v11H9l-5 4z",
+  send: "M5 12h14M13 6l6 6-6 6",
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5",
 };
 
