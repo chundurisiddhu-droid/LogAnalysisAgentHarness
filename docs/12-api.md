@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.33.2.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.34.1.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -153,6 +153,39 @@ For the project's Graph Manager, its Project Admin or the LUMINA Admin.
 | PUT | `/projects/{key}/graphs/updates` | New graphs that come in by themselves: `{hold, quiet_days, settled_number}`. How it stands is in `updates` of `GET /projects/{key}/graphs`, which is null while it is switched off |
 | POST | `/projects/{key}/graphs/look` | Look into the project's folder now |
 | PUT, DELETE | `/projects/{key}/graphs/{vid}/notes`, `/projects/{key}/graphs/{vid}` | Notes; delete the files (LUMINA Admin) |
+
+## Skill builder
+
+What it does: [20](20-skill-builder.md). `{chat}` is `/projects/{key}/skill-chats/{id}`; every change of a chat answers with the chat as it is then. While LUMINA works, `status` is `working`, and the web
+app asks again every second or two. 409 while it works, while the skill waits for an admin, and in a locked project.
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/skill-builder` | Is it on, the projects and if a skill can be built there, all skills with their status, and the caller's chats without a skill |
+| GET | `/skill-builder/news` | Is it on, and how many decisions of an admin the caller hasn't seen |
+| POST | `/projects/{key}/skill-chats` | Start a chat: `{text, component}`, both can be left out |
+| GET, DELETE | `{chat}` | The chat with its items, components, documents and skill; throw the draft away (who started it, or the LUMINA Admin), `null` when the chat is gone too |
+| POST | `{chat}/messages` | `{text, answers: {item, picks}}`: write, answer the questions of an item, or both |
+| POST | `{chat}/documents?filename=` | Add a document (raw bytes); LUMINA reads it and answers in the chat |
+| POST | `{chat}/stop`, `/seen` | Stop the answer; the caller has seen the admin's decision |
+| PUT | `{chat}/skill` | Change it by hand: `{use_when, text}` |
+| POST | `{chat}/send`, `/take-back` | To the admin, with a `{note}`; back again |
+| GET, PUT, DELETE | `/projects/{key}/components/{id}` | One component with its log messages; change it; take it out. `POST …/components` adds one |
+| DELETE | `/projects/{key}/documents/{id}` | Remove a document (who added it, or the LUMINA Admin) |
+| GET | `/projects/{key}/documents/{id}/pictures/{p}` | A picture of it, or a page of a PDF (`p12`) |
+
+For the LUMINA Admin, and the Project Admin of that project:
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/admin/skills`, `/projects/{key}/skills` | All skills of all projects (LUMINA Admin), or of one |
+| PUT | `/admin/skill-builder` | `{on}`: the chat for everyone (LUMINA Admin) |
+| GET | `/projects/{key}/skills/{name}` | One skill to check: the version that waits, else the one in use, its versions, and what is worth a second look (`look`) |
+| PUT | `/projects/{key}/skills/{name}/on` | `{on}`: turn it on or off |
+| POST | `/projects/{key}/skills/{name}/approve`, `/reject` | `{number, read, on}`; `{number, read, reason}`. `number` is the version that was read, and `read` its `changed_at`: 409 when it is another one or was changed since |
+| PUT | `/projects/{key}/skills/{name}/text` | Change the version that waits: `{number, read, use_when, text}` |
+| POST | `/projects/{key}/skills/{name}/use/{number}` | Use an approved version again |
+| POST | `/projects/{key}/skills/{name}/try` | `{investigation_id}`: a test run with this skill; answers its id |
 
 ## Agent setup
 

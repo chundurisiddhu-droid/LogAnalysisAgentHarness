@@ -14,10 +14,11 @@ next.
 | Upgrade or roll back a running one | `deploy/release/INSTALL.md` |
 | **Add or change a feature** | `docs/18-adding-a-feature.md` first, then the doc of that part |
 | Prepare an HTML template for the reports | `docs/19-report-template.md` |
+| Change the skill builder, or what reads Word and PDF files | `docs/20-skill-builder.md` |
 | Find out why something failed | `docs/13-security-and-operations.md`, "Finding out what went wrong" |
 | Know why something is the way it is | `docs/15-open-questions.md` (Siddhu's answers), `docs/14-roadmap.md` (what was built) |
 
-The docs describe release 0.33.2. 06, 08 and 09 began as designs and say where the build differs. When a doc and
+The docs describe release 0.34.1. 06, 08 and 09 began as designs and say where the build differs. When a doc and
 the code differ, the code is right: fix the doc. Words used everywhere are explained in `docs/04-architecture.md`.
 
 ## Rules

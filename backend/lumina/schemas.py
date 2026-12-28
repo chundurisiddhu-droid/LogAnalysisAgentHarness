@@ -1598,6 +1598,7 @@ class SetupItem(BaseModel):
     problems: int = 0
     approval: str | None = None  # of its Python: approved | pending | rejected
     overrides_global: bool = False
+    off: bool = False  # a skill that an admin turned off in All skills
 
 
 class SetupItemIn(BaseModel):
@@ -2054,3 +2055,283 @@ class DeletePlanIn(BaseModel):
 class DeleteIn(BaseModel):
     ids: list[uuid.UUID] = Field(min_length=1, max_length=50)
     mode: DeleteMode
+
+
+# --- The skill builder, and the skills of projects -----------------------------------------
+
+
+class SkillGraph(BaseModel):
+    number: int
+    code_date: date
+
+
+class SkillProject(BaseModel):
+    """A project in the skill builder."""
+
+    key: str
+    name: str
+    why_not: str  # why no skill can be built there now, or empty
+    graph: SkillGraph | None
+    components: int
+    documents: list[str]
+
+
+class SkillRow(BaseModel):
+    """A skill of a project."""
+
+    project_key: str
+    project_name: str
+    name: str
+    use_when: str
+    status: str  # draft | waiting | rejected | approved | off | gone
+    change: str  # draft | waiting | rejected, of a newer version while this one is in use
+    in_use: bool
+    on: bool
+    chat_id: uuid.UUID | None  # none: an admin added it without a chat
+    started_by: str
+    sent_by: str
+    sent_at: datetime | None
+    decided_by: str
+    decided_at: datetime | None
+    reason: str
+    note: str
+    news: bool = False  # an admin decided, and whoever asks hasn't seen it
+
+
+class SkillChatBrief(BaseModel):
+    """A chat that has no skill yet."""
+
+    id: uuid.UUID
+    project_key: str
+    project_name: str
+    component: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class SkillBuilderHome(BaseModel):
+    on: bool
+    projects: list[SkillProject]
+    skills: list[SkillRow]
+    unfinished: list[SkillChatBrief]  # of whoever asks
+
+
+class SkillNews(BaseModel):
+    on: bool
+    news: int  # skills on which an admin decided, not seen yet
+
+
+class SkillChatIn(BaseModel):
+    text: str = Field(default="", max_length=20_000)
+    component: str = Field(default="", max_length=80)
+
+
+class SkillChatStarted(BaseModel):
+    id: uuid.UUID
+
+
+class SkillAnswersIn(BaseModel):
+    item: int
+    picks: list[str | None] = Field(max_length=10)
+
+
+class SkillMessageIn(BaseModel):
+    text: str = Field(default="", max_length=20_000)
+    answers: SkillAnswersIn | None = None
+
+
+class SkillChatItemOut(Orm):
+    id: int
+    kind: str  # user | say | ask | steps | state | error
+    data: dict[str, Any]
+    by: str
+    created_at: datetime
+
+
+class ComponentOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    also: list[str]
+    folders: list[str]
+    tags: list[str]
+    chapters: list[dict[str, str]]
+    what: str
+    gets_from: list[str]
+    gives_to: list[str]
+    decided: bool
+    changed_by: str
+    skill: str  # the name of its skill, or empty
+    skill_status: str  # as in SkillRow
+
+
+class ComponentPut(BaseModel):
+    """What is left out stays as it is."""
+
+    name: str | None = Field(default=None, max_length=80)
+    also: list[str] | None = Field(default=None, max_length=40)
+    folders: list[str] | None = Field(default=None, max_length=40)
+    tags: list[str] | None = Field(default=None, max_length=40)
+
+
+class ComponentMessage(BaseModel):
+    level: str | None
+    text: str
+    label: str  # file:line
+
+
+class ComponentDetails(BaseModel):
+    files: int
+    messages: int
+    first: list[ComponentMessage]
+
+
+class SkillDocument(BaseModel):
+    id: uuid.UUID
+    name: str  # D1, as in a source
+    label: str
+    filename: str
+    kind: str
+    size: int
+    status: str  # reading | ready | failed
+    error: str
+    facts: dict[str, Any] | None
+    added_by: str
+    created_at: datetime
+    mine: bool
+
+
+class SkillSource(BaseModel):
+    ref: str
+    kind: str  # code | doc | picture | person
+    label: str
+    text: str = ""
+    place: str = ""
+
+
+class SkillLine(BaseModel):
+    text: str
+    sources: list[SkillSource]
+    fresh: bool = False  # new or changed
+
+
+class SkillSection(BaseModel):
+    title: str
+    numbered: bool
+    lines: list[SkillLine]
+
+
+class SkillVersionOut(BaseModel):
+    """A skill, line by line and as the agent gets it."""
+
+    number: int
+    status: str  # draft | waiting | rejected | approved
+    use_when: str
+    use_when_changed: bool
+    sections: list[SkillSection]
+    text: str  # the whole file
+    body: str  # what people edit
+    changed_by: str
+    changed_at: datetime
+    note: str
+    sent_by: str
+    sent_at: datetime | None
+    decided_by: str
+    decided_at: datetime | None
+    reason: str
+
+
+class SkillChatPage(BaseModel):
+    id: uuid.UUID
+    project_key: str
+    project_name: str
+    why_not: str  # why nobody can write there now, or empty
+    skill_name: str
+    component: str
+    status: str  # idle | working
+    stopping: bool
+    started_by: str
+    mine: bool
+    news: bool
+    in_use: int | None  # the version of the skill that the agent gets
+    skill_status: str  # as in SkillRow, or empty without a skill
+    change: str
+    items: list[SkillChatItemOut]
+    components: list[ComponentOut]
+    graph: SkillGraph | None
+    documents: list[SkillDocument]
+    skill: SkillVersionOut | None
+    created_at: datetime
+
+
+class SkillTextIn(BaseModel):
+    use_when: str = Field(max_length=2_000)
+    text: str = Field(max_length=200_000)
+
+
+class SkillSendIn(BaseModel):
+    note: str = Field(default="", max_length=2_000)
+
+
+class SkillsPage(BaseModel):
+    """The skills of all projects, or of one, for admins."""
+
+    on: bool  # the skill builder
+    can_switch: bool
+    projects: list[ProjectRef]
+    skills: list[SkillRow]
+
+
+class SkillLook(BaseModel):
+    kind: str  # person | more_person | answer | gone | by_hand | unknown | no_graph | no_document
+    text: str
+    detail: str
+    count: int
+    names: list[str]
+
+
+class SkillVersionBrief(BaseModel):
+    number: int
+    status: str
+    sent_by: str
+    decided_by: str
+    decided_at: datetime | None
+
+
+class SkillCheckPage(BaseModel):
+    """One skill for an admin, to approve or to look at."""
+
+    row: SkillRow
+    component: str
+    skill: SkillVersionOut
+    in_use: int | None
+    versions: list[SkillVersionBrief]
+    look: list[SkillLook]
+    sources: list[str]  # what its lines come from: code, person, or the name of a document
+    documents: list[SkillDocument]  # of the project, to show a picture or a page of one
+
+
+class SkillOnIn(BaseModel):
+    on: bool
+
+
+class SkillReadIn(BaseModel):
+    """Which text the admin read: the version, and its ``changed_at``."""
+
+    number: int
+    read: datetime | None = None
+
+
+class SkillApproveIn(SkillReadIn):
+    on: bool = True
+
+
+class SkillRejectIn(SkillReadIn):
+    reason: str = Field(max_length=4_000)
+
+
+class SkillAdminTextIn(SkillTextIn, SkillReadIn):
+    pass
+
+
+class SkillTryIn(BaseModel):
+    investigation_id: uuid.UUID

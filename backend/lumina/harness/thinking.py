@@ -126,6 +126,16 @@ def _plain(message: AnyMessage) -> AnyMessage:
     return message.model_copy(update={"content": kept or ""})
 
 
+def refused(exc: Exception) -> bool:
+    """Did the model refuse a call because of its earlier thinking?"""
+    return any(said in str(exc) for said in (REFUSED, *NOT_READ))
+
+
+def plain(message: AnyMessage) -> AnyMessage:
+    """The message without its thinking."""
+    return _plain(message)
+
+
 def _loose(block: Any) -> Any:
     """OpenAI ties a tool call to the reasoning before it by the call's own id, and refuses one
     without the other. ``call_id``, which the result refers to, stays."""

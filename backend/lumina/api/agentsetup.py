@@ -186,7 +186,11 @@ def _items(db: Db, cfg: AgentConfig, contents: SetupContents, now: dict, live: d
     shadowed = {s.name for s in contents.skills if s.overrides_global}
     approvals = {f.path: f.approval for f in contents.files if f.approval}
     return [
-        SetupItem(**i.__dict__, overrides_global=i.kind == items.SKILL and i.name in shadowed)
+        SetupItem(
+            **i.__dict__,
+            overrides_global=i.kind == items.SKILL and i.name in shadowed,
+            off=i.kind == items.SKILL and i.name in (cfg.off or []),
+        )
         for i in items.list_items(now, live, problems, approvals)
     ]
 

@@ -15,12 +15,15 @@ import { GraphPage } from "./pages/GraphPage";
 import { InvestigationPage } from "./pages/InvestigationPage";
 import { InvestigationsPage } from "./pages/InvestigationsPage";
 import { LogPage } from "./pages/LogPage";
-import { ManagePage } from "./pages/ManagePage";
+import { ManagePage, ManageSkillsPage } from "./pages/ManagePage";
 import { McpGuide } from "./pages/McpGuide";
 import { NewInvestigation } from "./pages/NewInvestigation";
 import { ProjectPage } from "./pages/ProjectPage";
 import { ReportPage } from "./pages/ReportPage";
+import { SkillBuilder } from "./pages/SkillBuilder";
+import { SkillChatPage } from "./pages/SkillChatPage";
 import { Welcome } from "./pages/Welcome";
+import { AdminAllSkills } from "./pages/admin/AdminAllSkills";
 import { AdminAudit } from "./pages/admin/AdminAudit";
 import { AdminGraphUpdates } from "./pages/admin/AdminGraphUpdates";
 import { AdminHome } from "./pages/admin/AdminHome";
@@ -83,6 +86,8 @@ function Pages() {
         <Route path="investigations" element={<InvestigationsPage active={false} />} />
         <Route path="investigations/:id" element={<InvestigationPage />} />
         <Route path="active" element={<InvestigationsPage active />} />
+        <Route path="skill-builder" element={<SkillBuilder />} />
+        <Route path="skill-builder/:key/:id" element={<SkillChatPage />} />
         <Route path="guide/mcp" element={<McpGuide />} />
       </Route>
       {/* A report, a log and a comparison fill their tab: no menu. */}
@@ -93,6 +98,8 @@ function Pages() {
       <Route path="investigations/:id/good-run" element={<GoodRunPage />} />
       <Route path="graphs/:key" element={<GraphPage />} />
       <Route path="manage/:key" element={<ManagePage />} />
+      <Route path="manage/:key/all-skills" element={<ManageSkillsPage />} />
+      <Route path="manage/:key/all-skills/:name" element={<ManageSkillsPage />} />
       <Route path="feedback/:key" element={<FeedbackPage />} />
       <Route path="admin" element={<AdminLayout />}>
         <Route index element={<AdminHome />} />
@@ -100,6 +107,8 @@ function Pages() {
         <Route path="projects/new" element={<AdminNewProject />} />
         <Route path="projects/:key" element={<AdminProject />} />
         <Route path="projects/:key/:part" element={<AdminProject />} />
+        <Route path="all-skills" element={<AdminAllSkills />} />
+        <Route path="all-skills/:key/:name" element={<AdminAllSkills />} />
         <Route path="skills" element={<AdminSkills />} />
         <Route path="scripts" element={<AdminScripts />} />
         <Route path="scripts/sandbox" element={<AdminSandbox />} />
