@@ -303,7 +303,7 @@ export function PostDialog({
                 <legend>In the comment</legend>
                 <label className="pt-ck fix">
                   <input type="checkbox" checked disabled />
-                  <span>Root cause, what happened and the link</span>
+                  <span>Root cause, what happened, the files taken and the link</span>
                 </label>
                 {has("next_steps") && (
                   <label className="pt-ck">

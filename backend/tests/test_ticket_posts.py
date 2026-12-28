@@ -13,6 +13,7 @@ from sqlalchemy import select, update
 from lumina.models import (
     AuditEvent,
     Investigation,
+    InvestigationFile,
     Project,
     Report,
     Ticket,
@@ -161,6 +162,26 @@ def add_report(db, inv: Investigation, version: int, **content) -> Report:
     return report
 
 
+def add_files(db, inv_id: str, name: str, *members: str, **changes) -> list[InvestigationFile]:
+    """One attachment of the ticket: a plain file, or an archive with these files taken from it."""
+    inv = db.get(Investigation, uuid.UUID(inv_id))
+    source_id, first = uuid.uuid4(), len(inv.files)
+    rows = [
+        InvestigationFile(
+            position=first + i,
+            **{"source": "attachment", "source_id": source_id, "source_name": name, **changes},
+            sha256=source_id.hex * 2,
+            member=member,
+            size=5,
+            input_path=f"ticket/{name}/{member}".rstrip("/"),
+        )
+        for i, member in enumerate(members or [""])
+    ]
+    inv.files.extend(rows)
+    db.commit()
+    return rows
+
+
 def comment(client, inv_id: str, version: int = 1, headers=ANA, expect: int = 200, **body):
     """The draft without ``body``, else post it."""
     path = f"/api/v1/investigations/{inv_id}/reports/{version}/ticket-comment"
@@ -196,6 +217,7 @@ def test_the_draft_says_what_the_report_found(client, case, tracker):
         "Wait for the switch.",
         "Please add to this ticket, if you have it",
         "A log of a good call",  # not the one that nobody looked at because of a Stop
+        "Logs and files taken for this analysis: none, only the text of this ticket.",
         "Open the full report (LUMINA, report v1)",
         f"Ana posted this from LUMINA. {FOOT}",
     ]
@@ -224,6 +246,81 @@ def test_long_texts_are_cut_and_the_rest_is_in_the_report(client, case, db):
     lines = text_of(comment(client, inv_id, 2))
     assert "18 more in the report" in lines
     assert sum(len(line) for line in lines) < 20_000
+
+
+TAKEN = "Logs and files taken for this analysis"
+
+
+def taken(draft: dict) -> list[str]:
+    """The lines under the heading, up to the link."""
+    lines = text_of(draft)
+    at = lines.index(TAKEN)
+    return lines[at + 1 : lines.index(next(x for x in lines if x.startswith("Open the full")))]
+
+
+def test_the_comment_names_the_files_that_were_taken(client, case, tracker, db):
+    inv_id = case()
+    add_files(db, inv_id, "audio_*main*.log")
+    add_files(db, inv_id, "bugreport.zip", "logs.tar.gz!/kernel.txt", "logcat/main.txt")
+    add_files(db, inv_id, "all.7z", *[f"trace_{i}.log" for i in range(8)])
+    add_files(db, inv_id, "bench.log", source="upload")
+    add_files(db, inv_id, "good.log", told_good_run=True, good_run=True)
+    add_files(db, inv_id, "ok.log", good_run=True)  # marked now: the agent didn't know
+    draft = comment(client, inv_id)
+    assert taken(draft) == [
+        "audio_*main*.log",
+        "bugreport.zip: logs.tar.gz/kernel.txt, logcat/main.txt",
+        "all.7z: trace_0.log, trace_1.log, trace_2.log, trace_3.log, trace_4.log and 3 more",
+        "bench.log (uploaded in LUMINA)",
+        "good.log (good run)",
+        "ok.log",
+    ]
+    # Always there, also when the person leaves out everything that can be left out.
+    comment(client, inv_id, next_steps=False, ask_for_logs=False)
+    start = f"*{TAKEN}*\n\n* {{{{audio\\_\\*main\\*.log}}}}\n* {{{{bugreport.zip}}}}: "
+    assert start in tracker.body
+
+
+def test_many_files_and_those_of_a_later_turn(client, case, db):
+    inv_id = case()
+    for i in range(14):
+        add_files(db, inv_id, f"part{i}.zip", "a.log", "b.log")
+    turn = Turn(
+        investigation_id=uuid.UUID(inv_id),
+        number=2,
+        kind="message",
+        requested_by="Ben",
+        model_name="Model A",
+        status="done",
+    )
+    db.add(turn)
+    db.flush()
+    add_files(db, inv_id, "later.log", turn_id=turn.id)  # waits: report v1 didn't see it
+    lines = taken(comment(client, inv_id))
+    assert len(lines) == 13 and lines[-1] == "4 more files, listed in the report"
+    assert not any("later.log" in line for line in lines)
+
+
+def test_no_files_but_the_code(client, case, db):
+    inv_id = case()
+    db.execute(update(Report).values(graph_label="v3, 12 Dec"))
+    db.commit()
+    line = f"{TAKEN}: none, only the text of this ticket and the code."
+    assert line in text_of(comment(client, inv_id))
+
+
+def test_the_comments_that_the_agent_read(client, case, db):
+    inv_id = case()
+    db.execute(update(Investigation).values(comment_ids=["1", "2"]))
+    db.commit()
+    line = f"{TAKEN}: none, only the text of this ticket and 2 of its comments."
+    assert line in text_of(comment(client, inv_id))
+    db.execute(update(Report).values(graph_label="v3, 12 Dec"))
+    db.commit()
+    line = f"{TAKEN}: none, only the text of this ticket, 2 of its comments and the code."
+    assert line in text_of(comment(client, inv_id))
+    add_files(db, inv_id, "main.log")
+    assert taken(comment(client, inv_id)) == ["main.log", "2 comments of this ticket"]
 
 
 # --- Posting --------------------------------------------------------------------------------
