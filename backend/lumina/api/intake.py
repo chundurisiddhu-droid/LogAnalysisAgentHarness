@@ -34,11 +34,13 @@ from lumina.models import (
     Upload,
 )
 from lumina.reports import service as reports
+from lumina.reports import template
 from lumina.schemas import (
     AttachmentOut,
     CommentOut,
     DownloadRequest,
     FileTreeOut,
+    FlowStageOut,
     InvestigationBrief,
     InvestigationCreate,
     InvestigationFileOut,
@@ -64,6 +66,7 @@ from lumina.schemas import (
 from lumina.services import (
     added_files,
     file_tree,
+    flow,
     investigations,
     people,
     projects,
@@ -377,6 +380,7 @@ def investigation_out(db: Db, settings: AppSettings, inv: Investigation) -> Inve
             )
             for m in added_files.missing(db, inv)
         ],
+        stages=[FlowStageOut.model_validate(s) for s in flow.of(inv)],
         model_id=inv.model_id,
         turns=all_turns,
         question=_question_out(turns.open_question(db, inv)),
@@ -395,6 +399,7 @@ def _run_out(run: Investigation) -> RunOut:
     return RunOut(
         id=run.id,
         number=run.run_number,
+        agent=run.agent,
         model_name=run.model_name,
         started_by=run.started_by,
         created_at=run.created_at,
@@ -466,6 +471,7 @@ def report_brief(
         agent=report.agent,
         model_name=report.model_name,
         label=report.root_cause_label,
+        cause=template.by_template_id(report.template_id).cause_title,
         root_cause=report.root_cause,
         summary=report.summary,
         views=views,

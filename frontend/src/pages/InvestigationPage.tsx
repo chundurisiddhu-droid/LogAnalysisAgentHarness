@@ -261,6 +261,7 @@ export function InvestigationPage() {
                 openFile={openFile}
                 setOpenFile={setOpenFile}
                 fta={i.agent !== "rca"}
+                stages={i.stages}
                 treeVersion={treeVersion}
                 filesVersion={filesVersion}
                 filesTop={
@@ -662,7 +663,7 @@ function ReportCard({
         <span className="muted">{fmtWhen(item.at)}</span>
       </div>
       <div className="rcard-rc">
-        <LabelChip label={item.label} prefix={CAUSE_LABELS[inv.agent]} />
+        <LabelChip label={item.label} prefix={report?.cause ?? CAUSE_LABELS[inv.agent]} />
         <span>{item.rootCause}</span>
       </div>
       <div className="rcard-sum">

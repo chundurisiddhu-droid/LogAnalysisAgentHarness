@@ -79,19 +79,19 @@ Behind a reverse proxy, pass `/mcp` through without buffering, keep the
 
 | Tool | Input | Output |
 |------|-------|--------|
-| `list_projects` | — | the projects (key, tracker, agents, default agent and model, code graph, locked), the models, and who you are |
+| `list_projects` | — | the projects (key, tracker, default model, code graph, locked; `older_agents` where people may pick one), the models, and who you are |
 | `fetch_ticket` | project, ticket (key or link), refresh | summary, description, status, comments, attachments (with LUMINA's suggestion), earlier investigations of the ticket |
 | `list_files` | project, ticket, attachments (ids or names; default the suggested ones), uploads, filter, wait_seconds | downloads what is missing, then every file inside the attachments and uploads, archives opened, each with a `pick`, size, suggested, why |
 | `upload_text` | project, filename, text (up to 2 MB) | upload id |
 | `create_upload` | project, filename, size | upload id and the two `curl` commands that send the file (any size, resumable). With company sign-in on, they carry a key that works for 24 hours and only for this upload |
-| `start_investigation` | project, ticket, description, attachments, uploads, files (picks; default the suggested files), good_runs, comments (`none`, `all` or ids), request, agent (`rca` / `rca_fta` / `fta`; only `fta` can start without files: `attachments=[]`), model, mode (`ask` / `new`), wait_seconds | `started` with the id and link, or `already_investigated` with the earlier ones, or `files_not_ready` |
+| `start_investigation` | project, ticket, description, attachments, uploads, files (picks; default the suggested files), good_runs, comments (`none`, `all` or ids), request, agent (no longer needed: it has no effect, except in a project with `older_agents`), model, mode (`ask` / `new`), wait_seconds. Without files: `attachments=[]` | `started` with the id, the link and the `stages` that LUMINA picked, with the reason for one that is left out, or `already_investigated` with the earlier ones, or `files_not_ready` |
 | `get_status` | investigation id, after, wait_seconds (up to 60) | status, turns (with who and via), the agent's messages, plan, reports, compactions and errors since `after`, the last reply when done, the next call to make |
 | `get_report` | investigation id, version (0 = latest), full | root cause and label, summary, next steps, what is missing (`gaps`), the items a review can relabel, the fault tree's size and JSON link, the report link; `full` adds the whole content |
 | `send_message` | investigation id, text, uploads, attachments, files (picks; default the suggested files), good_runs, gap, model, now, wait_seconds | the new turn; the agent works on it and updates the report. With files: which ones were added, or `files_not_ready` ([below](#adding-files-to-an-investigation)). With `now` the working agent reads it after its current step ([below](#redirecting-the-working-agent)) |
 | `stop_and_report` | investigation id | `stopping`: the agent stops searching after its current step and writes the report with what it has (only the person who started it) |
 | `review_report` | investigation id, version, changes (`item`, `label`, `why`; for fault-tree events also `disposition`, `notes`), comment | the new turn; the agent checks the review against the evidence and writes the next version |
 | `cancel_investigation` | investigation id | turns cancelled, without a report (only the person who started it) |
-| `add_fta` | investigation id | the new turn; RCA becomes RCA + FTA (one way) |
+| `add_fta` | investigation id | only for the older agent RCA: the new turn; it becomes RCA + FTA (one way) |
 | `search_investigations` | text, project, status, label, started_by, days, limit | matching investigations with links |
 | `get_investigation` | investigation (id, LUMINA link, ticket key or ticket link), project, include (parts), version (0 = latest), page | the details of an investigation LUMINA already did, see [Past investigations](#past-investigations) |
 
@@ -123,7 +123,7 @@ cause, and `available`, which counts what there is of each part. The parts:
 |------|-------------|------------|
 | `report` | every section of the report, in the template's order | yes |
 | `evidence` | the log lines, tool results, code nodes and engineers' statements the report cites, each with what cites it; the root cause's come first | yes |
-| `fault_tree` | RCA + FTA and FTA: every event with its label, reasoning and references, the minimal cut sets, the suspect path, the reviewer's points | if there is one |
+| `fault_tree` | Every event with its label, reasoning and references, the minimal cut sets, the suspect path, the reviewer's points | if there is one |
 | `files` | the input files, with size, where each came from, and which one is a good run | yes |
 | `conversation` | the chat, questions with their answers, report versions, and turns that failed or were cancelled | only if there is no report |
 | `steps` | every tool call of the agent and its sub-agents: tool, arguments, start of the result | no |

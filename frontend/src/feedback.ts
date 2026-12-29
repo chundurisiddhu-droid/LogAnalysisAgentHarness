@@ -1,13 +1,14 @@
 // The words of the root cause feedback: the question, the answers and their counts.
 
-import type { AgentType, Verdict, VerdictCounts } from "./api";
+import type { Verdict, VerdictCounts } from "./api";
 
 export const VERDICTS: Verdict[] = ["right", "partly", "wrong"];
 export const VERDICT_TEXT: Record<Verdict, string> = { right: "Right", partly: "Partly right", wrong: "Wrong" };
 
-/** An FTA names the cause to check first, so it is right when the real cause is in its tree. */
-export const askText = (agent: AgentType) =>
-  agent === "fta" ? "Was the real cause in the fault tree?" : "Was the root cause right?";
+/** Without logs a report names the cause to check first ("Leading cause"), so it is right when the
+ * real cause is in its fault tree. */
+export const askText = (cause: string) =>
+  cause === "Leading cause" ? "Was the real cause in the fault tree?" : "Was the root cause right?";
 
 export const answered = (n: VerdictCounts) => n.right + n.partly + n.wrong;
 

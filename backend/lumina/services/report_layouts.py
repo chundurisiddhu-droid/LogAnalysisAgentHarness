@@ -1,9 +1,11 @@
 """Report templates in LUMINA Admin: upload, preview, make live, go back (docs/19).
 
-A template (``ReportLayout``) decides how new reports look. Each agent has its own live
-one; without one, reports get LUMINA's own layout (``reports/render.py``). A report is
-drawn once, when its version is made, so changing the live template never changes a report
-that exists.
+A template (``ReportLayout``) decides how new reports look. There is a live one for reports
+with a log of the failure (kept under ``rca_fta``), for reports without one (``fta``) and for the
+older agent RCA (``rca``): the parts of the one flow's reports are those of these agents
+(``Template.like``). Without a live one, reports get LUMINA's own layout (``reports/render.py``).
+A report is drawn once, when its version is made, so changing the live template never changes a
+report that exists.
 """
 
 import hashlib
@@ -60,7 +62,7 @@ def draw(
 ) -> Drawn:
     """The report's page in the live template. A template that fails on this report never
     costs the report: it then gets LUMINA's own layout, and the trace says why."""
-    row_id = live_ids(db).get(meta.agent)
+    row_id = live_ids(db).get(meta.template.like)
     row = db.get(ReportLayout, row_id) if row_id else None
     if row is None:
         return Drawn(render.render(content, excerpts, meta))
@@ -153,7 +155,7 @@ def upload(db: Session, filename: str, data: bytes, who: AdminContext) -> Upload
 
 
 def set_live(db: Session, agent: str, number: int | None, who: AdminContext) -> None:
-    """New reports of this agent use template ``number``; None is LUMINA's own layout."""
+    """New reports of this kind use template ``number``; None is LUMINA's own layout."""
     _known(agent)
     row = get_layout(db, number) if number is not None else None
     if row is not None:
@@ -182,7 +184,7 @@ def set_live(db: Session, agent: str, number: int | None, who: AdminContext) -> 
         action="report_layout.live",
         entity="settings",
         entity_id=LIVE_KEY,
-        summary=f"New {render.AGENT_TEXT[agent]} reports use {name}",
+        summary=f"New {layout.KINDS[agent]} use {name}",
         before=before,
         after=after,
     )
@@ -192,7 +194,7 @@ def set_live(db: Session, agent: str, number: int | None, who: AdminContext) -> 
 def delete(db: Session, number: int, who: AdminContext) -> None:
     """Remove a template that isn't live. Reports made with it stay as they are."""
     row = get_layout(db, number)
-    live = [render.AGENT_TEXT[a] for a, i in live_ids(db).items() if i == row.id]
+    live = [layout.KINDS[a] for a, i in live_ids(db).items() if i == row.id]
     if live:
         raise Conflict(
             f"Report {label(row)} is live for {' and '.join(live)}. Choose another one first."
@@ -223,8 +225,8 @@ def _known(agent: str) -> None:
 
 def _cant_show(row: ReportLayout, agent: str, why: str) -> str:
     return (
-        f"Report {label(row)} can't show {render.AGENT_TEXT[agent]} reports: {why}. "
-        f"docs/19-report-template.md says what a report of each agent has."
+        f"Report {label(row)} can't show {layout.KINDS[agent]}: {why}. "
+        f"docs/19-report-template.md says what each kind of report has."
     )
 
 

@@ -58,7 +58,7 @@ from lumina.models import (
     TurnKind,
     Upload,
 )
-from lumina.services import good_runs, people, starting, stored_files
+from lumina.services import flow, good_runs, people, starting, stored_files
 from lumina.services.people import Caller
 from lumina.trackers.comments import by_lumina
 
@@ -414,7 +414,7 @@ def create(
     ticket_id: uuid.UUID | None,
     description: str,
     additional_request: str,
-    agent: str,
+    agent: str | None = None,
     model_id: uuid.UUID | None,
     comment_ids: list[str],
     files: list[FilePick],
@@ -423,8 +423,7 @@ def create(
     if project.status == ProjectStatus.locked:
         reason = f": {project.locked_reason}" if project.locked_reason else ""
         raise Conflict(f"{project.name} is locked{reason}. New investigations can't start.")
-    if agent not in {a.value for a in AgentType}:
-        raise Invalid("Pick the agent: RCA, RCA + FTA, or FTA.")
+    agent = flow.agent_for(project, agent)
     description = description.strip()
     if not description:
         raise Invalid("Describe the bug (or fetch the ticket, which fills it in).")
@@ -443,11 +442,11 @@ def create(
     if any(c not in known_comments for c in picked_comments):
         raise Invalid("A picked comment is not on the ticket. Fetch it again.")
 
-    # RCA and RCA + FTA work from what the logs show; FTA can work without (AT-9).
-    if not files and agent != AgentType.fta:
+    # RCA and RCA + FTA work from what the logs show; the others can start without (AT-9).
+    if not files and agent not in (AgentType.flow, AgentType.fta):
         raise Invalid(
-            "Add at least one log file: tick files from the ticket, or upload your own. Only "
-            "the FTA agent can start without logs."
+            "Add at least one log file: tick files from the ticket, or upload your own. RCA and "
+            "RCA + FTA can't start without logs."
         )
     resolved = resolve(db, settings, project, ticket, files)
     total = sum(r.size for r in resolved)
@@ -476,7 +475,7 @@ def create(
         ),
     )
     inv.files.extend(input_files(resolved))
-    good_runs.check(inv.files)
+    good_runs.check(inv.files, inv.agent)
     db.add(inv)
     db.flush()
     begin(db, inv)

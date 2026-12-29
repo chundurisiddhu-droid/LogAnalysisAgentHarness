@@ -1,6 +1,6 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.36.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.37.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages
@@ -140,7 +140,8 @@ account:
 
 | Action | What happens |
 |--------|--------------|
-| Add | Name, key, the Jira or RTC connection its tickets come from, default agent and model. The key can't be changed afterwards. Then the project's page shows what is still open |
+| Add | Name, key, the Jira or RTC connection its tickets come from, default model. The key can't be changed afterwards. Then the project's page shows what is still open |
+| *Let people pick an older agent* | In its *Settings*, off at first. RCA, RCA + FTA and FTA can then be picked next to the one flow, to compare them on solved tickets ([16](16-analysis-types.md#comparing-with-the-older-agents)) |
 | Lock | No new work; reports stay readable (F-10) |
 | Delete | The project disappears from the lists. LUMINA asks whether its reports stay readable. Files go on the *Storage* page. The key can be used again |
 
@@ -235,7 +236,7 @@ See the [sample](samples/project-config/).
 *Added in release 0.30.0* (F-46). Nobody knows if a root cause is right when the report is new. So LUMINA asks later.
 
 **The question.** When someone opens *New investigation*, LUMINA asks about the last one they started: *Was the root cause right?* Yes,
-Partly, No, Don't know yet, or Skip. For an FTA it asks if the real cause was in the fault tree. *Yes* is saved with one click; *Partly* and *No* ask what it
+Partly, No, Don't know yet, or Skip. For a report without logs it asks if the real cause was in the fault tree. *Yes* is saved with one click; *Partly* and *No* ask what it
 really was, which people can leave empty. It asks:
 
 - when the newest report is at least 3 days old, and nobody has answered yet for that investigation;

@@ -33,6 +33,7 @@ def project(client, admin_headers):
             "name": "Suzuki",
             "tracker_type": "jira",
             "default_model_id": model["id"],
+            "agent_choice": True,
         },
         headers=admin_headers,
     )
@@ -370,7 +371,9 @@ def test_limits_and_rules_when_starting(client, demo_project, run_jobs, settings
     missing = start([{**main, "member": "nope.txt"}])
     assert missing.status_code == 422
     assert start([main], agent="fmea").status_code == 422
-    assert "Only the FTA agent" in start([], agent="rca_fta").json()["detail"]
+    assert (
+        "RCA and RCA + FTA can't start without logs" in start([], agent="rca_fta").json()["detail"]
+    )
     assert start([main], description=" ").status_code == 422
     assert start([main], comment_ids=["no-such"]).status_code == 422
 

@@ -4,6 +4,8 @@ import {
   EVENT_LABEL_TEXT,
   type FaultTreeAnalysis,
   type FaultTreeData,
+  type FlowStage,
+  type FtStage,
   type WorkspaceEntry,
   type WorkspaceFile,
 } from "../api";
@@ -15,6 +17,7 @@ import { GoodRunTab } from "./GoodRun";
 import { LabelChip } from "./LabelChip";
 import { LogLink, LogText } from "./LogLink";
 import { Md } from "./Md";
+import { Stages } from "./Stages";
 
 export type PanelTab = "plan" | "tree" | "good" | "notes" | "files" | "cost";
 
@@ -38,6 +41,7 @@ export function RunPanels({
   openFile,
   setOpenFile,
   fta = false,
+  stages = [],
   treeVersion = 0,
   filesVersion = 0,
   filesTop,
@@ -51,8 +55,10 @@ export function RunPanels({
   usageVersion: number;
   openFile: string | null;
   setOpenFile: (p: string | null) => void;
-  /** RCA + FTA: show the fault tree tab. */
+  /** It has a fault tree: show its tab. */
   fta?: boolean;
+  /** Of the one flow; none for the older agents. */
+  stages?: FlowStage[];
   treeVersion?: number;
   /** Counts up when the agent's folder got new files. */
   filesVersion?: number;
@@ -88,7 +94,7 @@ export function RunPanels({
         ))}
       </div>
       <div className="runp-body" role="tabpanel">
-        {tab === "plan" && <PlanTab rows={feed.planRows} />}
+        {tab === "plan" && <PlanTab rows={feed.planRows} stages={stages} />}
         {tab === "tree" && fta && <TreeTab id={id} version={treeVersion} setOpenFile={setOpenFile} setTab={setTab} />}
         {tab === "good" && <GoodRunTab id={id} compared={feed.compared} />}
         {tab === "notes" && <NotesTab id={id} version={notesVersion} />}
@@ -108,7 +114,25 @@ const PLAN_MARK: Record<string, [string, string]> = {
   dropped: ["–", "dropped"],
 };
 
-function PlanTab({ rows }: { rows: Feed["planRows"] }) {
+function PlanTab({ rows, stages }: { rows: Feed["planRows"]; stages: FlowStage[] }) {
+  const left = stages.filter((s) => !s.runs);
+  return (
+    <>
+      <PlanRows rows={rows} />
+      {stages.length > 0 && (
+        <details className="stg-d" open={!rows.length}>
+          <summary>
+            Stages <span className="muted">{stages.length - left.length} of {stages.length} run, from the files there are</span>
+          </summary>
+          <Stages stages={stages} />
+          {left.length > 0 && <p className="muted">Add the files later, and LUMINA does the stages that are left out.</p>}
+        </details>
+      )}
+    </>
+  );
+}
+
+function PlanRows({ rows }: { rows: Feed["planRows"] }) {
   if (!rows.length) return <p className="muted">The agent hasn't written a plan yet.</p>;
   return (
     <ol className="plan">
@@ -186,7 +210,7 @@ function TreeTab({
           JSON
         </button>
       </div>
-      {tree.stages.length > 0 && <TreePath tree={tree} />}
+      {tree.stages.length > 0 && <TreePath investigation={id} tree={tree} />}
       <TreeOutline investigation={id} tree={tree} analysis={a} open={open} setOpen={setOpen} />
       {a.cut_sets.length > 0 && (
         <>
@@ -222,16 +246,79 @@ function TreeTab({
   );
 }
 
-function TreePath({ tree }: { tree: FaultTreeData }) {
+const STEP: Record<FtStage["status"], string> = { healthy: "Works", diverged: "Went wrong", no_data: "No data" };
+
+/** "2 of 3 lines in the logs, 3 of 3 in the good run" */
+function seenText(s: FtStage): string {
+  const said = (["found", "good"] as const).flatMap((side) => {
+    const counts = (s.lines ?? []).map((l) => l[side]).filter((n) => n !== null);
+    if (!counts.length) return [];
+    return `${counts.filter((n) => n > 0).length} of ${counts.length} ${side === "found" ? "in the logs" : "in the good run"}`;
+  });
+  return said.length ? `Its lines: ${said.join(", ")}` : "";
+}
+
+/** The expected path. A click on a step shows the lines that it should print, and who has them. */
+function TreePath({ investigation, tree }: { investigation: string; tree: FaultTreeData }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const step = tree.stages.find((s) => s.id === open);
+  const refs = [...(step?.refs ?? []), ...(step?.good_refs ?? [])];
   return (
-    <div className="ftp-path" aria-label="Expected path">
-      {tree.stages.map((s) => (
-        <span key={s.id} className={`ftp-st ${s.status}`} title={`${s.component}.${s.function} — ${s.status.replace("_", " ")}`}>
-          <b className="mono">{s.id}</b> {s.component}
-          {tree.fence?.last_healthy === s.id && <span className="ftp-fence" aria-label="failure fence"> ┃</span>}
-        </span>
-      ))}
-    </div>
+    <>
+      <div className="ftp-path" role="group" aria-label="Expected path">
+        {tree.stages.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            className={`ftp-st ${s.status}`}
+            aria-expanded={open === s.id}
+            title={[`${s.component}.${s.function}: ${STEP[s.status].toLowerCase()}`, seenText(s)].filter(Boolean).join(". ")}
+            onClick={() => setOpen(open === s.id ? null : s.id)}
+          >
+            <b className="mono">{s.id}</b> {s.component}
+            {tree.fence?.last_healthy === s.id && <span className="ftp-fence" aria-label="failure fence"> ┃</span>}
+          </button>
+        ))}
+      </div>
+      {step && (
+        <div className="ftp-detail">
+          <div>
+            <b>{STEP[step.status]}</b> <span className="mono">{step.function}</span>
+          </div>
+          {step.note && <p>{step.note}</p>}
+          {!!step.lines?.length && (
+            <table className="ftp-lines">
+              <thead>
+                <tr>
+                  <th scope="col">Should print</th>
+                  <th scope="col">In the logs</th>
+                  <th scope="col">Good run</th>
+                </tr>
+              </thead>
+              <tbody>
+                {step.lines.map((l, n) => (
+                  <tr key={n}>
+                    <td className="mono">{l.text}</td>
+                    <td title={l.when || undefined}>{l.found ?? "–"}</td>
+                    <td>{l.good ?? "–"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {refs.length > 0 && (
+            <div className="mono ftp-refs">
+              {refs.map((r, n) => (
+                <Fragment key={r}>
+                  {n > 0 && " · "}
+                  <LogLink id={investigation} at={r} />
+                </Fragment>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 

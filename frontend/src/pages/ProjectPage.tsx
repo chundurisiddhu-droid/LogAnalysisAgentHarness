@@ -1,5 +1,5 @@
 import { Link, useParams } from "react-router-dom";
-import { AGENT_LABELS, TRACKER_LABELS } from "../api";
+import { TRACKER_LABELS } from "../api";
 import { useShell } from "../components/AppShell";
 import { graphText } from "../components/GraphLine";
 import { InvestigationSearch } from "../components/InvestigationSearch";
@@ -29,8 +29,7 @@ export function ProjectPage() {
         <div>
           <h1>{p.name}</h1>
           <p>
-            <span className="mono">{p.key}</span> · {TRACKER_LABELS[p.tracker_type]} · default
-            agent <span className="tag-ag">{AGENT_LABELS[p.default_agent]}</span>
+            <span className="mono">{p.key}</span> · {TRACKER_LABELS[p.tracker_type]}
             {p.default_model && <> · runs with {p.default_model.name}</>}
           </p>
           <p title={p.graph?.label}>

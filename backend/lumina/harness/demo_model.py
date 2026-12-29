@@ -139,7 +139,9 @@ class DemoModel(BaseChatModel):
 
         if not first_turn:
             return self._follow_up(human, done, results, n, messages[: last_human + 1], turn)
-        if fta and "log_inventory" not in self.tool_names:  # FTA without logs
+        instructions = str(messages[0].content)
+        no_failure = f"Template {template.FLOW_NO_LOGS.id} " in instructions  # maybe a good run
+        if fta and (no_failure or "log_inventory" not in self.tool_names):
             return demo_fta_only.step(self.tool_names, _title(ticket), turn, n)
         if "write_todos" not in done:
             plan = [
@@ -269,7 +271,7 @@ class DemoModel(BaseChatModel):
                 sections.pop("expected_path")  # the fault tree has it
                 if rc_event:
                     sections["root_cause"]["event"] = rc_event
-                if "Template lumina-fta " in str(messages[0].content):  # FTA on its own
+                if f"Template {template.FTA.id} " in instructions:  # FTA on its own
                     known = template.FTA.by_id
                     sections = {k: v for k, v in sections.items() if k in known}
             if sections and "compare_findings" in done:  # there is a good run

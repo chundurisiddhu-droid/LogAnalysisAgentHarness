@@ -91,7 +91,7 @@ def create_project(db: Session, body: ProjectCreate, admin: AdminContext) -> Pro
         tracker_type=tracker_type,
         tracker_id=body.tracker_id,
         ticket_prefixes=body.ticket_prefixes or None,
-        default_agent=body.default_agent,
+        agent_choice=body.agent_choice,
         default_model_id=body.default_model_id,
         status=ProjectStatus.active,
         created_by=admin.actor,
@@ -161,8 +161,8 @@ def update_project(
     if body.ticket_prefixes is not None:
         project.ticket_prefixes = body.ticket_prefixes or None
     _set_tag(project, body)
-    if body.default_agent is not None:
-        project.default_agent = body.default_agent
+    if body.agent_choice is not None:
+        project.agent_choice = body.agent_choice
     if body.clear_default_model:
         project.default_model_id = None
     elif body.default_model_id is not None:

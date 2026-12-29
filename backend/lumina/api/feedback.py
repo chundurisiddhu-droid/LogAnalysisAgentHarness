@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from lumina.identity import AdminContext, Db, OptionalSignIn, User, not_allowed
 from lumina.models import AdminRole, FeedbackAnswer, Project
 from lumina.reports import service as reports
+from lumina.reports import template
 from lumina.schemas import (
     FeedbackAccess,
     FeedbackAnswerIn,
@@ -51,6 +52,7 @@ def question(user: User, db: Db) -> FeedbackQuestionOut | None:
         version=report.version,
         agent=report.agent,
         label=report.root_cause_label,
+        cause=template.by_template_id(report.template_id).cause_title,
         root_cause=report.root_cause,
     )
 

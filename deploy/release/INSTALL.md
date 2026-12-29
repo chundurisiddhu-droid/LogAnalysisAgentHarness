@@ -8,8 +8,8 @@ never moves data.
 /opt/lumina/
   releases/
     lumina-0.10.0/       one folder per release (code + its own venv)
-    lumina-0.36.0/
-  current -> releases/lumina-0.36.0    the release that runs (a symlink)
+    lumina-0.37.0/
+  current -> releases/lumina-0.37.0    the release that runs (a symlink)
 
 /srv/lumina/             the central folder (LUMINA_HOME)
   config/lumina.env      database address and settings, kept across releases
@@ -81,7 +81,7 @@ before. It is for RHEL 9.4 or newer on x86_64; run it as root (`sudo -i`).
 3. **Unpack and install the release** (`V` is the version in the name of the zip):
 
    ```bash
-   V=0.36.0
+   V=0.37.0
    install -d /opt/lumina/releases
    unzip lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
    /opt/lumina/releases/lumina-$V/install.sh
@@ -149,7 +149,7 @@ Read the notes of the new release first. LUMINA is down for a minute or two; inv
 running continue afterwards from their last step.
 
 ```bash
-NEW=0.36.0                                      # the version of the new zip
+NEW=0.37.0                                      # the version of the new zip
 unzip lumina-$NEW-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$NEW/install.sh
 restorecon -R /opt/lumina
@@ -172,6 +172,11 @@ passwords you have go on working, with these IDs, and the sign-in pages name the
 
 Whoever was signed in signs in once more. Then give each person an ID of their own (LUMINA Admin, *People*, *Add a person*), sign in with
 yours, and remove the three kinds of *Shared* IDs.
+
+**To 0.37 or newer:** nobody picks RCA, RCA + FTA or FTA any more: LUMINA picks the stages of one flow from the files. Investigations and reports
+that exist stay as they are, and so do the live report templates. The default agent of a project is gone. To compare the older agents with the one flow,
+switch on *Let people pick an older agent* in the *Settings* of a project. Scripts and MCP clients that send an `agent` go on working; it has no effect
+without that switch.
 
 **To 0.26 or newer:** LUMINA Admin has a new menu. *Models and limits* and *Decision model* are now *Models*, *Agent setup* is *Skills and
 instructions*, *Script approvals* and *Python sandbox* are *Python scripts*, and what belongs to one project is on that project's page. Old
@@ -199,6 +204,9 @@ and would let nobody in.
 
 **From 0.17 or newer back to 0.16, with company sign-in on:** people keep signing in, but roles by name don't exist there, so the passwords of
 the LUMINA Admin and of the projects count again. Whoever you blocked can get in again if the backup below is older than that.
+
+**From 0.37 or newer back to 0.36:** it starts on the newer database with `LUMINA_ALLOW_NEWER_SCHEMA=true` in the config file. Reports of the one flow stay
+readable there, but 0.36 doesn't know this agent: don't continue such an investigation there, start a new one. Projects have the default agent from before the update again.
 
 **From 0.29 or newer back to an older one:** it starts on the newer database with `LUMINA_ALLOW_NEWER_SCHEMA=true` in the config file. A log
 that was marked as a good run is an ordinary log there, and the agent takes its lines for lines of the failure. So don't continue an

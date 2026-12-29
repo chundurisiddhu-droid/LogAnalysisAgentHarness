@@ -31,9 +31,16 @@ from lumina.reports import diagrams, good_run, render, sample, template
 from lumina.reports.checks import CODE_PATH, walk_refs
 
 MAX_BYTES = 5 * 1024 * 1024
-AGENTS = ("rca", "rca_fta", "fta")
+# The kinds of reports a template can be for, by the agent whose reports have the same parts
+# (``Template.like``): those of the one flow are like RCA + FTA with logs, and like FTA without.
+KINDS = {
+    "rca": "reports of the older agent RCA",
+    "rca_fta": "reports with logs",
+    "fta": "reports without logs",
+}
+AGENTS = tuple(KINDS)
 # A template must show reports of these. One that can't show the others can still be used
-# for these: templates from before FTA on its own don't know a report without a failure point.
+# for these: templates from before 0.12 don't know a report without a failure point.
 REQUIRED = ("rca", "rca_fta")
 CUT_SET_TEXT = {"confirmed": "Confirmed", "suspect": "Hypothesis", "eliminated": "Ruled out"}
 # Sections that hold an object; the others are lists.
@@ -107,7 +114,9 @@ class _Evidence:
             if s.id == "root_cause" and (compared := content.get(good_run.KEY)):
                 cited += good_run.refs_of(compared)
         tree = (content.get("fault_tree") or {}).get("tree") or {}
-        cited += walk_refs(tree.get("stages"))
+        for stage in tree.get("stages") or []:
+            cited += walk_refs(stage)
+            cited += stage.get("good_refs") or []
         cited += walk_refs(list((tree.get("events") or {}).values()))
         for ref in cited:
             if ref.strip() in excerpts:
@@ -251,8 +260,7 @@ def view(
     content: dict[str, Any], excerpts: dict[str, Any], m: render.Meta
 ) -> tuple[dict[str, Any], _Evidence]:
     """Every name a template can use. Documented in docs/19; keep the two together."""
-    tpl = template.by_template_id(m.template_id)
-    evidence = _Evidence(content, excerpts, tpl)
+    evidence = _Evidence(content, excerpts, m.template)
     out: dict[str, Any] = {
         s.id: content.get(s.id) or (None if s.id in OBJECTS else "" if s.id == "summary" else [])
         for s in template.SECTIONS
@@ -300,6 +308,7 @@ def view(
     out["good_run"] = good_run.view(content.get(good_run.KEY))
     out["fault_tree"] = tree
     out["fta"] = m.agent in WITH_FAULT_TREE
+    out["stages"] = (content.get(render.STAGES) or {}).get("stages") or []
     out["evidence"] = evidence.items(evidence.refs.order)
     out["report"] = {
         "version": m.version,
@@ -379,6 +388,7 @@ NAMES = {s.id: s.title for s in template.SECTIONS} | {
     "good_run": good_run.TITLE,
     "fault_tree": "Fault tree",
     "evidence": "Cited evidence",
+    "stages": "Stages of the flow",
 }
 _OUTSIDE = re.compile(r"^\s*(?:https?:)?//", re.IGNORECASE)
 _INSIDE = re.compile(r"^\s*(?:data:|blob:|#|about:|$)", re.IGNORECASE)
@@ -517,11 +527,11 @@ def check(source: str) -> Check:
         out.warnings.append("The template doesn't show the root cause.")
     for agent in AGENTS:
         for small in (False, True):
-            what = f"{render.AGENT_TEXT[agent]} report" + (" with few sections" if small else "")
+            what = KINDS[agent] + (", with few sections" if small else "")
             try:
                 page = _page(source, *sample.report(agent, small))
             except Exception as exc:  # whatever the template does wrong, say where
-                problem = f"{_line_of(exc)}{exc} (in a sample {what})"
+                problem = f"{_line_of(exc)}{exc} (in made-up {what})"
                 if agent in REQUIRED:
                     out.errors.append(problem)
                 else:
@@ -531,8 +541,7 @@ def check(source: str) -> Check:
     for agent, problems in out.fails.items():
         out.fails[agent] = list(dict.fromkeys(problems))
         out.warnings.append(
-            f"It can't show {render.AGENT_TEXT[agent]} reports, so it can't be used for them: "
-            + out.fails[agent][0]
+            f"It can't show {KINDS[agent]}, so it can't be used for them: " + out.fails[agent][0]
         )
     out.errors = list(dict.fromkeys(out.errors))
     out.warnings = list(dict.fromkeys(out.warnings))
@@ -559,7 +568,7 @@ def _look_at(page: str, what: str, out: Check) -> None:
     dead = sorted(look.links - look.ids)
     if dead:
         out.warnings.append(
-            f"Links that lead nowhere in a sample {what}: "
+            f"Links that lead nowhere in made-up {what}: "
             + ", ".join(f"#{d}" for d in dead[:6])
             + (f" and {len(dead) - 6} more" if len(dead) > 6 else "")
         )

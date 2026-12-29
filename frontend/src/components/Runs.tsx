@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { AGENT_LABELS, api, type Investigation } from "../api";
+import { AGENT_LABELS, api, type AgentType, type Investigation } from "../api";
 import { count, fmtWhen, shorten } from "../format";
 import { comparePage, isAtWork, list, reported, runName, runState } from "../runs";
 import { startedHere } from "../starting/watch";
@@ -101,13 +101,15 @@ export function RunAgainDialog({ inv, onClose }: { inv: Investigation; onClose: 
   const runs = inv.runs ?? [];
   const usedIn = (name: string) => runs.filter((r) => r.model_name === name).map((r) => String(r.number));
   const [picked, setPicked] = useState<string | null>(null);
+  const [agent, setAgent] = useState<AgentType>("flow");
   const [chat, setChat] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const all = models.data ?? [];
   // People want one that didn't look at it yet, and best the one that the project uses.
   const fresh = all.filter((m) => !usedIn(m.name).length);
-  const usual = projects.data?.find((p) => p.key === inv.project_key)?.default_model?.id;
+  const project = projects.data?.find((p) => p.key === inv.project_key);
+  const usual = project?.default_model?.id;
   const model = picked ?? (fresh.find((m) => m.id === usual) ?? fresh[0] ?? all[0])?.id ?? "";
   const said = plan.data?.said ?? [];
   const from = [...new Set(said.map((s) => String(s.run)))];
@@ -119,7 +121,7 @@ export function RunAgainDialog({ inv, onClose }: { inv: Investigation; onClose: 
     setBusy(true);
     setError(null);
     try {
-      const run = await api.runAgain(inv.id, model || null, chat);
+      const run = await api.runAgain(inv.id, model || null, chat, agent === "flow" ? undefined : agent);
       startedHere(run.id);
       reloadInvestigations();
       onClose();
@@ -150,6 +152,19 @@ export function RunAgainDialog({ inv, onClose }: { inv: Investigation; onClose: 
           })}
         </select>
       </label>
+      {project?.agent_choice && (
+        <label className="ra-models">
+          Agent
+          <select value={agent} disabled={busy} onChange={(e) => setAgent(e.target.value as AgentType)}>
+            {(Object.keys(AGENT_LABELS) as AgentType[]).map((a) => (
+              <option key={a} value={a} disabled={!inv.files.length && (a === "rca" || a === "rca_fta")}>
+                {AGENT_LABELS[a]}
+                {a === "flow" ? "" : " (older)"}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className="ra-gets">
         <h3>The new run gets</h3>
         <ul>
@@ -158,7 +173,12 @@ export function RunAgainDialog({ inv, onClose }: { inv: Investigation; onClose: 
             {files ? `, and the ${count(files, "file")}. Nothing is downloaded again.` : "."}
           </li>
           <li>
-            The same agent ({AGENT_LABELS[inv.agent]}){inv.graph ? " and the same code graph" : ""}.
+            {agent === inv.agent
+              ? agent === "flow"
+                ? "The same stages for the same inputs"
+                : `The same agent (${AGENT_LABELS[agent]})`
+              : `${AGENT_LABELS[agent]} instead of ${AGENT_LABELS[inv.agent]}`}
+            {inv.graph ? ", and the same code graph" : ""}.
           </li>
         </ul>
         {said.length > 0 && (

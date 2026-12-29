@@ -1,8 +1,10 @@
-"""LUMINA's own skills and sub-agents for the agents that build a fault tree, in the bundle
-layout of the agent setup (``skills/<name>/SKILL.md``, ``subagents/<name>.md``).
+"""LUMINA's own skills and sub-agents, in the bundle layout of the agent setup
+(``skills/<name>/SKILL.md``, ``subagents/<name>.md``).
 
-RCA + FTA (phase 7) gets the files here. FTA on its own gets the ones in ``fta/``, written
-for a tree that starts from the ticket and the code, and with logs the log-reading skill.
+The one flow gets the files in ``flow/``, and with logs the scope sub-agent and the log-reading
+skill from here. RCA + FTA (phase 7) gets the files here, and FTA on its own the ones in
+``fta/``, with logs also the log-reading skill: investigations of earlier releases go on with
+them.
 
 They are a layer under the global and project setups: a global or project skill or
 sub-agent with the same name replaces LUMINA's. In the workspace they are under
@@ -17,7 +19,9 @@ from lumina.agentsetup import bundle as bb
 
 HERE = Path(__file__).parent
 FTA = HERE / "fta"
+FLOW = HERE / "flow"
 LOG_READING = "skills/log-reading/SKILL.md"
+SCOPE = "subagents/scope.md"
 
 
 def _files(folder: Path) -> dict[str, str]:
@@ -32,9 +36,13 @@ def _files(folder: Path) -> dict[str, str]:
 def for_agent(agent: str, logs: bool = True) -> bb.Bundle:
     if agent == "rca_fta":
         return bb.parse(_files(HERE))
+    if agent == "flow":
+        return bb.parse({**_files(FLOW), **_shared(SCOPE, LOG_READING, logs=logs)})
     if agent == "fta":
-        files = _files(FTA)
-        if logs:
-            files[LOG_READING] = (HERE / LOG_READING).read_text(encoding="utf-8")
-        return bb.parse(files)
+        return bb.parse({**_files(FTA), **_shared(LOG_READING, logs=logs)})
     return bb.Bundle(files={})
+
+
+def _shared(*names: str, logs: bool) -> dict[str, str]:
+    """Files of RCA + FTA that the others have too when there are logs."""
+    return {n: (HERE / n).read_text(encoding="utf-8") for n in names} if logs else {}

@@ -58,16 +58,19 @@ class TrackerType(StrEnum):
 
 
 class AgentType(StrEnum):
-    """The agents users can pick (AT-8, AT-9): RCA, RCA + FTA, or FTA on its own. Only FTA
-    can start without log files."""
+    """How an investigation works. ``flow`` is the one flow (AT-10): LUMINA picks its stages
+    from what is attached (``services/flow.py``). The others are the agents of the releases
+    before 0.37: earlier investigations go on with them, and new ones can have them only in a
+    project with ``agent_choice``. Of those only FTA can start without log files."""
 
+    flow = "flow"
     rca = "rca"
     rca_fta = "rca_fta"
     fta = "fta"
 
 
 # The agents that build a fault tree.
-WITH_FAULT_TREE = frozenset({AgentType.rca_fta, AgentType.fta})
+WITH_FAULT_TREE = frozenset({AgentType.flow, AgentType.rca_fta, AgentType.fta})
 
 
 class ModelProvider(StrEnum):
@@ -313,7 +316,12 @@ class Project(Base):
     name: Mapped[str] = mapped_column(String(80), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     tracker_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    # What new investigations started with before 0.37. Kept for a way back to those releases.
     default_agent: Mapped[str] = mapped_column(String(16), nullable=False, default=AgentType.rca)
+    # People may pick one of the agents from before the one flow, to compare them with it.
+    agent_choice: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     default_model_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("llm_models.id", ondelete="SET NULL"), nullable=True
     )

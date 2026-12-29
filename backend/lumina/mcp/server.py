@@ -56,6 +56,7 @@ from lumina.reports import good_run
 from lumina.reports import service as reports
 from lumina.services import (
     added_files,
+    flow,
     investigations,
     people,
     projects,
@@ -84,13 +85,17 @@ GoodRuns = Annotated[
         "uploads, attachments or files too"
     ),
 ]
-AGENTS = {"rca": "RCA", "rca_fta": "RCA + FTA", "fta": "FTA (can start without logs)"}
+# Of earlier releases. A project whose admin lets people pick one shows them, to compare.
+OLDER_AGENTS = {"rca": "RCA", "rca_fta": "RCA + FTA", "fta": "FTA (can start without logs)"}
 
 INSTRUCTIONS = """\
 LUMINA investigates bugs from their logs: it reads a ticket's log files (Jira or RTC), or \
-files you upload, with the project's code graph, and writes an RCA report (RCA + FTA adds a \
-fault tree). Without logs, the agent FTA builds the fault tree from the ticket and the code \
-graph. An investigation runs for minutes; you start it and follow it.
+files you upload, with the project's code graph, and writes one report with the cause and a \
+fault tree. There is one flow and no method to choose. LUMINA picks its stages from what there \
+is: the expected path and possible causes always, a check of the path with a good run, the check \
+of the logs and the search for the place where it went wrong with a log of the failure. Without \
+logs it works from the ticket and the code graph; logs can follow later, in the same \
+investigation. An investigation runs for minutes; you start it and follow it.
 
 The usual flow:
 1. list_projects, then fetch_ticket(project, ticket). If the ticket was investigated \
@@ -115,8 +120,8 @@ For what LUMINA already found, on a ticket or in an earlier investigation, use \
 get_investigation: it starts nothing. search_investigations finds investigations by words.
 
 Findings are labelled Confirmed, Hypothesis or Ruled out (fault-tree events also No data). \
-LUMINA never gives confidence scores; don't add any. An FTA report has no proven root \
-cause unless it says Confirmed: its root_cause is the leading cause, the one to check first. \
+LUMINA never gives confidence scores; don't add any. A report made without a log of the \
+failure names the leading cause, the one to check first: it isn't proven unless it says Confirmed. \
 Always give the person the link to the report."""
 
 
@@ -207,10 +212,17 @@ def _brief(base: str, inv: Investigation) -> dict[str, Any]:
         "report_version": inv.report_version,
         "root_cause_label": inv.root_cause_label,
         "root_cause": _short(inv.root_cause, 600) if inv.root_cause else None,
+        **_stages(inv),
         **_run(inv),
         **_files_deleted(inv),
         **_links(base, inv),
     }
+
+
+def _stages(inv: Investigation) -> dict[str, Any]:
+    """Which stages of the one flow run with the files it has, and why one is left out."""
+    stages = [s.title if s.runs else f"Left out: {s.title}. {s.note}" for s in flow.of(inv)]
+    return {"stages": stages} if stages else {}  # none: an older agent
 
 
 def _run(inv: Investigation) -> dict[str, Any]:
@@ -683,7 +695,7 @@ def build(settings: Settings) -> MCPServer:
 
     @mcp.tool(annotations={"readOnlyHint": True})
     def list_projects(ctx: Context) -> dict[str, Any]:
-        """The projects you can investigate in, with their agents, models and code graph.
+        """The projects you can investigate in, with their model and code graph.
         Start here: every other tool needs a project key."""
         with _session(ctx) as (db, user):
             items = projects.list_projects(db)
@@ -698,8 +710,7 @@ def build(settings: Settings) -> MCPServer:
                         "key": p.key,
                         "name": p.name,
                         "tracker": p.tracker_type,
-                        "agents": AGENTS,
-                        "default_agent": p.default_agent,
+                        **({"older_agents": OLDER_AGENTS} if p.agent_choice else {}),
                         "default_model": p.default_model.name
                         if p.default_model and p.default_model.enabled
                         else None,
@@ -872,8 +883,8 @@ def build(settings: Settings) -> MCPServer:
         attachments: Annotated[
             list[str] | None,
             Field(
-                description="Attachment ids or names; default: the suggested ones. With agent "
-                "fta, an empty list starts without files"
+                description="Attachment ids or names; default: the suggested ones. An empty "
+                "list starts without files"
             ),
         ] = None,
         uploads: Annotated[list[str] | None, Field(description="Upload ids")] = None,
@@ -892,9 +903,9 @@ def build(settings: Settings) -> MCPServer:
         agent: Annotated[
             Literal["rca", "rca_fta", "fta"] | None,
             Field(
-                description="rca, rca_fta (adds a fault tree) or fta (only the fault tree, from "
-                "the ticket and the code graph; the only one that needs no files); default: the "
-                "project's"
+                description="Leave it out: LUMINA picks the stages from the files. Only a "
+                "project with older_agents in list_projects takes one of them, to compare; "
+                "elsewhere it has no effect"
             ),
         ] = None,
         model: Annotated[
@@ -911,9 +922,10 @@ def build(settings: Settings) -> MCPServer:
             int, Field(ge=0, le=MAX_WAIT, description="Wait this long for downloads")
         ] = 60,
     ) -> dict[str, Any]:
-        """Start an investigation of a ticket's logs or of uploaded files, or with agent fta
-        also without any. It runs in the background: follow it with get_status. The agent
-        asks no questions over MCP; it states its assumptions in the report instead."""
+        """Start an investigation of a ticket, with its logs, with uploaded files, or without
+        any. LUMINA picks the stages from what there is and answers with them. It runs in the
+        background: follow it with get_status. The agent asks no questions over MCP; it states
+        its assumptions in the report instead."""
 
         def attempt(final: bool) -> dict[str, Any] | None:
             with _session(ctx) as (db, user):
@@ -930,8 +942,8 @@ def build(settings: Settings) -> MCPServer:
                             "mode='new') or continue an earlier one (send_message with its id). "
                             "get_investigation shows what an earlier one found.",
                         }
-                kind = agent or proj.default_agent
-                needs_files = kind != AgentType.fta
+                kind = flow.agent_for(proj, agent)
+                needs_files = kind not in (AgentType.flow, AgentType.fta)
                 atts = (
                     _attachments(db, proj, t, attachments)
                     if needs_files or attachments is None or attachments
@@ -942,7 +954,13 @@ def build(settings: Settings) -> MCPServer:
                 if needs_files and not atts and not ups:
                     raise ToolError(
                         "No files: the ticket has no suggested attachments. Name attachments, "
-                        "or upload files first. Without any, the agent fta can start."
+                        "or upload files first. Without files, leave out agent."
+                    )
+                unsure = attachments is None and t is not None and t.attachments
+                if kind == AgentType.flow and unsure and not atts and not ups:
+                    raise ToolError(
+                        "LUMINA suggests none of the ticket's attachments. Name the ones with "
+                        "the logs, or pass attachments=[] to start without logs."
                     )
                 found = _collect(db, settings, proj, t, atts, ups)
                 busy = _busy(found)
@@ -952,7 +970,9 @@ def build(settings: Settings) -> MCPServer:
                     return _not_ready(busy, "start_investigation")
                 if not files:
                     _check_failed(found)
-                picks = _good(found, _choose(found, files, needed=needs_files), good_runs)
+                # Files were named, so a start without any would not be what was asked for.
+                needed = needs_files or (kind == AgentType.flow and bool(found))
+                picks = _good(found, _choose(found, files, needed=needed), good_runs)
                 if description.strip():
                     text = description
                 elif t is not None:
@@ -1376,8 +1396,9 @@ def build(settings: Settings) -> MCPServer:
         ctx: Context,
         investigation_id: Annotated[str, Field(description="The investigation's id")],
     ) -> dict[str, Any]:
-        """Turn an RCA investigation into RCA + FTA (it can't be undone): the agent builds a
-        fault tree from what it found, and the next report has it."""
+        """Turn an investigation of the older agent RCA into RCA + FTA (it can't be undone): the
+        agent builds a fault tree from what it found, and the next report has it. Others have
+        their fault tree from the start."""
         inv_id = _uuid(investigation_id, "an investigation")
         with _session(ctx) as (db, user):
             inv = investigations.get_investigation(db, inv_id)

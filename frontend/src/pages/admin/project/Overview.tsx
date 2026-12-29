@@ -1,6 +1,5 @@
 import { Link } from "react-router-dom";
 import {
-  AGENT_LABELS,
   adminApi,
   peopleApi,
   type AdminNeed,
@@ -106,10 +105,13 @@ export function Overview({
     });
   rows.push({
     ok: true,
-    title: `Investigations start with ${AGENT_LABELS[project.default_agent]}`,
-    text: project.default_model
-      ? `They run with ${project.default_model.name}, unless someone picks another model.`
-      : "People pick the model each time.",
+    title: project.default_model ? `Investigations run with ${project.default_model.name}` : "People pick the model each time",
+    text: [
+      project.default_model ? "People can pick another model." : "You can set one that is chosen at first.",
+      project.agent_choice ? "They can also pick an older agent, to compare it with the one flow." : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
     button: "Change",
     to: `${at}/settings`,
   });

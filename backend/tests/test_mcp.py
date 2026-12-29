@@ -163,6 +163,7 @@ def demo(client, admin_headers):
             "name": "Suzuki",
             "tracker_type": "jira",
             "default_model_id": model["id"],
+            "agent_choice": True,
         },
         headers=admin_headers,
     ).json()
@@ -207,6 +208,7 @@ def test_whole_flow_from_an_mcp_client(client, admin_headers, run_jobs, settings
         ticket="SUZ-4821",
         files=picks[:2],
         request="Look at the token refresh.",
+        agent="rca",  # so that there is something for add_fta to do
         wait_seconds=0,
     )
     assert started["outcome"] == "started", started
@@ -423,7 +425,7 @@ def test_details_pick_the_right_investigation(
     client, admin_headers, run_jobs, settings, db, demo, monkeypatch
 ):
     key = demo
-    done = investigate(client, key, run_jobs, settings)
+    done = investigate(client, key, run_jobs, settings, agent="rca")
     call(client, key, "review_report", investigation_id=done, version=1, comment="Check CAN too.")
     run_turns(settings)
     # A newer one without a report: cancelled before the agent started.
@@ -546,11 +548,11 @@ def test_pages_keep_items_whole():
 
 def test_fta_starts_without_files(client, run_jobs, settings, demo):
     key = demo
-    agents = call(client, key, "list_projects")["projects"][0]["agents"]
+    agents = call(client, key, "list_projects")["projects"][0]["older_agents"]
     assert set(agents) == {"rca", "rca_fta", "fta"} and "without logs" in agents["fta"]
     args = {"project": "SUZ", "description": "The uplink stays down.", "wait_seconds": 0}
     for agent in ("rca", "rca_fta"):
-        assert "the agent fta can start" in call_error(
+        assert "Without files, leave out agent" in call_error(
             client, key, "start_investigation", agent=agent, **args
         )
     made = call(client, key, "start_investigation", agent="fta", **args)
@@ -611,7 +613,8 @@ def test_send_message_adds_files(client, admin_headers, run_jobs, settings, demo
     assert any(e["kind"] == "files_added" and "1 new file" in e["text"] for e in after["events"])
     # The demo agent took it out of the list and made the next version.
     assert after["report_version"] == 2 and "I listed the new files (1)" in after["last_reply"]
-    assert "gaps" not in call(client, key, "get_report", investigation_id=inv_id)
+    left = call(client, key, "get_report", investigation_id=inv_id)["gaps"]
+    assert left and gaps[0]["missing"] not in [g["missing"] for g in left]
     shown = call(
         client, key, "get_investigation", investigation=inv_id, include=["files", "conversation"]
     )

@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.36.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.37.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -59,7 +59,7 @@ For the web app. `callback` is the address that the company's sign-in service se
 | POST | `/investigations` | Start one: `{project_key, ticket_id, description, additional_request, agent, model_id, comment_ids, files}`. `agent` is `rca`, `rca_fta` or `fta`; `files` may be empty only for `fta`. A file is `{source, id, member, good_run}`; `good_run` marks a log of a run that worked ([06](06-ticket-sources.md#good-runs)) |
 | GET | `/investigations` | List: `project`, `ticket`, `active`, `limit` |
 | GET | `/investigations/search` | `q`, `project`, `agent`, `status`, `label`, `started_by`, `days`, `limit`, `offset` |
-| GET | `/investigations/{id}` | One, with its turns, reports and open question. `mine`, here and in the lists: the caller started it. A file in `files` that was added later has `turn_number`, `added_by`, `added_at`, `gap` (the missing item it is for) and `waiting` (the agent doesn't have it yet). `good_run` says if it is a good run. `missing` is what the latest report says is missing, each with the files that were added for it. `run_number`, and with several [runs](09-analysis-engine.md#run-again) `runs` (all of them; `stands`: the lists show it) and `run_from`. In the lists an investigation with several runs is one row with `run_group` |
+| GET | `/investigations/{id}` | One, with its turns, reports and open question. `stages`: those of the one flow, each with `runs` and a `note` (empty for the older agents). `mine`, here and in the lists: the caller started it. A file in `files` that was added later has `turn_number`, `added_by`, `added_at`, `gap` (the missing item it is for) and `waiting` (the agent doesn't have it yet). `good_run` says if it is a good run. `missing` is what the latest report says is missing, each with the files that were added for it. `run_number`, and with several [runs](09-analysis-engine.md#run-again) `runs` (all of them; `stands`: the lists show it) and `run_from`. In the lists an investigation with several runs is one row with `run_group` |
 | POST | `/investigations/{id}/messages` | Continue: `{text, model_id, files}`. `files` are picks like at the start, `{source, id, member, gap, good_run}`, for files to add ([06](06-ticket-sources.md#adding-files-later)). `gap` is optional: the text of an item in `missing`. `text` may be empty when there are files |
 | GET | `/investigations/{id}/start` | How far the start is: step (`space`, `ticket`, `logs`, `index`, `graph`, `agent`, `done`), bytes done and in total, the file, the place in the queue. Small, for asking once a second. An investigation has the same in `start`; null before 0.18.0 and for test runs |
 | POST | `/investigations/{id}/retry` | Run a failed or cancelled turn again. Answers `null` instead of a turn when the files weren't ready: they are prepared again first |
@@ -79,10 +79,10 @@ For the web app. `callback` is the address that the company's sign-in service se
 | GET | `/investigations/{id}/good-run` | What the agent found when it compared, one item for each pair of logs |
 | GET | `/investigations/{id}/good-run/compare?good=&problem=` | Both logs side by side, lined up at these two lines (`/inputs/<file>:<line>`): the rows, and the numbered differences. `before` and `after` in seconds, `only` a regular expression. Needs no model and changes nothing |
 | GET | `/investigations/{id}/good-run/lines?zero=&first=&count=` | Lines that a comparison left out (up to 1,000), with their times from line `zero` |
-| POST | `/investigations/{id}/add-fta` | RCA becomes RCA + FTA. Refused for FTA, which has a tree already |
+| POST | `/investigations/{id}/add-fta` | The older agent RCA becomes RCA + FTA. Refused for the others, which have a tree already |
 | GET | `/investigations/{id}/fault-tree` | The current fault tree |
 | GET | `/investigations/{id}/runs/plan` | The number of the next run, and `said`: what people wrote that it would get. Changes nothing |
-| POST | `/investigations/{id}/runs` | Run it again from the start, for everyone: `{model_id, with_chat}`. Answers the new investigation |
+| POST | `/investigations/{id}/runs` | Run it again from the start, for everyone: `{model_id, with_chat, agent}`. `agent` as at the start. Answers the new investigation |
 | POST | `/investigations/{id}/runs/use` | From now on the lists and the dashboard show this run. It needs a report |
 | GET | `/investigations/{id}/compare?left=&right=` | Two [reports side by side](10-reports-and-sharing.md#comparing-two-reports). `left` and `right` are run and version (`2.1`) or a run (`2`: its latest); without them the first run and this one |
 
@@ -220,7 +220,7 @@ For the LUMINA Admin, and the Project Admin of that project:
 | POST | `/admin/health/try-again` | `{investigation_ids}`: how many run again, and why others can't |
 | GET | `/admin/health/failures`, `/times`, `/numbers` | `?days=1\|7\|30&project_id=&zone=Asia/Kolkata`: what failed; how long it takes; every number with count, `p50`, `p95`, `p99`, `longest` and errors, now and in the time before. All times in milliseconds. `/numbers/chart?key=` is one of them over time |
 | GET | `/admin/health/work/{id}` | One investigation as a timeline |
-| GET, POST | `/admin/projects` | List; create `{key, name, description, tracker_id, ticket_prefixes, default_agent, default_model_id}`. Without a connection yet: `tracker_type` (`jira`, `rtc`) in place of `tracker_id` |
+| GET, POST | `/admin/projects` | List; create `{key, name, description, tracker_id, ticket_prefixes, agent_choice, default_model_id}`. Without a connection yet: `tracker_type` (`jira`, `rtc`) in place of `tracker_id` |
 | GET, PATCH, DELETE | `/admin/projects/{id}` | One project; `PATCH {tracker_id}` or `{clear_tracker: true}` changes its connection, `{ticket_tag, auto_tag}` the tag on analysed tickets (`""` for none); `DELETE ?keep_reports=true\|false` |
 | GET, POST | `/admin/trackers` | Jira and RTC connections with the projects that use them; create `{name, tracker_type, mode, base_url, auth_type, username, secret, post_summaries, ...}`. The secret is write-only. `state` says whether the last sign-in worked, and since when it doesn't |
 | PATCH, DELETE | `/admin/trackers/{id}` | Change what is sent (`clear_secret` removes the secret); delete one that no project uses. `POST …/test` signs in once and, with `post_summaries`, asks for the right to add comments |

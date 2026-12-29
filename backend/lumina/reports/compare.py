@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from lumina.reports import good_run, render
+from lumina.reports import good_run
 from lumina.reports.checks import LINE_REF, walk_refs
 
 TICKET = "/inputs/ticket.md"
@@ -94,8 +94,8 @@ class Compared:
 class _Report:
     """One of the two."""
 
-    def __init__(self, content: dict[str, Any], excerpts: dict[str, Any], agent: str) -> None:
-        self.content, self.excerpts, self.agent = content, excerpts, agent
+    def __init__(self, content: dict[str, Any], excerpts: dict[str, Any], cause: str) -> None:
+        self.content, self.excerpts, self.cause = content, excerpts, cause
         refs = walk_refs({k: v for k, v in content.items() if k != good_run.KEY})
         if found := content.get(good_run.KEY):  # without the differences nobody looked at
             refs += good_run.refs_of(found)
@@ -407,7 +407,7 @@ def compare(
     left: tuple[dict[str, Any], dict[str, Any], str],
     right: tuple[dict[str, Any], dict[str, Any], str],
 ) -> Compared:
-    """``left`` and ``right``: content, excerpts and agent of a report."""
+    """``left`` and ``right``: content, excerpts and what a report calls its cause."""
     a, b = _Report(*left), _Report(*right)
     a.other, b.other = b, a
     findings = pair(a.content.get("findings") or [], b.content.get("findings") or [], _cited_lines)
@@ -416,7 +416,7 @@ def compare(
     top = [_top(a), _top(b)]
     cells = [t and _event(r, t) for r, t in zip((a, b), top, strict=True)]
     tree = [_row(*cells, same=all(top) and _same(*top))] if any(top) else []
-    titles = {render.CAUSE_TEXT.get(r.agent, "Root cause") for r in (a, b)}
+    titles = {r.cause for r in (a, b)}
     sections = [
         Section(
             "root_cause",

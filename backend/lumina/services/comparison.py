@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from lumina.errors import Conflict, Invalid, NotFound
 from lumina.models import Investigation, Report, Turn
-from lumina.reports import compare
+from lumina.reports import compare, template
 from lumina.reports import service as reports
 from lumina.services import added_files, runs
 
@@ -73,11 +73,12 @@ def compare_runs(
         right=y,
         same=same,
         differs=differs,
-        result=compare.compare(
-            (x.report.content, x.report.excerpts, x.report.agent),
-            (y.report.content, y.report.excerpts, y.report.agent),
-        ),
+        result=compare.compare(*((r.content, r.excerpts, _cause(r)) for r in (x.report, y.report))),
     )
+
+
+def _cause(report: Report) -> str:
+    return template.by_template_id(report.template_id).cause_title
 
 
 def _named(choices: list[Choice], place: str) -> Choice:

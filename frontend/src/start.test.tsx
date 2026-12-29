@@ -1,16 +1,17 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, type AgentType, type Investigation, type Project } from "./api";
+import { api, type Investigation, type Project } from "./api";
 import type { ShellContext } from "./components/AppShell";
 import { NewInvestigation } from "./pages/NewInvestigation";
+import { stagesFor } from "./stages";
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
 
-async function form(defaultAgent: AgentType = "rca") {
+async function form(agentChoice = false) {
   const model = { id: "m1", name: "Demo" };
   vi.spyOn(api, "models").mockResolvedValue([model] as Awaited<ReturnType<typeof api.models>>);
   vi.spyOn(api, "limits").mockResolvedValue({
@@ -19,7 +20,7 @@ async function form(defaultAgent: AgentType = "rca") {
   });
   const project = {
     id: "p1", key: "BRK", name: "Brakes", tracker_type: "jira", status: "active",
-    default_agent: defaultAgent, default_model: model, graph: null,
+    agent_choice: agentChoice, default_model: model, graph: null,
   } as unknown as Project;
   const shell = {
     projects: { data: [project], error: null, loading: false, reload: () => {} },
@@ -37,36 +38,50 @@ async function form(defaultAgent: AgentType = "rca") {
       </Routes>
     </MemoryRouter>,
   );
-  await waitFor(() => expect(screen.getAllByText("project default")).toHaveLength(2)); // agent and model
+  await screen.findByText("project default");
   fireEvent.change(screen.getByLabelText(/Bug description/), { target: { value: "The pedal feels soft" } });
   return start;
 }
 
 const go = () => screen.getByRole("button", { name: "Start investigation" }) as HTMLButtonElement;
-const agent = (name: string) => screen.getByText(name, { selector: ".agc b" }).closest("button")!;
+const leftOut = () => [...document.querySelectorAll(".stg .off b")].map((b) => b.textContent);
 
-describe("starting an investigation without logs", () => {
-  it("needs logs for RCA and RCA + FTA", async () => {
-    await form();
-    expect(screen.getAllByRole("radio")).toHaveLength(3);
-    expect(go().disabled).toBe(true);
-    expect(screen.getByText(/Without logs, pick the FTA agent/)).toBeTruthy();
-    fireEvent.click(agent("RCA + FTA"));
-    expect(go().disabled).toBe(true);
+describe("starting an investigation", () => {
+  it("asks for no method, and starts from the description alone", async () => {
+    const start = await form();
+    expect(screen.queryByLabelText("Agent")).toBeNull();
+    expect(leftOut()).toEqual([
+      "Check the path with the good run",
+      "Check the logs against the path",
+      "Find where it went wrong and go deeper",
+    ]);
+    fireEvent.click(go());
+    await screen.findByText("Started");
+    const sent = start.mock.calls[0][0];
+    expect(sent).toMatchObject({ files: [], description: "The pedal feels soft" });
+    expect(sent).not.toHaveProperty("agent");
   });
 
-  it("starts an FTA from the description alone", async () => {
-    const start = await form();
-    fireEvent.click(agent("FTA"));
-    expect(screen.getByText(/optional for FTA/)).toBeTruthy();
-    expect(go().disabled).toBe(false);
+  it("offers the older agents where the admin allows it, to compare", async () => {
+    const start = await form(true);
+    const agent = screen.getByLabelText("Agent") as HTMLSelectElement;
+    expect(agent.value).toBe("flow");
+    fireEvent.change(agent, { target: { value: "rca_fta" } });
+    expect(go().disabled).toBe(true); // needs logs
+    expect(screen.queryByRole("list", { name: "Stages" })).toBeNull();
+    fireEvent.change(agent, { target: { value: "fta" } });
     fireEvent.click(go());
-    await waitFor(() => expect(screen.getByText("Started")).toBeTruthy());
-    expect(start).toHaveBeenCalledWith(
-      expect.objectContaining({ agent: "fta", files: [], description: "The pedal feels soft" }),
-    );
-    cleanup();
-    await form("fta"); // the project's default agent
-    expect(go().disabled).toBe(false);
+    await waitFor(() => expect(start).toHaveBeenCalledWith(expect.objectContaining({ agent: "fta", files: [] })));
+  });
+});
+
+describe("the stages that LUMINA picks", () => {
+  it("follow the inputs", () => {
+    const runs = (graph: boolean, goodRun: boolean, failure: boolean) =>
+      stagesFor({ graph, goodRun, failure }).filter((s) => s.runs).map((s) => s.id);
+    expect(runs(false, false, false)).toEqual(["path", "report"]);
+    expect(runs(true, true, false)).toEqual(["path", "good_run", "report"]);
+    expect(runs(true, false, true)).toEqual(["path", "logs", "divergence", "report"]);
+    expect(runs(true, true, true)).toHaveLength(5);
   });
 });

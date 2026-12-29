@@ -22,9 +22,8 @@ from lumina.fta import tree as ft
 from lumina.reports import diagrams, good_run, template
 from lumina.reports.checks import CODE_PATH, LINE_REF
 
-AGENT_TEXT = {"rca": "RCA", "rca_fta": "RCA + FTA", "fta": "FTA"}
-# What the root_cause section is called: FTA names the cause to check first.
-CAUSE_TEXT = {"fta": "Leading cause"}
+AGENT_TEXT = {"flow": "One flow", "rca": "RCA", "rca_fta": "RCA + FTA", "fta": "FTA"}
+STAGES = "flow"  # the report's key for the stages of the one flow, which LUMINA adds
 # The kinds of failure, as people read them (the fault tree's categories).
 CLASS_TEXT = {
     "omission": "Omission: a step or message didn't happen",
@@ -130,6 +129,7 @@ max-width:250px;background:#fff}.ft-path .st b{font-family:var(--mono);font-size
 .ft-path .st.healthy{border-color:#9ccaa8}.ft-path .st.diverged{border-color:var(--red);
 box-shadow:inset 0 0 0 1px var(--red)}.ft-path .st.no_data{border-style:dashed}
 .ft-path .st small{display:block;color:var(--muted)}
+.ft-lines td{vertical-align:top}.ft-lines code{overflow-wrap:anywhere}
 .ft-path .fence{align-self:center;font:600 11px var(--mono);color:var(--red);padding:0 2px}
 table.ft-ev{table-layout:fixed}table.ft-ev th:nth-child(1){width:62px}
 table.ft-ev th:nth-child(3){width:150px}table.ft-ev th:nth-child(4){width:132px}
@@ -192,8 +192,12 @@ class Meta:
         return self.ticket_key or ("Local files" if self.inputs else "No ticket")
 
     @property
+    def template(self) -> template.Template:
+        return template.by_template_id(self.template_id)
+
+    @property
     def cause_title(self) -> str:
-        return CAUSE_TEXT.get(self.agent, "Root cause")
+        return self.template.cause_title
 
 
 def esc(value: Any) -> str:
@@ -372,6 +376,80 @@ def _link_of(refs: _Refs) -> diagrams.Link:
     return link
 
 
+def _seen(stage: dict[str, Any]) -> str:
+    """How many of a step's expected lines the logs have, for its box in the path."""
+    said = []
+    for side, where in (("found", "in the logs"), ("good", "in the good run")):
+        counts = [n for ln in stage.get("lines") or [] if (n := ln.get(side)) is not None]
+        if counts:
+            said.append(f"{sum(1 for n in counts if n)} of {len(counts)} {where}")
+    return f"<small>its lines: {', '.join(said)}</small>" if said else ""
+
+
+SHOWN_LINES = 6  # expected log lines of one step
+
+
+def _path_lines(stages: list[dict[str, Any]], refs: _Refs) -> str:
+    """What each step should print, and how many lines of the logs it can have printed."""
+    if not any(s.get("lines") or s.get("good_refs") for s in stages):
+        return ""
+    lines = [ln for s in stages for ln in s.get("lines") or []]
+    failure = any(ln.get("found") is not None for ln in lines)
+    good = any(ln.get("good") is not None for ln in lines) or any(
+        s.get("good_refs") for s in stages
+    )
+
+    def count(ln: dict[str, Any], side: str) -> str:
+        n = ln.get(side)
+        if n is None:
+            return '<span class="ft-small">too short to count</span>'
+        many = "none" if n == 0 else "1 line" if n == 1 else f"{n:,} lines"
+        when = f'<div class="ft-small">{esc(ln["when"])}</div>' if ln.get("when") else ""
+        return many + (when if side == "found" else "")
+
+    rows = []
+    for st in stages:
+        shown = (st.get("lines") or [])[:SHOWN_LINES]
+        left = len(st.get("lines") or []) - len(shown)
+        who = (
+            f'<b class="mono">{esc(st["id"])}</b> {esc(st.get("component", ""))}'
+            f'<div class="mono">{esc(st.get("function", ""))}</div>'
+            + (f'<div class="ft-small">{inline(st["note"])}</div>' if st.get("note") else "")
+        )
+        seen = refs.links(st.get("good_refs") or [])
+        printed = [
+            (
+                (f"<b>{esc(ln['level'])}</b> " if ln.get("level") else "")
+                + f"<code>{esc(ln['text'])}</code>",
+                count(ln, "found"),
+                count(ln, "good"),
+            )
+            for ln in shown
+        ] or [('<span class="ft-small">No log statement known</span>', "", "")]
+        if left > 0:
+            printed.append((f'<span class="ft-small">and {left} more</span>', "", ""))
+        for i, (what, found, in_good) in enumerate(printed):
+            first = f'<td rowspan="{len(printed)}">{who}</td>' if i == 0 else ""
+            rows.append(
+                f"<tr>{first}<td>{what}</td>"
+                + (f"<td>{found}</td>" if failure else "")
+                + (f"<td>{in_good}{seen if i == 0 else ''}</td>" if good else "")
+                + "</tr>"
+            )
+    heads = ["Step", "What it should print"]
+    heads += ["In the logs"] if failure else []
+    heads += ["In the good run"] if good else []
+    note = (
+        "LUMINA counted the lines that each log statement can have printed. A line shows that the "
+        "code ran, not that it worked, and a missing line proves nothing on its own."
+        if failure or good
+        else "The log lines to look for. There was no log to count them in."
+    )
+    return f'<h3 class="ft-sub">Log lines of each step</h3><p class="ft-small">{note}</p>' + _table(
+        tuple(heads), "".join(rows), "ft-lines"
+    )
+
+
 def _expected_path(stages: list[dict[str, Any]], fence: dict[str, Any], refs: _Refs) -> str:
     chips = []
     for st in stages:
@@ -381,7 +459,7 @@ def _expected_path(stages: list[dict[str, Any]], fence: dict[str, Any], refs: _R
             f"{esc(st.get('component', ''))}<small>{esc(st.get('function', ''))}</small>"
             f"<small>{esc(diagrams.STATUS_TEXT.get(st.get('status', ''), ''))}"
             f"{(' · ' + esc(st['ipc'])) if st.get('ipc') else ''}</small>"
-            f"{refs.links(st_refs)}"
+            f"{_seen(st)}{refs.links(st_refs)}"
             "</div>"
         )
         if fence.get("last_healthy") == st["id"]:
@@ -399,17 +477,18 @@ def _expected_path(stages: list[dict[str, Any]], fence: dict[str, Any], refs: _R
         out += (
             f'<div class="ft-small">Failure fence: {window}{text(fence.get("summary", ""))}</div>'
         )
-    return out
+    return out + _path_lines(stages, refs)
 
 
-def _section_body(sid: str, value: Any, refs: _Refs, agent: str = "rca") -> str:
+def _section_body(sid: str, value: Any, refs: _Refs, like: str = "rca") -> str:
+    """``like``: see ``Template.like``."""
     if sid == "summary":
         return text(value)
     if sid == "use_case":
         rows = [
             ("Problem", text(value["problem"])),
             ("Observed", esc(value["result"])),
-            ("Based on" if agent == "fta" else "Logs", text(value["scope"])),
+            ("Based on" if like == "fta" else "Logs", text(value["scope"])),
             ("Missing", text(value["missing"]) if value.get("missing") else ""),
             (
                 "Steps",
@@ -568,9 +647,7 @@ def _section_body(sid: str, value: Any, refs: _Refs, agent: str = "rca") -> str:
             for g in value
         )
         heads = (
-            ("What to collect", "What it decides")
-            if agent == "fta"
-            else ("Missing", "Would decide")
+            ("What to collect", "What it decides") if like == "fta" else ("Missing", "Would decide")
         )
         return (
             f"<table><thead><tr><th>{heads[0]}</th><th>{heads[1]}</th></tr></thead>{rows}</table>"
@@ -798,7 +875,19 @@ def _good_run(found: dict[str, Any], refs: _Refs) -> str:
     return "".join(out)
 
 
-def _appendix(meta: Meta) -> str:
+def _stages(ran: dict[str, Any]) -> str:
+    """The stages of the one flow, with why one was left out."""
+    items = "".join(
+        f"<li{'' if s['runs'] else ' class=ft-small'}>{esc(s['title'])}"
+        + ("" if s["runs"] else " (left out)")
+        + (f". {esc(s['note'])}" if s.get("note") else "")
+        + "</li>"
+        for s in ran.get("stages") or []
+    )
+    return f'<dt>Stages</dt><dd><ol class="steps">{items}</ol></dd>' if items else ""
+
+
+def _appendix(meta: Meta, ran: dict[str, Any] | None = None) -> str:
     def size(n: int) -> str:
         value = float(n)
         for unit in ("B", "KB", "MB", "GB"):
@@ -821,8 +910,9 @@ def _appendix(meta: Meta) -> str:
         + (" and the code graph.</p>" if meta.graph_label else ".</p>")
     )
     cost = f"{meta.cost:,.4f}" + (" (some calls reported no cost)" if meta.cost_missing else "")
+    agent = f"<dt>Agent</dt><dd>{esc(AGENT_TEXT.get(meta.agent, meta.agent))}</dd>"
     return (
-        f'<dl class="kv"><dt>Agent</dt><dd>{esc(AGENT_TEXT.get(meta.agent, meta.agent))}</dd>'
+        f'<dl class="kv">{_stages(ran) if ran else agent}'
         f'<dt>Template</dt><dd class="mono">{esc(meta.template_id)} v{esc(meta.template_version)}'
         f"</dd><dt>Model</dt><dd>{esc(meta.model_name)}</dd>"
         f"<dt>Turn</dt><dd>{meta.turn_number}, asked by {esc(meta.requested_by)}</dd>"
@@ -846,11 +936,11 @@ def render(content: dict[str, Any], excerpts: dict[str, Any], meta: Meta) -> str
     )
     sections = []
     n = 0
-    for s in template.by_template_id(meta.template_id).sections:
+    for s in meta.template.sections:
         if s.id not in content or content[s.id] in (None, "", []):
             continue
         n += 1
-        body = _section_body(s.id, content[s.id], refs, meta.agent)
+        body = _section_body(s.id, content[s.id], refs, meta.template.like)
         sections.append(
             f'<section class="s" id="s-{s.id}"><h2><span class="n">{n:02d}</span>'
             f"{esc(s.title)}</h2>{body}</section>"
@@ -890,9 +980,12 @@ def render(content: dict[str, Any], excerpts: dict[str, Any], meta: Meta) -> str
     n += 1
     sections.append(
         f'<section class="s" id="s-appendix"><h2><span class="n">{n:02d}</span>Appendix</h2>'
-        f"{_appendix(meta)}</section>"
+        f"{_appendix(meta, content.get(STAGES))}</section>"
     )
     title = f"LUMINA report · {meta.ticket_key or meta.title[:60]} · v{meta.version}"
+    # The one flow is how every investigation works, so only the older agents are named.
+    agent = esc(AGENT_TEXT.get(meta.agent, meta.agent))
+    badge = "" if meta.agent == "flow" else f'<span class="tag">{agent}</span>'
     return (
         '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -905,8 +998,7 @@ def render(content: dict[str, Any], excerpts: dict[str, Any], meta: Meta) -> str
         f"{_when(meta.created_at)}</span><span>Investigation started by "
         f"{esc(meta.started_by)} · {_when(meta.started_at)}</span>"
         f"<span>Model {esc(meta.model_name)}</span>{ticket_link}</div></div>"
-        f'<div class="badges"><span class="tag">{esc(AGENT_TEXT.get(meta.agent, meta.agent))}'
-        f'</span><span class="rc-badge">{meta.cause_title} '
+        f'<div class="badges">{badge}<span class="rc-badge">{meta.cause_title} '
         f"{label(rc['label'])}</span></div></header>"
         f"{''.join(sections)}"
         '<div class="foot">Made by LUMINA. Labels say what the evidence shows: Confirmed '

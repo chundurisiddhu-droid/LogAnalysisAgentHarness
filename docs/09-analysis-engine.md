@@ -238,7 +238,7 @@ The workspace is stored with the session, so every turn, and every later
 | Project tools | One tool per approved project script (for example `decode_dlt`) | From each script's manifest |
 | Questions | `ask_user` | UI turns only |
 | Context | `compact_context` | Called by the agent after saving its notes, see [Context compaction](#context-compaction) |
-| Fault tree (RCA + FTA and FTA) | `fault_tree_view`, `fault_tree_add_event`, `fault_tree_update_event`, `fault_tree_set_status`, `fault_tree_remove_event` | See [16](16-analysis-types.md#fta-in-detail) |
+| Fault tree (not for the older agent RCA) | `fault_tree_view`, `fault_tree_add_event`, `fault_tree_update_event`, `fault_tree_set_status`, `fault_tree_remove_event`, `fault_tree_set_path` (the expected path; LUMINA counts the log lines that each step should print) | See [16](16-analysis-types.md#fta-in-detail) |
 | Sub-agent results | `merge_results` | Merges sub-agent results into the notes and the fault tree in a fixed order of evidence; conflicts go to the reviewer, see [Sub-agents](#sub-agents) |
 | Report | `report_fill_section`, `submit_report` | Fill the type's template section by section, then validate and save the next report version |
 
@@ -529,9 +529,9 @@ Agents supports. Sample: [tcu-uplink-sessions](samples/project-config/skills/tcu
 
 **Built-in skills** (global, written for LUMINA from the toolkit's lessons; as built in
 phase 7 they are in `backend/lumina/builtin/`, given to RCA + FTA, under `/skills/lumina/`,
-and a global or project skill of the same name replaces one). FTA on its own has its own
-method skill, `fta-from-code`, and its own `branch-checker` and `reviewer` (0.12.0,
-[16](16-analysis-types.md#fta-on-its-own)):
+and a global or project skill of the same name replaces one). The one flow has its own
+method skill, `one-flow`, and its own `branch-checker` and `reviewer` (0.37.0,
+[16](16-analysis-types.md#what-it-is-made-of)); FTA has `fta-from-code` and its own two:
 
 | Skill | Content |
 |-------|---------|
@@ -897,10 +897,10 @@ change, script run, report version, error.
 
 ## Investigation method (system prompt)
 
-This is the **RCA** method. RCA + FTA first builds and checks a fault tree,
-then runs this method on the supported branch, see
-[16](16-analysis-types.md#fta-in-detail). FTA on its own goes from the ticket to the code
-instead, and needs no logs ([16](16-analysis-types.md#fta-on-its-own)).
+Since 0.37 every new investigation follows [the one flow](16-analysis-types.md#the-five-stages). What follows is the method of the
+older agent **RCA**. RCA + FTA first builds and checks a fault tree, then runs this method on the supported
+branch. FTA goes from the ticket to the code instead, and needs no logs
+([16](16-analysis-types.md#the-agents-before-037)).
 
 1. Restate the problem: **expected** behaviour (ticket, user's extra info, project docs) vs. **actual** behaviour.
 2. Read the notes from earlier turns. Inventory the logs and find the failure time window.
@@ -920,8 +920,8 @@ instead, and needs no logs ([16](16-analysis-types.md#fta-on-its-own)).
 
 ## Report versions
 
-The report's structure comes from the **template of the session's analysis
-type** (RCA, RCA + FTA, or FTA; see [16](16-analysis-types.md#report-templates)).
+The report's structure comes from a **template**: for the one flow with or without a log of the
+failure, and one for each older agent (see [16](16-analysis-types.md#report-templates)).
 When a turn's findings change, the agent fills the template with
 `report_fill_section` and then calls `submit_report`. It runs deterministic
 checks first, and returns the problems to the agent if any fail:
@@ -930,7 +930,7 @@ checks first, and returns the problems to the agent if any fail:
 - every finding cites at least one log line or graph node;
 - each cited log line exists and contains the quoted text;
 - each cited graph node exists in the turn's graph version (and is copied into the report, F-3);
-- for RCA + FTA and FTA, the fault tree is valid (see [16](16-analysis-types.md#fta-in-detail));
+- the fault tree is valid, unless the agent is the older RCA (see [16](16-analysis-types.md#fta-in-detail));
 - no confidence score, percentage or high / medium / low anywhere; every root
   cause and finding has a label, and *confirmed* or *ruled out* cites the evidence
   its rule needs ([10](10-reports-and-sharing.md#evidence-labels-not-confidence)).

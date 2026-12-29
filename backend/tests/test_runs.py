@@ -56,7 +56,9 @@ def again(client, model_b, run_jobs, settings, model):
 
     def make(inv: dict, content: dict | None = None, headers: dict = USER, **body) -> dict:
         r = client.post(
-            f"{API}/{inv['id']}/runs", json={"model_id": model_b["id"], **body}, headers=headers
+            f"{API}/{inv['id']}/runs",
+            json={"model_id": model_b["id"], "agent": inv["agent"], **body},
+            headers=headers,
         )
         assert r.status_code == 201, r.text
         run_jobs()
@@ -506,7 +508,7 @@ def test_a_report_in_luminas_own_layout(client, first):
 def test_two_fault_trees(client, admin_headers, run_jobs, settings):
     _demo_project(client, admin_headers)
     one = _finish_first_turn(client, settings, start(client, run_jobs, agent="rca_fta"))
-    two = client.post(f"{API}/{one['id']}/runs", json={}, headers=USER).json()
+    two = client.post(f"{API}/{one['id']}/runs", json={"agent": "rca_fta"}, headers=USER).json()
     run_jobs()
     two = _finish_first_turn(client, settings, two)
     assert two["status"] == "completed", two["status_detail"]

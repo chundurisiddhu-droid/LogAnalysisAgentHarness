@@ -30,7 +30,7 @@ from lumina.models import (
     Tracker,
     Turn,
 )
-from lumina.reports import render, template
+from lumina.reports import template
 from lumina.schemas import TicketCommentIn
 from lumina.services import added_files, trackers
 from lumina.services.people import Caller
@@ -143,7 +143,7 @@ def _bold(value: str) -> Block:
 
 
 def _head(report: Report) -> str:
-    cause = render.CAUSE_TEXT.get(report.agent, "Root cause")
+    cause = template.by_template_id(report.template_id).cause_title
     if report.root_cause_label == "hypothesis":
         return f"Possible {cause.lower()} (Hypothesis, not proven yet)"
     return f"{cause} found ({template.LABEL_TEXT[report.root_cause_label]})"

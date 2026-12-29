@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, type FaultTreeOut, type TraceEvent } from "./api";
 import { RunPanels } from "./components/RunPanels";
+import { stagesFor } from "./stages";
 import { buildFeed } from "./trace";
 
 afterEach(() => {
@@ -71,12 +72,53 @@ describe("the fault tree panel (RCA + FTA)", () => {
     expect(document.querySelector(".ftp-detail")?.textContent).toContain("its causes say Confirmed");
   });
 
+  it("shows what a step of the path should print, and which logs have it", async () => {
+    const lines = [
+      { text: "wake up, %d waiting", statement: "", level: "I", found: 1, when: "09:14:02", good: 2 },
+      { text: "check skipped", statement: "", level: "W", found: 0, when: "", good: 3 },
+      { text: "ok", statement: "", level: "", found: null, when: "", good: null },
+    ];
+    const stages = ev().tree!.stages.map((s, i) => (i ? { ...s, lines, good_refs: ["/inputs/good.log:7"] } : s));
+    vi.spyOn(api, "faultTree").mockResolvedValue(ev({ stages }));
+    render(
+      <RunPanels id="i1" feed={feed} tab="tree" setTab={() => {}} notesVersion={0} usageVersion={0}
+        openFile={null} setOpenFile={() => {}} fta treeVersion={1} />,
+    );
+    const step = await screen.findByRole("button", { name: /S2 ConnMgr/ });
+    expect(step.title).toBe("ConnMgr.up: went wrong. Its lines: 1 of 2 in the logs, 2 of 2 in the good run");
+    expect(screen.queryByRole("table")).toBeNull();
+    fireEvent.click(step);
+    const cells = [...document.querySelectorAll(".ftp-lines tbody tr")].map((r) =>
+      [...r.querySelectorAll("td")].map((c) => c.textContent),
+    );
+    expect(cells).toEqual([["wake up, %d waiting", "1", "2"], ["check skipped", "0", "3"], ["ok", "–", "–"]]);
+    // A path of an earlier release has no lines.
+    fireEvent.click(screen.getByRole("button", { name: /S1 Ignition/ }));
+    expect(document.querySelector(".ftp-lines")).toBeNull();
+    expect(document.querySelector(".ftp-detail")?.textContent).toContain("Works");
+  });
+
   it("has no fault tree tab for RCA", () => {
     render(
       <RunPanels id="i1" feed={feed} tab="plan" setTab={() => {}} notesVersion={0} usageVersion={0}
         openFile={null} setOpenFile={() => {}} />,
     );
     expect(screen.queryByRole("tab", { name: "Fault tree" })).toBeNull();
+  });
+});
+
+describe("the stages of the one flow", () => {
+  it("shows them below the plan, with why one is left out", () => {
+    const stages = stagesFor({ graph: false, goodRun: false, failure: true });
+    render(
+      <RunPanels id="i1" feed={feed} tab="plan" setTab={() => {}} notesVersion={0} usageVersion={0}
+        openFile={null} setOpenFile={() => {}} fta stages={stages} />,
+    );
+    const list = screen.getByRole("list", { name: "Stages" });
+    expect(list.querySelectorAll("li")).toHaveLength(5);
+    expect(list.querySelector(".off")?.textContent).toContain("There is no good run");
+    expect(list.textContent).toContain("There is no code graph, so the path comes from the ticket and the logs.");
+    expect(screen.getByText(/4 of 5 run/)).toBeTruthy();
   });
 });
 

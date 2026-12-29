@@ -1,6 +1,6 @@
 # 10 – Reports & sharing
 
-**As built, release 0.36.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
+**As built, release 0.37.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
 layout; your own HTML template can replace it ([19](19-report-template.md)).
 
 The agent fills a fixed set of sections with checked data; LUMINA makes the HTML from it. An investigation
@@ -22,7 +22,7 @@ evidence shows, not how sure the agent feels:
 
 Each root cause also lists **evidence for**, **evidence against** and **how to
 confirm** it (for example a bench test, or a log to collect). In the fault tree
-of an RCA + FTA or FTA report, events use the same labels, plus *no data* for events
+events use the same labels, plus *no data* for events
 the logs can't show ([16](16-analysis-types.md#fta-in-detail)). Engineers can
 change a label in the report review, and "Send to agent" starts the next turn
 with that feedback. Nothing anywhere in LUMINA shows a confidence score: not
@@ -30,8 +30,9 @@ the report, the banner about earlier investigations, the dashboard or MCP result
 
 ## Report sections
 
-The templates are in `backend/lumina/reports/template.py`: `lumina-rca` (version 4), `lumina-rca-fta` (version 3) and
-`lumina-fta` (version 2, [below](#fta-reports)). They decide what a report says, not how it looks. For RCA and RCA + FTA:
+The templates are in `backend/lumina/reports/template.py`. They decide what a report says, not how it looks. The one flow has `lumina-flow`
+with a log of the failure and `lumina-flow-no-logs` without one ([below](#reports-without-logs)). The older agents have
+`lumina-rca` (version 4), `lumina-rca-fta` (version 3) and `lumina-fta` (version 2). With a log of the failure:
 
 | Section | Content | Required |
 |---------|---------|:--------:|
@@ -43,24 +44,25 @@ The templates are in `backend/lumina/reports/template.py`: `lumina-rca` (version
 | Findings | Each with its label and evidence | ✔ |
 | Timeline | Events across components, each expected, a deviation or a failure | ✔ |
 | Expected and observed sequence | Who calls whom, as a sequence diagram that LUMINA draws. A step without a log line is marked *not in the logs* | ✔ |
-| Call chain and failure fence | The stages from the trigger to the result, and where it broke. In RCA + FTA it comes from the fault tree | ✔ |
+| Call chain and failure fence | The stages from the trigger to the result, and where it broke. It comes from the fault tree, except in the older RCA | ✔ |
 | Component map | The components, their role in the bug, and where their source is | ✔ |
 | Log lines involved | The key excerpts, and why each matters | ✔ |
 | Code involved | Functions and log statements from the code graph, and the call path between them. Each step must exist in the graph | |
 | Alternative hypotheses | Other causes that were checked: ruled out with evidence, or still open and what would decide it | |
 | Recommended next steps | Actions, who owns them, priority P1 to P3, how to tell that it worked | ✔ |
 | Verification plan | How to prove the cause and the fix, step by step | ✔ |
-| Gaps | What is missing, and what it would decide. Also what wasn't checked because someone stopped the search ([09](09-analysis-engine.md#redirecting-the-agent)), with their name | |
+| Gaps (*Logs and data to collect* in the one flow) | What is missing, and what it would decide. Required in the one flow while a cause is open and the root cause isn't Confirmed. Also what wasn't checked because someone stopped the search ([09](09-analysis-engine.md#redirecting-the-agent)), with their name | |
 | Assumptions | What the agent assumed, for example instead of asking | |
 
 LUMINA adds the header and the **appendix**: inputs, agent setup versions, template, graph version, model, tokens and
-cost. For RCA + FTA and FTA it also adds the expected path, the fault tree, its events and cut sets
+cost, and which stages of the one flow ran, with the reason when one was left out. With a fault tree it also adds the expected path, the lines that
+each step should print and how many the logs and the good run have, the tree, its events and cut sets
 ([16](16-analysis-types.md#reports)).
 
 ### Compared with the good run
 
 *Since release 0.29.0.* When a log was compared with a [good run](09-analysis-engine.md#comparing-with-a-good-run), the report has this section after the
-root cause, in all three kinds of reports. The agent doesn't write it: LUMINA copies what the agent found. It has
+root cause, in every kind of report. The agent doesn't write it: LUMINA copies what the agent found. It has
 
 - one or two sentences on the first difference and what it leads to;
 - a table of the steps, with the time in each log from the step where both are lined up, and the first difference marked;
@@ -70,9 +72,10 @@ Every line of it is cited and copied like other evidence, so the section stays r
 side* leads to the page that shows them; a downloaded report doesn't have this link. If a mark is taken away, the next version of the report no longer has the comparison.
 A template of yours needs a few lines for it ([19](19-report-template.md)).
 
-### FTA reports
+### Reports without logs
 
-An FTA can run without logs ([16](16-analysis-types.md#fta-on-its-own)), so its report asks for less from them.
+An investigation can run without a log of the failure ([16](16-analysis-types.md#without-a-log-of-the-failure)), so its report asks for less. The older FTA
+reports are the same.
 [A sample](samples/sample-report-fta.html), made without logs:
 
 | Section | Compared with the table above | Required |

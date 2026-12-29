@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from lumina.errors import Invalid, NotFound
 from lumina.harness import trace, turns
-from lumina.models import Investigation, InvestigationFile
+from lumina.models import AgentType, Investigation, InvestigationFile
 from lumina.services.people import Caller
 
 NO_PROBLEM = (
@@ -26,10 +26,11 @@ def path_of(f: InvestigationFile) -> str:
     return f"/inputs/{f.input_path}"
 
 
-def check(files: Iterable[InvestigationFile]) -> None:
-    """A good run is there to be compared with something."""
+def check(files: Iterable[InvestigationFile], agent: str) -> None:
+    """The older agents only compare a good run with something. The one flow can also check the
+    expected path with it, while there is no log of the failure yet."""
     marks = [f.good_run for f in files]
-    if marks and all(marks):
+    if agent != AgentType.flow and marks and all(marks):
         raise Invalid(NO_PROBLEM)
 
 
@@ -52,7 +53,7 @@ def mark(db: Session, inv: Investigation, by: Caller, paths: Sequence[str], good
         db.commit()
         return
     if good:
-        check(inv.files)
+        check(inv.files, inv.agent)
     trace.add(
         db,
         inv.id,

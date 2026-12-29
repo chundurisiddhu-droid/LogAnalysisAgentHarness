@@ -1,4 +1,4 @@
-"""The fault tree in a report of RCA + FTA or FTA (``lumina-rca-fta``, ``lumina-fta``).
+"""The fault tree in a report (every template but ``lumina-rca``).
 
 At submit LUMINA checks the tree and the root cause against each other and copies the
 tree, its analysis and the turn's review into the report content (``fault_tree``), with the
@@ -20,6 +20,7 @@ def tree_refs(tree: ft.Tree) -> list[str]:
     refs: list[str] = []
     for s in tree.stages:
         refs.extend(s.refs)
+        refs.extend(s.good_refs)
         if s.graph_ref:
             refs.append(s.graph_ref)
     for e in tree.events.values():
@@ -67,20 +68,25 @@ def attach_fault_tree(
     *,
     turn: int,
     review_required: bool,
-    needs_gaps: bool = False,
+    needs_gaps: Callable[[str], bool] = lambda label: False,
+    recount: Callable[[ft.Tree], bool] | None = None,
 ) -> Callable[[Checked], list[str]]:
-    """The ``attach`` of the report tools for RCA + FTA and FTA. ``needs_gaps``: while a cause
-    is open, the report says what to collect to decide it (FTA)."""
+    """The ``attach`` of the report tools for a report with a fault tree. ``needs_gaps`` says for
+    the label of the root cause if the report has to say what to collect while a cause is open.
+    ``recount`` brings the counts of the path's expected lines up to date, for example after new
+    files."""
 
     def attach(checked: Checked) -> list[str]:
         with ft.lock_for(root):
             tree = ft.load(root)
+            if recount is not None and recount(tree):
+                ft.save(root, tree)
         rc = checked.content["root_cause"]
         analysis = ft.analyse(tree, (rc.get("event") or "").strip() or None)
         problems = [f"fault tree: {e}" for e in analysis.errors]
         if tree.top is not None:
             problems += root_cause_problems(tree, analysis, rc)
-        if needs_gaps and not checked.content.get("gaps"):
+        if needs_gaps(rc["label"]) and not checked.content.get("gaps"):
             undecided = [
                 e.id
                 for e in tree.events.values()

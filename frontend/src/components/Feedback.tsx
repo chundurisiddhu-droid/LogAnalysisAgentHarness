@@ -2,7 +2,7 @@
 // (F-46). Only admins see the answers (FeedbackResults.tsx).
 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { CAUSE_LABELS, feedbackApi, type AgentType, type FeedbackAnswer, type FeedbackQuestion, type Verdict } from "../api";
+import { feedbackApi, type FeedbackAnswer, type FeedbackQuestion, type Verdict } from "../api";
 import { agoText, askText, VERDICT_TEXT } from "../feedback";
 import { useAsync } from "../useAsync";
 import { LabelChip } from "./LabelChip";
@@ -21,13 +21,13 @@ export interface Said {
 
 /** Yes, Partly, No. "Yes" is saved with the click; the others ask what was wrong first. */
 function AnswerForm({
-  agent,
+  cause,
   before,
   hideTitle,
   onSave,
   onLater,
 }: {
-  agent: AgentType;
+  cause: string;
   before: Said | null;
   /** The question stands above it already. */
   hideTitle?: boolean;
@@ -59,7 +59,7 @@ function AnswerForm({
   return (
     <>
       <fieldset className="fbq-o" disabled={busy}>
-        <legend className={hideTitle ? "sr" : undefined}>{askText(agent)}</legend>
+        <legend className={hideTitle ? "sr" : undefined}>{askText(cause)}</legend>
         <div className={onLater ? "fbq-g" : "fbq-g three"}>
           {OPTIONS.map(({ verdict, text }) => (
             <button
@@ -138,8 +138,8 @@ function Toast({ note, onClose }: { note: Note; onClose: () => void }) {
   );
 }
 
-const thanks = (name: string, agent: AgentType, verdict: Verdict) =>
-  `Thank you. Saved for ${name}: the ${CAUSE_LABELS[agent].toLowerCase()} was ${VERDICT_TEXT[verdict].toLowerCase()}.`;
+const thanks = (name: string, cause: string, verdict: Verdict) =>
+  `Thank you. Saved for ${name}: the ${cause.toLowerCase()} was ${VERDICT_TEXT[verdict].toLowerCase()}.`;
 
 /** On New investigation: one question about the last one, if there is something to ask. ``busy`` says
  * that the person has started to fill in the form: then LUMINA doesn't come in between. */
@@ -171,14 +171,14 @@ export function AskFeedback({ busy }: { busy: boolean }) {
   }, []);
 
   if (!question) return null;
-  const { investigation_id: id, agent } = question;
+  const { investigation_id: id, cause } = question;
   const name = question.ticket_key ?? question.title;
 
   async function save(answer: Said) {
     await feedbackApi.answer(id, question!.version, answer.verdict, answer.comment, "question");
     setSaid(answer);
     setOpen(false);
-    setNote({ text: thanks(name, agent, answer.verdict), change });
+    setNote({ text: thanks(name, cause, answer.verdict), change });
   }
   function change() {
     setNote(null);
@@ -193,7 +193,7 @@ export function AskFeedback({ busy }: { busy: boolean }) {
   return (
     <>
       {open && (
-        <QuestionDialog title={askText(agent)} onClose={() => setOpen(false)}>
+        <QuestionDialog title={askText(cause)} onClose={() => setOpen(false)}>
           <div className="fbq-h">
             <h2>One question about your last investigation</h2>
             <p>You started it {agoText(question.started_at)}. Maybe the cause is known by now.</p>
@@ -205,7 +205,7 @@ export function AskFeedback({ busy }: { busy: boolean }) {
                 <strong>{question.title}</strong>
               </p>
               <span className="fbq-s">
-                The {CAUSE_LABELS[agent].toLowerCase()} in the report: <LabelChip label={question.label} />
+                The {cause.toLowerCase()} in the report: <LabelChip label={question.label} />
                 <ReportLink id={id} version={question.version} className="elk">
                   Open the report
                 </ReportLink>
@@ -213,7 +213,7 @@ export function AskFeedback({ busy }: { busy: boolean }) {
               <p className="fbq-rc">{question.root_cause}</p>
             </div>
             <AnswerForm
-              agent={agent}
+              cause={cause}
               before={said}
               onSave={save}
               onLater={() => putOff("later", `Okay. LUMINA asks you about ${name} again in a week.`)}
@@ -258,12 +258,13 @@ export function ReportFeedback({
   id,
   name,
   version,
-  agent,
+  cause,
 }: {
   id: string;
   name: string;
   version: number;
-  agent: AgentType;
+  /** What the report calls it: "Root cause" or "Leading cause". */
+  cause: string;
 }) {
   const own = useAsync(() => feedbackApi.own(id), [id]);
   const [saved, setSaved] = useState<FeedbackAnswer | null>(null);
@@ -280,7 +281,7 @@ export function ReportFeedback({
     setSaved(await feedbackApi.answer(id, version, said.verdict, said.comment, "report"));
     own.reload();
     setOpen(false);
-    setNote({ text: thanks(name, agent, said.verdict), change });
+    setNote({ text: thanks(name, cause, said.verdict), change });
   }
   function change() {
     setNote(null);
@@ -312,15 +313,15 @@ export function ReportFeedback({
         <div
           className="rw-pop"
           role="dialog"
-          aria-label={askText(agent)}
+          aria-label={askText(cause)}
           onKeyDown={closeOnEscape}
         >
           <div className="fbq-h">
-            <h2>{askText(agent)}</h2>
+            <h2>{askText(cause)}</h2>
             <p>Answer when you know the real cause, for example after the fix.</p>
           </div>
           <div className="fbq-b">
-            <AnswerForm agent={agent} before={mine} hideTitle onSave={save} />
+            <AnswerForm cause={cause} before={mine} hideTitle onSave={save} />
           </div>
           <div className="fbq-f">
             <span>

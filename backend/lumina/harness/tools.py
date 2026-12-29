@@ -63,12 +63,19 @@ class ToolContext:
             self._index = LogIndex(self.index_path)
         return self._index
 
+    @property
+    def aside(self) -> tuple[str, ...]:
+        """The good runs that a search leaves out unless they are named: they show nothing about
+        the failure. Without a log of the failure they are all there is to search."""
+        if all(f.path in self.good_runs for f in self.index.files()):
+            return ()
+        return self.good_runs
+
     def files(self, files: list[str] | None) -> list[str] | None:
-        """The files a search looks at. A good run shows nothing about the failure, so it has to be
-        named."""
-        if files or not self.good_runs:
+        """The files a search looks at."""
+        if files or not (aside := self.aside):
             return files
-        return [f.path for f in self.index.files() if f.path not in self.good_runs] or None
+        return [f.path for f in self.index.files() if f.path not in aside]
 
     def number(self, tool_call_id: str) -> int:
         return self.numbers.get(tool_call_id, 0)
@@ -178,9 +185,9 @@ def _left_out(
     "nothing there"."""
     left = ctx.index.left_out(files, start, end, min_level=min_level, empty=empty)
     note = ""
-    if ctx.good_runs and not files:
-        left = [x for x in left if not x.startswith(tuple(f"{g} (" for g in ctx.good_runs))]
-        named = ", ".join(ctx.good_runs[:5]) + (" and more" if len(ctx.good_runs) > 5 else "")
+    if not files and (aside := ctx.aside):
+        left = [x for x in left if not x.startswith(tuple(f"{g} (" for g in aside))]
+        named = ", ".join(aside[:5]) + (" and more" if len(aside) > 5 else "")
         note = f"\nWithout the good run ({named}): name it in files to look there."
     if not left:
         return note
@@ -459,7 +466,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
         """
         try:
             blocks = _stacktraces(ctx.index, ctx.files(files))
-            left = _left_out(ctx, files, None, None) if ctx.good_runs else ""
+            left = _left_out(ctx, files, None, None) if ctx.aside else ""
         except LogQueryError as exc:
             return _err(exc)
         if contains:

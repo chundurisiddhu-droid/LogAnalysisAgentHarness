@@ -93,7 +93,14 @@ def project(client, admin_headers):
     ).json()
     r = client.post(
         "/api/v1/admin/projects",
-        json={"key": "SUZ", "name": "Suzuki", "tracker_type": "jira", "default_model_id": m["id"]},
+        json={
+            "key": "SUZ",
+            "name": "Suzuki",
+            "tracker_type": "jira",
+            "default_model_id": m["id"],
+            # Most tests are about one of the older agents; test_flow.py is about the one flow.
+            "agent_choice": True,
+        },
         headers=admin_headers,
     )
     assert r.status_code == 201, r.text

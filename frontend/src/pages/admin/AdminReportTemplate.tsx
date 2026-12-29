@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  AGENT_LABELS,
   reportLayoutsApi,
-  type AgentType,
+  type OlderAgent,
   type ReportLayout,
   type ReportLayoutPreview,
   type ReportLayouts,
@@ -11,7 +10,14 @@ import { ReportFrame } from "../../components/ReportFrame";
 import { fmtBytes, fmtWhen } from "../../format";
 import { useAsync } from "../../useAsync";
 
-const AGENTS: AgentType[] = ["rca", "rca_fta", "fta"];
+/** Which reports a template can be for. The keys are those of the agents before 0.37: the one flow's
+ * reports have the same parts. */
+const KINDS: OlderAgent[] = ["rca_fta", "fta", "rca"];
+const KIND_TEXT: Record<OlderAgent, string> = {
+  rca_fta: "Reports with logs",
+  fta: "Reports without logs",
+  rca: "Older RCA reports",
+};
 const OWN = "LUMINA's own layout";
 
 /** /admin/report-template: the HTML template that decides how new reports look (docs/19). */
@@ -65,7 +71,7 @@ export function AdminReportTemplate() {
           <div className="rt-top">
             <section className="card" aria-labelledby="rt-live">
               <h2 id="rt-live">New reports use</h2>
-              {AGENTS.map((a) => (
+              {KINDS.map((a) => (
                 <LiveRow
                   key={a}
                   agent={a}
@@ -152,7 +158,7 @@ export function AdminReportTemplate() {
                     <span className="muted">-</span>
                   </td>
                   <td>
-                    <LiveFor agents={AGENTS.filter((a) => page.live[a] == null)} />
+                    <LiveFor agents={KINDS.filter((a) => page.live[a] == null)} />
                   </td>
                   <td>
                     <span className="muted">-</span>
@@ -174,13 +180,13 @@ export function AdminReportTemplate() {
   );
 }
 
-function LiveFor({ agents }: { agents: AgentType[] }) {
+function LiveFor({ agents }: { agents: OlderAgent[] }) {
   if (!agents.length) return <span className="muted">-</span>;
   return (
     <span className="rt-live">
       {agents.map((a) => (
         <span key={a} className="tag ok">
-          {AGENT_LABELS[a]}
+          {KIND_TEXT[a]}
         </span>
       ))}
     </span>
@@ -207,7 +213,7 @@ function LiveRow({
   busy,
   onSet,
 }: {
-  agent: AgentType;
+  agent: OlderAgent;
   live: number | null;
   layouts: ReportLayout[];
   busy: boolean;
@@ -218,7 +224,7 @@ function LiveRow({
   return (
     <div className="rt-row">
       <label className="field">
-        {AGENT_LABELS[agent]} reports
+        {KIND_TEXT[agent]}
         <select value={chosen ?? ""} onChange={(e) => setChosen(e.target.value ? Number(e.target.value) : null)}>
           <option value="">{OWN}</option>
           {layouts.map((l) => (
@@ -230,7 +236,7 @@ function LiveRow({
       </label>
       <button
         className="btn pri"
-        aria-label={`Make live for ${AGENT_LABELS[agent]}`}
+        aria-label={`Make live for: ${KIND_TEXT[agent]}`}
         disabled={busy || chosen === live}
         onClick={() => onSet(chosen)}
       >
@@ -303,7 +309,7 @@ function Upload({ onSaved }: { onSaved: (layout: ReportLayout) => void }) {
 
 /** A made-up report that fills the window, as readers would see it. */
 function Preview({ number, onClose }: { number: number | null; onClose: () => void }) {
-  const [agent, setAgent] = useState<AgentType>("rca_fta");
+  const [agent, setAgent] = useState<OlderAgent>("rca_fta");
   const [small, setSmall] = useState(false);
   const shown = useAsync<ReportLayoutPreview>(
     () => reportLayoutsApi.preview(number, agent, small),
@@ -320,11 +326,11 @@ function Preview({ number, onClose }: { number: number | null; onClose: () => vo
         <strong>Preview: {number === null ? OWN : `template ${number}`}</strong>
         <span className="muted">Everything in it is made up.</span>
         <label className="toggle">
-          Report
-          <select value={agent} onChange={(e) => setAgent(e.target.value as AgentType)}>
-            {AGENTS.map((a) => (
+          Sample
+          <select value={agent} onChange={(e) => setAgent(e.target.value as OlderAgent)}>
+            {KINDS.map((a) => (
               <option key={a} value={a}>
-                {AGENT_LABELS[a]}
+                {KIND_TEXT[a]}
               </option>
             ))}
           </select>

@@ -576,6 +576,7 @@ def test_the_demo_shows_a_hidden_result(client, admin_headers, run_jobs, setting
             "name": "Suzuki",
             "tracker_type": "jira",
             "default_model_id": demo["id"],
+            "agent_choice": True,
         },
         headers=admin_headers,
     ).json()

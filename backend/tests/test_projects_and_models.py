@@ -82,7 +82,7 @@ def test_create_project_and_users_see_it(client, admin_headers):
     model = _model(client, admin_headers)
     created = _project(client, admin_headers, default_model_id=model["id"])
     assert created["key"] == "SUZ"
-    assert created["default_agent"] == "rca"
+    assert created["agent_choice"] is False
     assert created["status"] == "active"
     assert created["created_by"] == "Test User"
 
@@ -140,7 +140,7 @@ def test_update_project(client, admin_headers):
     r = client.patch(
         f"/api/v1/admin/projects/{project['id']}",
         json={
-            "default_agent": "rca_fta",
+            "agent_choice": True,
             "default_model_id": model["id"],
             "description": "Telematics unit",
         },
@@ -148,7 +148,7 @@ def test_update_project(client, admin_headers):
     )
     assert r.status_code == 200
     body = r.json()
-    assert body["default_agent"] == "rca_fta"
+    assert body["agent_choice"] is True
     assert body["default_model"]["name"] == "Model A"
     assert body["description"] == "Telematics unit"
 

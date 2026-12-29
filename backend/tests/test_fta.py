@@ -432,6 +432,7 @@ def _demo_project(client, admin_headers):
             "name": "Suzuki",
             "tracker_type": "jira",
             "default_model_id": demo["id"],
+            "agent_choice": True,
         },
         headers=admin_headers,
     )
