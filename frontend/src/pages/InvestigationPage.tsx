@@ -66,6 +66,15 @@ const RELOAD_ON = new Set([
 /** How many missing items the report's card in the conversation shows. */
 const MISSING_SHOWN = 3;
 
+/** The model of the turn at work, or of the next one that waits; null when nothing runs. The model of the
+ * investigation is the one of its last message, which can wait behind this turn. */
+function modelNow(inv: Investigation): string | null {
+  if (!ACTIVE.has(inv.status)) return null;
+  const turn =
+    inv.turns.find((t) => t.status === "running" || t.status === "waiting") ?? inv.turns.find((t) => t.status === "queued");
+  return turn?.model_name ?? inv.model_name;
+}
+
 /** One investigation: the conversation with the agent, its activity, and its panels. */
 export function InvestigationPage() {
   const { id = "" } = useParams();
@@ -151,6 +160,7 @@ export function InvestigationPage() {
     setPanel(true);
   };
   const showFile = (path: string) => showTab("files", path);
+  const model = modelNow(i);
 
   return (
     <>
@@ -215,6 +225,12 @@ export function InvestigationPage() {
                 showMissing={() => showTab("files")}
                 footer={
                   <div className="dock-m">
+                    {/* The picker above gives way to "Stop and write report" while LUMINA works. */}
+                    {model && (
+                      <span className="dock-model" title={`LUMINA works with ${model} in this turn. A sub-agent can have a model of its own.`}>
+                        Model <b>{model}</b>
+                      </span>
+                    )}
                     {i.file_count > 0 && !i.files_deleted_at ? (
                       <button type="button" title="Show the files in the side panel" onClick={() => showTab("files")}>
                         <u>{filesText(i.file_count, i.files.filter((f) => f.good_run).length, "file")}</u>
