@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.37.2.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.38.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -59,7 +59,7 @@ For the web app. `callback` is the address that the company's sign-in service se
 | POST | `/investigations` | Start one: `{project_key, ticket_id, description, additional_request, agent, model_id, comment_ids, files}`. `agent` is `rca`, `rca_fta` or `fta`; `files` may be empty only for `fta`. A file is `{source, id, member, good_run}`; `good_run` marks a log of a run that worked ([06](06-ticket-sources.md#good-runs)) |
 | GET | `/investigations` | List: `project`, `ticket`, `active`, `limit` |
 | GET | `/investigations/search` | `q`, `project`, `agent`, `status`, `label`, `started_by`, `days`, `limit`, `offset` |
-| GET | `/investigations/{id}` | One, with its turns, reports and open question. `stages`: those of the one flow, each with `runs` and a `note` (empty for the older agents). `mine`, here and in the lists: the caller started it. A file in `files` that was added later has `turn_number`, `added_by`, `added_at`, `gap` (the missing item it is for) and `waiting` (the agent doesn't have it yet). `good_run` says if it is a good run. `missing` is what the latest report says is missing, each with the files that were added for it. `run_number`, and with several [runs](09-analysis-engine.md#run-again) `runs` (all of them; `stands`: the lists show it) and `run_from`. In the lists an investigation with several runs is one row with `run_group` |
+| GET | `/investigations/{id}` | One, with its turns, reports and open question. A report has `gaps`: the implementation gaps in it, with `id`, `statement`, `label` and `refs`. `stages`: those of the one flow, each with `runs` and a `note` (empty for the older agents). `mine`, here and in the lists: the caller started it. A file in `files` that was added later has `turn_number`, `added_by`, `added_at`, `gap` (the missing item it is for) and `waiting` (the agent doesn't have it yet). `good_run` says if it is a good run. `missing` is what the latest report says is missing, each with the files that were added for it. `run_number`, and with several [runs](09-analysis-engine.md#run-again) `runs` (all of them; `stands`: the lists show it) and `run_from`. In the lists an investigation with several runs is one row with `run_group` |
 | POST | `/investigations/{id}/messages` | Continue: `{text, model_id, files}`. `files` are picks like at the start, `{source, id, member, gap, good_run}`, for files to add ([06](06-ticket-sources.md#adding-files-later)). `gap` is optional: the text of an item in `missing`. `text` may be empty when there are files |
 | GET | `/investigations/{id}/start` | How far the start is: step (`space`, `ticket`, `logs`, `index`, `graph`, `agent`, `done`), bytes done and in total, the file, the place in the queue. Small, for asking once a second. An investigation has the same in `start`; null before 0.18.0 and for test runs |
 | POST | `/investigations/{id}/retry` | Run a failed or cancelled turn again. Answers `null` instead of a turn when the files weren't ready: they are prepared again first |
@@ -69,7 +69,7 @@ For the web app. `callback` is the address that the company's sign-in service se
 | POST | `/investigations/{id}/redirects/{rid}/take-back` | Take a message or a Stop back, as long as the agent hasn't read it (then 409) |
 | POST | `/investigations/{id}/redirects/{rid}/dont-wait` | Stop the sub-agents at work, so that the agent reads it soon |
 | POST | `/investigations/{id}/questions/{qid}/answer` | Answer the agent's question: `{answers, skipped, files}`. `files` as in a message; they can be the whole answer |
-| GET | `/investigations/{id}/events?after=` | The trace since a number. A redirect is `redirect` (`id`, `kind`: `message` or `stop`, `author`, `text`, `turn`) and then `redirect_state` for each thing that happens to it (`id`, `state`: `read` with `after`, the last step before it; `taken_back`, `next_turn`, `not_needed`, `dont_wait`) |
+| GET | `/investigations/{id}/events?after=` | The trace since a number. `source` says which [source code](21-source-code.md) the agent has, or why none any more; `code` is a step that found, read or searched code. A redirect is `redirect` (`id`, `kind`: `message` or `stop`, `author`, `text`, `turn`) and then `redirect_state` for each thing that happens to it (`id`, `state`: `read` with `after`, the last step before it; `taken_back`, `next_turn`, `not_needed`, `dont_wait`) |
 | GET | `/investigations/{id}/stream?after=` | The same, live (**server-sent events**). Holds a connection: the web app closes it in a tab in the background |
 | GET | `/investigations/{id}/usage`, `/notes`, `/workspace?path=`, `/workspace/file?path=` | Cost, notes, files |
 | GET | `/investigations/{id}/log?path=&first=&count=` | Lines of a text file of the investigation, from line `first` on (up to 1,000), with the number of lines and the time of the first and last one. Reads only that part, so it is quick in a file of any size |
@@ -153,6 +153,21 @@ For the project's Graph Manager, its Project Admin or the LUMINA Admin.
 | PUT | `/projects/{key}/graphs/updates` | New graphs that come in by themselves: `{hold, quiet_days, settled_number}`. How it stands is in `updates` of `GET /projects/{key}/graphs`, which is null while it is switched off |
 | POST | `/projects/{key}/graphs/look` | Look into the project's folder now |
 | PUT, DELETE | `/projects/{key}/graphs/{vid}/notes`, `/projects/{key}/graphs/{vid}` | Notes; delete the files (LUMINA Admin) |
+| POST | `/projects/{key}/graphs/{vid}/source` | Take the source code of this version again ([21](21-source-code.md)) |
+
+`POST …/live` also takes `source`, for a version whose source code doesn't fit: `without` (the agent gets only the graph), or `with` it although it doesn't fit (LUMINA Admin).
+
+### The source code of a project
+
+Reading: who may open the project's code graph. Changing: the LUMINA Admin. Each answers with how it stands: `on`, `folder`, `left_out`, the live `graph`, the copy in use (`used`), one that waits (`check`), and `copies`.
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/projects/{key}/source` | How it stands |
+| POST | `/projects/{key}/source/check` | Read a folder on the server and compare it with the live graph: `{folder}`. In the background: ask with GET until `check.status` isn't `checking` |
+| POST | `/projects/{key}/source/on` | Turn it on: `{copy_id, left_out, reason}`. `reason` is needed when the code doesn't fit the graph |
+| PUT | `/projects/{key}/source/folders` | The folders that the agent must not see: `{left_out}` |
+| POST | `/projects/{key}/source/off` | Turn it off: `{delete_copies}` |
 
 ## Skill builder
 

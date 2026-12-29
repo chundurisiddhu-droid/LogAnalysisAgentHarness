@@ -43,6 +43,8 @@ stages are new, keeps its path and tree, and checks the open causes against the 
 - **A good run corrects the path** and confirms or rules out no cause by itself. The code graph misses calls (callbacks, interfaces, messages
   between processes), and the good run shows what really happens.
 - **The first divergence isn't always the cause.** The agent also goes back from the symptom.
+- **Code shows what the software can do, not what happened.** With the [source code](21-source-code.md) the agent reads the functions around the divergence. A place where the code doesn't do what it should is an
+  *implementation gap*, with a section of its own in the report. It confirms no cause in the tree by itself.
 - **Whole path first, detail only where it is needed.** Before the logs were read, each step gets one event.
 
 ### The lines of a step
@@ -64,7 +66,7 @@ The agent, the *Fault tree* tab and the report show the same numbers. They are p
 | Checks | Those of the tree, a review by `reviewer`, and *Logs and data to collect* while a cause is open. When a log line proved the root cause, that list may be empty |
 
 **Only the stages follow the files.** Tools, skills and sub-agents are the same in every investigation (F-53, since 0.37.2). A tool
-that has nothing to read, because there is no log, no good run or no code graph, says so.
+that has nothing to read, because there is no log, no good run, no code graph or no source code, says so.
 
 ### Without a log of the failure
 

@@ -1,6 +1,6 @@
 # 05 – Data model
 
-**As built, release 0.37.2** (migration `0031`). The tables are in
+**As built, release 0.38.0** (migration `0032`). The tables are in
 `backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
 table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
 
@@ -12,6 +12,7 @@ Project 1─* Ticket 1─* TicketAttachment ─┐
 Project 1─* Upload ──────────────────────┴─▶ StoredFile   (each different file once, by SHA-256)
 Project 1─* GraphVersion                     (one is live)
 Project 1─0..1 GraphInbox, 1─* GraphArrival  (graphs that come in by themselves)
+Project 1─0..1 SourceSettings; GraphVersion 1─* SourceCopy   (one is used; docs/21)
 Project 1─0..1 AgentConfig 1─* AgentConfigVersion      (+ one global AgentConfig)
                 AgentConfig 1─* ScriptApproval
 Project 1─* Investigation *─0..1 Ticket
@@ -48,6 +49,8 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 | `graph_versions` | One uploaded code graph: status, date and version of the code, checks, counts, comparison with the live one, who made it live. The row stays when the files are deleted |
 | `graph_inboxes` | What a project says about graphs that come in by themselves ([08](08-graphify.md#new-graphs-by-themselves)): stay on the live one (`hold`, who and when), the number up to which someone has read what was wrong, after how many days without a new graph to say so, when LUMINA looked last, why the last file couldn't be taken. No row: the defaults |
 | `graph_arrivals` | Every graph that came in by itself: file, size, what `graph-info.json` said, and what LUMINA did: `live`, `same` (the code of a version that is there already, so it got none of its own), `waiting`, `stopped`, `kept` |
+| `source_settings` | If the agent gets the [source code](21-source-code.md) of the project: on or off, the folder on the server, the folders that stay out, who changed it and when. No row: off |
+| `source_copies` | LUMINA's copies of the source code, each for one version of the code graph: status (`checking`, `ready`: waits for a person, `used`, `failed`), if it is the code of the graph (`fits`), what a look at the folder showed (`found`: files, lines, commit, statements on their line, the folders), and the reason when it is used although it doesn't fit. At most one of a version is `used`. The code itself is in a file next to the graph |
 | `app_settings` | Settings for the whole instance as key and value: LLM proxy (key encrypted), limits, sandbox, decision model, company sign-in (secret encrypted) and its last try |
 | `logins` | The ID and the hashed password of a person: one row at most for each. `must_change`: a LUMINA Admin made the password, and it opens only the form for a new one. `shared`: carried over from the time of one password for everyone |
 | `admin_sessions`, `mcp_keys` | Sign-ins with an ID and a password (`person_id` says whose; empty for those from before 0.21, which open nothing), and MCP keys, both only as SHA-256. A key made while people sign in has its person (`person_id`) |

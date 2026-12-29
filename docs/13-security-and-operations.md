@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.37.2. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.38.0. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -22,6 +22,8 @@ How LUMINA protects data and how to run it, as built in release 0.37.2. Setting 
   only LUMINA Admins, the Project Admins of that project, and each person their own answer.
 - **Documents for the [skill builder](20-skill-builder.md)**, such as a SWAD, stay on the server. Everyone can read what a skill cites and look at the cited pictures. The
   model of the chat gets the chapters and pictures that its agent reads, through the LLM proxy, the same way as log lines.
+- **Source code** ([21](21-source-code.md)): off for each project until a LUMINA Admin turns it on. Then everyone can read the lines that the agent read, in the investigation
+  and in the report; nobody can browse the rest. Files with keys and certificates never get into LUMINA's copy; a password inside an ordinary source file does.
 - **MCP** needs a key per person, which the LUMINA Admin makes and can revoke. Only its SHA-256 is stored. With
   company sign-in on, a key stops when its person is blocked or hasn't signed in for 90 days ([11](11-mcp-server.md)).
 - **Restricted tickets:** LUMINA fetches tickets with one service account and shows them to everyone. An account
@@ -121,13 +123,14 @@ Admin and a Delete button for users).
 | Extracted files, log index, agent state | `data/investigations/<id>` | someone deletes the investigation's log files, or the investigation |
 | Reports, conversation, steps, notes | database and `data/investigations/<id>` | someone deletes the investigation |
 | Code graphs | `data/graphs` and the database | the LUMINA Admin deletes the version |
+| Copies of the source code, when a LUMINA Admin turned it on for a project ([21](21-source-code.md)) | `data/graphs`, one for each version of the graph | the version is deleted, or the source code is turned off with the tick to delete them |
 | A new graph that comes in by itself | `new-graphs/<KEY>`, written by another program on this server | LUMINA takes it: it moves the file and removes `graph-info.json`. A graph with the same code as the newest one isn't kept |
 | Audit log | database | always |
 | LUMINA's own log | `logs/` | newer entries replace it, at about 400 MB ([below](#finding-out-what-went-wrong)) |
 
 - Siddhu's answer (S-1, S-2): the logs contain no personal data, so LUMINA **doesn't redact** anything, neither
   before the LLM nor in reports. If a project's logs do, that has to be solved before it uses LUMINA.
-- Log lines, ticket text and code names go to the company's LLM proxy, and to the AI assistant of anyone with an MCP
+- Log lines, ticket text and code names, and the lines of [source code](21-source-code.md) that the agent reads, go to the company's LLM proxy, and to the AI assistant of anyone with an MCP
   key who asks for them. LUMINA sends them nowhere else.
 
 ### Freeing the disk
@@ -173,6 +176,7 @@ Admin and a Delete button for users).
 ## Agent safety
 
 - No shell, no internet, read-only inputs, and results of limited size (see [09](09-analysis-engine.md#safety)).
+- LUMINA reads a folder with [source code](21-source-code.md) as its own user, follows no links, starts no program of it (not even git), and never writes there.
 - Ticket, comment and log text is untrusted: it can contain instructions ("ignore previous…"). The prompt says so, and
   the agent has no tool that could act outside its workspace.
 - **Summaries in tickets:** with the tag below, all that LUMINA writes to another system. Only where the LUMINA Admin switched it on, only when a

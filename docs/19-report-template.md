@@ -46,7 +46,7 @@ print it with the filter `links` or `evidence`.
 
 | Name | What is in it |
 |------|---------------|
-| `report` | `id` (ticket key), `title`, `ticket_url`, `version`, `project`, `project_key`, `date`, `time`, `started_by`, `requested_by`, `turn`, `agent`, `model`, `platform` (with a fault tree), `primary_log`, `graph`, `setup`, `lumina`, `cost`, `tokens_in`, `tokens_out`, `cause_title` (*Root cause*, or *Leading cause* in a report without logs), `inputs[]` (`path`, `size`, `from`, `sha256`) |
+| `report` | `id` (ticket key), `title`, `ticket_url`, `version`, `project`, `project_key`, `date`, `time`, `started_by`, `requested_by`, `turn`, `agent`, `model`, `platform` (with a fault tree), `primary_log`, `graph`, `source_code` (since 0.38.0: which source code the agent had, for example *commit 4f1c2ab, software 24.50.1*, or empty), `setup`, `lumina`, `cost`, `tokens_in`, `tokens_out`, `cause_title` (*Root cause*, or *Leading cause* in a report without logs), `inputs[]` (`path`, `size`, `from`, `sha256`) |
 | `fta` | True for a report with a fault tree: all but those of the older agent RCA |
 | `stages[]` | Since 0.37.0: the stages of the one flow, `number`, `title`, `runs`, `note` (why it was left out). Empty for the older agents |
 | `summary` | Text |
@@ -55,6 +55,7 @@ print it with the filter `links` or `evidence`.
 | `failure_point` | Not in reports without logs. `component`, `time`, `description`, `refs`, `failure_class` |
 | `root_cause` | `statement`, `label`, `evidence_for[]` and `evidence_against[]` (`text`, `refs`), `how_to_confirm`, `event` (with a fault tree). Its heading is `report.cause_title` |
 | `good_run` | Since 0.29.0, and only when a log was compared with a good run ([10](10-reports-and-sharing.md#compared-with-the-good-run)). `comparisons[]`: `good`, `good_line`, `problem`, `problem_line` (both files, and the line where they are lined up), `lined_up_at`, `summary`, `timed` (whether there are times), `steps[]` (`step`, `first`, and `good` and `problem`, each with `line`, `time`, `note`, `refs`), `first`, `follows[]` and `set_aside[]` (`title`, `why`, `kind`, `refs`), `not_looked` (a number) |
+| `implementation_gap[]` | Since 0.38.0, and only when the agent had the [source code](21-source-code.md). `id`, `statement`, `label`, `why` (what the label comes from), `should` and `does` (each `text`, `refs`), `code[]` (the cited lines: `path`, `function`, `lines[]` with `no`, `text`, `cited`), `happened` (`yes`, `answer_text`, `text`, `refs`) |
 | `findings[]` | `id`, `title`, `detail`, `label`, `refs` |
 | `timeline[]` | `time`, `component`, `event`, `refs`, `kind` (`expected`, `deviation`, `failure`, or none) |
 | `sequences[]` | `title`, `svg` (the drawing), and what it was drawn from: `participants`, `steps`, `expected`, `observed` |
@@ -66,7 +67,7 @@ print it with the filter `links` or `evidence`.
 | `next_steps[]` | `action`, `owner`, `priority` (`P1` to `P3`, or none), `validation` |
 | `verification` | `steps[]` (`step`, `expected`), `notes` |
 | `gaps[]`, `assumptions[]` | `missing`, `would_decide`, `stopped_by` (since 0.25.0: who stopped the search before this was checked, or empty; `missing` says it too, so an older template shows it as well), `good_run` (since 0.29.0: a good run would decide it); text |
-| `evidence[]` | Everything the report cites, copied: `n`, `id`, `ref`, `name`, `kind` (`lines`, `tool`, `code`, `engineer`), `lines[]` (`no`, `text`), `cut`, `tool`, `text`, `code` |
+| `evidence[]` | Everything the report cites, copied: `n`, `id`, `ref`, `name`, `kind` (`lines`, `source`, `tool`, `code`, `engineer`), `lines[]` (`no`, `text`, and since 0.38.0 `cited`: lines of source code come with a few around them), `cut`, `tool`, `text`, `code` |
 | `fault_tree` | Not for the older agent RCA: `top`, `events[]` (`id`, `title`, `label`, `label_text`, `gate_text`, `refs`, `reasoning`, `suspect`, `root_cause`, …), `cut_sets[]` (`id`, `order`, `status_text`, `events[]`), `undecided[]`, `review`, `conflicts[]`, `svg`, `data` (the tree in the team's fault-tree format, for your own viewer) |
 
 The code that makes them is `view()` in `backend/lumina/reports/layout.py`.
@@ -94,6 +95,25 @@ A template from before 0.37 works without a change, and says in LUMINA Admin tha
   <p>{{ s.id }} {{ l.text }}: {{ l.found }} in the logs, {{ l.good }} in the good run</p>
 {% endfor %}{% endfor %}{% endif %}
 ```
+
+### Implementation gaps
+
+A template from before 0.38 works without a change, but shows no implementation gaps. To show them, add for example:
+
+```html
+{% if implementation_gap %}<section id="s-implementation_gap"><h2>Implementation gap</h2>
+{% for g in implementation_gap %}
+  <h3>{{ g.label | label }} {{ g.statement | inline }}</h3>
+  <p>Should: {{ g.should.text | inline }}</p>
+  <p>Does: {{ g.does.text | inline }}</p>
+  {% for c in g.code %}<p>{{ c.function }} {{ c.path }}</p>
+  <pre>{% for l in c.lines %}{% if l.cited %}<b>{{ l.no }} {{ l.text }}</b>{% else %}{{ l.no }} {{ l.text }}{% endif %}
+{% endfor %}</pre>{% endfor %}
+  <p>Did it happen here? {{ g.happened.answer_text }}. {{ g.happened.text | inline }} {{ g.happened.refs | links }}</p>
+{% endfor %}</section>{% endif %}
+```
+
+The `id` is where the link *See it in the report* of an investigation goes.
 
 ### Filters
 

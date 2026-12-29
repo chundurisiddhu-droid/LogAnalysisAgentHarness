@@ -1,6 +1,6 @@
 # 10 – Reports & sharing
 
-**As built, release 0.37.2.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
+**As built, release 0.38.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
 layout; your own HTML template can replace it ([19](19-report-template.md)).
 
 The agent fills a fixed set of sections with checked data; LUMINA makes the HTML from it. An investigation
@@ -16,7 +16,7 @@ evidence shows, not how sure the agent feels:
 
 | Label | When (checked by `submit_report`) |
 |-------|-----------------------------------|
-| **Confirmed** | Direct proof is cited: a log line that shows it happening, a good-run log diff at the failure fence, code that decides it, or an engineer's review |
+| **Confirmed** | Direct proof is cited: a log line that shows it happening, a good-run log diff at the failure fence, a line of the ticket, or an engineer's review. **Code alone doesn't confirm a cause:** it shows what the software can do, not what happened. It does confirm an *implementation gap* ([21](21-source-code.md#what-code-can-show-and-what-it-cant)) |
 | **Hypothesis** | It fits the evidence but isn't proven. The report says what would confirm it or rule it out |
 | **Ruled out** | Cited evidence that it didn't happen: an explicit success line, a matching good-run milestone, code proof, or an engineer's review. **A missing log line never rules anything out** |
 
@@ -41,13 +41,14 @@ with a log of the failure and `lumina-flow-no-logs` without one ([below](#report
 | Expected and actual behaviour | What should have happened, and what the logs show | ✔ |
 | Failure point | Component, time, the exact log line, and the failure class | ✔ |
 | Root cause | Label, explanation, evidence for and against, how to confirm | ✔ |
+| Implementation gap | Since 0.38.0, only when the agent had the [source code](21-source-code.md) and it shows one: what it should do, what the code does with its lines, and if it happened in this failure (*Yes* with a line of a log, or *Not known*). LUMINA sets the label | |
 | Findings | Each with its label and evidence | ✔ |
 | Timeline | Events across components, each expected, a deviation or a failure | ✔ |
 | Expected and observed sequence | Who calls whom, as a sequence diagram that LUMINA draws. A step without a log line is marked *not in the logs* | ✔ |
 | Call chain and failure fence | The stages from the trigger to the result, and where it broke. It comes from the fault tree, except in the older RCA | ✔ |
 | Component map | The components, their role in the bug, and where their source is | ✔ |
 | Log lines involved | The key excerpts, and why each matters | ✔ |
-| Code involved | Functions and log statements from the code graph, and the call path between them. Each step must exist in the graph | |
+| Code involved | Functions and log statements from the code graph, or lines of the source code, and the call path between them. Each step must exist in the graph | |
 | Alternative hypotheses | Other causes that were checked: ruled out with evidence, or still open and what would decide it | |
 | Recommended next steps | Actions, who owns them, priority P1 to P3, how to tell that it worked | ✔ |
 | Verification plan | How to prove the cause and the fix, step by step | ✔ |
@@ -91,7 +92,7 @@ reports are the same.
 
 `submit_report` refuses a draft, and tells the agent why, when a required section is missing, a cited line, tool
 result or code node doesn't exist, a tool result that proves nothing is cited (a failed call, a call that only
-writes), a hypothesis doesn't say how to confirm it, something is ruled out only because a log line is missing, or the
+writes), a hypothesis doesn't say how to confirm it, a cause is Confirmed by nothing but code, something is ruled out only because a log line is missing, or the
 text contains a confidence score.
 
 The cited lines are **copied into the report**, so it can be read and checked after the log files are deleted.
