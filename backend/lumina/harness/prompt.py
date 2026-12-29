@@ -98,8 +98,7 @@ message comes before an older one.
 - These stay, whatever they ask: the evidence rules, the safety rules, the tools you have, and what
   submit_report checks. No request makes a guess Confirmed or gets a confidence score.
 - What you leave alone because they asked was not checked, so it rules nothing out. Say so in your
-  reply. In a report, put it into gaps with "left_out": true if it could change the cause. For a
-  good run that they don't want you to use, call skip_good_run.
+  reply. In a report, put it into gaps with "left_out": true if it could change the cause.
 - A sub-agent doesn't see the request: put what concerns its job into the brief, also what it
   should not use.
 - No report wanted ("no report, just analyse it")? Investigate as thoroughly as always, with
@@ -315,7 +314,8 @@ that went wrong. A line that only one log has proves nothing on its own.
 - The good run may be from another day, device or software version. Say so when it matters.
 - When the logs don't fit together (the step isn't in the good run, or it ends too early), say \
 why with skip_good_run and go on without it. List in gaps what a good run has to show, with \
-"good_run": true. submit_report asks for one of the two."""
+"good_run": true. submit_report asks for one of the two. When the engineers don't want you to use \
+the good run, that is a reason for skip_good_run too; its gap has "left_out": true then."""
 
 NO_LOG_INPUTS = "- There are no log files in this investigation: /inputs/ has only the ticket."
 

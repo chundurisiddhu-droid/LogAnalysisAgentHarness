@@ -245,6 +245,52 @@ describe("redirecting the agent while it works", () => {
     expect(flat(events)).toEqual(["in_progress Write the report with what is there"]);
   });
 
+  describe("a request with the start", () => {
+    const call = (text: string, ...tools: string[]) =>
+      ev("model_call", { model: "m", agent: "main", text, tool_calls: tools }, 5);
+    const begin = () => [
+      ev("turn_started", { number: 1, model: "m", kind: "start" }, 5),
+      ev("status", { text: "Indexed 300 lines." }, 5),
+      ev("request", { by: "Ana" }, 5),
+    ];
+
+    it("gets the agent's first words as an answer, before its work", () => {
+      const feed = buildFeed([...begin(), call("I leave the graph alone.", "log_search"), call("Next.", "log_search")]);
+      expect(feed.items.map((x) => x.type)).toEqual(["agent", "activity"]);
+      expect(feed.items[0]).toMatchObject({ text: "I leave the graph alone.", turn: 1 });
+      const work = feed.items[1];
+      expect(work.type === "activity" && [work.continued, work.modelCalls, work.rows.map((r) => r.kind)]).toEqual([
+        false, 2, ["status", "think"],
+      ]);
+    });
+
+    it("waits for a model that calls a tool first, but not for long", () => {
+      const late = buildFeed([...begin(), call("", "log_search"), call("I leave the graph alone.", "log_search")]);
+      expect(late.items.map((x) => x.type)).toEqual(["activity", "agent", "activity"]);
+      expect(late.items[2]).toMatchObject({ continued: true });
+      const never = buildFeed([...begin(), call("", "a"), call("", "b"), call("", "c"), call("Now the audio logs.", "d")]);
+      expect(never.items.map((x) => x.type)).toEqual(["activity"]);
+    });
+
+    it("can be for no report: that stands after the reply, until there is one", () => {
+      const events = [
+        ...begin(),
+        call("I give no report.", "log_search"),
+        ev("no_report", { by: "Ana", words: "just analyse it" }, 5),
+        ev("message", { role: "agent", author: "LUMINA", text: "The analysis.", turn: 1 }, 5),
+        ev("turn_finished", { number: 1, status: "done" }, 5),
+      ];
+      const feed = buildFeed(events);
+      expect(feed.items.map((x) => x.type)).toEqual(["agent", "activity", "agent", "no_report"]);
+      expect(feed.items[3]).toMatchObject({ by: "Ana", words: "just analyse it" });
+      // Someone pressed Stop and write report after that: the report counts.
+      const report = ev("report", { version: 1, label: "hypothesis", root_cause: "a", summary: "s", left_out: ["The graph"] }, 5);
+      const both = buildFeed([...events.slice(0, 5), report, ...events.slice(5)]);
+      expect(both.items.map((x) => x.type)).toEqual(["agent", "activity", "agent", "report"]);
+      expect(both.items[3]).toMatchObject({ leftOut: ["The graph"], notChecked: [] });
+    });
+  });
+
   it("follows a Stop from waiting to the report, with what was not checked", () => {
     const events = [...start(), says({ kind: "stop", text: "" })];
     expect(buildFeed(events).run.stop).toBe("waiting");

@@ -1345,6 +1345,8 @@ export const api = {
     request<{ redirect: Redirect | null; turn: Turn | null }>("POST", `/investigations/${id}/redirects`, { text }, true),
   /** Stop searching and write the report with what is there. */
   stopAndReport: (id: string) => request<Redirect>("POST", `/investigations/${id}/stop`, undefined, true),
+  /** The report of an investigation that ended without one because someone asked for none. */
+  writeReport: (id: string) => request<Turn>("POST", `/investigations/${id}/write-report`, {}),
   takeBack: (id: string, redirectId: string) =>
     request<Redirect>("POST", `/investigations/${id}/redirects/${redirectId}/take-back`, undefined, true),
   /** The sub-agents at work stop, so that the agent reads it soon. */

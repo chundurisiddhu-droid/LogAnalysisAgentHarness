@@ -123,8 +123,12 @@ export type FeedItem =
       stoppedBy: string;
       /** What the agent hadn't checked by then. */
       notChecked: string[];
+      /** What it left alone because someone asked for that. */
+      leftOut: string[];
       at: string;
     }
+  /** The turn ended without a report, because someone asked for none in these words. */
+  | { type: "no_report"; key: string; by: string; words: string; at: string }
   | { type: "compared"; key: string; found: GoodRunFound; turnId: number | null; at: string }
   | { type: "not_compared"; key: string; path: string; reason: string; at: string }
   | { type: "note"; key: string; text: string; at: string }
@@ -291,7 +295,8 @@ export function buildFeed(events: TraceEvent[]): Feed {
   };
   let turned: Turned | null = null;
   let turnedIn: number | null = null;
-  let says = false; // the agent's next words are its answer to a redirect
+  // The agent's next words are its answer: to a redirect, or to the request that it started with.
+  let says: "" | "redirect" | "request" = "";
   const steps = new Map<number, ToolStep>();
   const questions = new Map<string, Extract<FeedItem, { type: "question" }>>();
   const turnNumbers = new Map<number, number>();
@@ -399,7 +404,7 @@ export function buildFeed(events: TraceEvent[]): Feed {
           }
           settle((x) => x === it);
           if (it.kind === "stop") run = { ...run, stop: "read" };
-          says = run.stop !== "read"; // after a Stop it has nothing to tell but the report
+          says = run.stop !== "read" ? "redirect" : ""; // after a Stop it has nothing to tell but the report
           turnedIn = e.turn_id;
           turned = {
             old: plan,
@@ -418,7 +423,7 @@ export function buildFeed(events: TraceEvent[]): Feed {
       case "turn_started": {
         settle((x) => unreadOf.get(x) === e.turn_id && x.type === "user");
         if (turnedIn !== e.turn_id) turned = null; // a new turn begins with the plan as it is
-        says = false;
+        says = "";
         if (run.turnId !== e.turn_id) run = { ...run, turnId: e.turn_id, stop: "", cancelling: false, comparing: false };
         running.clear();
         if (e.turn_id) turnNumbers.set(e.turn_id, d.number);
@@ -427,6 +432,9 @@ export function buildFeed(events: TraceEvent[]): Feed {
         b.turnNumber = d.number;
         break;
       }
+      case "request":
+        says = "request";
+        break;
       case "source": {
         const given = d as SourceGiven;
         if (e.turn_id && turnNumbers.get(e.turn_id) === 1) sourceAtStart = !given.off;
@@ -478,19 +486,30 @@ export function buildFeed(events: TraceEvent[]): Feed {
         const main = !d.agent || d.agent === "main";
         sourceAtStart ??= false;
         const answers = says && main && !!d.text && !!d.tool_calls?.length;
-        if (main) says = false;
+        const toRequest = says === "request";
+        // Some models call a tool or two before they say something: a request still gets its answer.
+        if (main && (d.text || !toRequest)) says = "";
         if (answers) {
-          closeBlocks(e.turn_id, e.created_at);
-          items.push({
-            type: "agent",
+          const answer = {
+            type: "agent" as const,
             key: `m${e.id}`,
             text: d.text,
             at: e.created_at,
             turn: (e.turn_id && turnNumbers.get(e.turn_id)) || 0,
-          });
+          };
+          const now = items.findIndex((x) => x.type === "activity" && x.turnId === e.turn_id && !x.done);
+          const open = items[now];
+          if (toRequest && open?.type === "activity" && !open.modelCalls) {
+            items.splice(now, 0, answer); // it has done nothing yet: the turn stays in one block
+          } else {
+            closeBlocks(e.turn_id, e.created_at);
+            if (toRequest) continued.add(e.turn_id);
+            items.push(answer);
+          }
         }
         const b = block(e);
         b.modelCalls += 1;
+        if (toRequest && b.modelCalls >= 3) says = ""; // what it says now is about its work
         b.model = b.model || d.model;
         if (d.text && d.tool_calls?.length && !answers) b.rows.push({ kind: "think", text: d.text, id: e.id });
         totals = d.totals ?? totals;
@@ -572,6 +591,7 @@ export function buildFeed(events: TraceEvent[]): Feed {
           replaced: !!d.replaced,
           stoppedBy: d.stopped_by ?? "",
           notChecked: d.not_checked ?? [],
+          leftOut: d.left_out ?? [],
           at: e.created_at,
         };
         if (same >= 0) items.splice(same, 1);
@@ -580,6 +600,10 @@ export function buildFeed(events: TraceEvent[]): Feed {
         pending.set(e.turn_id, item);
         break;
       }
+      case "no_report":
+        // Shown after the reply, like a report.
+        pending.set(e.turn_id, { type: "no_report", key: `n${e.id}`, by: d.by, words: d.words, at: e.created_at });
+        break;
       case "cancel_requested":
         items.push({ type: "note", key: `c${e.id}`, text: `${d.by} pressed Cancel.`, at: e.created_at });
         if (run.turnId !== null) run = { ...run, cancelling: true };

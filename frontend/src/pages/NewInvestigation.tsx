@@ -522,15 +522,15 @@ export function NewInvestigation() {
               onChange={(e) => setDescription(e.target.value)}
             />
             <label className="lbl" htmlFor="req" style={{ marginTop: 6 }}>
-              Additional request <small>optional</small>
+              Additional request <small>optional, LUMINA follows it</small>
             </label>
             <textarea
               id="req"
               className="fld"
               placeholder={
                 goodFiles.length
-                  ? "What should have happened, where to look first, or what was different in the good run"
-                  : "What should have happened, or where to look first"
+                  ? "What should have happened, how to check it, what not to use, or what was different in the good run"
+                  : "What should have happened, how to check it, or what not to use. Or: no report, just the analysis"
               }
               style={{ minHeight: 64, flex: "1 1 auto" }}
               value={request}
