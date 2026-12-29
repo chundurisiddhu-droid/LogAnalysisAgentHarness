@@ -337,6 +337,7 @@ def test_an_investigation_with_source_code(
     assert "# The source code" in system and "code_read" in model.tool_names
     evts = events(client, inv["id"])
     told = [e["data"] for e in evts if e["kind"] == "code"]
+    told[1:3] = sorted(told[1:3], key=lambda t: t["what"])  # two calls at once: either ends first
     assert [t["what"] for t in told] == ["located", "followed", "read", "searched"]
     assert told[0]["text"] == line and told[0]["places"][0]["name"] == "TokenManager.refresh()"
     assert told[2]["n"] and told[2]["node"] in told[0]["ids"]
