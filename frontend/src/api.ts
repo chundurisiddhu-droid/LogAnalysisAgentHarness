@@ -112,6 +112,10 @@ export interface AdminProjectUse {
   graph_number: number | null;
   graph_code_date: string | null;
   graph_live_at: string | null;
+  /** The agent gets the source code too, so many lines. None: the live graph has no source code yet. */
+  source_on?: boolean;
+  source_lines?: number;
+  source_fits?: boolean;
 }
 
 export interface AdminHome {
@@ -383,6 +387,8 @@ export interface ReportBrief {
   posted?: TicketPost | null;
   /** Nothing when the project has no tag, or this ticket gets none. */
   ticket_tag?: TicketTag | null;
+  /** Where the code doesn't do what it should. */
+  gaps?: { id: string; statement: string; label: "confirmed" | "hypothesis"; refs: string[] }[];
 }
 
 /** The project's tag on the ticket, as far as one report version is concerned. */
@@ -899,6 +905,8 @@ export interface GraphBrief {
   deleted_at: string | null;
   /** "v2 · code date 2026-12-12 · software 24.12.1 · commit 49e4eb8" */
   label: string;
+  /** The agent gets the source code with it. */
+  source?: boolean;
 }
 
 export interface GraphCheck {
@@ -963,6 +971,9 @@ export interface GraphVersion extends GraphBrief {
   deleted_by: string;
   /** Investigations that use (or used) this version. */
   investigations: number;
+  /** Its source code. other: used, although it doesn't fit. waits: it doesn't fit, and nobody has
+   * decided yet. Empty: none. */
+  source_state?: "yes" | "other" | "waits" | "checking" | "";
 }
 
 export interface GraphAccess {
@@ -1049,6 +1060,77 @@ export interface GraphPage {
   versions: GraphVersion[];
   /** Null while the LUMINA Admin hasn't switched it on. */
   updates: GraphUpdates | null;
+  /** The agent gets the source code of this project (docs/21). */
+  source_on?: boolean;
+}
+
+/** Why a file always stays out of LUMINA's copy. */
+export type LeftOut = "not_text" | "key" | "certificate" | "too_big" | "no_right" | "link";
+
+/** What a look at the folder with the source code showed. */
+export interface SourceFound {
+  files: number;
+  lines: number;
+  /** Bytes of LUMINA's copy. */
+  size: number;
+  all_files: number;
+  /** Of the graph, and how many of them are on their line in the folder. */
+  statements: number;
+  on_line: number;
+  /** What was compared: "log statements". */
+  what: string;
+  graph_files: number;
+  graph_files_here: number;
+  commit: string;
+  commit_day: string;
+  graph_commit: string;
+  same_commit: boolean | null;
+  fits: boolean;
+  /** A folder that would fit better. */
+  hint: string;
+  /** Folder -> files, lines and bytes in the copy. "" has the files that are in no folder. */
+  tree: Record<string, [number, number, number]>;
+  left: Partial<Record<LeftOut, number>>;
+  /** Some of them: path, why, size. */
+  left_names: [string, LeftOut, number][];
+}
+
+/** LUMINA's copy of the source code, or a look at the folder that is not taken over yet. */
+export interface SourceCopy {
+  id: string;
+  status: "checking" | "ready" | "used" | "failed";
+  folder: string;
+  left_out: string[];
+  fits: boolean | null;
+  progress: { stage?: "read" | "compare" | "finish"; done?: number };
+  error_kind: "missing" | "no_folder" | "rights" | "job" | "";
+  error: string;
+  /** Why it was turned on although it doesn't fit. */
+  reason: string;
+  asked_by: string;
+  created_at: string;
+  copied_at: string | null;
+  found: SourceFound | null;
+}
+
+export interface SourcePage {
+  on: boolean;
+  /** Only LUMINA Admins. */
+  can_change: boolean;
+  folder: string;
+  left_out: string[];
+  changed_by: string;
+  changed_at: string | null;
+  /** The live graph. */
+  graph: GraphBrief | null;
+  /** The copy that belongs to it. */
+  used: SourceCopy | null;
+  /** The last look at the folder that nobody took over yet. */
+  check: SourceCopy | null;
+  /** Graph version and bytes of every copy, the newest first. */
+  copies: [number, number][];
+  /** The user LUMINA runs as on the server. */
+  runs_as: string;
 }
 
 export const AGENT_LABELS: Record<AgentType, string> = { flow: "One flow", rca: "RCA", rca_fta: "RCA + FTA", fta: "FTA" };
@@ -1641,13 +1723,29 @@ export const graphApi = {
   setNotes: (key: string, id: string, notes: string) =>
     request<GraphVersion>("PUT", `${g(key)}/${id}/notes`, { notes }, true),
   /** `hold`: stay on this version (true) or let the next new graph go live (false). */
-  makeLive: (key: string, id: string, confirmWarnings: boolean, overrideReason = "", hold?: boolean) =>
+  makeLive: (
+    key: string,
+    id: string,
+    confirmWarnings: boolean,
+    overrideReason = "",
+    hold?: boolean,
+    /** What the agent gets when the source code doesn't fit this version. */
+    source?: "with" | "without",
+  ) =>
     request<GraphVersion>(
       "POST",
       `${g(key)}/${id}/live`,
-      { confirm_warnings: confirmWarnings, override_reason: overrideReason, hold: hold ?? null },
+      {
+        confirm_warnings: confirmWarnings,
+        override_reason: overrideReason,
+        hold: hold ?? null,
+        source: source ?? null,
+      },
       true,
     ),
+  /** The folder has the source code of this version now: read it again. */
+  takeSource: (key: string, id: string) =>
+    request<GraphVersion>("POST", `${g(key)}/${id}/source`, undefined, true),
   /** The graphs that come in by themselves: change what the project says about them. */
   setUpdates: (key: string, body: { hold?: boolean; quiet_days?: number; settled_number?: number }) =>
     request<GraphUpdates>("PUT", `${g(key)}/updates`, body, true),
@@ -1659,6 +1757,22 @@ export const graphApi = {
     request<GraphUpdatesAdmin>("PUT", "/admin/graph-updates", { on }, true),
   remove: (key: string, id: string) =>
     request<GraphVersion>("DELETE", `${g(key)}/${id}`, undefined, true),
+};
+
+const src = (key: string) => `/projects/${encodeURIComponent(key)}/source`;
+
+/** The source code for the agent (docs/21): only LUMINA Admins change it. */
+export const sourceApi = {
+  page: (key: string) => request<SourcePage>("GET", src(key), undefined, true),
+  /** Read the folder and compare it with the live graph. Ask with `page` until it is done. */
+  check: (key: string, folder: string) =>
+    request<SourcePage>("POST", `${src(key)}/check`, { folder }, true),
+  turnOn: (key: string, copyId: string, leftOut: string[], reason = "") =>
+    request<SourcePage>("POST", `${src(key)}/on`, { copy_id: copyId, left_out: leftOut, reason }, true),
+  setFolders: (key: string, leftOut: string[]) =>
+    request<SourcePage>("PUT", `${src(key)}/folders`, { left_out: leftOut }, true),
+  turnOff: (key: string, deleteCopies: boolean) =>
+    request<SourcePage>("POST", `${src(key)}/off`, { delete_copies: deleteCopies }, true),
 };
 
 // --- Phase 6: agent setup, script approvals, the Python sandbox ------------------------------

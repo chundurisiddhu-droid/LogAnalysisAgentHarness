@@ -7,16 +7,19 @@ export function ReportLink({
   id,
   version,
   className,
+  section,
   children,
 }: {
   id: string;
   version: number;
   className?: string;
+  /** Opens at this section. */
+  section?: string;
   children: ReactNode;
 }) {
   return (
     <a
-      href={`/investigations/${id}/report/${version}`}
+      href={`/investigations/${id}/report/${version}${section ? `#${section}` : ""}`}
       target="_blank"
       rel="noopener"
       className={className}

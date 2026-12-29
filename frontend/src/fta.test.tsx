@@ -50,7 +50,7 @@ const ev = (event: Partial<FaultTreeOut["tree"]> = {}): FaultTreeOut => ({
   },
 });
 
-const feed = { items: [], plan: [], planRows: [], compared: [], totals: null } as unknown as Parameters<typeof RunPanels>[0]["feed"];
+const feed = { items: [], plan: [], planRows: [], compared: [], code: [], source: null, sourceAtStart: null, totals: null } as unknown as Parameters<typeof RunPanels>[0]["feed"];
 
 describe("the fault tree panel (RCA + FTA)", () => {
   it("shows the tree, its labels, the cut sets and what is left", async () => {

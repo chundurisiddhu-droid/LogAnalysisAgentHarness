@@ -169,7 +169,7 @@ def test_what_a_log_shows_beats_what_the_ticket_says(tmp_path):
 # -- the report --------------------------------------------------------------------------------
 def test_its_report_needs_nothing_from_a_log():
     tpl = template.for_agent("fta")
-    assert (tpl.id, tpl.version) == ("lumina-fta", "2")
+    assert (tpl.id, tpl.version) == ("lumina-fta", "3")
     required = {s.id for s in tpl.sections if s.required}
     assert not required & {"timeline", "log_evidence", "sequences", "failure_point", "findings"}
     assert tpl.by_id["root_cause"].title == "Leading cause"

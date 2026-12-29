@@ -319,7 +319,8 @@ def make_graph_tools(
                     "That doesn't show anything about what ran."
                 )
             )
-        found_code(tool_call_id, "located", located, text=text.strip()[:300])
+        by = "line" if found.statements else "frame" if listed else "name"
+        found_code(tool_call_id, "located", located, by=by, text=text.strip()[:300])
         return fit(tool_call_id, parts, title=f"Graph {version_label}", narrow="a lower limit")
 
     @tool(parse_docstring=True)

@@ -553,6 +553,7 @@ SHOWN_EVENTS = {
     "run_used",
     "good_run",
     "good_run_marked",
+    "source",
 }
 
 
@@ -607,6 +608,10 @@ def _event(kind: str, data: dict[str, Any]) -> dict[str, Any] | None:
         }
     if kind == "good_run_marked":
         return {"by": data.get("by"), "good_run": data.get("good_run"), "files": data.get("files")}
+    if kind == "source":  # from now on the agent has the source code, or hasn't any more
+        if off := data.get("off"):
+            return {"source_code": "off", "reason": _short(off)}
+        return {"source_code": "on", "code_graph": data.get("graph"), "fits": data.get("fits")}
     if kind == "compaction":
         return {"number": data.get("number"), "kind": data.get("kind")}
     if kind == "agent_changed":

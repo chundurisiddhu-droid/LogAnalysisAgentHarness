@@ -115,6 +115,13 @@ function Words({ u, v, live }: { u: Updates; v?: GraphVersion; live?: GraphVersi
         </>
       );
     case "waiting":
+      if (v?.source_state === "waits" && flagged("warn") === 1)
+        return (
+          <>
+            v{v.number}
+            {came}. It didn't go live by itself, because the source code in the folder doesn't fit this graph. {stays}
+          </>
+        );
       return v?.result === "warn" ? (
         <>
           v{v.number}

@@ -11,6 +11,7 @@ import {
   type Known,
 } from "../components/AddedFiles";
 import { useShell } from "../components/AppShell";
+import { CodeResult, showsCode } from "../components/CodeTab";
 import { DownloadReport } from "../components/DownloadReport";
 import { ComparedCard, filesText, GoodRunChip, GoodRunFiles, nameOf, NotComparedCard } from "../components/GoodRun";
 import { InvestigationHeader } from "../components/InvestigationHeader";
@@ -33,11 +34,11 @@ import { parseCitation, placeText } from "../logPlace";
 import { StartScreen } from "../starting/StartScreen";
 import { useStartScreen } from "../starting/useStartScreen";
 import {
-  argSummary,
   buildFeed,
   checkChip,
   checkText,
   compactionText,
+  stepArgs,
   type ActivityBlock,
   type FeedItem,
   type Run,
@@ -206,6 +207,7 @@ export function InvestigationPage() {
                 items={feed.items}
                 run={feed.run}
                 traceError={trace.error}
+                withSource={feed.sourceAtStart ?? (i.graph?.source === true && !i.turns.some((t) => t.status !== "queued"))}
                 models={models.data ?? []}
                 reload={inv.reload}
                 showFile={showFile}
@@ -262,6 +264,7 @@ export function InvestigationPage() {
                 setOpenFile={setOpenFile}
                 fta={i.agent !== "rca"}
                 stages={i.stages}
+                report={i.reports[i.reports.length - 1]}
                 treeVersion={treeVersion}
                 filesVersion={filesVersion}
                 filesTop={
@@ -287,6 +290,7 @@ function Conversation({
   items,
   run,
   traceError,
+  withSource,
   models,
   reload,
   showFile,
@@ -298,6 +302,8 @@ function Conversation({
   items: FeedItem[];
   run: Run;
   traceError: string | null;
+  /** The agent had the source code from the start. */
+  withSource: boolean;
   models: { id: string; name: string }[];
   reload: () => void;
   showFile: (path: string) => void;
@@ -355,7 +361,7 @@ function Conversation({
         }}
         aria-live="polite"
       >
-        <StartCard inv={inv} />
+        <StartCard inv={inv} withSource={withSource} />
         {traceError && <div className="error">{traceError}</div>}
         {items.map((it) => (
           <FeedRow
@@ -448,7 +454,7 @@ function inputsText(inv: Investigation) {
   return `${files.length ? count(files.length, "input file") : "No log files"}${extra && ` (${extra})`}`;
 }
 
-function StartCard({ inv }: { inv: Investigation }) {
+function StartCard({ inv, withSource }: { inv: Investigation; withSource: boolean }) {
   const run = inv.run_number ?? 1;
   const good = inv.files.filter((f) => f.turn_number === null && f.good_run).map((f) => f.input_path);
   return (
@@ -478,6 +484,11 @@ function StartCard({ inv }: { inv: Investigation }) {
               {nameOf(good[0])}
             </span>
             {good.length > 1 && ` and ${good.length - 1} more`}
+          </>
+        )}
+        {withSource && inv.graph && (
+          <>
+            {" · "}Code graph v{inv.graph.number} <b className="src-with">with source code</b>
           </>
         )}
       </p>
@@ -551,6 +562,7 @@ function FeedRow({
   onPosted: () => void;
 }) {
   const { id = "" } = useParams();
+  const codeRefs = (inv.reports[inv.reports.length - 1]?.gaps ?? []).flatMap((g) => g.refs);
   switch (item.type) {
     case "user":
       return (
@@ -588,7 +600,7 @@ function FeedRow({
         </div>
       );
     case "activity":
-      return <Activity block={item} open={open} showFile={showFile} viaMcp={mcpTurns.has(item.turnNumber)} />;
+      return <Activity block={item} refs={codeRefs} open={open} showFile={showFile} viaMcp={mcpTurns.has(item.turnNumber)} />;
     case "question":
       return (
         <div className="msg agent q">
@@ -700,11 +712,14 @@ function ReportCard({
 
 function Activity({
   block,
+  refs,
   open: startOpen,
   showFile,
   viaMcp,
 }: {
   block: ActivityBlock;
+  /** The lines of source code that the latest report cites for a gap. */
+  refs: string[];
   open: boolean;
   showFile: (path: string) => void;
   viaMcp: boolean;
@@ -781,8 +796,8 @@ function Activity({
                   <span className="mono act-n">#{s.n}</span>
                   {s.agent && <span className="act-agent">{s.agent}</span>}
                   <span className="mono act-name">{s.name}</span>
-                  <span className="mono act-args" title={argSummary(s.name, s.args)}>
-                    {argSummary(s.name, s.args)}
+                  <span className="mono act-args" title={stepArgs(s)}>
+                    {stepArgs(s)}
                   </span>
                   <span className="muted act-meta">
                     {checkChip(s) && <span className="act-chip">{checkChip(s)}</span>}
@@ -797,7 +812,11 @@ function Activity({
                     {res.check && (
                       <p className={res.check.answer === "nothing" ? "act-check" : "muted"}>{checkText(res.check)}</p>
                     )}
-                    <pre>{res.preview ? <LogText id={id} text={res.preview} /> : "(no output)"}</pre>
+                    {showsCode(s) && res.preview ? (
+                      <CodeResult text={res.preview} refs={refs} />
+                    ) : (
+                      <pre>{res.preview ? <LogText id={id} text={res.preview} /> : "(no output)"}</pre>
+                    )}
                     {res.file && (
                       <button className="lkr" onClick={() => showFile(res.file)}>
                         Open the full result ({res.file})

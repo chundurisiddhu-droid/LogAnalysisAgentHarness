@@ -15,6 +15,8 @@ export interface LogLinks {
   gone: boolean;
   /** The full address of the page with the good run beside the log with the problem. */
   compare?: string;
+  /** The part of the report to begin at: the id of an element. */
+  show?: string;
 }
 
 /** What the script in the frame says: someone clicked a cited line. */
@@ -146,6 +148,7 @@ export function inFrame(links: LogLinks): void {
     }
     if (links.compare && !links.gone) linkGoodRun(links.compare);
     linkSentences();
+    if (links.show) document.getElementById(links.show)?.scrollIntoView();
   }
 
   /** The section about the good run says which lines are the same step in both logs. */

@@ -34,9 +34,10 @@ from lumina.models import (
     Upload,
 )
 from lumina.reports import service as reports
-from lumina.reports import template
+from lumina.reports import source, template
 from lumina.schemas import (
     AttachmentOut,
+    CodeGapOut,
     CommentOut,
     DownloadRequest,
     FileTreeOut,
@@ -483,6 +484,15 @@ def report_brief(
         post_to=post_to,
         posted=ticket_post_out(posted) if posted else None,
         ticket_tag=ticket_tag_out(tag) if tag else None,
+        gaps=[
+            CodeGapOut(
+                id=g["id"],
+                statement=g["statement"],
+                label=source.label_of(g),
+                refs=[r for r in g["does"]["refs"] if r.startswith("code:")],
+            )
+            for g in (report.content or {}).get(source.GAP) or []
+        ],
     )
 
 

@@ -1,5 +1,6 @@
 // Turns the flat trace (events) into what the conversation shows.
 import type { GoodRunFound, TraceEvent } from "./api";
+import type { CodeStep, SourceGiven } from "./codeWay";
 import { count } from "./format";
 
 /** What the decision model said about a tool result. */
@@ -22,6 +23,8 @@ export interface ToolStep {
   opened?: boolean;
   /** A sub-agent's call: its name (the main agent's calls have none). */
   agent?: string;
+  /** What a graph or code tool found or read, when the agent has the source code. */
+  code?: CodeStep;
   /** When it began. */
   at: string;
 }
@@ -161,6 +164,12 @@ export interface Feed {
   run: Run;
   /** What the agent said about the good run last, one for each pair of logs. */
   compared: GoodRunFound[];
+  /** How the agent came to the source code it read, in the order of its steps (docs/21). */
+  code: CodeStep[];
+  /** The source code the agent has now, or why it has none any more. Null: it never had any. */
+  source: SourceGiven | null;
+  /** It had the source code from its first turn on. Null: that turn hasn't begun. */
+  sourceAtStart: boolean | null;
   totals: { cost: number; cost_missing: boolean; input_tokens: number; output_tokens: number } | null;
 }
 
@@ -200,6 +209,12 @@ export function argSummary(name: string, args: Record<string, unknown>): string 
     parts.push(`${place(a.good)} with ${place(a.problem)}`);
     if (a.seconds) parts.push(`· ${s(a.seconds)} s`);
     if (a.only) parts.push(`· only /${s(a.only)}/`);
+  } else if (name === "code_read") {
+    const where = s(a.where ?? "");
+    parts.push(where.startsWith("graph:") ? (where.split(/[./]/).pop() ?? where) : where.replace(/^code:/, ""));
+  } else if (name === "code_search") {
+    parts.push(`"${s(a.pattern)}"`);
+    if (a.folder) parts.push(`in ${s(a.folder)}`);
   } else if (name === "compare_findings") {
     parts.push(s(a.summary));
   } else if (name === "compact_context") {
@@ -213,6 +228,13 @@ export function argSummary(name: string, args: Record<string, unknown>): string 
   }
   const out = parts.join(" ");
   return out.length > 140 ? out.slice(0, 140) + "…" : out;
+}
+
+/** The same for a step: of source code, which function it was. */
+export function stepArgs(s: ToolStep): string {
+  if (s.code?.what !== "read") return argSummary(s.name, s.args);
+  const { path, first, last, name } = s.code;
+  return name ? `${path}, ${name}` : `${path}:${first}-${last}`;
 }
 
 /** These say nothing about how long the agent has been at its step. */
@@ -277,6 +299,9 @@ export function buildFeed(events: TraceEvent[]): Feed {
   let plan: Feed["plan"] = [];
   let totals: Feed["totals"] = null;
   const compared = new Map<string, GoodRunFound>();
+  const code: CodeStep[] = [];
+  let source: SourceGiven | null = null;
+  let sourceAtStart: boolean | null = null;
 
   const continued = new Set<number | null>();
   const block = (e: TraceEvent): ActivityBlock => {
@@ -395,6 +420,26 @@ export function buildFeed(events: TraceEvent[]): Feed {
         b.turnNumber = d.number;
         break;
       }
+      case "source": {
+        const given = d as SourceGiven;
+        if (e.turn_id && turnNumbers.get(e.turn_id) === 1) sourceAtStart = !given.off;
+        else {
+          const text = given.off
+            ? `The agent has no source code any more. ${given.off}.`
+            : source && !source.off
+              ? `The agent has other source code now: that of code graph v${given.graph}.`
+              : `The agent has the source code from now on, that of code graph v${given.graph}.`;
+          block(e).rows.push({ kind: "status", text, id: e.id });
+        }
+        source = given;
+        break;
+      }
+      case "code": {
+        const step = steps.get(d.n);
+        if (step) step.code = d as CodeStep;
+        code.push(d as CodeStep);
+        break;
+      }
       case "status":
       case "files_added":
         block(e).rows.push({ kind: "status", text: d.text, id: e.id });
@@ -424,6 +469,7 @@ export function buildFeed(events: TraceEvent[]): Feed {
       }
       case "model_call": {
         const main = !d.agent || d.agent === "main";
+        sourceAtStart ??= false;
         const answers = says && main && !!d.text && !!d.tool_calls?.length;
         if (main) says = false;
         if (answers) {
@@ -613,7 +659,7 @@ export function buildFeed(events: TraceEvent[]): Feed {
       subSince: now.find((s) => s.name === "task" && !s.agent)?.at ?? null,
     };
   }
-  return { items, plan, planRows: planRows(plan, turned), run, compared: [...compared.values()], totals };
+  return { items, plan, planRows: planRows(plan, turned), run, compared: [...compared.values()], code, source, sourceAtStart, totals };
 }
 
 /** The chip of a result that the decision model hid or would hide; null for the others. */

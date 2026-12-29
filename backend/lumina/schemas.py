@@ -1176,6 +1176,15 @@ class TicketTagOut(BaseModel):
     error: str = ""
 
 
+class CodeGapOut(BaseModel):
+    """Where the code doesn't do what it should, for the tab Code of an investigation."""
+
+    id: str
+    statement: str
+    label: str
+    refs: list[str] = []  # the lines of code that show it
+
+
 class ReportBrief(BaseModel):
     version: int
     created_at: datetime
@@ -1193,6 +1202,7 @@ class ReportBrief(BaseModel):
     post_to: str = ""
     posted: TicketPostOut | None = None
     ticket_tag: TicketTagOut | None = None  # None: the project has no tag, or the ticket gets none
+    gaps: list[CodeGapOut] = []  # what the source code shows (docs/21)
 
 
 class ReviewItem(BaseModel):
