@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sqlite3
+import threading
 import time
 import zlib
 from collections.abc import Callable, Iterable, Iterator
@@ -17,12 +18,15 @@ from itertools import islice
 from pathlib import Path
 from typing import Any
 
+import regex
+
 from lumina.source.folder import is_out
 
 SCHEMA = 1
 LEVEL = 6
 SEARCH_SECONDS = 30.0  # then a search stops and says so
 SEARCH_THREADS = 4
+FILE_SECONDS = 2.0  # for one file: more means that the pattern tries far too many ways
 BATCH = 64  # files a thread unpacks at once
 
 DDL = """
@@ -112,8 +116,15 @@ class Hits:
     files: int = 0  # files with a hit
     searched: int = 0  # files looked at
     stopped: bool = False  # the time was over before all files were looked at
+    too_slow: str = ""  # the file at which the pattern tried far too many ways
     per_folder: dict[str, int] = field(default_factory=dict)
     plain: str = ""  # why the pattern was taken as plain text, if it was
+
+
+class TooSlow(Exception):
+    def __init__(self, path: str) -> None:
+        super().__init__(path)
+        self.path = path
 
 
 class SourceStore:
@@ -124,24 +135,30 @@ class SourceStore:
         self, path: Path, left_out: Callable[[], frozenset[str]] = lambda: frozenset()
     ) -> None:
         self.db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, check_same_thread=False)
+        self.lock = threading.Lock()  # several tools of the agent may read at the same time
         self.left_out = left_out
         self.path = path
 
     def close(self) -> None:
-        self.db.close()
+        with self.lock:
+            self.db.close()
+
+    def _all(self, sql: str, args: tuple[str, ...] = ()) -> list[tuple[Any, ...]]:
+        with self.lock:
+            return self.db.execute(sql, args).fetchall()
 
     @property
     def meta(self) -> dict[str, Any]:
-        return {k: json.loads(v) for k, v in self.db.execute("SELECT key, value FROM meta")}
+        return {k: json.loads(v) for k, v in self._all("SELECT key, value FROM meta")}
 
     def totals(self) -> tuple[int, int]:
         """(files, lines) that the agent can read now."""
         out = self.left_out()
         if not out:
-            row = self.db.execute("SELECT count(*), coalesce(sum(lines), 0) FROM files").fetchone()
-            return int(row[0]), int(row[1])
+            files, lines = self._all("SELECT count(*), coalesce(sum(lines), 0) FROM files")[0]
+            return int(files), int(lines)
         files = lines = 0
-        for path, n in self.db.execute("SELECT path, lines FROM files"):
+        for path, n in self._all("SELECT path, lines FROM files"):
             if not is_out(path, out):
                 files, lines = files + 1, lines + n
         return files, lines
@@ -150,8 +167,8 @@ class SourceStore:
         """The whole file, or None when the agent can't read it."""
         if is_out(path, self.left_out()):
             return None
-        row = self.db.execute("SELECT data FROM files WHERE path = ?", (path,)).fetchone()
-        return zlib.decompress(row[0]).decode("utf-8", "replace") if row else None
+        rows = self._all("SELECT data FROM files WHERE path = ?", (path,))
+        return zlib.decompress(rows[0][0]).decode("utf-8", "replace") if rows else None
 
     def file(self, path: str) -> File | None:
         text = self.text(path)
@@ -162,7 +179,7 @@ class SourceStore:
         out = self.left_out()
         name = name.strip("/")
         like = "%/" + re.sub(r"([%_\\])", r"\\\1", name)
-        rows = self.db.execute(
+        rows = self._all(
             "SELECT path FROM files WHERE path = ? OR path LIKE ? ESCAPE '\\' ORDER BY path",
             (name, like),
         )
@@ -170,7 +187,7 @@ class SourceStore:
 
     def has_folder(self, folder: str) -> bool:
         out = self.left_out()
-        rows = self.db.execute(
+        rows = self._all(
             "SELECT path FROM files WHERE path >= ? AND path < ?", (folder, folder + "\U0010ffff")
         )
         return any(not is_out(p, out) for (p,) in rows)
@@ -179,7 +196,7 @@ class SourceStore:
         """The folders right in this one."""
         out = self.left_out()
         found = {}
-        rows = self.db.execute(
+        rows = self._all(
             "SELECT path FROM files WHERE path >= ? AND path < ?", (inside, inside + "\U0010ffff")
         )
         for (path,) in rows:
@@ -216,7 +233,13 @@ class SourceStore:
                         waiting.append(pool.submit(_scan, batch, rx, needle))
                 if not waiting:
                     break
-                searched, those = waiting.pop(0).result()
+                try:
+                    searched, those = waiting.pop(0).result()
+                except TooSlow as exc:
+                    found.too_slow = exc.path
+                    for w in waiting:
+                        w.cancel()
+                    break
                 found.searched += searched
                 for path, lines in those:
                     found.files += 1
@@ -239,9 +262,15 @@ class SourceStore:
             sql, args = f"{sql} WHERE path >= ? AND path < ?", (inside, inside + "\U0010ffff")
         elif inside:
             sql, args = f"{sql} WHERE path = ?", (inside,)
-        rows = ((p, d) for p, d in self.db.execute(f"{sql} ORDER BY f", args) if not is_out(p, out))
-        while batch := list(islice(rows, BATCH)):
-            yield batch
+        with self.lock:
+            rows = self.db.execute(f"{sql} ORDER BY f", args)
+        while True:
+            with self.lock:
+                batch = rows.fetchmany(BATCH)
+            if not batch:
+                return
+            if those := [(p, d) for p, d in batch if not is_out(p, out)]:
+                yield those
 
 
 def lines_of(text: str) -> list[str]:
@@ -258,20 +287,20 @@ def _folder_of(path: str, inside: str) -> str:
     return base + name + slash
 
 
-def _compile(pattern: str, ignore_case: bool) -> tuple[re.Pattern[bytes], bytes, str]:
+def _compile(pattern: str, ignore_case: bool) -> tuple[regex.Pattern[bytes], bytes, str]:
     """The expression, a piece of text that every hit has to have ("" when there is none), and why
     it was taken as plain text."""
-    flags = re.MULTILINE | (re.IGNORECASE if ignore_case else 0)
+    flags = regex.MULTILINE | (regex.IGNORECASE if ignore_case else 0)
     raw = pattern.encode("utf-8")
     plain = ""
     try:
-        rx = re.compile(raw, flags)
+        rx = regex.compile(raw, flags)
         if rx.search(b""):
             plain = "it would match every line"
-    except (re.error, RecursionError, OverflowError) as exc:
+    except (regex.error, RecursionError, OverflowError) as exc:
         plain = str(exc)
     if plain:
-        rx = re.compile(re.escape(raw), flags)
+        rx = regex.compile(re.escape(raw), flags)
     needle = raw if plain or not re.search(rb"[\\.^$*+?{}\[\]|()]", raw) else _needle(raw)
     return rx, (b"" if ignore_case else needle), plain
 
@@ -301,7 +330,7 @@ def _in_class(raw: bytes, at: int) -> bool:
 
 
 def _scan(
-    batch: Iterable[tuple[str, bytes]], rx: re.Pattern[bytes], needle: bytes
+    batch: Iterable[tuple[str, bytes]], rx: regex.Pattern[bytes], needle: bytes
 ) -> tuple[int, list[tuple[str, list[tuple[int, str]]]]]:
     searched, out = 0, []
     for path, packed in batch:
@@ -311,7 +340,8 @@ def _scan(
             continue
         lines: list[tuple[int, str]] = []
         n, at, pos = 1, 0, 0
-        while (m := rx.search(data, pos)) is not None:
+        ends = time.monotonic() + FILE_SECONDS
+        while (m := _next(rx, data, pos, ends, path)) is not None:
             # An expression that starts with \s can begin at the end of the line before.
             here = m.end() - len(m[0].lstrip()) if m[0][:1].isspace() else m.start()
             here = min(here, max(m.end() - 1, m.start()))
@@ -327,6 +357,15 @@ def _scan(
         if lines:
             out.append((path, lines))
     return searched, out
+
+
+def _next(
+    rx: regex.Pattern[bytes], data: bytes, pos: int, ends: float, path: str
+) -> regex.Match[bytes] | None:
+    try:
+        return rx.search(data, pos, timeout=max(ends - time.monotonic(), 0.001))
+    except TimeoutError:
+        raise TooSlow(path) from None
 
 
 def without(path: Path, left_out: Iterable[str]) -> tuple[str, int, int]:

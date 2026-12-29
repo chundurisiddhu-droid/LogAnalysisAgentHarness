@@ -13,8 +13,9 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from lumina.reports import good_run
+from lumina.reports import good_run, source
 from lumina.reports.checks import LINE_REF, walk_refs
+from lumina.source.reading import CODE_REF
 
 TICKET = "/inputs/ticket.md"
 IN_BOTH = "In both"
@@ -102,6 +103,7 @@ class _Report:
         refs = [r.strip() for r in refs]
         self.lines = lines_of(refs, ticket=True)
         self.code = code_of(refs)
+        self.source_lines = source_lines(refs)
         self.places = [p for r in refs if (p := _place(r)) and p[0] != TICKET]
         self.other: _Report | None = None
 
@@ -112,6 +114,10 @@ class _Report:
             text = f"{path.rsplit('/', 1)[-1]}:{first}" + (f"-{last}" if last > first else "")
             both = bool(lines_of([ref], ticket=True) & self.other.lines)
             return Ref(ref, text, "line", both)
+        if m := CODE_REF.match(ref):
+            text = f"{m['path'].rsplit('/', 1)[-1]}:{m['a']}" + (f"-{m['b']}" if m["b"] else "")
+            both = bool(source_lines([ref]) & self.other.source_lines)
+            return Ref(ref, text, "code", both)
         if node := _node(ref):
             name = (self.excerpts.get(ref) or {}).get("node", {}).get("name") or node
             return Ref(ref, name, "code", node in self.other.code)
@@ -153,6 +159,15 @@ def code_of(refs: Iterable[str]) -> set[str]:
     return {node for r in refs if (node := _node(r.strip()))}
 
 
+def source_lines(refs: Iterable[str]) -> Lines:
+    """The cited lines of the source code."""
+    out: Lines = set()
+    for m in (CODE_REF.match(r.strip()) for r in refs):
+        if m:
+            out.update((m["path"], n) for n in range(int(m["a"]), int(m["b"] or m["a"]) + 1))
+    return out
+
+
 # --- What belongs together -----------------------------------------------------------------------
 
 
@@ -183,7 +198,7 @@ def pair(
 
 def _same(x: Item, y: Item) -> bool:
     """Word for word."""
-    a, b = (i.get("title") or i.get("hypothesis") or "" for i in (x, y))
+    a, b = (i.get("title") or i.get("hypothesis") or i.get("statement") or "" for i in (x, y))
     return bool(a) and a.casefold() == b.casefold()
 
 
@@ -193,7 +208,7 @@ def _cited_lines(item: Item) -> Lines:
 
 def _cited_lines_or_code(item: Item) -> set[Any]:
     refs = walk_refs(item)
-    return lines_of(refs) | code_of(refs)
+    return lines_of(refs) | code_of(refs) | source_lines(refs)
 
 
 def _count(pairs: list[tuple[Item | None, Item | None]]) -> Count:
@@ -359,6 +374,23 @@ def _alternative(r: _Report, a: Item) -> Cell:
     return Cell(a["label"], a["id"], a["hypothesis"], parts=parts)
 
 
+def _gaps(r: _Report) -> list[Item]:
+    return [{**g, "label": source.label_of(g)} for g in r.content.get(source.GAP) or []]
+
+
+def _gap(r: _Report, gap: Item) -> Cell:
+    should, does, happened = gap["should"], gap["does"], gap["happened"]
+    parts = [
+        Part("What it should do", [Point(should["text"], r.refs(should))]),
+        Part("What the code does", [Point(does["text"], r.refs(does))]),
+        Part(
+            "Did it happen here?",
+            [Point(f"{source.happened(gap)}. {happened['text']}".strip(), r.refs(happened))],
+        ),
+    ]
+    return Cell(gap["label"], gap["id"], gap["statement"], parts=parts)
+
+
 def _code(r: _Report, value: Item) -> Cell:
     points = [Point(i["why"], [r.ref(i["ref"])], i["role"]) for i in value["items"]]
     return Cell(parts=[Part("", points)])
@@ -411,6 +443,7 @@ def compare(
     a, b = _Report(*left), _Report(*right)
     a.other, b.other = b, a
     findings = pair(a.content.get("findings") or [], b.content.get("findings") or [], _cited_lines)
+    in_code = pair(_gaps(a), _gaps(b), lambda g: source_lines(g["does"]["refs"]))
     others = pair(_alternatives(a), _alternatives(b), _cited_lines)
     causes = pair(_causes(a), _causes(b), _cited_lines_or_code)
     top = [_top(a), _top(b)]
@@ -429,6 +462,7 @@ def compare(
             "Failure point",
             _single(a, b, "failure_point", _failure_point, _failure_point_tag),
         ),
+        Section(source.GAP, "Implementation gap", _items(a, b, in_code, _gap)),
         Section("findings", "Findings", _items(a, b, findings, _finding)),
         Section("alternatives", "Other causes checked", _items(a, b, others, _alternative)),
         Section("fault_tree", "Fault tree", tree + _items(a, b, causes, _event)),

@@ -309,6 +309,15 @@ class GraphIndex:
         )
         return self._node(row) if row else None
 
+    def start_after(self, file: str, line: int) -> int | None:
+        """The line at which the next function or class of the file starts."""
+        row = self._one(
+            "SELECT min(line) FROM nodes WHERE file = ? AND kind IN ('function', 'class') "
+            "AND line > ?",
+            (file, line),
+        )
+        return int(row[0]) if row and row[0] is not None else None
+
     def locate(self, text: str, limit: int = 10) -> Located:
         out = Located()
         seen: set[tuple[str, str]] = set()

@@ -20,7 +20,15 @@ from pydantic import ValidationError
 from lumina.fta import results as fr
 from lumina.fta import tree as ft
 from lumina.harness import path_lines
-from lumina.reports.checks import ABSENCE, CONFIDENCE, ENGINEER_REF, LINE_REF, EvidenceReader
+from lumina.reports.checks import (
+    ABSENCE,
+    CONFIDENCE,
+    ENGINEER_REF,
+    LINE_REF,
+    ONLY_CODE,
+    OTHER_CODE,
+    EvidenceReader,
+)
 
 MAIN_TOOLS = (
     "fault_tree_add_event",
@@ -101,6 +109,19 @@ def _nothing_ran(
         "do, not what happened. Confirmed needs a line of the ticket (/inputs/ticket.md:<line>) "
         "or 'engineer: <who, what>'; without one it is a hypothesis."
     ]
+
+
+def _by_code(
+    reader: EvidenceReader, label: str, source: str, refs: list[str], where: str
+) -> list[str]:
+    """What code alone can't settle: that something happened, or, when the source code isn't the
+    graph's, that it didn't."""
+    if label == "confirmed" and source != "derived" and reader.only_code(refs):
+        gap = " (a fault that the code shows belongs in implementation_gap)" if reader.code else ""
+        return [f"{where}: {ONLY_CODE}{gap}."]
+    if label == "ruled_out" and reader.other_code(refs):
+        return [f"{where}: {OTHER_CODE}."]
+    return []
 
 
 def _good_run_refs(stage: dict[str, Any], where: str, good_runs: Collection[str]) -> list[str]:
@@ -299,14 +320,9 @@ def make_fta_tools(
         """
         refs = [str(r) for r in (_as_list(refs) or [])]
         problems = _refs_problems(reader, refs, event) + _wording(label, reasoning, event)
-        if not logs:
-            problems += _nothing_ran(
-                label.strip().lower(),
-                source.strip().lower(),
-                refs,
-                event,
-                steps.good_runs(),
-            )
+        kind, proof = label.strip().lower(), source.strip().lower()
+        nothing = [] if logs else _nothing_ran(kind, proof, refs, event, steps.good_runs())
+        problems += nothing or _by_code(reader, kind, proof, refs, event)
         if problems:
             return "Error: the label was not set.\n- " + "\n- ".join(problems)
         with lock:
@@ -488,8 +504,10 @@ def make_fta_tools(
                 problems.append(f"{where}: say what would decide it (would_decide)")
             problems += _refs_problems(reader, lp.refs, where)
             problems += _wording(lp.label, lp.reasoning, where)
-            if not logs:
-                problems += _nothing_ran(lp.label, lp.source, lp.refs, where, steps.good_runs())
+            nothing = (
+                [] if logs else _nothing_ran(lp.label, lp.source, lp.refs, where, steps.good_runs())
+            )
+            problems += nothing or _by_code(reader, lp.label, lp.source, lp.refs, where)
         if problems:
             return "Error: the result was not saved.\n- " + "\n- ".join(problems)
         path = fr.save_branch(root, result)

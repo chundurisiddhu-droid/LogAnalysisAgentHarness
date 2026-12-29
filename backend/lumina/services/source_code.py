@@ -711,7 +711,7 @@ NO_GRAPH = "This project has no code graph, and the source code comes with it"
 class Given:
     """The source code for one turn."""
 
-    copy_id: uuid.UUID
+    project_id: uuid.UUID
     path: Path
     version_number: int
     software: str
@@ -738,6 +738,7 @@ class Given:
             "on_line": int(self.found.get("on_line") or 0),
             "what": str(self.found.get("what") or ""),
             "lines": self.lines,
+            "digest": str(self.found.get("digest") or "")[:16],
         }
 
 
@@ -754,7 +755,7 @@ def for_turn(
         return None, NO_COPY
     return (
         Given(
-            copy.id,
+            version.project_id,
             path,
             version.number,
             version.software_version,
@@ -767,17 +768,11 @@ def for_turn(
 
 
 def gate(sessions: sessionmaker[Session], given: Given) -> frozenset[str] | None:
-    """Asked at each step: the folders that stay out now, or None when the agent may not read this
-    source code any more."""
+    """Asked at each step: the folders that stay out now, or None when the agent may not read the
+    source code of this project any more."""
     with sessions() as db:
-        found = db.execute(
-            select(SourceSettings.is_on, SourceSettings.left_out)
-            .join(SourceCopy, SourceCopy.project_id == SourceSettings.project_id)
-            .where(SourceCopy.id == given.copy_id)
-        ).one_or_none()
-        if found is None or not found[0]:
-            return None
-        return frozenset(found[1] or [])
+        row = db.get(SourceSettings, given.project_id)
+        return frozenset(row.left_out or []) if row is not None and row.is_on else None
 
 
 def has_copy(db: Session, version_ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:

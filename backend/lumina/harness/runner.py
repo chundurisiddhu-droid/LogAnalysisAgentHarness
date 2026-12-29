@@ -54,6 +54,7 @@ from lumina.harness import (
     trace,
 )
 from lumina.harness import config as hconfig
+from lumina.harness.code_tools import make_code_tools
 from lumina.harness.compaction import LuminaCompaction
 from lumina.harness.config import ProxyConfig
 from lumina.harness.fta_tools import make_fta_tools
@@ -94,8 +95,11 @@ from lumina.models import (
 from lumina.reports import render, template
 from lumina.reports import service as reports
 from lumina.reports.checks import Checked, EvidenceReader
-from lumina.services import added_files, flow, good_runs, starting
+from lumina.reports.source import attach_source
+from lumina.services import added_files, flow, good_runs, source_code, starting
 from lumina.services.investigations import size_text, workspace, write_manifest
+from lumina.source.reading import SourceCode
+from lumina.source.store import SourceStore
 
 log = logging.getLogger("lumina.harness")
 
@@ -315,6 +319,23 @@ def _stages_ran(has: flow.Inputs) -> Callable[[Checked], list[str]]:
     return attach
 
 
+def _open_source(
+    sessions: sessionmaker[Session],
+    given: source_code.Given | None,
+    graph: GraphIndex,
+    label: str,
+) -> SourceCode | None:
+    if given is None:
+        return None
+    return SourceCode(
+        SourceStore(given.path),
+        graph,
+        label,
+        given.fits,
+        lambda: source_code.gate(sessions, given),
+    )
+
+
 def _good(files: list[InvestigationFile], now: bool = True) -> tuple[str, ...]:
     return tuple(good_runs.path_of(f) for f in files if (f.good_run if now else f.told_good_run))
 
@@ -481,6 +502,9 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         graph_label = graphs.label(graph_version) if graph_version else ""
         graph_index_path = graphs.index_path(settings, graph_version) if graph_version else None
         graph_map = graphs.graph_md(settings, graph_version) if graph_version else ""
+        # The source code that belongs to this version of the graph, if the agent may read it.
+        given, no_source = source_code.for_turn(db, settings, graph_version)
+        source_before = trace.last_source(db, inv.id)
         # The agent setup this turn runs with (phase 6): the live global and project
         # versions, or the copy a test run was started with. The turn records which.
         setup = agentsetup.for_turn(db, inv, logs)
@@ -536,6 +560,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
 
     conn: sqlite3.Connection | None = None
     graph: GraphIndex | None = None
+    code: SourceCode | None = None
     try:
         new = _place_files(st, settings, asked.created_at if asked else None)
         files = _files_now(sessions, inv_id, number, inputs)
@@ -553,6 +578,11 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             start.step("graph", "Connecting the code graph.", **found)
             graph = GraphIndex(graph_index_path)
             _write_graph_map(root, graph_map)
+            code = _open_source(sessions, given, graph, graph_label)
+        source = given.record() if given is not None and code is not None else None
+        source_now = source["digest"] if source else ""
+        if source_now != source_before:
+            st.event("source", source or {"off": no_source})
         if graph_note:
             st.event("status", {"text": graph_note})
         start.step("agent", "Building the agent.", **found)
@@ -586,7 +616,14 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             graph_label,
             unread=decider.unread,
             call=lambda n: trace.tool_call(sessions, inv_id, n),
+            code=code,
+            no_code=no_source[:1].lower() + no_source[1:],
         )
+
+        def tell(tool_call_id: str, data: dict[str, Any]) -> None:
+            """For the tab Code of the investigation: how the agent came to the code it read."""
+            st.event("code", {**data, "n": tools_ctx.number(tool_call_id)})
+
         python_tools = (
             agent_setup.make_python_tools(tools_ctx, sandbox_cfg, setup) if sandbox_cfg.on else []
         )
@@ -641,8 +678,14 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
                     graph_label,
                     (lambda: tools_ctx.index) if logs else None,
                     lambda: tools_ctx.good_runs,
+                    tell if code is not None else None,
                 ),
                 NO_GRAPH,
+            )
+            + having(
+                code,
+                make_code_tools(code, tools_ctx.fit, harness.large_output_tokens, tell),
+                f"{no_source}, so there is nothing to read.",
             )
             + python_tools
             + fta_main
@@ -665,6 +708,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             logs=logs,
             failure=failure,
             good_run=has_good_run,
+            source=source,
         )
         # A report with a fault tree needs a review from this turn first, when the reviewer
         # can hand one in.
@@ -699,6 +743,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
                     tools_ctx, reader, stopped=lambda: st.stopped_by, compares=compares
                 ),
                 _stages_ran(has) if one_flow else None,
+                attach_source(source),
             ),
             stopped=lambda: st.stopped_by,
         ) + ([make_ask_user()] if ui else [])
@@ -721,6 +766,8 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
                 logs=logs,
                 good_run=has_good_run,
                 failure=failure,
+                source=source,
+                no_source=no_source,
             ),
             middleware=[
                 # Replaces Deep Agents' summarisation in the main agent (same name).
@@ -751,6 +798,8 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         marks = _marks(files, new, reported) if messages else ""
         if one_flow and messages:
             marks = "\n\n".join(x for x in (marks, _stage_changes(files, new, has)) if x)
+        if messages and (changed := prompt.source_changes(source_before, source_now, no_source)):
+            marks = "\n\n".join(x for x in (marks, changed) if x)
         # The first message of the investigation, if no turn has got as far as the agent yet.
         first = [] if messages else [prompt.start_message(root, started_by)]
         if resume is None and (q := _answer_not_heard(sessions, turn_id, snapshot)) is not None:
@@ -849,6 +898,8 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         _finish(sessions, turn_id, TurnStatus.failed, error=message[:2000])
     finally:
         tools_ctx.close()
+        if code is not None:
+            code.close()
         if graph is not None:
             graph.close()
         if conn is not None:

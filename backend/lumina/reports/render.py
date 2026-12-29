@@ -19,8 +19,9 @@ from typing import Any
 
 from lumina.fta import svg as ft_svg
 from lumina.fta import tree as ft
-from lumina.reports import diagrams, good_run, template
+from lumina.reports import diagrams, good_run, source, template
 from lumina.reports.checks import CODE_PATH, LINE_REF
+from lumina.source.reading import CODE_REF
 
 AGENT_TEXT = {"flow": "One flow", "rca": "RCA", "rca_fta": "RCA + FTA", "fta": "FTA"}
 STAGES = "flow"  # the report's key for the stages of the one flow, which LUMINA adds
@@ -150,6 +151,17 @@ box-shadow:inset 3px 0 0 var(--red)}
 .gr-1{font-size:11.5px;font-weight:600;color:#fff;background:var(--red);border-radius:2px;
 padding:1px 6px;white-space:nowrap}
 ol.steps{margin:0;padding-left:20px}ol.steps li{margin-bottom:5px}
+.src{margin:8px 0 10px;border:1px solid #e0e0e0;border-radius:3px;overflow:hidden}
+.src-f{font:12px var(--mono);color:var(--muted);padding:6px 12px;background:#fafafa;
+border-bottom:1px solid #eee;overflow-wrap:anywhere}.src-f b{color:var(--ink)}
+.src-c{overflow-x:auto;background:#fdfdfd;padding:6px 0}
+.src-l{display:grid;grid-template-columns:56px max-content;font:12px/1.6 var(--mono);
+min-width:100%;width:max-content}.src-l i{font-style:normal;color:#8a8a8a;text-align:right;
+padding-right:14px;user-select:none}.src-l span{white-space:pre;padding-right:14px}
+.src-l.on{background:#fff3c9}.src-l.on i{color:var(--ink);font-weight:600}
+.gap+.gap{border-top:1px solid #e6e6e6;margin-top:18px;padding-top:16px}
+.gap .st{font-size:16px;font-weight:600;margin:8px 0 10px}
+.gap-h{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13.5px}
 .ft-sub{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;
 margin:14px 0 6px}
 .ft-small{font-size:12.5px;color:var(--muted)}
@@ -267,7 +279,7 @@ class _Refs:
                 else (ex["node"]["name"])
             )
             return f"{name}:L{stmt['line']}" if stmt else name
-        m = LINE_REF.match(ref.strip())
+        m = LINE_REF.match(ref.strip()) or CODE_REF.match(ref.strip())
         if m:
             name = m["path"].rsplit("/", 1)[-1]
             return f"{name}:{m['a']}" + (f"-{m['b']}" if m["b"] else "")
@@ -282,6 +294,47 @@ class _Refs:
             for r in refs
         ]
         return f'<div class="refs">{" · ".join(parts)}</div>'
+
+
+def _code_blocks(blocks: list[dict[str, Any]]) -> str:
+    """Source code with its line numbers, the cited lines marked."""
+    out = []
+    for b in blocks:
+        lines = "".join(
+            f'<div class="src-l{" on" if ln["cited"] else ""}"><i>{ln["no"]}</i>'
+            f"<span>{esc(ln['text'])}</span></div>"
+            for ln in b["lines"]
+        )
+        name = f"<b>{esc(b['function'])}</b> · " if b["function"] else ""
+        cut = '<div class="note">Only the first cited lines are shown.</div>' if b["cut"] else ""
+        out.append(
+            f'<div class="src"><div class="src-f">{name}{esc(b["path"])}</div>'
+            f'<div class="src-c">{lines}</div>{cut}</div>'
+        )
+    return "".join(out)
+
+
+def _gap(gap: dict[str, Any], refs: _Refs) -> str:
+    """One implementation gap: what the code should do, what it does, and if it happened here."""
+    should, does, happened = gap["should"], gap["does"], gap["happened"]
+    cited = [
+        r for r in does["refs"] if (refs.excerpts.get(r.strip()) or {}).get("kind") == "source"
+    ]
+    rest = [r for r in does["refs"] if r not in cited]
+    for r in cited:
+        refs.anchor(r)  # in the evidence too
+    return (
+        f'<div class="gap"><div class="gap-h">{label(source.label_of(gap))}'
+        f"<span>{esc(source.why(gap))}</span></div>"
+        f'<div class="st">{text(gap["statement"])}</div>'
+        f'<div class="ea"><div><h3>What it should do</h3>{text(should["text"])}'
+        f"{refs.links(should.get('refs') or [])}</div><div><h3>What the code does</h3>"
+        f"{text(does['text'])}{refs.links(rest)}</div></div>"
+        f"{_code_blocks(source.blocks(cited, refs.excerpts))}"
+        f"<p><b>Did it happen here?</b> {source.happened(gap)}."
+        + (f" {inline(happened['text'])}" if happened.get("text") else "")
+        + f"</p>{refs.links(happened.get('refs') or [])}</div>"
+    )
 
 
 def _excerpt(ex: dict[str, Any]) -> str:
@@ -304,6 +357,8 @@ def _excerpt(ex: dict[str, Any]) -> str:
         return f'{tool}<pre class="x">{rows}</pre>{cut}'
     if ex.get("kind") == "engineer":
         return f'<div class="note">Engineer: {esc(ex.get("text", ""))}</div>'
+    if ex.get("kind") == "source":
+        return _code_blocks(source.blocks(["here"], {"here": ex}))
     if ex.get("kind") == "code":
         node, stmt = ex["node"], ex.get("statement")
         where = f"{node['file']}:{node['line']}" if node.get("line") else node.get("file", "")
@@ -582,6 +637,8 @@ def _section_body(sid: str, value: Any, refs: _Refs, like: str = "rca") -> str:
             f"{_evidence_list(value.get('evidence_against') or [], refs)}</div></div>"
             f"{confirm}{event}</div>"
         )
+    if sid == source.GAP:
+        return "".join(_gap(g, refs) for g in value)
     if sid == "findings":
         rows = "".join(
             f'<tr class="{"ro" if f["label"] == "ruled_out" else ""}"><td class="mono">'
@@ -617,6 +674,13 @@ def _section_body(sid: str, value: Any, refs: _Refs, like: str = "rca") -> str:
         for item in value["items"]:
             ref = item["ref"].strip()
             ex = refs.excerpts.get(ref, {})
+            if ex.get("kind") == "source":
+                shown = _code_blocks(source.blocks([ref], refs.excerpts))
+                rows.append(
+                    f"<tr><td>{shown}{refs.links([ref])}</td><td>{esc(item['role'])}</td>"
+                    f"<td>{text(item['why'])}</td></tr>"
+                )
+                continue
             node = ex.get("node", {})
             stmt = ex.get("statement")
             name = node.get("name", ref)
@@ -887,7 +951,20 @@ def _stages(ran: dict[str, Any]) -> str:
     return f'<dt>Stages</dt><dd><ol class="steps">{items}</ol></dd>' if items else ""
 
 
-def _appendix(meta: Meta, ran: dict[str, Any] | None = None) -> str:
+def _source_code(record: dict[str, Any] | None) -> str:
+    """Which source code the agent could read."""
+    if not record:
+        return ""
+    return (
+        f"<dt>Source code</dt><dd>{esc(source.which(record))}. "
+        + ("" if record.get("fits") else f"{esc(source.MAY_DIFFER)} ")
+        + "The report keeps the cited lines, also when the code changes later.</dd>"
+    )
+
+
+def _appendix(
+    meta: Meta, ran: dict[str, Any] | None = None, code: dict[str, Any] | None = None
+) -> str:
     def size(n: int) -> str:
         value = float(n)
         for unit in ("B", "KB", "MB", "GB"):
@@ -919,6 +996,7 @@ def _appendix(meta: Meta, ran: dict[str, Any] | None = None) -> str:
         f'<dt>Tokens so far</dt><dd class="mono">{meta.input_tokens:,} in · '
         f'{meta.output_tokens:,} out</dd><dt>Cost so far</dt><dd class="mono">{cost}</dd>'
         f"<dt>Code graph</dt><dd>{esc(meta.graph_label) if meta.graph_label else 'None'}</dd>"
+        + _source_code(code)
         + (f"<dt>Agent setup</dt><dd>{esc(meta.setup_label)}</dd>" if meta.setup_label else "")
         + f'<dt>LUMINA</dt><dd class="mono">{esc(meta.lumina_version)}</dd></dl>'
         + inputs
@@ -934,8 +1012,12 @@ def render(content: dict[str, Any], excerpts: dict[str, Any], meta: Meta) -> str
         if meta.ticket_url and meta.ticket_url.startswith(("http://", "https://"))
         else ""
     )
+    code = content.get(source.KEY)
     sections = []
     n = 0
+    # The good run and the fault tree come after the cause, and after the gap in the code if the
+    # report has one.
+    before = source.GAP if content.get(source.GAP) else "root_cause"
     for s in meta.template.sections:
         if s.id not in content or content[s.id] in (None, "", []):
             continue
@@ -945,13 +1027,13 @@ def render(content: dict[str, Any], excerpts: dict[str, Any], meta: Meta) -> str
             f'<section class="s" id="s-{s.id}"><h2><span class="n">{n:02d}</span>'
             f"{esc(s.title)}</h2>{body}</section>"
         )
-        if s.id == "root_cause" and content.get(good_run.KEY):
+        if s.id == before and content.get(good_run.KEY):
             n += 1
             sections.append(
                 f'<section class="s" id="s-good_run"><h2><span class="n">{n:02d}</span>'
                 f"{good_run.TITLE}</h2>{_good_run(content[good_run.KEY], refs)}</section>"
             )
-        if s.id == "root_cause" and content.get("fault_tree"):
+        if s.id == before and content.get("fault_tree"):
             n += 1
             sections.append(
                 f'<section class="s" id="s-fault_tree"><h2><span class="n">{n:02d}</span>'
@@ -980,7 +1062,7 @@ def render(content: dict[str, Any], excerpts: dict[str, Any], meta: Meta) -> str
     n += 1
     sections.append(
         f'<section class="s" id="s-appendix"><h2><span class="n">{n:02d}</span>Appendix</h2>'
-        f"{_appendix(meta, content.get(STAGES))}</section>"
+        f"{_appendix(meta, content.get(STAGES), code)}</section>"
     )
     title = f"LUMINA report · {meta.ticket_key or meta.title[:60]} · v{meta.version}"
     # The one flow is how every investigation works, so only the older agents are named.
@@ -997,7 +1079,9 @@ def render(content: dict[str, Any], excerpts: dict[str, Any], meta: Meta) -> str
         f'<h1>{esc(meta.title)}</h1><div class="meta"><span>Report <b>v{meta.version}</b> · '
         f"{_when(meta.created_at)}</span><span>Investigation started by "
         f"{esc(meta.started_by)} · {_when(meta.started_at)}</span>"
-        f"<span>Model {esc(meta.model_name)}</span>{ticket_link}</div></div>"
+        f"<span>Model {esc(meta.model_name)}</span>"
+        + (f"<span>Code graph v{esc(code['graph'])} with source code</span>" if code else "")
+        + f"{ticket_link}</div></div>"
         f'<div class="badges">{badge}<span class="rc-badge">{meta.cause_title} '
         f"{label(rc['label'])}</span></div></header>"
         f"{''.join(sections)}"

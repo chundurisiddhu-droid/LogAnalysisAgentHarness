@@ -86,6 +86,12 @@ is the judgement. Your instructions say which of the stages run in this turn.
   when you can. The brief stands on its own: the top event, the branch (event id and title), the
   path with its nodes and statuses, the fence and the time window, clock notes, the files, and
   what you already searched. Then `merge_results`, and settle every conflict.
+- **With the source code, read the functions around the fence** (`code_read`; the graph says
+  which): the one that ran last, what it waits for, what it does with the answer. Compare what each
+  should do with what it does. A difference is an *implementation gap*: it goes into the report
+  with its lines, also when no log shows that it happened. When a log line shows that the gap was
+  met in this failure, it is often the root cause; without such a line the cause stays a
+  hypothesis, and `gaps` says which line would show it.
 - Try to disprove the cause that leads. Keep what speaks against it.
 
 ## 5. Review and report
@@ -109,8 +115,8 @@ is the judgement. Your instructions say which of the stages run in this turn.
 | hypothesis | It fits what is known; nothing proves it. |
 | no_data | Nothing speaks for it or against it. |
 
-- Code shows that something *can* happen, never that it did. A missing line and a missing edge in
-  the graph rule nothing out.
+- Code shows that something *can* happen, never that it did. A missing line, a missing edge in
+  the graph and a search in the code without a hit rule nothing out.
 - `would_decide` says what to get and how to read it: "Log line `use cached token`
   (TokenStore.get) right before the 401: the cause. A renewal line instead: ruled out."
 - `review_prompt` is for a question that an engineer can answer from memory.

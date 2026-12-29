@@ -100,7 +100,7 @@ def test_it_starts_with_whatever_there_is(client, project, one_flow, run_jobs, m
     run_turns(settings)
     text = system_of(model)
     assert "3. Check the logs against the path (left out). There is no log of the failure." in text
-    assert "# There are no logs" in text and "Template lumina-flow-no-logs v1" in text
+    assert "# There are no logs" in text and "Template lumina-flow-no-logs v2" in text
     assert "Stage 1, expected path" in text and "Stage 3, check" not in text
 
     good = begin(client, run_jobs, ("good.log", LOG, True), agent=None)
@@ -110,7 +110,7 @@ def test_it_starts_with_whatever_there_is(client, project, one_flow, run_jobs, m
     run_turns(settings)
     text = system_of(model)
     assert "# There is no log of the failure" in text and "Stage 2, check the path" in text
-    assert "Template lumina-flow-no-logs v1" in text and "Stage 4, find" not in text
+    assert "Template lumina-flow-no-logs v2" in text and "Stage 4, find" not in text
 
 
 def _missing(text: str) -> list[str]:
@@ -191,7 +191,7 @@ def test_the_first_logs_bring_their_stages(client, project, one_flow, run_jobs, 
     model.script = [AIMessage(content="Looking.")]
     run_turns(settings)
     text = system_of(model)
-    assert "Stage 3, check the logs" in text and "Template lumina-flow v1" in text
+    assert "Stage 3, check the logs" in text and "Template lumina-flow v2" in text
     heard = "\n".join(str(m.content) for m in model.seen[-1])
     assert "New from this turn on: stage 3 (Check the logs against the path) and stage 4" in heard
     got = client.get(f"{API}/{inv['id']}").json()
@@ -212,7 +212,7 @@ def test_the_instructions_have_only_the_stages_that_run():
     full = prompt.system_prompt("flow", True, "v1", good_run=True)
     for number in range(1, 6):
         assert f"\nStage {number}, " in full
-    assert "(left out)" not in full and "Template lumina-flow v1" in full
+    assert "(left out)" not in full and "Template lumina-flow v2" in full
     assert "{" + "stages}" not in full and "{" + "cause}" not in full
     alone = prompt.system_prompt("flow", True, None, logs=False)
     assert "leading" in alone
@@ -248,7 +248,7 @@ def test_it_knows_which_tools_have_nothing_to_read():
     assert log.startswith("- log_inventory, ") and log.endswith("there are no log files")
     assert (comparing, graph) == (
         compare + "good run",
-        "- the graph tools: the project has no code graph",
+        "- the graph tools, code_read and code_search: the project has no code graph",
     )
 
 

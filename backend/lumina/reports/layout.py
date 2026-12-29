@@ -27,7 +27,7 @@ from lumina.fta import export
 from lumina.fta import svg as ft_svg
 from lumina.fta import tree as ft
 from lumina.models import WITH_FAULT_TREE
-from lumina.reports import diagrams, good_run, render, sample, template
+from lumina.reports import diagrams, good_run, render, sample, source, template
 from lumina.reports.checks import CODE_PATH, walk_refs
 
 MAX_BYTES = 5 * 1024 * 1024
@@ -128,16 +128,21 @@ class _Evidence:
         if ex is None or ref not in self.refs.order:
             return None
         kind = ex.get("kind", "")
-        first = int(ex.get("first") or 0)
+        first = int(ex.get("start") or ex.get("first") or 0)  # code comes with lines around it
+        numbered = kind in ("lines", "source")
         node, stmt = ex.get("node") or {}, ex.get("statement") or {}
         return {
             "n": self.refs.order.index(ref) + 1,
             "id": self.refs.anchor(ref),
             "ref": ref,
             "name": self.refs.short(ref),
-            "kind": kind,  # lines, tool, code or engineer
+            "kind": kind,  # lines, source, tool, code or engineer
             "lines": [
-                {"no": first + i if kind == "lines" else None, "text": line}
+                {
+                    "no": first + i if numbered else None,
+                    "text": line,
+                    "cited": kind != "source" or ex["first"] <= first + i <= ex["last"],
+                }
                 for i, line in enumerate(ex.get("lines") or [])
             ],
             "cut": bool(ex.get("cut")),
@@ -152,6 +157,16 @@ class _Evidence:
                 "graph": ex.get("graph") or "",
             }
             if kind == "code"
+            # So that a template from before 0.38 can show lines of code where it shows a node.
+            else {
+                "name": ex.get("function") or ex["path"].rsplit("/", 1)[-1],
+                "kind": "lines",
+                "file": ex["path"],
+                "line": ex["first"],
+                "statement": "",
+                "graph": "",
+            }
+            if kind == "source"
             else None,
         }
 
@@ -293,6 +308,20 @@ def view(
             **out["code_involved"],
             "steps": (excerpts.get(CODE_PATH) or {}).get("steps") or [],
         }
+    out[source.GAP] = [
+        {
+            **g,
+            "label": source.label_of(g),
+            "why": source.why(g),
+            "code": source.blocks(g["does"]["refs"], excerpts),
+            "happened": {
+                **g["happened"],
+                "yes": g["happened"]["answer"] == "yes",
+                "answer_text": source.happened(g),
+            },
+        }
+        for g in out[source.GAP]
+    ]
     # Every template shows ``missing``, so what a stop left out is said there too.
     out["gaps"] = [
         {
@@ -328,6 +357,7 @@ def view(
         "platform": tree["platform"] if tree else "",
         "primary_log": _primary_log(evidence, m.inputs),
         "graph": m.graph_label,
+        "source_code": source.which(content.get(source.KEY)),
         "setup": m.setup_label,
         "lumina": m.lumina_version,
         "cost": f"{m.cost:,.4f}" + (" (some calls reported no cost)" if m.cost_missing else ""),

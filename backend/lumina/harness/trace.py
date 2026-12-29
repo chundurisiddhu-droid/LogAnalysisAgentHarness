@@ -264,6 +264,17 @@ def tool_call(
     return calls[0] if calls else None
 
 
+def last_source(db: Session, investigation_id: uuid.UUID) -> str:
+    """The fingerprint of the source code that the agent had last, or nothing."""
+    data = db.scalar(
+        select(Event.data)
+        .where(Event.investigation_id == investigation_id, Event.kind == "source")
+        .order_by(Event.id.desc())
+        .limit(1)
+    )
+    return str((data or {}).get("digest") or "")
+
+
 def tool_calls(db: Session, investigation_id: uuid.UUID) -> list[ToolCall]:
     """Every tool call of an investigation, in order."""
     return _tool_calls(

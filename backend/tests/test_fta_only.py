@@ -67,7 +67,7 @@ def test_the_agent_gets_no_log_tools_and_is_told_so(client, project, model, run_
     assert {"fault_tree_add_event", "report_fill_section", "ask_user", "task"} <= names
     system, first = (_text(m) for m in model.seen[0][:2])
     assert "# Agent: FTA\n" in system and "# There are no logs" in system
-    assert "Template lumina-fta v2" in system and "fta-from-code" in system
+    assert "Template lumina-fta v3" in system and "fta-from-code" in system
     assert "log-reading" not in system and "log_inventory" not in system
     assert "this investigation has no log files" in first
     # Nothing is indexed, and nothing says so.

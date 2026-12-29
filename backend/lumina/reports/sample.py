@@ -11,8 +11,8 @@ from typing import Any
 
 from lumina import __version__
 from lumina.fta import tree as ft
-from lumina.reports import render, sample_fta, template
-from lumina.reports.checks import CODE_PATH
+from lumina.reports import render, sample_fta, source, template
+from lumina.reports.checks import CODE_PATH, Checked
 from lumina.services import flow
 
 LOG = "/inputs/device.log"
@@ -43,6 +43,19 @@ LINES: dict[str, dict[int, str]] = {
         219: "17:32:40.771 I UploadWorker: HTTP 201 for id=64",
         223: "17:32:40.780 I SyncScheduler: queue empty, sleep",
     },
+}
+TOKEN_STORE = "code:sync/TokenStore.kt"
+# What LUMINA says about the source code that the agent could read.
+SOURCE = {
+    "graph": 3,
+    "commit": "5e0c1d7" + "0" * 33,
+    "software": "4.2",
+    "fits": True,
+    "statements": 12,
+    "on_line": 12,
+    "what": "statements",
+    "lines": 48_200,
+    "digest": "0" * 16,
 }
 WHEN = datetime(2026, 1, 15, 9, 30, tzinfo=UTC)
 
@@ -115,6 +128,29 @@ def _excerpts(graph: bool) -> dict[str, Any]:
             "graph": "v3 · release 4.2",
             "node": worker,
             "statement": None,
+        }
+        out[f"{TOKEN_STORE}:47-48"] = {
+            "kind": "source",
+            "path": "sync/TokenStore.kt",
+            "first": 47,
+            "last": 48,
+            "start": 40,
+            "lines": [
+                "    /** A token that is valid now. Renews one that is too old. */",
+                "    fun get(): Token {",
+                "        val token = cache.read()",
+                "        val age = clock.now() - token.created",
+                '        log.d("read token, age=${age.seconds} s")',
+                "        if (token.value.isNotEmpty()) {",
+                '            log.d("use cached token")',
+                "            // TODO look at the age",
+                "            return token",
+                "        }",
+                "        return renew()",
+                "    }",
+            ],
+            "cut": False,
+            "function": "TokenStore.get()",
         }
         out[CODE_PATH] = {
             "kind": "path",
@@ -443,11 +479,17 @@ def content(agent: str, small: bool = False) -> dict[str, Any]:
                     "ref": "graph:token_store_get:L46",
                     "role": "prints the line",
                     "why": "It runs before anything looks at the age.",
-                }
+                },
+                {
+                    "ref": f"{TOKEN_STORE}:47-48",
+                    "role": "returns the old token",
+                    "why": "The age is only printed.",
+                },
             ],
             "path": ["graph:upload_worker_run", "graph:token_store_get"],
             "path_note": "The worker asks for the token once per batch.",
         }
+        out[source.GAP] = [gap(happened=True)]
         out["gaps"] = [
             {
                 "missing": "Log lines of the token renewal.",
@@ -462,6 +504,34 @@ def content(agent: str, small: bool = False) -> dict[str, Any]:
             out[section.id], problems = section.validate(out[section.id])
             assert not problems, problems
     return out
+
+
+def gap(happened: bool) -> dict[str, Any]:
+    """The gap in the code that the source code shows."""
+    return {
+        "id": "G1",
+        "statement": "`TokenStore.get` never compares the age of the token with its validity.",
+        "should": {
+            "text": "Return a token that is valid now, and renew one that is too old. Its own "
+            "comment says so.",
+            "refs": [f"{TOKEN_STORE}:47-48"],
+        },
+        "does": {
+            "text": "It returns every token that isn't empty. The age is only printed.",
+            "refs": [f"{TOKEN_STORE}:47-48", "graph:token_store_get:L46"],
+        },
+        "happened": {
+            "answer": "yes",
+            "text": "The token was 3,911 s old and was used.",
+            "refs": _refs(420, 421),
+        }
+        if happened
+        else {
+            "answer": "not_known",
+            "text": "No log shows how old the token was.",
+            "refs": [],
+        },
+    }
 
 
 def _good_run() -> dict[str, Any]:
@@ -657,10 +727,14 @@ def report(agent: str, small: bool = False) -> tuple[dict[str, Any], dict[str, A
     excerpts = _excerpts(graph=not small)
     if not logs:
         excerpts = {
-            **{k: v for k, v in excerpts.items() if v["kind"] in ("code", "path")},
+            **{k: v for k, v in excerpts.items() if v["kind"] in ("code", "source", "path")},
             **sample_fta.excerpts(),
         }
     out = content(agent, small)
+    if not small:
+        if not logs:
+            out[source.GAP] = [gap(happened=False)]
+        source.attach_source(SOURCE)(Checked(out, []))
     if used == "flow":
         has = flow.Inputs(graph=not small, good_run=logs and not small, failure=logs)
         out[render.STAGES] = {"stages": [s.dump() for s in flow.stages(has)]}

@@ -11,7 +11,7 @@ from sqlalchemy import update
 from test_reports import fill_and_submit, sections
 
 from lumina.models import ReportLayout
-from lumina.reports import checks, layout, render, sample, template
+from lumina.reports import checks, layout, render, sample, source, template
 
 GOOD = (Path(__file__).parent / "data" / "report-template.html").read_text()
 API = "/api/v1/admin/report-layouts"
@@ -37,8 +37,11 @@ def test_the_made_up_reports_follow_the_rules_of_real_ones(agent, small):
         if s.id not in content:
             assert not s.required, s.id
             continue
-        value, problems = s.validate(content[s.id])
-        assert not problems and value == content[s.id]
+        given = content[s.id]
+        if s.id == source.GAP:  # LUMINA adds the label
+            given = [{k: v for k, v in g.items() if k != "label"} for g in given]
+        value, problems = s.validate(given)
+        assert not problems and value == given
         assert not checks.language_problems(s.id, value)
     assert set(checks.walk_refs(content)) <= set(excerpts)
     assert ("fault_tree" in content) == (agent != "rca")
