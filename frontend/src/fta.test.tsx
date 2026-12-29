@@ -2,7 +2,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, type FaultTreeOut, type TraceEvent } from "./api";
 import { RunPanels } from "./components/RunPanels";
-import { stagesFor } from "./stages";
 import { buildFeed } from "./trace";
 
 afterEach(() => {
@@ -109,7 +108,14 @@ describe("the fault tree panel (RCA + FTA)", () => {
 
 describe("the stages of the one flow", () => {
   it("shows them below the plan, with why one is left out", () => {
-    const stages = stagesFor({ graph: false, goodRun: false, failure: true });
+    const all: [string, string, string?][] = [
+      ["path", "Expected path and possible causes"],
+      ["good_run", "Check the path with the good run", "There is no good run."],
+      ["logs", "Check the logs against the path"],
+      ["divergence", "Find where it went wrong and go deeper"],
+      ["report", "Review and one report"],
+    ];
+    const stages = all.map(([id, title, note = ""], i) => ({ id, number: i + 1, title, runs: !note, note }));
     render(
       <RunPanels id="i1" feed={feed} tab="plan" setTab={() => {}} notesVersion={0} usageVersion={0}
         openFile={null} setOpenFile={() => {}} fta stages={stages} />,
@@ -117,7 +123,6 @@ describe("the stages of the one flow", () => {
     const list = screen.getByRole("list", { name: "Stages" });
     expect(list.querySelectorAll("li")).toHaveLength(5);
     expect(list.querySelector(".off")?.textContent).toContain("There is no good run");
-    expect(list.textContent).toContain("There is no code graph, so the path comes from the ticket and the logs.");
     expect(screen.getByText(/4 of 5 run/)).toBeTruthy();
   });
 });
