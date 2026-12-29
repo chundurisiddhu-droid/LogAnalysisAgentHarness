@@ -432,6 +432,15 @@ def run_check(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
         "sha256": first.sha256,
         "stats": _summary(stats.as_dict()),
     }
+    # The source code that belongs to this graph, when the agent of this project gets it.
+    if results.result != "fail":
+        from lumina.services import source_code  # noqa: PLC0415
+
+        progress.set("Comparing the source code")
+        with ctx.sessions() as db:  # the commit of the graph, for the comparison
+            db.get_one(GraphVersion, version_id).built_at_commit = commit[:80]
+            db.commit()
+        source_code.with_graph(ctx, version_id, results)
     same_as = None
     if came_info is not None:
         arrivals.add_checks(results, came_info, commit, code_date, live_code)
@@ -461,6 +470,8 @@ def _same_code(
         number, sha_before = before.number, before.sha256
         new_index = index_path(ctx.settings, version)
         old_index = index_path(ctx.settings, before)
+        if not _same_source(db, version, before):
+            return None
     if sha256 == sha_before:
         return number
     if number == live_number and results.diff is not None:
@@ -470,6 +481,12 @@ def _same_code(
     else:
         return None
     return number if arrivals.unchanged(diff) else None
+
+
+def _same_source(db: Session, version: GraphVersion, before: GraphVersion) -> bool:
+    from lumina.services import source_code  # noqa: PLC0415
+
+    return source_code.same_source(db, version, before)
 
 
 def _summary(stats: dict[str, Any]) -> dict[str, Any]:
@@ -546,8 +563,13 @@ def make_live(
     role: str,
     confirm_warnings: bool = False,
     override_reason: str = "",
+    source: str | None = None,
     automatic: bool = False,
 ) -> GraphVersion:
+    """``source``: what the agent gets when the source code doesn't fit this version, ``with`` or
+    ``without`` it (services/source_code.py)."""
+    from lumina.services import source_code  # noqa: PLC0415
+
     if version.status == GraphStatus.live:
         return version
     if version.status not in (GraphStatus.checked, GraphStatus.retired):
@@ -562,6 +584,7 @@ def make_live(
             raise Invalid("A check failed: give the reason for making it live anyway.")
     if version.result == "warn" and not (confirm_warnings or reason):
         raise Conflict("Some checks warn: confirm that you have read them.")
+    code = source_code.at_live(db, settings, version, source, actor=actor, role=role)
     project = db.get(Project, version.project_id)
     previous = live(db, version.project_id)
     now = datetime.now(UTC)
@@ -590,6 +613,7 @@ def make_live(
         entity_id=str(version.id),
         summary=f"Graph v{version.number} of {project.key if project else '?'} {how}"
         + (f" (was v{previous.number})" if previous else "")
+        + code
         + (f"; checks failed, reason: {reason}" if version.result == "fail" else ""),
         before={"live": previous.number if previous else None},
         after={"live": version.number},
@@ -607,6 +631,9 @@ def delete(
         raise Conflict("Wait until the check has finished.")
     if version.status == GraphStatus.deleted:
         return
+    from lumina.services import source_code  # noqa: PLC0415
+
+    source_code.forget(db, version)
     shutil.rmtree(folder(settings, version), ignore_errors=True)
     version.status = GraphStatus.deleted
     version.deleted_at = datetime.now(UTC)

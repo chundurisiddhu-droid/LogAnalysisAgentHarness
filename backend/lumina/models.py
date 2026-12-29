@@ -1355,6 +1355,74 @@ class GraphArrival(Base):
     arrived_at: Mapped[datetime] = _now_col()
 
 
+# -- the source code (docs/21) -------------------------------------------------------------
+class SourceSettings(Base):
+    """What a LUMINA Admin decided about the source code of a project. No row: the agent gets only
+    the code graph."""
+
+    __tablename__ = "source_settings"
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    # Named so because "on" is a word of SQL.
+    is_on: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # The folder on this server. LUMINA takes a new copy from it with every new graph.
+    folder: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # Folders in it that the agent must not see, each with "/" at the end.
+    left_out: Mapped[Any] = mapped_column(JsonType, nullable=False, default=list)
+    changed_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SourceStatus(StrEnum):
+    checking = "checking"  # a background job reads the folder
+    ready = "ready"  # copied and compared; waits for someone who turns it on
+    used = "used"  # the copy that agents read (one per graph version)
+    failed = "failed"  # the folder couldn't be read, or the job failed
+
+
+class SourceCopy(Base):
+    """LUMINA's copy of the source code for one version of the code graph: the file
+    ``source-<id>.sqlite`` in that version's folder."""
+
+    __tablename__ = "source_copies"
+    __table_args__ = (
+        Index(
+            "uq_source_copies_used",
+            "version_id",
+            unique=True,
+            postgresql_where=text("status = 'used'"),
+        ),
+        Index("ix_source_copies_version", "version_id"),
+        Index("ix_source_copies_project", "project_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    version_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("graph_versions.id", ondelete="CASCADE"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default=SourceStatus.checking)
+    folder: Mapped[str] = mapped_column(Text, nullable=False)
+    # The folders that aren't in this copy.
+    left_out: Mapped[Any] = mapped_column(JsonType, nullable=False, default=list)
+    # The same code as the graph, and what the look at the folder showed (source/build.py, Found).
+    fits: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    found: Mapped[Any] = mapped_column(JsonType, nullable=False, default=dict)
+    progress: Mapped[Any] = mapped_column(JsonType, nullable=False, default=dict)
+    # Why it failed: missing | no_folder | rights | job, and the sentence for people.
+    error_kind: Mapped[str] = mapped_column(String(16), nullable=False, default="")
+    error: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # Why someone uses it although it doesn't fit.
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    asked_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    created_at: Mapped[datetime] = _now_col()
+    copied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 # -- phase 6: agent setup ------------------------------------------------------------------
 class AgentConfig(Base):
     """An agent setup bundle: the global one (``scope`` "global") or a project's (its id).

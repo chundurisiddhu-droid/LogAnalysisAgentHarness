@@ -31,6 +31,7 @@ from lumina.api import (
     runs,
     sign_in,
     skills,
+    source_code,
     storage,
 )
 from lumina.config import Settings, get_settings
@@ -234,6 +235,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         runs,
         fta,
         graphs,
+        source_code,
         agentsetup,
         skills,
         storage,
