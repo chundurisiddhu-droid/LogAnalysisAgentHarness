@@ -117,6 +117,7 @@ Since 0.37.0 there is one flow in place of RCA, RCA + FTA and FTA ([below](#one-
 Since 0.37.2 the agent has the same tools, skills and sub-agents in every investigation (Siddhu, 29 Dec: "no need to divide inside, give all tools everytime";
 [16](16-analysis-types.md#what-it-is-made-of)). Not tried with a real model: look if it calls tools that have nothing to read.
 Since 0.38.0 the agent can get a project's source code, when a LUMINA Admin turns it on, and reports name implementation gaps ([below](#source-code-for-the-agent-between-phases-8-and-9)).
+Since 0.38.1 the line under the message box names the model while LUMINA works (Siddhu, 29 Dec: "when the agent is running we cant see the llm model name").
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -456,6 +457,7 @@ same problem: in a window of 1536 x 743 its top and bottom took 364 of the 743 p
   the round button with the first letter of the name. The other pages keep their header.
 - One row to write in, which grows with the text. Under it, one thin line with the files, the cost and the tokens. It
   stays when LUMINA asks a question. *Files* and *Details* open the side panel at that place.
+  Since 0.38.1 it also names the model of the turn at work: the list to pick a model gives way to *Stop and write report* then.
 - ☰ hides the sidebar on every page, *Hide panel* hides plan, notes, files and cost. The browser remembers both.
 - Code: `frontend/src/components/InvestigationHeader.tsx`, `ShellHeader.tsx`, `Menu.tsx`, `frontend/src/useStoredFlag.ts`.
   No change in the backend. Tests: `frontend/src/investigation.test.tsx`; the layout was looked at in six window sizes.
