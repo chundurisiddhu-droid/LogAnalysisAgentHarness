@@ -17,11 +17,9 @@ import { AskFeedback } from "../components/Feedback";
 import { KindIcon, leaves, parsePickKey, pickKey } from "../components/FileTree";
 import { GoodRunMark } from "../components/GoodRun";
 import { graphText } from "../components/GraphLine";
-import { Stages } from "../components/Stages";
 import { InvestigatedBefore, TicketDialog, type TicketSelection } from "../components/TicketDialog";
 import { count, fmtBytes } from "../format";
 import { useUserName } from "../identity";
-import { stagesFor } from "../stages";
 import { startedHere } from "../starting/watch";
 import { useAsync } from "../useAsync";
 import { uploadStatus, useUploads } from "../useUploads";
@@ -219,7 +217,6 @@ export function NewInvestigation() {
   const locked = project?.status === "locked";
   const oneFlow = agent === "flow";
   const logsOptional = oneFlow || agent === "fta";
-  const stages = stagesFor({ graph: !!project?.graph, goodRun: goodFiles.length > 0, failure: others > 0 });
   const chosen = uploads.find((u) => u.upload?.id === chooseUpload);
 
   async function start() {
@@ -296,7 +293,7 @@ export function NewInvestigation() {
         <h1>New investigation</h1>
         <span className="muted" style={{ fontSize: 14 }}>
           Add a {project ? TRACKER_LABELS[project.tracker_type] : "Jira or RTC"} ticket, your own
-          log files, or both. LUMINA picks its steps from what you add.
+          log files, or both.
         </span>
       </div>
 
@@ -397,37 +394,25 @@ export function NewInvestigation() {
           </div>
         )}
 
-        <div className="ncol">
-          <div className="stg-h">
-            <span className="lbl">
-              What LUMINA does{" "}
-              {oneFlow && <small>it picks the stages from what you add, and goes on when files come later</small>}
-            </span>
-            {project?.agent_choice && (
-              <label className="hint nrun">
-                <span>Agent</span>
-                <select
-                  className="msel"
-                  value={agent}
-                  onChange={(e) => setAgent(e.target.value as AgentType)}
-                  title="Your admin lets you pick an older agent, to compare it with the one flow"
-                >
-                  <option value="flow">{AGENT_LABELS.flow}</option>
-                  {OLDER.map((a) => (
-                    <option key={a.key} value={a.key}>
-                      {AGENT_LABELS[a.key]} (older)
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
-          {oneFlow ? (
-            <Stages stages={stages} wide />
-          ) : (
-            <p className="stg-old">{OLDER.find((a) => a.key === agent)?.desc}</p>
-          )}
-        </div>
+        {project?.agent_choice && (
+          <label className="hint nrun">
+            <span>Agent</span>
+            <select
+              className="msel"
+              value={agent}
+              onChange={(e) => setAgent(e.target.value as AgentType)}
+              title="Your admin lets you pick an older agent, to compare it with the one flow"
+            >
+              <option value="flow">{AGENT_LABELS.flow}</option>
+              {OLDER.map((a) => (
+                <option key={a.key} value={a.key}>
+                  {AGENT_LABELS[a.key]} (older)
+                </option>
+              ))}
+            </select>
+            {!oneFlow && <span>{OLDER.find((a) => a.key === agent)?.desc}</span>}
+          </label>
+        )}
 
         <div className="ngrid2">
           <div className="ncol" style={{ minWidth: 0 }}>

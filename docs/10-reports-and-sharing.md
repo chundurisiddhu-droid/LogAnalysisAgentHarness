@@ -1,6 +1,6 @@
 # 10 – Reports & sharing
 
-**As built, release 0.37.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
+**As built, release 0.37.1.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
 layout; your own HTML template can replace it ([19](19-report-template.md)).
 
 The agent fills a fixed set of sections with checked data; LUMINA makes the HTML from it. An investigation

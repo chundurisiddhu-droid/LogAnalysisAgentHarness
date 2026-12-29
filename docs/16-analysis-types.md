@@ -20,8 +20,8 @@ path, and why? The **expected path** is the map. The **fault tree** holds the wa
 | 5. **Review and one report** | always | `reviewer` looks at the tree and the draft, then there is one report |
 
 **LUMINA's code picks the stages, not the model** (`services/flow.py`), so the same inputs always give the same stages. The agent decides only
-how deep it goes in one. A stage that is left out is shown with the reason: on the form before the start, in the *Plan* tab, in the report and
-over MCP.
+how deep it goes in one. A stage that is left out is shown with the reason: in the *Plan* tab, in the report and over MCP. The start form
+doesn't show the stages (Siddhu, 29 Dec: no need for it there).
 
 | An investigation has | Stages | The report names |
 |----------------------|--------|------------------|

@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, type Investigation, type Project } from "./api";
 import type { ShellContext } from "./components/AppShell";
 import { NewInvestigation } from "./pages/NewInvestigation";
-import { stagesFor } from "./stages";
 
 afterEach(() => {
   cleanup();
@@ -44,17 +43,11 @@ async function form(agentChoice = false) {
 }
 
 const go = () => screen.getByRole("button", { name: "Start investigation" }) as HTMLButtonElement;
-const leftOut = () => [...document.querySelectorAll(".stg .off b")].map((b) => b.textContent);
-
 describe("starting an investigation", () => {
   it("asks for no method, and starts from the description alone", async () => {
     const start = await form();
     expect(screen.queryByLabelText("Agent")).toBeNull();
-    expect(leftOut()).toEqual([
-      "Check the path with the good run",
-      "Check the logs against the path",
-      "Find where it went wrong and go deeper",
-    ]);
+    expect(screen.queryByText("What LUMINA does")).toBeNull();
     fireEvent.click(go());
     await screen.findByText("Started");
     const sent = start.mock.calls[0][0];
@@ -68,20 +61,9 @@ describe("starting an investigation", () => {
     expect(agent.value).toBe("flow");
     fireEvent.change(agent, { target: { value: "rca_fta" } });
     expect(go().disabled).toBe(true); // needs logs
-    expect(screen.queryByRole("list", { name: "Stages" })).toBeNull();
+    expect(screen.getByText(/builds a fault tree of every possible one/)).toBeTruthy();
     fireEvent.change(agent, { target: { value: "fta" } });
     fireEvent.click(go());
     await waitFor(() => expect(start).toHaveBeenCalledWith(expect.objectContaining({ agent: "fta", files: [] })));
-  });
-});
-
-describe("the stages that LUMINA picks", () => {
-  it("follow the inputs", () => {
-    const runs = (graph: boolean, goodRun: boolean, failure: boolean) =>
-      stagesFor({ graph, goodRun, failure }).filter((s) => s.runs).map((s) => s.id);
-    expect(runs(false, false, false)).toEqual(["path", "report"]);
-    expect(runs(true, true, false)).toEqual(["path", "good_run", "report"]);
-    expect(runs(true, false, true)).toEqual(["path", "logs", "divergence", "report"]);
-    expect(runs(true, true, true)).toHaveLength(5);
   });
 });
