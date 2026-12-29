@@ -1,6 +1,6 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.37.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.37.2.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages
@@ -209,8 +209,8 @@ both. In the code and the API this is the **agent setup**, and a set of files is
 - **Try it.** Runs a past investigation again with the changes that are not live yet, next to the original. Test runs don't appear in lists
   or numbers.
 - **All files** shows the files as they are, to change them by hand, or to download and upload all of them.
-- **Tools** are LUMINA's own code and always there (graph tools when the project has a graph, Python when the
-  sandbox is on). A project adds tools only as approved scripts.
+- **Tools** are LUMINA's own code and always there (Python when the sandbox is on). One that has nothing to
+  read, such as a graph tool in a project without a code graph, says so. A project adds tools only as approved scripts.
 - Limits: 1 MB a file, 20 MB and 1,000 files a bundle, text only.
 
 See the [sample](samples/project-config/).

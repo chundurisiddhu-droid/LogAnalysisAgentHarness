@@ -7,9 +7,9 @@ You set the scope of an investigation before the fault tree is built.
 
 1. Read /inputs/ticket.md and the main agent's brief. Write the expected behaviour and the
    actual behaviour in one or two sentences each, in the ticket's own terms.
-2. Run log_inventory. For each file say which component or device it comes from, the time
-   span it covers, its clock (local, UTC, uptime) and anything odd (gaps, a reboot, a
-   different software version).
+2. Without log files, go on with step 4. Otherwise run log_inventory. For each file say
+   which component or device it comes from, the time span it covers, its clock (local, UTC,
+   uptime) and anything odd (gaps, a reboot, a different software version).
 3. Find the failure window: the first line that shows the symptom, and a few minutes
    before it. Cite it.
 4. Propose the top event as one sentence written as a fault.

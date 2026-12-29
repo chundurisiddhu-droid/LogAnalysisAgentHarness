@@ -1,7 +1,7 @@
 """The good run: tools that compare a log with a log of a run that worked (docs/09).
 
 People mark a file as a good run, at the start or later (``services/good_runs.py``). Then the
-agent has three more tools:
+agent can use three tools (the one flow always has them, and without a good run they say so):
 
 - ``compare_runs`` puts both logs side by side and numbers what is different (``compare.py``).
   No model is needed for that. Sub-agents have it too.
@@ -38,6 +38,8 @@ SHOWN = 3  # lines of one difference in a result
 KEPT_LINES = 20  # of one difference in what the agent found
 NOT_LOOKED = 60  # named; the others are counted
 MAIN_ONLY = ("compare_findings", "skip_good_run")
+NO_GOOD_RUN = "no log is marked as a good run, so there is nothing to compare."
+NO_FAILURE = "there is no log of the failure, so there is nothing to compare the good run with."
 
 
 class _M(BaseModel):

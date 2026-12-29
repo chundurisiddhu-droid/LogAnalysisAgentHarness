@@ -30,7 +30,7 @@ LOG_TOOLS = (
     "error_groups",
     "stacktraces",
     "log_lines",
-    "compare_runs",  # only when people marked a good run
+    "compare_runs",
 )
 GRAPH_TOOLS = (
     "graph_explore",
@@ -363,7 +363,7 @@ def subagent_specs(
     for name, (_scope, sub) in sorted(subagents(setup).items()):
         wanted = sub.tools if sub.tools is not None else [*DEFAULT_SUBAGENT_TOOLS, *script_names]
         chosen = [by_name[t] for t in wanted if t in by_name]
-        # compare_runs is there only with a good run: nothing to miss without one.
+        # The older agents have compare_runs only with a good run: nothing to miss without one.
         known = {*by_name, *bb.FILE_TOOLS, "compare_runs"}
         missing = [t for t in wanted if t not in known and sub.tools]
         lines, pinned = skill_lines(setup, only=sub.skills)

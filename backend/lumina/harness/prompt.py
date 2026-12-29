@@ -190,6 +190,8 @@ method. The stages of this turn:
 
 Read your notes from earlier turns first, if any. Plan with write_todos, one item for each stage
 that runs, named like the stage: the engineers follow in the plan where you are.
+You have the same tools in every investigation. One that has nothing to read in this one (no log,
+no good run, no code graph) only says so: don't call it.
 {method}
 The expected path and the fault tree are /notes/fault-tree.json; only the fault-tree tools
 change it (fault_tree_add_event, fault_tree_update_event, fault_tree_set_status,
@@ -287,7 +289,7 @@ NO_LOG_INPUTS = "- There are no log files in this investigation: /inputs/ has on
 
 NO_LOGS = """
 # There are no logs
-Nobody gave log files to this investigation, so there are no log tools. You work from the
+Nobody gave log files to this investigation, {tools}. You work from the
 ticket, the code graph if there is one, and what the engineers tell you.
 - Nothing you have shows what ran. The ticket says what people saw, the code graph what the
   code can do. So most causes stay a Hypothesis (it fits the ticket and the code) or No data
@@ -369,12 +371,12 @@ GRAPH_RULES_NO_LOGS = """\
 
 NO_GRAPH = """
 # No code graph
-The project has no code graph yet, so there are no graph tools: work from the logs and
+The project has no code graph yet, {tools}: work from the logs and
 leave the code_involved section out."""
 
 NO_GRAPH_NO_LOGS = """
 # No code graph
-The project has no code graph yet, so there are no graph tools: build the tree from the
+The project has no code graph yet, {tools}: build the tree from the
 ticket, the reference docs and what the engineers tell you, and leave the code_involved
 section out. Say in the summary that the causes come from the description alone, not from
 the code."""
@@ -465,6 +467,14 @@ def _flow_method(has: flow.Inputs) -> str:
     return FLOW_METHOD.replace("{stages}", "\n".join(listed)).replace("{method}", "".join(method))
 
 
+def _no(what: str, agent: str, text: str) -> str:
+    """What an investigation doesn't have. The one flow has the tools for it all the same."""
+    none = f"so there are no {what} tools"
+    return text.replace(
+        "{tools}", f"so the {what} tools have nothing to read" if agent == "flow" else none
+    )
+
+
 def system_prompt(
     agent: str,
     ui: bool,
@@ -490,7 +500,7 @@ def system_prompt(
         (
             intro,
             WORKSPACE.replace("{inputs}", INPUTS if logs else NO_LOG_INPUTS).replace(
-                "{log_tools}", LOG_TOOLS if logs else ""
+                "{log_tools}", LOG_TOOLS if logs or agent == "flow" else ""
             ),
             method,
             EVIDENCE,
@@ -505,11 +515,11 @@ def system_prompt(
         parts.append(GRAPH_TOOLS.replace("{label}", graph).replace("{counts}", counts))
         parts.append(GRAPH_RULES if failure else GRAPH_RULES_NO_LOGS)
     else:
-        parts.append(NO_GRAPH if logs else NO_GRAPH_NO_LOGS)
+        parts.append(_no("graph", agent, NO_GRAPH if logs else NO_GRAPH_NO_LOGS))
     if good_run and failure:
         parts.append(GOOD_RUN)
     if not failure:
-        parts.append(ONLY_GOOD_RUN if logs else NO_LOGS)
+        parts.append(ONLY_GOOD_RUN if logs else _no("log", agent, NO_LOGS))
         parts.append(NO_LOGS_ASK if ui else NO_LOGS_NO_ASK)
     if agent == "rca_fta":
         parts.append(FTA_RULES)
@@ -586,6 +596,10 @@ def subagent_prompt(
     )
     if missing:
         tool_text += " Not available in this run: " + ", ".join(missing) + "."
+    if not logs and "log_search" in tools:
+        tool_text += " There are no log files, so the log tools have nothing to read."
+    if not graph and any(t.startswith("graph_") for t in tools):
+        tool_text += " The project has no code graph, so the graph tools have nothing to read."
     if graph:
         tool_text += (
             f" The code graph is {graph}: cite code as graph:<node id>; the graph shows what "

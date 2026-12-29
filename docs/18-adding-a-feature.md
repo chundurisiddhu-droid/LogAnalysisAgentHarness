@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.37.0**. Where this page and the code differ, the code is right: fix the
+It describes release **0.37.2**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -354,10 +354,10 @@ change, or old measurements count for the new ones.
 | **Started over MCP** | `ask_user` doesn't exist in that turn |
 | **The one flow and its stages** | A new stage, or another condition for one: `services/flow.py`, the same in `frontend/src/stages.ts` (the form shows them before there is an investigation), what it asks for in `harness/prompt.py` (`FLOW_*`) and in the skill `builtin/flow/skills/one-flow` |
 | **RCA, RCA + FTA, and FTA** | The agents before 0.37. Investigations that have one keep it, so they must go on working. A feature is for the one flow first; say if the others don't get it. RCA can become RCA + FTA, never back |
-| **No log files, or only a good run** | `/inputs/` holds only `ticket.md`, and the agent has no log tools and no log skill. Don't assume that an investigation has files: pass `logs=added_files.has_logs(db, inv.id, turn.number)` on, and don't name a tool in a prompt that the agent doesn't have. Someone can add a log later, and then it has them. Whether there is a log of the *failure* is another question: `flow.Inputs` |
+| **No log files, or only a good run** | `/inputs/` holds only `ticket.md`. The one flow has all its tools anyway: a new tool that reads something an investigation may not have goes through `having` in `harness/runner.py`, so that it says why it has nothing to read (`tools.idle`). The older agents don't get the log tools and the log skill then. Don't assume that an investigation has files: pass `logs=added_files.has_logs(db, inv.id, turn.number)` on. Someone can add a log later. Whether there is a log of the *failure* is another question: `flow.Inputs` |
 | **Someone pressed Stop** (`TurnState.stopped_by`) | The turn goes on, but searches, questions and sub-agents (except the reviewer) are refused until its report is there. The ticket gets no [tag](06-ticket-sources.md#the-tag-on-analysed-tickets) from it |
 | **A turn that waits for an answer** | Holds no thread, and can wait for days, over a restart and an upgrade |
-| **No code graph, no sandbox, no decision model** | The normal state of a new install. The agent isn't told about what it doesn't have |
+| **No code graph, no sandbox, no decision model** | The normal state of a new install. The agent still has the graph tools (they say that there is no graph); it isn't told about a decision model that isn't there |
 
 ## Versions to raise
 

@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any
 
-from langchain_core.tools import BaseTool, InjectedToolCallId, tool
+from langchain_core.tools import BaseTool, InjectedToolCallId, StructuredTool, tool
 from langgraph.types import interrupt
 from pydantic import BaseModel, Field
 
@@ -531,6 +531,28 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
         return ctx.fit(tool_call_id, [_entry(ln) for ln in lines], narrow="ask for fewer lines")
 
     return [log_inventory, log_search, log_slice, error_groups, stacktraces, log_lines]
+
+
+NO_LOGS = (
+    "this investigation has no log files, so there is nothing to read. That shows nothing about "
+    "what ran."
+)
+NO_GRAPH = "this project has no code graph, so there is nothing to look up."
+
+
+def idle(tools: list[BaseTool], why: str) -> list[BaseTool]:
+    """The same tools, by name, description and arguments, for an investigation that has nothing
+    for them to read: each only says why. So the one flow has the same tools every time."""
+
+    def says_why(**_: Any) -> str:
+        return f"Error: {why}"
+
+    return [
+        StructuredTool(
+            name=t.name, description=t.description, args_schema=t.args_schema, func=says_why
+        )
+        for t in tools
+    ]
 
 
 def _message(text: str) -> str:

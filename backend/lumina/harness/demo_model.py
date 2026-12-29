@@ -17,7 +17,8 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
-from lumina.harness import demo_fta, demo_fta_only, demo_good_run
+from lumina.harness import demo_fta, demo_fta_only, demo_good_run, good_run
+from lumina.harness.agent_setup import GRAPH_TOOLS, LOG_TOOLS
 from lumina.harness.demo_fta import result_text
 from lumina.harness.llm import PROVIDER
 from lumina.harness.middleware import HURRY
@@ -74,7 +75,7 @@ class DemoModel(BaseChatModel):
         **kwargs: Any,
     ) -> ChatResult:
         time.sleep(self.seconds)
-        reply = self._next(messages)
+        reply = self._with_input(messages)._next(messages)
         text_in = sum(len(str(m.content)) for m in messages)
         text_out = len(str(reply.content)) + len(json.dumps([c["args"] for c in reply.tool_calls]))
         tokens_in, tokens_out = max(1, text_in // 4), max(1, text_out // 4)
@@ -86,6 +87,21 @@ class DemoModel(BaseChatModel):
         cost = (PRICE_PER_1K_IN * tokens_in + PRICE_PER_1K_OUT * tokens_out) / 1000
         reply.response_metadata = {"lumina_cost": str(cost.quantize(Decimal("0.000001")))}
         return ChatResult(generations=[ChatGeneration(message=reply)])
+
+    def _with_input(self, messages: list[BaseMessage]) -> "DemoModel":
+        """This model without the tools that have nothing to read, as a real one leaves them
+        alone: the instructions say what the investigation doesn't have."""
+        instructions = str(messages[0].content)
+        idle: list[str] = []
+        if "# There are no logs" in instructions:
+            idle += LOG_TOOLS
+        if "# No code graph" in instructions:
+            idle += GRAPH_TOOLS
+        if "# The good run" not in instructions:
+            idle += ("compare_runs", *good_run.MAIN_ONLY)
+        return self.model_copy(
+            update={"tool_names": [name for name in self.tool_names if name not in idle]}
+        )
 
     def _next(self, messages: list[BaseMessage]) -> AIMessage:
         # Only this turn's part of the conversation decides the next step.
