@@ -230,21 +230,23 @@ def _with_stop(db: Session, inv: Investigation, content: dict[str, Any]) -> dict
             by = by or redirects.last_stopped_by(db, inv.id)
             if by:
                 gap["stopped_by"] = by
-        if not gap.get("good_run"):
-            gap.pop("good_run", None)
+        for flag in ("good_run", "left_out"):
+            if not gap.get(flag):
+                gap.pop(flag, None)
         gaps.append(gap)
     return {**content, "gaps": gaps} if gaps else content
 
 
 def _not_checked(content: dict[str, Any]) -> dict[str, Any]:
-    """For the report's card in the conversation: what a stop left out."""
-    gaps = [g for g in content.get("gaps") or [] if g.get("stopped_by")]
-    if not gaps:
-        return {}
-    return {
-        "stopped_by": gaps[0]["stopped_by"],
-        "not_checked": [render_short(g["missing"]) for g in gaps],
-    }
+    """For the report's card in the conversation: what a stop left out, and what a request did."""
+    all_gaps = content.get("gaps") or []
+    out: dict[str, Any] = {}
+    if gaps := [g for g in all_gaps if g.get("stopped_by")]:
+        out["stopped_by"] = gaps[0]["stopped_by"]
+        out["not_checked"] = [render_short(g["missing"]) for g in gaps]
+    if gaps := [g for g in all_gaps if g.get("left_out") and not g.get("stopped_by")]:
+        out["left_out"] = [render_short(g["missing"]) for g in gaps]
+    return out
 
 
 def render_short(value: str, limit: int = 300) -> str:

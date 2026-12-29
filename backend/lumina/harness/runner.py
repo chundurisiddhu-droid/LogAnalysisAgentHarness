@@ -68,7 +68,7 @@ from lumina.harness.middleware import (
     record_call,
 )
 from lumina.harness.path_lines import PathLines
-from lumina.harness.report_tools import make_report_tools
+from lumina.harness.report_tools import make_report_tools, make_skip_report
 from lumina.harness.thinking import LuminaThinking
 from lumina.harness.tools import (
     NO_GRAPH,
@@ -96,8 +96,8 @@ from lumina.reports import render, template
 from lumina.reports import service as reports
 from lumina.reports.checks import Checked, EvidenceReader
 from lumina.reports.source import attach_source
-from lumina.services import added_files, flow, good_runs, source_code, starting
-from lumina.services.investigations import size_text, workspace, write_manifest
+from lumina.services import added_files, flow, good_runs, no_report, source_code, starting
+from lumina.services.investigations import request_part, size_text, workspace, write_manifest
 from lumina.source.reading import SourceCode
 from lumina.source.store import SourceStore
 
@@ -351,16 +351,34 @@ def _both(
     return run
 
 
-def _from_chat(agent: AgentType, author: str, text: str) -> str:
-    """A message of the chat, as the agent gets it. Add FTA stands there in one plain sentence for
-    people; the agent gets the instruction with the tools and fields to use."""
+def _from_chat(agent: AgentType, author: str, text: str, reported: bool) -> str:
+    """A message of the chat, as the agent gets it. Add FTA, and that someone wants the report after
+    all, stand there in one plain sentence for people; the agent gets the instruction with the tools
+    and fields to use."""
     if text == ADD_FTA_MESSAGE and agent == AgentType.rca_fta:
         return prompt.ADD_FTA.format(who=author)
+    if not reported and no_report.is_write_now(text):
+        return prompt.write_now(author, text)
     return prompt.chat_message(author, text)
 
 
+def _start_messages(root: Path, started_by: str, request: str) -> list[str]:
+    """What the agent gets first: the ticket with the files, and then what the user asked for. The
+    ticket is data and the request an instruction, so it isn't among the ticket's texts."""
+    if not request:
+        return [prompt.start_message(root, started_by)]
+    return [
+        prompt.start_message(root, started_by, request_part(request)),
+        prompt.request_message(started_by, request),
+    ]
+
+
 def _missed(
-    sessions: sessionmaker[Session], turn_id: int, agent: AgentType, messages: list[Any]
+    sessions: sessionmaker[Session],
+    turn_id: int,
+    agent: AgentType,
+    messages: list[Any],
+    reported: bool,
 ) -> list[str]:
     """Try again after turns that ended before the agent heard of them (cancelled in the queue, or
     their files couldn't be read): what people wrote there."""
@@ -379,7 +397,7 @@ def _missed(
             if not stopped or f"turn-{t.id}" in heard:
                 break
             if t.kind == TurnKind.message:
-                out.insert(0, _from_chat(agent, t.requested_by, t.message))
+                out.insert(0, _from_chat(agent, t.requested_by, t.message, reported))
     return out
 
 
@@ -489,7 +507,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         if inv is None:
             return
         inv_id: uuid.UUID = inv.id
-        agent_type, started_by = inv.agent, inv.started_by
+        agent_type, started_by, request = inv.agent, inv.started_by, inv.additional_request
         start_progress = inv.start_progress
         logs = added_files.has_logs(db, inv.id, turn.number)  # FTA and the one flow start without
         number, kind, channel = turn.number, turn.kind, turn.channel
@@ -746,7 +764,15 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
                 attach_source(source),
             ),
             stopped=lambda: st.stopped_by,
-        ) + ([make_ask_user()] if ui else [])
+        )
+        tools.append(
+            make_skip_report(
+                lambda words: no_report.who_asked(sessions, inv_id, words),
+                lambda words, by: no_report.record(sessions, inv_id, turn_id, words, by),
+                lambda: _has_report(sessions, inv_id),
+            )
+        )
+        tools += [make_ask_user()] if ui else []
         setup_text = agent_setup.setup_prompt(
             setup,
             python_on=sandbox_cfg.on,
@@ -791,8 +817,8 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         messages = (snapshot.values or {}).get("messages", [])
         marker = f"turn-{turn_id}"
         has_message = any(getattr(m, "id", None) == marker for m in messages)
-        missed = _missed(sessions, turn_id, agent_type, messages)
         reported = _has_report(sessions, inv_id)
+        missed = _missed(sessions, turn_id, agent_type, messages, reported)
         news = _news(new, index_path, reported, one_flow)
         # The first message lists all files with their marks.
         marks = _marks(files, new, reported) if messages else ""
@@ -800,8 +826,8 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             marks = "\n\n".join(x for x in (marks, _stage_changes(files, new, has)) if x)
         if messages and (changed := prompt.source_changes(source_before, source_now, no_source)):
             marks = "\n\n".join(x for x in (marks, changed) if x)
-        # The first message of the investigation, if no turn has got as far as the agent yet.
-        first = [] if messages else [prompt.start_message(root, started_by)]
+        # The first messages of the investigation, if no turn has got as far as the agent yet.
+        first = [] if messages else _start_messages(root, started_by, request)
         if resume is None and (q := _answer_not_heard(sessions, turn_id, snapshot)) is not None:
             resume, st.resumed_call = {"answer": q.answer}, _call_of(q)
         agent_input: Any
@@ -831,7 +857,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             agent_input = None  # continue from the last step (restart or failure)
         else:
             asked_now = kind == TurnKind.message
-            said = [_from_chat(agent_type, requested_by, text)] if asked_now else missed
+            said = [_from_chat(agent_type, requested_by, text, reported)] if asked_now else missed
             if not said and not first:
                 said = [prompt.CONTINUE]
             elif missed and snapshot.next:
@@ -841,7 +867,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             said += [x for x in (news, marks) if x]
             # The start is a message of its own: compaction keeps the others word for word.
             texts = first + (["\n\n".join(said)] if said else [])
-            ids = [f"{marker}-start", marker][-len(texts) :]
+            ids = [*[f"{marker}-start", f"{marker}-request"][: len(texts) - 1], marker]
             agent_input = {
                 "messages": [HumanMessage(content=t, id=i) for t, i in zip(texts, ids, strict=True)]
             }
@@ -853,14 +879,23 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             good_runs.told(sessions, files)
         added_files.told(sessions, turn_id, new.files)
         start.step(starting.DONE, "The agent is working.")
+        if first and request:
+            # The page shows the agent's next words as its answer to the request.
+            st.event("request", {"by": started_by})
         result = agent.invoke(agent_input, cfg)
         if (
             remind_report
             and not result.get("__interrupt__")
-            and (first or st.stopped_by or kind in (TurnKind.start, TurnKind.retry))
+            and (
+                first
+                or st.stopped_by
+                or kind in (TurnKind.start, TurnKind.retry)
+                or no_report.is_write_now(text)
+            )
             and not _has_report(sessions, inv_id)
+            and not no_report.asked_for(sessions, turn_id)
         ):
-            # The first turn always ends with a report: remind the agent once.
+            # The first turn ends with a report, unless someone wanted none: remind the agent once.
             st.event("status", {"text": "No report yet: LUMINA asks the agent for one."})
             reminder = HumanMessage(content=prompt.REPORT_REMINDER, id=f"{marker}-report")
             result = agent.invoke({"messages": [reminder]}, cfg)

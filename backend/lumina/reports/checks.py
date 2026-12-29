@@ -45,6 +45,7 @@ NO_EVIDENCE = frozenset(
         "report_fill_section",
         "report_clear_section",
         "submit_report",
+        "skip_report",
         "fault_tree_add_event",
         "fault_tree_update_event",
         "fault_tree_set_status",

@@ -288,7 +288,7 @@ class Missing:
 def missing(db: Session, inv: Investigation) -> list[Missing]:
     """What the latest report says is missing. The agent writes this list anew in each version, so
     an item goes away when the agent has what it needs. What wasn't checked because someone stopped
-    the search isn't missing: it is there."""
+    the search, or asked to leave it alone, isn't missing: it is there."""
     gaps = db.scalar(
         select(Report.content["gaps"])
         .where(Report.investigation_id == inv.id)
@@ -300,7 +300,7 @@ def missing(db: Session, inv: Investigation) -> list[Missing]:
     out = []
     for g in gaps:
         text = str(g.get("missing") or "").strip()
-        if text and not g.get("stopped_by"):
+        if text and not g.get("stopped_by") and not g.get("left_out"):
             files = [f for f in inv.files if f.gap == text]
             decide = str(g.get("would_decide") or "").strip()
             out.append(Missing(text, decide, files, bool(g.get("good_run"))))

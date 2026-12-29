@@ -261,6 +261,9 @@ class Gap(_M):
     # Someone stopped the search before the agent looked at this. Not in the guidance: LUMINA tells
     # the agent when it happens (prompt.STOP), and puts in who it was (reports/service.py).
     not_checked: bool = False
+    # An engineer asked the agent to leave this alone. Not in the guidance either: it is with the
+    # rules for requests (prompt.REQUESTS).
+    left_out: bool = False
 
 
 def _list(model: Any, min_items: int, max_items: int = 200) -> Any:
