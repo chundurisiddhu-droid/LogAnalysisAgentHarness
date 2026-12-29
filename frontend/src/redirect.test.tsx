@@ -102,6 +102,23 @@ describe("While LUMINA works, who started it", () => {
     await waitFor(() => expect(screen.queryByText("Not read yet.")).toBeNull());
   });
 
+  it("sees which model works, also when the next message is for another one", async () => {
+    const turn = (number: number, status: string, model_name: string) => ({ id: number, number, status, model_name });
+    const model = () => document.querySelector(".dock-model")?.textContent;
+    const turns = (...list: ReturnType<typeof turn>[]) => list as unknown as Investigation["turns"];
+    await open(atWork(), { model_name: "Fast", turns: turns(turn(1, "running", "Large"), turn(2, "queued", "Fast")) });
+    expect(screen.queryByLabelText("Model for the next turn")).toBeNull();
+    expect(model()).toBe("Model Large");
+    cleanup();
+    await open(atWork(), { status: "waiting", model_name: "Fast", turns: turns(turn(1, "done", "Large"), turn(2, "waiting", "Fast")) });
+    expect(model()).toBe("Model Fast");
+    cleanup();
+    // Nothing runs: the picker has the name.
+    await open(atWork(), { status: "completed", turns: turns(turn(1, "done", "Large")) });
+    expect(model()).toBeUndefined();
+    expect(screen.getByLabelText("Model for the next turn")).toBeTruthy();
+  });
+
   it("sees that LUMINA has read it, and what it does then", async () => {
     await open([
       ...atWork(),
