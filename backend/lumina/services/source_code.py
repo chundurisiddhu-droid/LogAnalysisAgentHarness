@@ -465,7 +465,8 @@ def _run(ctx: jobs.JobContext, copy_id: uuid.UUID) -> SourceCopy | None:
 def _sweep(db: Session, settings: Settings, version: GraphVersion) -> None:
     """Files of copies that are not in the database any more, after a stop at a bad moment."""
     rows = select(SourceCopy.id).where(SourceCopy.version_id == version.id)
-    known = {f"source-{i}.sqlite" for i in db.scalars(rows)}
+    # ``.new``: ``tidy`` may be writing one right now.
+    known = {f"source-{i}.sqlite{end}" for i in db.scalars(rows) for end in ("", ".new")}
     for path in graphs.folder(settings, version).glob("source-*.sqlite*"):
         if path.name not in known:
             path.unlink(missing_ok=True)
