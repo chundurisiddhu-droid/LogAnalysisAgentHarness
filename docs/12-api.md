@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.38.1.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.39.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -65,6 +65,7 @@ For the web app. `callback` is the address that the company's sign-in service se
 | POST | `/investigations/{id}/retry` | Run a failed or cancelled turn again. Answers `null` instead of a turn when the files weren't ready: they are prepared again first |
 | POST | `/investigations/{id}/cancel` | Cancel, from the first second on (who started it, or the LUMINA Admin). There is no report |
 | POST | `/investigations/{id}/redirects` | A message for the working agent: `{text}`. It reads it after its current step ([09](09-analysis-engine.md#redirecting-the-agent)). Answers `{redirect, turn}`: `redirect` waits for the agent, or, when the agent doesn't work any more, `turn` is the next turn. This and the next three: who started it, or the LUMINA Admin |
+| POST | `/investigations/{id}/write-report` | Write the report that nobody wanted before ([09](09-analysis-engine.md#what-people-ask)): `{model_id}`, which may be left out. Answers the new turn; 409 when there is a report already, or a turn is waiting or at work |
 | POST | `/investigations/{id}/stop` | Stop searching after the current step and write the report with what is there |
 | POST | `/investigations/{id}/redirects/{rid}/take-back` | Take a message or a Stop back, as long as the agent hasn't read it (then 409) |
 | POST | `/investigations/{id}/redirects/{rid}/dont-wait` | Stop the sub-agents at work, so that the agent reads it soon |

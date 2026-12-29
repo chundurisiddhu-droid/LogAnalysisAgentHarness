@@ -11,6 +11,10 @@ both in `/notes/fault-tree.json` and does the fixed work: it counts the expected
 of each step, and computes the minimal cut sets, their status and the suspect path. Your job
 is the judgement. Your instructions say which of the stages run in this turn.
 
+What an engineer asks for counts before this method: another way to check, something to leave
+alone. When they want no report, do the stages as always, but leave out stage 5's draft and review:
+label the events, call `skip_report`, and give the analysis as your reply.
+
 ## 1. Expected path and possible causes
 - Write down the expected and the actual behaviour, when it happens, and what still works:
   a part that works narrows everything that follows.

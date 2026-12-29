@@ -117,8 +117,9 @@ class DemoModel(BaseChatModel):
         names = {c["name"] for c in reply.tool_calls}
         if not any(isinstance(m, AIMessage) for m in turn) and names:
             reply.content = (
-                f"**Demo model, no LLM.** You ask: “{request[:300]}”. A real model works that way; "
-                "I always do the same steps" + (", but I give no report." if none else ".")
+                f"**Demo model, no LLM.** You ask: “{request[:300].rstrip('.')}”. A real "
+                "model works that way; I always do the same steps"
+                + (", but I give no report." if none else ".")
             )
         elif none and names & {"report_fill_section", "submit_report"}:
             skipped = any(m.name == "skip_report" for m in turn if isinstance(m, ToolMessage))
@@ -486,7 +487,7 @@ class DemoModel(BaseChatModel):
                 content="",
                 tool_calls=[_call("read_file", {"file_path": "/notes/findings.md"}, n)],
             )
-        asked = human.split("wrote:", 1)[-1].strip()[:200]
+        asked = human.split("wrote:", 1)[-1].strip()[:200].rstrip(".")
         return AIMessage(
             content=(
                 f"**Demo model, no LLM.** You wrote: “{asked}”. I re-read my notes "
