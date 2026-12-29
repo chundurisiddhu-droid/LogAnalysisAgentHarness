@@ -128,7 +128,7 @@ describe("The tag at a report", () => {
     const get = await open(tag());
     fireEvent.click(screen.getByRole("button", { name: "Add tag" }));
     expect((await screen.findByRole("alert")).textContent).toBe("There is a newer report, v2. Add the tag there.");
-    expect(get.mock.calls.length).toBeGreaterThan(1); // the page asks how things are now
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(1)); // the page asks how things are now
   });
 
   it("says why there is none after Stop, and nothing in a project without a tag", async () => {
