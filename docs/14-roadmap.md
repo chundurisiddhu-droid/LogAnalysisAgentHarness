@@ -1002,12 +1002,13 @@ other stuff as well", and after the clickable design "Implement it", as an answe
 **As built (28 Dec 2026, release 0.37.0, migration `0031`).** The question was why RCA, RCA + FTA and FTA, with and without logs, are separate at all, and why people have to choose.
 After an opinion with pros and cons, Siddhu: "okay plan and implement". How it works: [16](16-analysis-types.md).
 
-- **What is different for people:** no agent on the form. It shows the five stages, and which of them run with the files that are there. An investigation can start with only the ticket, or with only a
+- **What is different for people:** no agent on the form. The *Plan* tab shows the five stages, and which of them run with the files that are there (0.37.0 showed them on the form
+  too; Siddhu, 29 Dec: no need for that, so 0.37.1 doesn't). An investigation can start with only the ticket, or with only a
   good run; the first log of the failure brings the other stages into the same investigation. One report, always with a fault tree.
 - **What is different for the agent:** one method, one skill (`one-flow`), and only the stages that run in its instructions. Each step of the expected path has the log lines that it should print, and LUMINA counts them
   in the logs and in the good run.
 - Where it is: `services/flow.py` (which stages run), `harness/path_lines.py` (the lines of a step), `harness/prompt.py` (`FLOW_*`), `builtin/flow/`, `reports/template.py` (`FLOW`, `FLOW_NO_LOGS`);
-  `frontend/src/stages.ts`, `components/Stages.tsx`. Tests: `backend/tests/test_flow.py`, `frontend/src/start.test.tsx`, `fta.test.tsx`.
+  `frontend/src/components/Stages.tsx`. Tests: `backend/tests/test_flow.py`, `frontend/src/start.test.tsx`, `fta.test.tsx`.
 - **After the update** investigations of the older agents keep them, also when they go on. *Run again* on one of them uses the one flow. The team's report template goes on working without a change; it doesn't show the new
   stages and lines until somebody adds them ([19](19-report-template.md#the-stages-and-the-lines-of-a-step)).
 - **Going back to the release before works,** see `deploy/release/INSTALL.md`.

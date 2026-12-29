@@ -1,9 +1,9 @@
 import type { FlowStage } from "../api";
 
 /** The stages of the one flow, with the ones that are left out and why. */
-export function Stages({ stages, wide = false }: { stages: FlowStage[]; wide?: boolean }) {
+export function Stages({ stages }: { stages: FlowStage[] }) {
   return (
-    <ol className={`stg${wide ? " wide" : ""}`} aria-label="Stages">
+    <ol className="stg" aria-label="Stages">
       {stages.map((s) => (
         <li key={s.id} className={s.runs ? undefined : "off"}>
           <span className="stg-n" aria-hidden="true">
