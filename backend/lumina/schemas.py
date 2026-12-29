@@ -101,6 +101,7 @@ class GraphBrief(BaseModel):
     live_at: datetime | None
     deleted_at: datetime | None
     label: str
+    source: bool = False  # the agent gets the source code with it
 
 
 class ProjectOut(Orm):
@@ -280,6 +281,11 @@ class AdminProjectUse(Orm):
     graph_number: int | None
     graph_code_date: date | None
     graph_live_at: datetime | None
+    # The source code for the agent: on or off, and how many lines of it. 0 lines while it is on:
+    # the live graph has none.
+    source_on: bool = False
+    source_lines: int = 0
+    source_fits: bool = True
 
 
 class HealthPart(Orm):
@@ -1170,6 +1176,15 @@ class TicketTagOut(BaseModel):
     error: str = ""
 
 
+class CodeGapOut(BaseModel):
+    """Where the code doesn't do what it should, for the tab Code of an investigation."""
+
+    id: str
+    statement: str
+    label: str
+    refs: list[str] = []  # the lines of code that show it
+
+
 class ReportBrief(BaseModel):
     version: int
     created_at: datetime
@@ -1187,6 +1202,7 @@ class ReportBrief(BaseModel):
     post_to: str = ""
     posted: TicketPostOut | None = None
     ticket_tag: TicketTagOut | None = None  # None: the project has no tag, or the ticket gets none
+    gaps: list[CodeGapOut] = []  # what the source code shows (docs/21)
 
 
 class ReviewItem(BaseModel):
@@ -1666,6 +1682,8 @@ class GraphVersionOut(GraphBrief):
     retired_at: datetime | None
     deleted_by: str
     investigations: int = 0
+    # Its source code: yes | other (used, although it doesn't fit) | waits | checking | "" (none)
+    source_state: str = ""
 
 
 class GraphCreate(BaseModel):
@@ -1683,6 +1701,8 @@ class GraphLiveIn(BaseModel):
     # With graphs that come in by themselves: stay on this version (true), or let the next new
     # graph go live again (false). Left out: as it was.
     hold: bool | None = None
+    # The source code doesn't fit this version: what the agent gets.
+    source: Literal["with", "without"] | None = None
 
 
 class GraphNotesIn(BaseModel):
@@ -1778,6 +1798,83 @@ class GraphPage(BaseModel):
     shared_ids: list[str] = []  # that open this page with a password from before 0.21
     versions: list[GraphVersionOut]
     updates: GraphUpdatesOut | None = None  # None: switched off, or not signed in
+    source_on: bool = False  # the agent gets the source code of this project
+
+
+# --- The source code for the agent (docs/21) ------------------------------------------------
+
+
+class SourceFound(BaseModel):
+    """What a look at the folder showed (source/build.py)."""
+
+    files: int
+    lines: int
+    size: int
+    all_files: int
+    statements: int
+    on_line: int
+    what: str
+    graph_files: int
+    graph_files_here: int
+    commit: str
+    commit_day: str
+    graph_commit: str
+    same_commit: bool | None
+    fits: bool
+    hint: str
+    tree: dict[str, list[int]]  # folder -> files, lines, bytes in the copy
+    left: dict[str, int]  # why files always stay out, and how many
+    left_names: list[tuple[str, str, int]]  # some of them: path, why, size
+
+
+class SourceCopyOut(Orm):
+    id: uuid.UUID
+    status: Literal["checking", "ready", "used", "failed"]
+    folder: str
+    left_out: list[str]
+    fits: bool | None
+    progress: dict[str, Any]
+    error_kind: str
+    error: str
+    reason: str
+    asked_by: str
+    created_at: datetime
+    copied_at: datetime | None
+    found: SourceFound | None = None
+
+
+class SourceOut(BaseModel):
+    """What the agent gets of a project's code, for the tab Source code."""
+
+    on: bool
+    can_change: bool  # only LUMINA Admins
+    folder: str
+    left_out: list[str]
+    changed_by: str
+    changed_at: datetime | None
+    graph: GraphBrief | None  # the live one
+    used: SourceCopyOut | None  # the copy that belongs to it
+    check: SourceCopyOut | None  # the last look at the folder that nobody took over yet
+    copies: list[tuple[int, int]]  # graph version, bytes
+    runs_as: str  # the user LUMINA runs as on the server
+
+
+class SourceCheckIn(BaseModel):
+    folder: str = Field(max_length=2_000)
+
+
+class SourceOnIn(BaseModel):
+    copy_id: uuid.UUID
+    left_out: list[str] = Field(default=[], max_length=2_000)
+    reason: str = Field(default="", max_length=2_000)
+
+
+class SourceFoldersIn(BaseModel):
+    left_out: list[str] = Field(max_length=2_000)
+
+
+class SourceOffIn(BaseModel):
+    delete_copies: bool = False
 
 
 # --- Agent setup (phase 6) ----------------------------------------------------------------

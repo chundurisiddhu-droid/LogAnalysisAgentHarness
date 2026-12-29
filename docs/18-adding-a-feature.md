@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.37.2**. Where this page and the code differ, the code is right: fix the
+It describes release **0.38.0**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -128,6 +128,8 @@ backend/lumina/
                   The agent's graph_explore: graphs/explore.py finds and follows, harness/codelines.py counts log lines
                   Graphs that come in by themselves: services/graph_updates.py (the folder, the switch),
                   graphs/arrivals.py (what differs after the checks)
+  source/         the source code of a project (docs/21): reads the folder, makes and searches LUMINA's copy.
+                  services/source_code.py has the rules, harness/code_tools.py the agent's two tools, reports/source.py the gaps
                   Another run of an investigation, and which one stands for it: services/runs.py. Two reports side by side:
                   services/comparison.py (which ones), reports/compare.py (what belongs together)
                   "Was the root cause right?": services/feedback.py (when to ask, the answers, the numbers)
@@ -151,6 +153,7 @@ frontend/src/
                   LogLink.tsx makes links of citations, reportLinks.ts does it inside a report
   components/GoodRun.tsx   the mark, the card and the panel; pages/GoodRunPage.tsx, goodRunRows.ts   both logs side by side
   components/Redirect.tsx   a message or Stop that waits for the working agent, and the question before a cancel
+  sourceTree.ts, pages/admin/project/SourceCode.tsx   the tab Source code; codeWay.ts, components/CodeTab.tsx   the tab Code of an investigation
   runs.ts, components/Runs.tsx   more runs of an investigation: the menu, the dialog, the note. pages/ComparePage.tsx compares
   health.ts   the words of the Health page; components/health/ has its tabs, pages/admin/AdminHealthWork.tsx the timeline
   components/Feedback.tsx   the question before a new investigation, and the button in a report. FeedbackResults.tsx is for admins
@@ -357,6 +360,7 @@ change, or old measurements count for the new ones.
 | **No log files, or only a good run** | `/inputs/` holds only `ticket.md`. The one flow has all its tools anyway: a new tool that reads something an investigation may not have goes through `having` in `harness/runner.py`, so that it says why it has nothing to read (`tools.idle`). The older agents don't get the log tools and the log skill then. Don't assume that an investigation has files: pass `logs=added_files.has_logs(db, inv.id, turn.number)` on. Someone can add a log later. Whether there is a log of the *failure* is another question: `flow.Inputs` |
 | **Someone pressed Stop** (`TurnState.stopped_by`) | The turn goes on, but searches, questions and sub-agents (except the reviewer) are refused until its report is there. The ticket gets no [tag](06-ticket-sources.md#the-tag-on-analysed-tickets) from it |
 | **A turn that waits for an answer** | Holds no thread, and can wait for days, over a restart and an upgrade |
+| **With and without source code** | Off is the normal state. `source_code.for_turn` says what a turn has, or why it has none, and `gate` is asked at each step, because an admin can turn it off, or take a folder out, while the agent works. A copy belongs to one version of the code graph. Whatever cites `code:<path>:<line>` must work when the copy is gone: the report carries the lines. Code alone never confirms a cause or rules one out when it isn't the graph's code (`fits`) |
 | **No code graph, no sandbox, no decision model** | The normal state of a new install. The agent still has the graph tools (they say that there is no graph); it isn't told about a decision model that isn't there |
 
 ## Versions to raise
@@ -366,6 +370,7 @@ change, or old measurements count for the new ones.
 | Any release | The release number in **four** files: `backend/lumina/__init__.py`, `backend/pyproject.toml`, `frontend/package.json`, `frontend/package-lock.json` (twice in it) |
 | How logs are indexed | `INDEX_VERSION` in `harness/logindex.py`. An investigation's index is then built again at its next turn |
 | How code graphs are indexed | `SCHEMA` in `graphs/index.py`. It is only stored so far: the change must also read old indexes, or build them again from the `graph.json.gz` next to them |
+| How a copy of the source code is stored | `SCHEMA` in `source/store.py`. Only stored so far, like that of the graphs |
 | What is read out of an archive | `INVENTORY_VERSION` in `files/archives.py`. Also only stored: old file lists stay as they are until code looks at the number |
 | Report sections | `FLOW_TEMPLATE_VERSION` in `reports/template.py`; for the older agents `TEMPLATE_VERSION` (RCA), `RCA_FTA_TEMPLATE_VERSION` and `FTA_TEMPLATE_VERSION` |
 | The saved fault tree, or its export | `SCHEMA` in `fta/tree.py`, `FORMAT_VERSION` in `fta/export.py` |

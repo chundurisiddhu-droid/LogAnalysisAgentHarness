@@ -141,6 +141,7 @@ export function ReportPage() {
               scripts={r.scripts}
               logPage={window.location.origin + logPage(id)}
               logsGone={!!i.files_deleted_at}
+              show={window.location.hash.slice(1) || undefined}
               onLog={onLog}
             />
           )}

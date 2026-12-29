@@ -14,6 +14,7 @@ workers) was dropped on 18 Dec 2026; why is in [14](14-roadmap.md#build-stack).
 | **The one flow, stage** | How every investigation runs: up to five stages, which LUMINA picks from what there is ([16](16-analysis-types.md#the-five-stages)) |
 | **Agent setup** | A project's `AGENTS.md`, skills, sub-agents, docs and scripts, in versions |
 | **Code graph** | What [Graphify](08-graphify.md) makes of the source code: functions, calls, and the log statements in them |
+| **Copy of the source code** | LUMINA's own copy of a project's source code, one for each version of the code graph, when an admin turned it on ([21](21-source-code.md)) |
 | **LUMINA Admin, Project Admin, Graph Manager** | The three roles. Any number of people can have each; they sign in with an ID and a password of their own, or with their company account when company sign-in is on ([07](07-lumina-admin.md#permissions)) |
 | **LLM proxy** | The company's gateway to the models. LUMINA knows no other way to a model |
 | **Central folder** | `LUMINA_HOME`, where all data is |
@@ -72,7 +73,7 @@ The database can live in the central folder too (`/srv/lumina/postgres`).
 | `config/` | `lumina.env`, and `secret.key`, which encrypts the LLM key and tracker secrets in the database |
 | `data/files/` | Attachments and uploads, each once by SHA-256, with the list of what is inside |
 | `data/investigations/<id>/` | The agent's workspace: `inputs/`, `notes/`, `history/`, `out/`, the log index, its conversation in `.lumina/checkpoints.sqlite`, and from releases 0.19 to 0.30 the log lines found for questions about the code in `.lumina/code-lines/` |
-| `data/graphs/<project>/<version>/` | `graph.json.gz`, `index.sqlite`, `graph.md` |
+| `data/graphs/<project>/<version>/` | `graph.json.gz`, `graph.sqlite`, `graph.md`, and `source-<id>.sqlite` with the source code, if the project has it ([21](21-source-code.md)) |
 | `data/documents/<id>/` | A document that the [skill builder](20-skill-builder.md) reads, such as a SWAD: the original, its text, its pictures |
 | `new-graphs/<KEY>/` | Only when it is switched on: where the job that builds a project's graph puts the new one. LUMINA moves it to `data/graphs/` ([08](08-graphify.md#new-graphs-by-themselves)) |
 | `backups/`, `logs/` | A dump before each change of the schema; LUMINA's own log |

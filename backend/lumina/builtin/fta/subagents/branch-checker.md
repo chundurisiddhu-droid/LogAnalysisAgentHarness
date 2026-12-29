@@ -1,7 +1,7 @@
 ---
 name: branch-checker
 description: Checks one branch of the fault tree against the ticket, the code graph and the logs if there are any - adds the causes under it that really could give the failure, labels each event, and hands the result in with branch_result. Give it one event id, the expected path with its code nodes, what the ticket says about this part, and the log files to read, if any.
-tools: [log_inventory, log_search, log_slice, error_groups, stacktraces, log_lines, graph_explore, graph_locate, graph_search, graph_node, graph_neighbors, graph_path, graph_tree, graph_community, run_python, fault_tree_view, branch_result]
+tools: [log_inventory, log_search, log_slice, error_groups, stacktraces, log_lines, graph_explore, graph_locate, graph_search, graph_node, graph_neighbors, graph_path, graph_tree, graph_community, code_read, code_search, run_python, fault_tree_view, branch_result]
 skills: [fta-from-code, log-reading]
 ---
 You check one branch of a fault tree: the event the main agent names and everything under

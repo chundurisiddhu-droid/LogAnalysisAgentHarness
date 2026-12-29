@@ -8,24 +8,25 @@ from lumina.graphs import service as graphs
 from lumina.identity import Db, OpenDb, OptionalCaller
 from lumina.models import GraphVersion, Project
 from lumina.schemas import GraphBrief, Health, Me, ModelRef, ProjectOut
-from lumina.services import llm_models, projects
+from lumina.services import llm_models, projects, source_code
 
 router = APIRouter(prefix="/api/v1", tags=["public"])
 # Not behind identity.caller: these answer whoever asks (see main.py).
 open_router = APIRouter(prefix="/api/v1", tags=["public"])
 
 
-def graph_brief(version: GraphVersion | None) -> GraphBrief | None:
+def graph_brief(version: GraphVersion | None, source: bool = False) -> GraphBrief | None:
+    """``source``: whether the agent gets the source code with it."""
     info = graphs.describe(version)
-    return GraphBrief.model_validate(info) if info else None
+    return GraphBrief.model_validate({**info, "source": source}) if info else None
 
 
-def _public(project: Project, live: GraphVersion | None = None) -> ProjectOut:
+def _public(project: Project, live: GraphVersion | None = None, source: bool = False) -> ProjectOut:
     out = ProjectOut.model_validate(project)
     # Users only see a default model they can actually pick.
     if project.default_model is not None and not project.default_model.enabled:
         out.default_model = None
-    out.graph = graph_brief(live)
+    out.graph = graph_brief(live, source)
     return out
 
 
@@ -50,13 +51,15 @@ def me(who: OptionalCaller) -> Me:
 def list_projects(db: Db) -> list[ProjectOut]:
     items = projects.list_projects(db)
     live = graphs.live_by_project(db, [p.id for p in items])
-    return [_public(p, live.get(p.id)) for p in items]
+    source = source_code.has_copy(db, [v.id for v in live.values()])
+    return [_public(p, (v := live.get(p.id)), v is not None and v.id in source) for p in items]
 
 
 @router.get("/projects/{key}", response_model=ProjectOut)
 def get_project(key: str, db: Db) -> ProjectOut:
     project = projects.get_live_project_by_key(db, key)
-    return _public(project, graphs.live(db, project.id))
+    live = graphs.live(db, project.id)
+    return _public(project, live, live is not None and bool(source_code.has_copy(db, [live.id])))
 
 
 @router.get("/models", response_model=list[ModelRef])

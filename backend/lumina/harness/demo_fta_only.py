@@ -64,6 +64,13 @@ def step(tool_names: list[str], title: str, turn: list[BaseMessage], n: int) -> 
             ],
         )
     code = _found([r for name, _, r in done if name == "graph_search"])
+    if code and "code_read" in tool_names and "code_read" not in names:
+        return AIMessage(
+            content="Demo model: reading the code that has the ticket's words.",
+            tool_calls=[
+                _call("code_read", {"where": ref}, n, i) for i, (ref, _) in enumerate(code)
+            ],
+        )
     if "ask_user" in tool_names and "ask_user" not in names:
         named = ", ".join(name for _, name in code)
         q = {

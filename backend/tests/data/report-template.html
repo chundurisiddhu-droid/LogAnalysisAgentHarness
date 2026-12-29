@@ -17,6 +17,10 @@
 <h2 id="cause">{{ report.cause_title }}</h2>
 <p>{{ root_cause.label | label }}: {{ root_cause.statement | inline }}</p>
 {% for e in root_cause.evidence_for %}<p>{{ e.text | inline }} {{ e.refs | links }}</p>{% endfor %}
+{% for g in implementation_gap %}<h2>Gap {{ g.id }} {{ g.label | label }}</h2><p>{{ g.why }} {{ g.statement | inline }}</p>
+<p>{{ g.should.text | inline }} {{ g.should.refs | links }} / {{ g.does.text | inline }} {{ g.does.refs | links }}</p>
+{% for c in g.code %}<p>{{ c.function }} {{ c.path }}</p>{% for l in c.lines %}<pre{% if l.cited %} class="cited"{% endif %}>{{ l.no }} {{ l.text }}</pre>{% endfor %}{% endfor %}
+<p>Did it happen here? {{ g.happened.answer_text }}. {{ g.happened.text | inline }} {{ g.happened.refs | links }}</p>{% endfor %}
 {% if failure_point %}<p>{{ failure_point.component }} at {{ failure_point.time }}, {{ failure_point.failure_class | failure_class }}</p>{% endif %}
 <h2>What happened</h2>
 {% for t in timeline %}

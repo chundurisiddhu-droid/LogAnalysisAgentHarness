@@ -1,6 +1,6 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.37.2.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.38.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages
@@ -93,6 +93,7 @@ start them by itself.
 | **Overview** | What the project has and what is still open, each with a button; its use in the last 30 days; the last changes |
 | **Tickets and files** | The Jira or RTC connection, the ticket keys that are its own, the [tag on analysed tickets](#the-tag-on-analysed-tickets), and which files of a ticket are ticked for the agent |
 | **Code graph** | Upload, checks, make live, go back ([08](08-graphify.md)) |
+| **Source code** | If the agent gets only the code graph, or the source code too: the folder on the server, the check, the folders that stay out ([21](21-source-code.md)). Off at first |
 | **Skills and instructions** | What the agent knows only here. [Below](#skills-and-instructions) |
 | **Root cause feedback** | If the root causes were right in this project. [Below](#root-cause-feedback) |
 | **People** | Its Project Admins and Graph Managers |
@@ -279,6 +280,8 @@ Good to know:
 | A project's skills and instructions, test runs | ✔ | own project | — | — |
 | Upload a code graph, make it live, roll back | ✔ | own project | own project | — |
 | Switch on that new graphs come in by themselves | ✔ | — | — | — |
+| Give the agent the [source code](21-source-code.md) of a project, choose the folders that stay out, turn it off | ✔ | — | — | — |
+| Take the source code again for a version of the graph, or make a graph live without it | ✔ | own project | own project | — |
 | Stay on a graph, look for a new one now | ✔ | own project | own project | — |
 | Delete a graph, make one live that failed its checks | ✔ | — | — | — |
 

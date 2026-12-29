@@ -1,7 +1,7 @@
 # LUMINA
 
 A shared bug-investigation platform. An agent reads the logs of a Jira or RTC ticket, matches them with
-the project's code graph, and writes one HTML report (the cause and a fault tree) that people share. Web app, REST
+the project's code graph (and its source code, when an admin turned that on), and writes one HTML report (the cause and a fault tree) that people share. Web app, REST
 API and MCP server in one Python process, with PostgreSQL and files on disk. Release: see
 `backend/lumina/__init__.py`. Phases 1 to 8 are built; phase 9 (known bugs to measure with, go-live) is
 next.
@@ -15,10 +15,11 @@ next.
 | **Add or change a feature** | `docs/18-adding-a-feature.md` first, then the doc of that part |
 | Prepare an HTML template for the reports | `docs/19-report-template.md` |
 | Change the skill builder, or what reads Word and PDF files | `docs/20-skill-builder.md` |
+| Change the source code for the agent: the copies, `code_read`, `code_search`, implementation gaps | `docs/21-source-code.md` |
 | Find out why something failed | `docs/13-security-and-operations.md`, "Finding out what went wrong" |
 | Know why something is the way it is | `docs/15-open-questions.md` (Siddhu's answers), `docs/14-roadmap.md` (what was built) |
 
-The docs describe release 0.37.2. 06, 08 and 09 began as designs and say where the build differs. When a doc and
+The docs describe release 0.38.0. 06, 08 and 09 began as designs and say where the build differs. When a doc and
 the code differ, the code is right: fix the doc. Words used everywhere are explained in `docs/04-architecture.md`.
 
 ## Rules

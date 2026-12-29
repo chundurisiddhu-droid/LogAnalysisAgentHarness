@@ -238,6 +238,7 @@ switched off, and `ask_user` when nobody can answer (MCP). The agents before 0.3
 | Logs | `log_inventory`, `log_search` (regex, time window, context lines), `log_slice` (merge files by time), `error_groups` (normalised signatures + counts), `stacktraces`, `log_lines` (exact lines for citations) | Outputs are capped; logs are never loaded whole |
 | Good run | `compare_runs` (two logs lined up at the same step: what is different after it), `compare_findings` (the agent's reading of it), `skip_good_run` (why a good run doesn't fit) | Something to compare only when people marked a file as a good run, see [below](#comparing-with-a-good-run) |
 | Graph | `graph_explore`, `graph_tree`, `graph_search`, `graph_node`, `graph_neighbors`, `graph_path`, `graph_locate`, `graph_community` | Built in phase 5 (H7), see [08](08-graphify.md#as-built-phase-5-21-dec-2026). `graph_tree(path)` lists one folder on demand (G-10). `graph_explore` (0.19.0) takes several phrases at once, follows calls, callers or both for up to 6 steps, also through interfaces, finds the way from one place to another, and counts for each log text it shows how many lines the logs have ([08](08-graphify.md#following-the-code-from-a-few-words-graph_explore)). Something to read only when the project has a live graph; the investigation keeps the version it started with |
+| Source code | `code_read` (one function, or lines of a file), `code_search` (a regular expression, best in one folder) | Since 0.38.0, see [21](21-source-code.md#how-the-agent-finds-the-right-place). Something to read only when a LUMINA Admin turned it on for the project; the older agents get them only then |
 | Python | `run_python` | Runs a script in the sandbox |
 | Project tools | One tool per approved project script (for example `decode_dlt`) | From each script's manifest |
 | Questions | `ask_user` | UI turns only |
@@ -476,7 +477,7 @@ keeps the main agent's context small. Several can run in parallel.
 | `timeline-builder` | Merge events across files around the failure | Ordered events with evidence |
 | `script-writer` | Write and run a Python script for heavy parsing or statistics | Script path, output summary |
 | `branch-checker` (RCA + FTA and FTA) | Expand one branch of the fault tree and check its events against the logs, or without logs against the code | Gates, label and evidence per event |
-| `code-deep-dive` | Read short source snippets for one or two suspects: error handling, lock release on every return, timeout cleanup, null checks, callback lifetime (needs a source snapshot, H-7) | A code observation; changes a label only when the code decides it |
+| `code-deep-dive` | Read short source snippets for one or two suspects: error handling, lock release on every return, timeout cleanup, null checks, callback lifetime. **Not built as a sub-agent of its own:** since 0.38.0 the agent, `branch-checker` and `reviewer` read the code themselves ([21](21-source-code.md)) | A code observation; changes a label only when the code decides it |
 | `reviewer` | Independent review before every report version: attacks the root cause, false rule-outs, absence claims and citations | Approved, or blocking issues tied to the sub-agent that owns each one |
 
 **How the sub-agents work** (lessons from the team's toolkit, with the fixes
@@ -965,6 +966,8 @@ these sections in the design; [10](10-reports-and-sharing.md#report-sections) ha
   so, and the harness doesn't rely on the model obeying it:
   the agent has no network, no shell, no tracker access, and writes only to
   `/notes/` and `/scripts/session/`.
+- The [source code](21-source-code.md), when a project has it, can only be read, with two tools of its own; LUMINA looks before every step if that is
+  still allowed. Text in it is untrusted too.
 - Scripts run only in the sandbox (no network, read-only inputs, limits).
 - Project scripts need LUMINA Admin approval; agent-written scripts stay in their session.
 - LUMINA Admin opens only for its LUMINA Admins, each with an ID and a password (F-40).
@@ -1002,5 +1005,5 @@ these sections in the design; [10](10-reports-and-sharing.md#report-sections) ha
 | H-4 | Soft and hard limits: 250k and 275k tokens? They must fit the context window of the models behind the proxy (F-26). | Set per model in Admin; 250k / 275k where the window allows |
 | H-5 | May the agent compact on its own before the soft limit (for example after a big sub-task)? | Yes |
 | H-6 | Size limit before a tool result goes to a file? | ✅ **Answered (18 Dec): over 5,000 tokens goes to a file.** Preview 3,000 tokens (up to about 4,000), both LUMINA Admin settings |
-| H-7 | Code deep dive and IPC edges need **source files**. Should the Graph Manager upload a source snapshot (same commit as the graph) with each graph version, used only for short, bounded snippets? | Yes, optional per project; without it, deep dive is off and the report says so |
+| H-7 | Code deep dive and IPC edges need **source files**. Should the Graph Manager upload a source snapshot (same commit as the graph) with each graph version, used only for short, bounded snippets? | ✅ **Answered (29 Dec): yes, per project,** switched on by the LUMINA Admin. Nobody uploads it: LUMINA takes it from a folder on its server with each graph version (F-54, [21](21-source-code.md)) |
 | H-8 | The toolkit is FTA-first and its report covers both FTA and RCA. Which agents can users pick? | ✅ **Answered (18 Dec): RCA, and RCA + FTA.** RCA is the lighter run, without a fault tree. **Changed on 22 Dec:** FTA on its own as well, and it needs no logs (AT-9 in [16](16-analysis-types.md#open-points)) |

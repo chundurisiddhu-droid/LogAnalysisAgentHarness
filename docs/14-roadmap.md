@@ -116,6 +116,7 @@ Since 0.36.0 the skill builder takes several files at once, works in fewer steps
 Since 0.37.0 there is one flow in place of RCA, RCA + FTA and FTA ([below](#one-flow-between-phases-8-and-9)).
 Since 0.37.2 the agent has the same tools, skills and sub-agents in every investigation (Siddhu, 29 Dec: "no need to divide inside, give all tools everytime";
 [16](16-analysis-types.md#what-it-is-made-of)). Not tried with a real model: look if it calls tools that have nothing to read.
+Since 0.38.0 the agent can get a project's source code, when a LUMINA Admin turns it on, and reports name implementation gaps ([below](#source-code-for-the-agent-between-phases-8-and-9)).
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -265,7 +266,7 @@ seen a graph from the pinned build yet: the checks are the way to try one safely
 
 Not in phase 6: LUMINA's own method sub-agents and skills (`scope`, `reviewer`,
 `fta-method`…) come with phase 7; editing report templates per analysis type
-later; source snapshots for code deep dive (H-7) are still open.
+later; source snapshots for code deep dive (H-7) were built later ([0.38.0](#source-code-for-the-agent-between-phases-8-and-9)).
 
 ## Phase 7 in detail
 
@@ -309,7 +310,7 @@ later; source snapshots for code deep dive (H-7) are still open.
   `branch-checker`, merges, labels, asks the `reviewer` (which never approves the
   demo) and submits; after Add FTA it does the same on the next turn.
 
-Not in phase 7: `code-deep-dive` (needs a source snapshot per graph version, H-7);
+Not in phase 7: `code-deep-dive` (needs a source snapshot per graph version, H-7; built differently later, [0.38.0](#source-code-for-the-agent-between-phases-8-and-9));
 marking good-run logs at intake (built later, [0.29.0](#compare-with-a-good-run-between-phases-8-and-9)); admin-editable analysis types; HTML report templates (built later, [19](19-report-template.md)); the rubric (with the
 golden set, phase 9).
 
@@ -1016,3 +1017,19 @@ After an opinion with pros and cons, Siddhu: "okay plan and implement". How it w
 - **Going back to the release before works,** see `deploy/release/INSTALL.md`.
 - **Not tried:** a real model, which matters most: if one method is as good as the three were. A real code graph, real logs and a real good run. To find out: 5 to 10 solved tickets, each with the one flow and with the older agent, side by side.
 - Proposed here, not confirmed by Siddhu one by one: see [16](16-analysis-types.md#chosen-while-building-not-confirmed-by-siddhu).
+
+### Source code for the agent (between phases 8 and 9)
+
+**As built (29 Dec 2026, release 0.38.0, migration `0032`).** The code graph has names, calls and log statements, but not what a function does inside. Siddhu, 29 Dec: "we need to add a feature to give codebase to
+agent", then, after a plan with five questions: "first lets design ui, codebase should be given or not to be configured through admin". Shown as a clickable design, then: "implement it". How it works: [21](21-source-code.md).
+
+- **For admins:** a tab *Source code* on the project's page: only the graph, or the graph and the source code; the folder, a check that it is the code of the graph, folders that stay out. The list of projects and the
+  versions of a graph show it too.
+- **For people:** a tab *Code* in the investigation: the way from the log line to the code, and what was read. The section *Implementation gap* in the report.
+- **For the agent:** two tools, `code_read` and `code_search`, and a rule: find the place with the log and the graph first, then read only that.
+- **After the update** nothing changes until a LUMINA Admin turns it on for a project. Investigations and reports of earlier releases open as before. The team's report template shows no gaps until somebody adds
+  them ([19](19-report-template.md#implementation-gaps)); lines of code show in it as before a node of the graph.
+- **Tried:** all of it in a browser with made-up code, a made-up graph and the demo model; the copy and the search with the source of Linux (35 million lines). **Not tried:** a real model, which matters most: if it reads the right functions
+  and if its gaps are real. A real code graph with its source code, and the command for the rights on RHEL.
+- Proposed here, not confirmed by Siddhu one by one: only LUMINA Admins turn it on; the limits for "the same code"; a new graph waits when the folder has other code; turning off counts at once, also for running investigations; a gap is
+  Confirmed by the code alone, a root cause never is; files with keys and files of more than 2 MB stay out; no page to browse the source code; the tab *Code* doesn't open by itself.

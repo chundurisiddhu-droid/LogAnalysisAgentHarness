@@ -14,6 +14,7 @@ export function ReportFrame({
   scripts,
   logPage,
   logsGone = false,
+  show,
   onLog,
 }: {
   title: string;
@@ -22,15 +23,17 @@ export function ReportFrame({
   /** The full address of the log view, up to the citation. */
   logPage?: string;
   logsGone?: boolean;
+  /** The part of the report to begin at. */
+  show?: string;
   onLog?: (click: LogClick) => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const doc = useMemo(() => {
     const linked = logPage
-      ? withLogLinks(html, scripts, { page: logPage, gone: logsGone, compare: logPage.replace(/\/log\?.*$/, "/good-run") })
+      ? withLogLinks(html, scripts, { page: logPage, gone: logsGone, compare: logPage.replace(/\/log\?.*$/, "/good-run"), show })
       : html;
     return linked.replace(/<head(\s[^>]*)?>/i, (head) => `${head}<base href="about:srcdoc">`);
-  }, [html, scripts, logPage, logsGone]);
+  }, [html, scripts, logPage, logsGone, show]);
 
   useEffect(() => {
     if (!onLog) return;

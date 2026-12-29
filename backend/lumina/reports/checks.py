@@ -4,10 +4,13 @@
 - every cited line exists (``/inputs/<file>:<line>`` or ``:<first>-<last>``), every
   cited tool result (``#<n>``) exists and is one that can show something (not a failed call,
   nor one that only writes), every cited code node (``graph:<node id>``, or
-  ``graph:<node id>:L<line>`` for a log statement) is in the investigation's code graph;
+  ``graph:<node id>:L<line>`` for a log statement) is in the investigation's code graph, every
+  cited line of the source code (``code:<path>:<line>``) is in the copy that belongs to it;
   engineers' statements are cited as ``engineer: <who and what>``;
 - each step of the "Code involved" call path is an edge of the graph;
-- a root cause labelled hypothesis says how to confirm it;
+- a root cause labelled hypothesis says how to confirm it, and one labelled confirmed has more
+  than code for it: code shows what the software can do, not what happened;
+- an implementation gap cites the lines of the source code that show it;
 - no confidence scores anywhere (docs/10), and nothing is ruled out only because a log
   line is missing.
 
@@ -24,6 +27,7 @@ from typing import Any
 from lumina.graphs.query import GraphIndex
 from lumina.harness.trace import ToolCall
 from lumina.reports import template
+from lumina.source.reading import CODE_REF, TURNED_OFF, NoPlace, SourceCode
 
 LINE_REF = re.compile(r"^(?P<path>/inputs/.+?):(?P<a>\d+)(?:-(?P<b>\d+))?$")
 TOOL_REF = re.compile(r"^#(?P<n>\d+)$")
@@ -56,6 +60,9 @@ NUMBERS = "Each result starts with its own number: [tool result #n]"
 MAX_RANGE = 200
 EXCERPT_LINES = 40
 TOOL_EXCERPT_LINES = 25
+CODE_AROUND = 3  # lines of code before and after the cited ones
+CODE_WIDTH = 600  # characters of one line of code
+CODE_TOOLS = ("graph_", "code_")  # tools that show code, not what happened
 
 CONFIDENCE = re.compile(
     r"\bconfiden(?:ce|t)\b|\blikelihood\b|\bprobability\b"
@@ -89,7 +96,8 @@ class EvidenceReader:
     """Reads cited lines from the investigation's inputs and tool results, and cited code
     nodes from its graph version (if it has one). ``unread`` says whether the decision
     model hid a tool result that the agent never opened: that one can't be cited. ``call``
-    says which tool call has a number, from the trace."""
+    says which tool call has a number, from the trace. ``code``: the source code of this turn, or
+    ``no_code``, why there is none."""
 
     def __init__(
         self,
@@ -98,8 +106,11 @@ class EvidenceReader:
         graph_label: str = "",
         unread: Callable[[int], bool] | None = None,
         call: Callable[[int], ToolCall | None] | None = None,
+        code: SourceCode | None = None,
+        no_code: str = "this investigation has no source code",
     ) -> None:
         self.root = root
+        self.code, self.no_code = code, no_code
         self.unread = unread
         self.call = call
         self.graph = graph
@@ -194,12 +205,66 @@ class EvidenceReader:
                 "node": node.brief(),
                 "statement": stmt.brief() if stmt else None,
             }
+        if ref.startswith("code:"):
+            return self._source(ref)
         return (
             f"{ref!r} is not a reference. Use /inputs/<file>:<line>, "
             "/inputs/<file>:<first>-<last>, #<tool call number>, graph:<node id> "
-            "(graph:<node id>:L<line> for a log statement) or 'engineer: <who said what>'",
+            "(graph:<node id>:L<line> for a log statement)"
+            + (", code:<path>:<line>" if self.code is not None else "")
+            + " or 'engineer: <who said what>'",
             None,
         )
+
+    def _source(self, ref: str) -> tuple[str | None, dict[str, Any] | None]:
+        """Lines of the source code, with a few around them."""
+        if self.code is None:
+            return f"{ref}: {self.no_code}", None
+        if not self.code.allowed():
+            return f"{ref}: {TURNED_OFF}. Take this reference out", None
+        m = CODE_REF.match(ref)
+        if m is None:
+            return f"{ref}: cite code as code:<path>:<line> or code:<path>:<first>-<last>", None
+        a = int(m["a"])
+        b = int(m["b"] or a)
+        if a < 1 or b < a:
+            return f"{ref}: the line range is wrong", None
+        if b - a >= MAX_RANGE:
+            return f"{ref}: cite at most {MAX_RANGE} lines at a time", None
+        start = max(a - CODE_AROUND, 1)
+        until = min(b + CODE_AROUND, start + EXCERPT_LINES - 1)
+        try:
+            lines, total, node = self.code.cited(m["path"], start, until, a)
+        except NoPlace as exc:
+            return f"{ref}: {exc}", None
+        if b > total:
+            return f"{ref}: the file has only {total} lines", None
+        return None, {
+            "kind": "source",
+            "path": m["path"],
+            "first": a,
+            "last": b,
+            "start": start,
+            "lines": [x[:CODE_WIDTH] + ("…" if len(x) > CODE_WIDTH else "") for x in lines],
+            "cut": b > until,
+            "function": node.title if node is not None else "",
+        }
+
+    def only_code(self, refs: Iterable[str]) -> bool:
+        """Do these references show only code: what the software can do, not what happened?"""
+        refs = [r.strip() for r in refs]
+        return bool(refs) and all(self._is_code(r) for r in refs)
+
+    def _is_code(self, ref: str) -> bool:
+        if GRAPH_REF.match(ref) or ref.startswith("code:"):
+            return True
+        m = TOOL_REF.match(ref)
+        call = self.call(int(m["n"])) if m and self.call is not None else None
+        return call is not None and call.name.startswith(CODE_TOOLS)
+
+    def other_code(self, refs: Iterable[str]) -> bool:
+        """Do these references show only code that isn't the graph's? Nothing is ruled out then."""
+        return self.code is not None and not self.code.fits and self.only_code(refs)
 
     def cited_calls(self, refs: Iterable[str]) -> str:
         """Which calls the ``#n`` among these references are, so that a wrong number shows."""
@@ -306,6 +371,40 @@ def language_problems(section_id: str, content: Any) -> list[str]:
     return problems
 
 
+ONLY_CODE = (
+    "the code shows what the software can do, not what happened. Confirmed needs a line of a log "
+    "or of the ticket (/inputs/<file>:<line>) or 'engineer: <who, what>'; without one it is a "
+    "hypothesis"
+)
+OTHER_CODE = (
+    "the source code is of another commit than the graph, so it may not be the software of the "
+    "ticket and rules nothing out on its own: cite a log, the ticket or an engineer, or label it "
+    "hypothesis"
+)
+
+
+def _gap_problems(gaps: list[dict[str, Any]], reader: EvidenceReader) -> list[str]:
+    """An implementation gap is seen in the code. If it had to do with this failure is another
+    question, which code can't answer."""
+    out = []
+    for i, gap in enumerate(gaps):
+        where = f"implementation_gap.{i}"
+        if not any(CODE_REF.match(r.strip()) for r in gap["does"]["refs"]):
+            out.append(
+                f"{where}.does.refs: cite the lines of the source code that show it, "
+                "code:<path>:<line>"
+            )
+        happened = gap["happened"]
+        if happened["answer"] == "yes" and (
+            not happened["refs"] or reader.only_code(happened["refs"])
+        ):
+            out.append(
+                f"{where}.happened: yes needs a line of a log or of the ticket, or 'engineer: "
+                "<who, what>' in refs. Without one the answer is not_known"
+            )
+    return out
+
+
 def check_section(
     section_id: str,
     content: Any,
@@ -331,10 +430,12 @@ def check_section(
             problems.append(f"{section_id}: {problem}")
     if section_id == "code_involved":
         for i, item in enumerate(value["items"]):
-            if not GRAPH_REF.match(item["ref"].strip()):
+            ref = item["ref"].strip()
+            if not GRAPH_REF.match(ref) and not ref.startswith("code:"):
                 problems.append(
                     f"code_involved.items.{i}.ref: cite code as graph:<node id> "
                     "(graph:<node id>:L<line> for a log statement)"
+                    + (" or code:<path>:<line>" if reader.code is not None else "")
                 )
         if value.get("path"):
             if len(value["path"]) < 2:
@@ -353,7 +454,20 @@ def check_section(
         and not value["how_to_confirm"].strip()
     ):
         problems.append("root_cause.how_to_confirm: say how to confirm a hypothesis")
-    if section_id in ("findings", "alternatives"):
+    if (
+        section_id == "root_cause"
+        and value["label"] == "confirmed"
+        and reader.only_code(r for e in value["evidence_for"] for r in e["refs"])
+    ):
+        problems.append(f"root_cause.label: {ONLY_CODE}")
+    if section_id == "alternatives":
+        for i, a in enumerate(value):
+            against = [r for e in a["evidence_against"] for r in e["refs"]]
+            if a["label"] == "ruled_out" and reader.other_code(against):
+                problems.append(f"alternatives.{i}.label: {OTHER_CODE}")
+    if section_id == "implementation_gap":
+        problems.extend(_gap_problems(value, reader))
+    if section_id in ("findings", "alternatives", "implementation_gap"):
         ids = [item["id"] for item in value]
         if len(set(ids)) != len(ids):
             problems.append(f"{section_id}: the ids repeat; give each its own")

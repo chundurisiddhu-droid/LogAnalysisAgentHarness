@@ -4,7 +4,7 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.37.2** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.38.0** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
@@ -145,7 +145,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.37.2                                   # the version in the zip's name
+V=0.38.0                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -657,6 +657,18 @@ Real graphs are confidential: they stay on this server.
 **Check:** start a new investigation; its report has a *Code involved* section. An older
 investigation keeps the graph it started with.
 
+### The source code for the agent
+
+Optional, per project, once it has a live code graph. **[Not tried]** with a real graph and its source code. The agent then reads the functions that the log and the graph lead to, and says where the code doesn't
+do what it should ([21](21-source-code.md)). It needs a decision by a person, because those lines go to the model through the LLM proxy, and everyone who opens the investigation sees them.
+
+1. The source code has to be on this server, in the folder that the graph was built from, or one with the same commit.
+2. LUMINA Admin, *Projects*, the project, tab *Source code*: choose *The code graph and the source code*, write the folder, **Check the folder**. When LUMINA has no right to read it, the page shows the command (`setfacl`)
+   to run as root; it gives the user `lumina` the right to read and nothing else.
+3. Untick the folders that the agent must not see, then **Turn on**.
+
+**Check:** the page says *Same code as graph v…*, and a new investigation says *Code graph v… with source code* in its first message. LUMINA's copy takes about 8 MB for each million lines, for each version of the graph.
+
 ### New code graphs by themselves
 
 Only when the team that builds the graphs is ready: a job on **this server** then puts each new graph into a
@@ -920,6 +932,7 @@ key still works.
 | Posting a summary to a real Jira or RTC | Made-up servers | the right to add comments; in RTC, bold text and links in the comment |
 | Attachments from a real RTC (S2). Reading its tickets has worked | Made-up servers in the tests | a 400 for each attachment, big attachments |
 | A real code graph (S3) | Graphify output for made-up code | size, time, warnings of the checks |
+| The source code for the agent | A made-up project; the source of Linux for size and time; the command for the rights on Ubuntu | *Same code as the graph* on the tab *Source code*; which functions the agent reads, and if its gaps are real |
 | New code graphs by themselves, with the team's job | A second user on the same machine and a small script | step 11, rights of the job's user |
 | Podman without root on RHEL (SV-2, SV-7) | Docker | step 12 |
 | Company sign-in with the company's own service | Keycloak 26.6 on the same machine, with a secret and with a certificate | which field has the full name, the company CA, whether IT allows a client secret |

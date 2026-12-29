@@ -10,8 +10,8 @@ A node id already holds the path of its file, so lists show the file's name and 
 ``graph_node`` shows the whole path and name. The saved copy of a result has everything.
 """
 
-from collections.abc import Callable, Collection
-from typing import Annotated
+from collections.abc import Callable, Collection, Iterable
+from typing import Annotated, Any
 
 from langchain_core.tools import BaseTool, InjectedToolCallId, tool
 
@@ -246,10 +246,19 @@ def make_graph_tools(
     version_label: str,
     logs: Callable[[], LogIndex] | None = None,
     good_runs: Callable[[], Collection[str]] = tuple,
+    tell: Callable[[str, dict[str, Any]], None] | None = None,
 ) -> list[BaseTool]:
     """``graph``: None only when ``tools.idle`` replaces what the tools do. ``logs``: the
     investigation's log index, when it has log files. ``good_runs``: those of them that show a run
-    that worked."""
+    that worked. ``tell``: gets what was found, when the agent can read the source code too: the
+    investigation shows how it came to the code it read."""
+
+    def found_code(call: str, what: str, nodes: Iterable[Node], **more: Any) -> None:
+        if tell is None:
+            return
+        those = list({n.id: n for n in nodes if n.file and n.kind != "external"}.values())
+        first = [{"name": short_name(n), "place": _place(n.where), "id": n.id} for n in those[:5]]
+        tell(call, {"what": what, **more, "places": first, "ids": [n.id for n in those[:100]]})
 
     @tool(parse_docstring=True)
     def graph_locate(
@@ -288,17 +297,20 @@ def make_graph_tools(
                         level="",
                     )
                 )
+        located = [m.statement.node for m in found.statements]
         listed: set[int] = set()
         for label, node, note in found.frames:
             if node is None:
                 parts.append(_plain(f"Frame {label}: no file of that name in the graph."))
                 continue
             listed.add(node.n)
+            located.append(node)
             nearest = " (nearest function that starts before that line)" if node.line else ""
             parts.append(_node(node, f"Frame {label} → ", nearest + (f"; {note}" if note else "")))
         for name, nodes in found.names:
             new = [n for n in nodes[:5] if n.n not in listed]
             parts += [_node(n, f"Name {name}: ") for n in new]
+            located += new
         if not parts:
             parts.append(
                 _plain(
@@ -307,6 +319,8 @@ def make_graph_tools(
                     "That doesn't show anything about what ran."
                 )
             )
+        by = "line" if found.statements else "frame" if listed else "name"
+        found_code(tool_call_id, "located", located, by=by, text=text.strip()[:300])
         return fit(tool_call_id, parts, title=f"Graph {version_label}", narrow="a lower limit")
 
     @tool(parse_docstring=True)
@@ -409,6 +423,8 @@ def make_graph_tools(
             return f"{node.title} has no {direction} edges" + (
                 f" with relations {', '.join(relations)}." if relations else "."
             )
+        ends = [n for _, e in found.rows for n in (e.src, e.dst) if n.n != node.n]
+        found_code(tool_call_id, "followed", ends, start=short_name(node), direction=direction)
         lines: list[Entry] = []
         for d, edge in found.rows:
             if d == 1:
@@ -474,6 +490,8 @@ def make_graph_tools(
             )
         if not path:
             return "The two references are the same node."
+        steps_on = [n for e in path for n in (e.src, e.dst)]
+        found_code(tool_call_id, "followed", steps_on, start=short_name(a), direction="path")
         lines = [_node(a)]
         arrow = "→" if directed else "─ (direction ignored)"
         for edge in path:
@@ -583,6 +601,13 @@ def make_graph_tools(
                 f"Nothing in the graph fits ({tried}). Try other words the code may use, or "
                 "graph_tree for the folders. That doesn't show anything about what ran."
             )
+        found_code(
+            tool_call_id,
+            "followed",
+            [f.node for f in x.found],
+            start="; ".join(p.strip() for p in find)[:300],
+            direction=x.follow,
+        )
         counted = in_logs(logs(), x, good_runs()) if logs is not None and count_logs else None
         numbers = {f.node.n: str(i) for i, f in enumerate(x.found, 1)}
 

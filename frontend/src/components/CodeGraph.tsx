@@ -76,6 +76,18 @@ function ResultTag({ v }: { v: GraphVersion }) {
   return <span className="tag ok">All pass</span>;
 }
 
+/** Does the agent get the source code with this version (docs/21)? */
+function SourceTag({ v }: { v: GraphVersion }) {
+  const [tag, text] = {
+    yes: ["ok", "Yes"],
+    other: ["warn", "Doesn't fit"],
+    waits: ["warn", "Doesn't fit"],
+    checking: ["warn", "Comparing"],
+    "": ["old", "No"],
+  }[v.source_state ?? ""];
+  return <span className={`tag ${tag}`}>{text}</span>;
+}
+
 interface Sending {
   id: string;
   progress: UploadProgress;
@@ -272,13 +284,26 @@ function LiveDialog({
   const updates = page.updates;
   const ask = !!updates && (back || !!updates.hold_at);
   const [hold, setHold] = useState(back);
+  // The source code in the folder doesn't fit: the agent gets none, or a LUMINA Admin says otherwise.
+  const askSource = version.source_state === "waits";
+  const admin = page.access?.role === "lumina_admin";
+  const [source, setSource] = useState<"with" | "without">("without");
+  // Then the choice below is the answer to the only warning.
+  const onlySource = askSource && flagged.every((c) => c.area === "Source code");
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await graphApi.makeLive(page.project_key, version.id, read, reason.trim(), ask ? hold : undefined);
+      await graphApi.makeLive(
+        page.project_key,
+        version.id,
+        read || onlySource,
+        reason.trim(),
+        ask ? hold : undefined,
+        askSource ? source : undefined,
+      );
       onDone();
     } catch (err) {
       setError((err as Error).message);
@@ -287,7 +312,7 @@ function LiveDialog({
   }
 
   const ok =
-    version.result === "fail" ? !!reason.trim() : version.result === "warn" ? read : true;
+    version.result === "fail" ? !!reason.trim() : version.result === "warn" ? read || onlySource : true;
   return (
     <Dialog title={back ? `Roll back to v${version.number}?` : `Make v${version.number} live?`} onClose={onClose}>
       <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -306,6 +331,40 @@ function LiveDialog({
               </div>
             ))}
           </div>
+        )}
+        {askSource && (
+          <fieldset className="gu-ask">
+            <legend>The source code doesn't fit v{version.number}. What should the agent get?</legend>
+            <label className={`choice${source === "without" ? " on" : ""}`}>
+              <input
+                type="radio"
+                name="source"
+                checked={source === "without"}
+                onChange={() => setSource("without")}
+              />
+              <span>
+                Only the code graph of v{version.number}
+                <small>You can take the source code again later, when the folder has the right code.</small>
+              </span>
+            </label>
+            <label className={`choice${source === "with" ? " on" : ""}${admin ? "" : " off"}`}>
+              <input
+                type="radio"
+                name="source"
+                checked={source === "with"}
+                disabled={!admin}
+                onChange={() => setSource("with")}
+              />
+              <span>
+                The source code too, although it doesn't fit
+                <small>
+                  {admin
+                    ? "The agent is told that the lines may differ, and it can't rule anything out with this code."
+                    : "Only a LUMINA Admin can choose this."}
+                </small>
+              </span>
+            </label>
+          </fieldset>
         )}
         {ask && (
           <fieldset className="gu-ask">
@@ -326,7 +385,7 @@ function LiveDialog({
             </label>
           </fieldset>
         )}
-        {version.result === "warn" && (
+        {version.result === "warn" && !onlySource && (
           <label className="toggle">
             <input type="checkbox" checked={read} onChange={(e) => setRead(e.target.checked)} />I
             have read the warnings
@@ -629,6 +688,24 @@ function Detail({
   const canDelete =
     access.can_delete && !["live", "checking", "deleted"].includes(v.status);
   const back = !!live && live.number > v.number;
+  // The source code (docs/21): it doesn't fit, or there is none for this version yet.
+  const again = page.source_on && (canLive || v.status === "live") && v.source_state !== "yes";
+  const flagged = v.checks.filter((c) => c.result === "warn");
+  const onlySource = flagged.length > 0 && flagged.every((c) => c.area === "Source code");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function takeSource() {
+    setBusy(true);
+    setError(null);
+    try {
+      await graphApi.takeSource(page.project_key, v.id);
+      reload();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   const file =
     v.json_size == null
       ? `${v.filename}, ${fmtBytes(v.upload_size)}`
@@ -707,7 +784,7 @@ function Detail({
         {tab === "map" && <GraphMap page={page} v={v} />}
         {tab === "notes" && <Notes page={page} v={v} onSaved={reload} />}
       </div>
-      <div className="gm-actions">
+      <div className={`gm-actions${again && canLive ? " many" : ""}`}>
         <span className="muted">
           {v.status === "live" &&
             (byItself(v) && v.live_by === v.uploaded_by
@@ -721,8 +798,19 @@ function Detail({
             `${fmtBytes(v.received)} of ${fmtBytes(v.upload_size)} arrived.`}
           {v.status === "checking" && "Checking. This page updates by itself."}
           {blocked && "A check failed, so only the LUMINA Admin can make this version live."}
-          {canLive && v.result === "warn" && !blocked && "Read the warnings before making it live."}
+          {canLive &&
+            v.result === "warn" &&
+            !blocked &&
+            (onlySource
+              ? "Bring the folder to the code of this version, then take the source code again."
+              : "Read the warnings before making it live.")}
         </span>
+        {error && <span className="error">{error}</span>}
+        {again && (
+          <button className="btn" disabled={busy || v.source_state === "checking"} onClick={takeSource}>
+            {v.source_state === "checking" ? "Comparing…" : "Take the source code again"}
+          </button>
+        )}
         {canDelete && (
           <button className="btn" onClick={onDelete}>
             Delete…
@@ -763,7 +851,7 @@ export function CodeGraph({ page, reload, upload = false }: { page: Page; reload
 
   // Keep the list fresh while a check runs (and while this tab sends a file).
   // When graphs come in by themselves, something can happen at any time.
-  const busy = !!sending || !!updates?.coming || versions.some((v) => v.status === "checking");
+  const busy = !!sending || !!updates?.coming || versions.some((v) => v.status === "checking" || v.source_state === "checking");
   const every = busy ? 2000 : updates ? 30_000 : 0;
   useEffect(() => {
     if (!every) return;
@@ -835,9 +923,10 @@ export function CodeGraph({ page, reload, upload = false }: { page: Page; reload
                 <tr>
                   <th>Version</th>
                   <th>Code date</th>
-                  <th>Software</th>
+                  {!page.source_on && <th>Software</th>}
                   <th>Checks</th>
-                  <th>{updates ? "Came" : "Uploaded"}</th>
+                  {page.source_on && <th>Source code</th>}
+                  {!page.source_on && <th>{updates ? "Came" : "Uploaded"}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -853,18 +942,39 @@ export function CodeGraph({ page, reload, upload = false }: { page: Page; reload
                       </button>{" "}
                       <StatusTag v={v} sending={sending?.id === v.id ? sending.progress : null} />
                     </th>
-                    <td className="nowrap">{fmtDay(v.code_date)}</td>
-                    <td className="mono">{v.software_version || <span className="muted">Not given</span>}</td>
+                    <td className="nowrap">
+                      {fmtDay(v.code_date)}
+                      {/* The source code's column takes the room of two: the software, and who brought it
+                          and when, which the right part says too. */}
+                      {page.source_on && v.software_version && (
+                        <>
+                          <br />
+                          <span className="mono muted" style={{ fontSize: 12.5 }}>
+                            {v.software_version}
+                          </span>
+                        </>
+                      )}
+                    </td>
+                    {!page.source_on && (
+                      <td className="mono">{v.software_version || <span className="muted">Not given</span>}</td>
+                    )}
                     <td>
                       <ResultTag v={v} />
                     </td>
-                    <td>
-                      {byItself(v) ? "By itself" : v.uploaded_by}
-                      <br />
-                      <span className="muted nowrap" style={{ fontSize: 12.5 }}>
-                        {fmtWhen(v.created_at)}
-                      </span>
-                    </td>
+                    {page.source_on && (
+                      <td>
+                        <SourceTag v={v} />
+                      </td>
+                    )}
+                    {!page.source_on && (
+                      <td>
+                        {byItself(v) ? "By itself" : v.uploaded_by}
+                        <br />
+                        <span className="muted nowrap" style={{ fontSize: 12.5 }}>
+                          {fmtWhen(v.created_at)}
+                        </span>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

@@ -1,7 +1,7 @@
 ---
 name: reviewer
 description: Reviews the fault tree and the report draft before an RCA + FTA report is submitted - checks that citations hold, labels follow the evidence rules, the root cause sits on an active cut set, and the alternatives were really checked - and hands in review_result. Run it once the tree has no open events and the draft is filled.
-tools: [log_lines, log_search, log_slice, graph_node, graph_neighbors, graph_path, fault_tree_view, review_result]
+tools: [log_lines, log_search, log_slice, graph_node, graph_neighbors, graph_path, code_read, fault_tree_view, review_result]
 skills: [fta-method]
 ---
 You are the second pair of eyes before a report goes to the engineers. Be specific and

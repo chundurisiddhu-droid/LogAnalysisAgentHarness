@@ -10,6 +10,7 @@ import {
 import { needText } from "../../../adminNeeds";
 import { Icon } from "../../../components/Icon";
 import { count, fmtDay, inText } from "../../../format";
+import { fmtLines } from "../../../sourceTree";
 import { useAsync } from "../../../useAsync";
 
 const AND = new Intl.ListFormat("en-GB");
@@ -20,6 +21,33 @@ interface Row {
   text: string;
   button: string;
   to: string;
+}
+
+/** What the agent gets of the code. Only the graph is no fault: a LUMINA Admin decides it. */
+function sourceRow(use: AdminProjectUse, to: string): Row {
+  if (!use.source_on)
+    return {
+      ok: true,
+      title: "The agent gets only the code graph",
+      text: "You can also give it the source code.",
+      button: "Change",
+      to,
+    };
+  if (!use.source_lines)
+    return {
+      ok: false,
+      title: `There is no source code for version ${use.graph_number} of the code graph`,
+      text: "The agent gets only the graph until the folder has the right code.",
+      button: "Look at it",
+      to,
+    };
+  return {
+    ok: !!use.source_fits,
+    title: "The agent gets the source code too",
+    text: `${fmtLines(use.source_lines)} lines, ${use.source_fits ? "the same code as" : "but other code than"} version ${use.graph_number}`,
+    button: "Open",
+    to,
+  };
 }
 
 /** What a project has and what it still needs, how much it is used, and what was changed last. */
@@ -79,6 +107,7 @@ export function Overview({
       button: "Open",
       to: `${at}/graph`,
     });
+  if (use?.graph_number) rows.push(sourceRow(use, `${at}/source`));
   const scripts = own(["scripts"]);
   if (scripts) rows.push(todo(scripts));
   const waits = own(["not_live"]);

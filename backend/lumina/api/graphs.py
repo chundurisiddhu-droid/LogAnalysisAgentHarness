@@ -36,7 +36,7 @@ from lumina.schemas import (
     GraphUpdatesSwitch,
     GraphVersionOut,
 )
-from lumina.services import graph_updates, logins, projects
+from lumina.services import graph_updates, logins, projects, source_code
 
 router = APIRouter(prefix="/api/v1", tags=["graphs"])
 
@@ -47,7 +47,7 @@ def _project(db: Db, key: str) -> Project:
     return projects.get_live_project_by_key(db, key)
 
 
-def _access(db: Db, project: Project, ctx: AdminContext | None) -> AdminContext:
+def access(db: Db, project: Project, ctx: AdminContext | None) -> AdminContext:
     if ctx is None:
         raise not_allowed(db, "Sign in as Graph Manager or Project Admin of this project first.")
     if ctx.role == AdminRole.lumina_admin:
@@ -75,10 +75,14 @@ def _access_out(project: Project, ctx: AdminContext) -> GraphAccessOut:
     )
 
 
-def _out(db: Db, version: GraphVersion) -> GraphVersionOut:
+def version_out(
+    db: Db, version: GraphVersion, states: dict[uuid.UUID, str] | None = None
+) -> GraphVersionOut:
     used = db.scalar(
         select(func.count(Investigation.id)).where(Investigation.graph_version_id == version.id)
     )
+    if states is None:
+        states = source_code.of_versions(db, version.project_id)
     return GraphVersionOut(
         id=version.id,
         number=version.number,
@@ -112,6 +116,7 @@ def _out(db: Db, version: GraphVersion) -> GraphVersionOut:
         retired_at=version.retired_at,
         deleted_by=version.deleted_by,
         investigations=int(used or 0),
+        source_state=states.get(version.id, ""),
     )
 
 
@@ -122,14 +127,18 @@ def graph_page(key: str, db: Db, settings: AppSettings, ctx: OptionalSignIn) -> 
     allowed = None
     if ctx is not None and (ctx.role == AdminRole.lumina_admin or _manages(ctx, project)):
         allowed = ctx
+    states = source_code.of_versions(db, project.id) if allowed else {}
     return GraphPage(
         project_key=project.key,
         project_name=project.name,
         access=_access_out(project, allowed) if allowed else None,
         signed_in_as=ctx.actor if ctx and not allowed else None,
         shared_ids=[] if allowed else logins.shared_ids(db, project.id, MANAGERS),
-        versions=[_out(db, v) for v in graphs.versions(db, project)] if allowed else [],
+        versions=[version_out(db, v, states) for v in graphs.versions(db, project)]
+        if allowed
+        else [],
         updates=_updates(db, settings, project) if allowed and graph_updates.is_on(db) else None,
+        source_on=bool(allowed and source_code.settings_of(db, project.id).is_on),
     )
 
 
@@ -167,7 +176,7 @@ def put_updates(
 ) -> GraphUpdatesOut:
     """Whether new graphs go live by themselves, and when none came for too long."""
     project = _project(db, key)
-    who = _access(db, project, ctx)
+    who = access(db, project, ctx)
     graph_updates.change(db, project, actor=who.actor, role=who.role, **body.model_dump())
     db.commit()
     return _updates(db, settings, project)
@@ -179,7 +188,7 @@ def look_for_graphs(
 ) -> GraphUpdatesOut:
     """Look into the project's folder for a new graph now."""
     project = _project(db, key)
-    _access(db, project, ctx)
+    access(db, project, ctx)
     graph_updates.look_now(db, settings, project)
     return _updates(db, settings, project)
 
@@ -191,7 +200,7 @@ def start_upload(
     key: str, body: GraphCreate, db: Db, settings: AppSettings, ctx: OptionalSignIn
 ) -> GraphVersionOut:
     project = _project(db, key)
-    who = _access(db, project, ctx)
+    who = access(db, project, ctx)
     version = graphs.create(
         db,
         settings,
@@ -206,14 +215,14 @@ def start_upload(
         role=who.role,
     )
     db.commit()
-    return _out(db, version)
+    return version_out(db, version)
 
 
 @router.get("/projects/{key}/graphs/{version_id}", response_model=GraphVersionOut)
 def get_version(key: str, version_id: uuid.UUID, db: Db, ctx: OptionalSignIn) -> GraphVersionOut:
     project = _project(db, key)
-    _access(db, project, ctx)
-    return _out(db, graphs.get(db, project, version_id))
+    access(db, project, ctx)
+    return version_out(db, graphs.get(db, project, version_id))
 
 
 @router.put("/projects/{key}/graphs/{version_id}/content", response_model=GraphVersionOut)
@@ -229,11 +238,11 @@ async def put_chunk(
     """Send the next chunk (raw bytes) at ``offset``. After an error, GET the version to see
     where to continue."""
     project = _project(db, key)
-    _access(db, project, ctx)
+    access(db, project, ctx)
     version = graphs.get(db, project, version_id)
     await graphs.write_chunk(settings, version, offset, request.stream())
     db.commit()
-    return _out(db, version)
+    return version_out(db, version)
 
 
 @router.post("/projects/{key}/graphs/{version_id}/complete", response_model=GraphVersionOut)
@@ -241,11 +250,11 @@ def complete_upload(
     key: str, version_id: uuid.UUID, db: Db, ctx: OptionalSignIn
 ) -> GraphVersionOut:
     project = _project(db, key)
-    _access(db, project, ctx)
+    access(db, project, ctx)
     version = graphs.complete(db, graphs.get(db, project, version_id))
     db.commit()
     jobs.wake()
-    return _out(db, version)
+    return version_out(db, version)
 
 
 @router.get("/projects/{key}/graphs/{version_id}/graph.md", response_class=PlainTextResponse)
@@ -253,7 +262,7 @@ def get_map(
     key: str, version_id: uuid.UUID, db: Db, settings: AppSettings, ctx: OptionalSignIn
 ) -> str:
     project = _project(db, key)
-    _access(db, project, ctx)
+    access(db, project, ctx)
     return graphs.graph_md(settings, graphs.get(db, project, version_id))
 
 
@@ -267,7 +276,7 @@ def put_notes(
     ctx: OptionalSignIn,
 ) -> GraphVersionOut:
     project = _project(db, key)
-    who = _access(db, project, ctx)
+    who = access(db, project, ctx)
     version = graphs.set_notes(
         db,
         settings,
@@ -277,7 +286,7 @@ def put_notes(
         role=who.role,
     )
     db.commit()
-    return _out(db, version)
+    return version_out(db, version)
 
 
 @router.post("/projects/{key}/graphs/{version_id}/live", response_model=GraphVersionOut)
@@ -291,7 +300,7 @@ def make_live(
 ) -> GraphVersionOut:
     """Make a checked version live, or an older one live again (roll back)."""
     project = _project(db, key)
-    who = _access(db, project, ctx)
+    who = access(db, project, ctx)
     version = graphs.make_live(
         db,
         settings,
@@ -300,11 +309,12 @@ def make_live(
         role=who.role,
         confirm_warnings=body.confirm_warnings,
         override_reason=body.override_reason,
+        source=body.source,
     )
     if body.hold is not None:
         graph_updates.change(db, project, actor=who.actor, role=who.role, hold=body.hold)
     db.commit()
-    return _out(db, version)
+    return version_out(db, version)
 
 
 @router.delete("/projects/{key}/graphs/{version_id}", response_model=GraphVersionOut)
@@ -312,11 +322,11 @@ def delete_version(
     key: str, version_id: uuid.UUID, db: Db, settings: AppSettings, ctx: OptionalSignIn
 ) -> GraphVersionOut:
     project = _project(db, key)
-    who = _access(db, project, ctx)
+    who = access(db, project, ctx)
     version = graphs.get(db, project, version_id)
     graphs.delete(db, settings, version, actor=who.actor, role=who.role)
     db.commit()
-    return _out(db, version)
+    return version_out(db, version)
 
 
 # -- graphs that come in by themselves (LUMINA Admin) --------------------------------------

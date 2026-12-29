@@ -26,7 +26,13 @@ from lumina.models import (
     ProjectStatus,
     ScriptApproval,
 )
-from lumina.services import graph_updates, health, investigations, project_skills
+from lumina.services import (
+    graph_updates,
+    health,
+    investigations,
+    project_skills,
+    source_code,
+)
 from lumina.services.health import Part
 
 DAYS = 30
@@ -64,6 +70,9 @@ class InUse:
     graph_number: int | None = None
     graph_code_date: date | None = None
     graph_live_at: datetime | None = None
+    source_on: bool = False
+    source_lines: int = 0
+    source_fits: bool = True
 
 
 @dataclass
@@ -85,11 +94,13 @@ def home(db: Session, settings: Settings) -> Home:
     used = _used(db)
     skills = _own_skills(db)
     waiting = _not_live_yet(db)
+    source = source_code.briefs(db, live)
     out = Home()
     for p in projects:
         count, people = used.get(p.id, (0, 0))
         graph = live.get(p.id)
         by, at = waiting.get(str(p.id), ("", None))
+        code = source.get(p.id)
         out.projects.append(
             InUse(
                 key=p.key,
@@ -103,6 +114,9 @@ def home(db: Session, settings: Settings) -> Home:
                 graph_number=graph.number if graph else None,
                 graph_code_date=graph.code_date if graph else None,
                 graph_live_at=graph.live_at if graph else None,
+                source_on=code is not None,
+                source_lines=code.lines if code else 0,
+                source_fits=code.fits if code else True,
             )
         )
     out.this_week, out.running = _now(db)

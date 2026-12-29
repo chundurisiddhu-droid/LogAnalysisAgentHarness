@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { adminApi, TRACKER_LABELS, type AdminProject } from "../../api";
+import { adminApi, TRACKER_LABELS, type AdminProject, type AdminProjectUse } from "../../api";
 import { Icon } from "../../components/Icon";
 import { fmtDay } from "../../format";
+import { fmtLines } from "../../sourceTree";
 import { useAsync } from "../../useAsync";
 import { useAdminHome } from "./AdminLayout";
 
@@ -10,6 +11,24 @@ export function ProjectState({ p }: { p: AdminProject }) {
   if (p.status === "deleted") return <span className="tag fail">Deleted{p.keep_reports ? ", reports kept" : ""}</span>;
   if (p.status === "locked") return <span className="tag warn">Locked</span>;
   return <span className="tag ok">Active</span>;
+}
+
+/** Does the agent get the source code of the project? */
+function SourceState({ use }: { use: AdminProjectUse }) {
+  const text = !use.graph_number
+    ? "Needs a code graph first"
+    : !use.source_on
+      ? "The graph only"
+      : !use.source_lines
+        ? "None for this graph"
+        : `${fmtLines(use.source_lines)} lines${use.source_fits ? "" : ", other code"}`;
+  const open = use.source_on && (!use.source_lines || !use.source_fits);
+  return (
+    <>
+      <span className={`tag ${!use.source_on ? "old" : open ? "warn" : "ok"}`}>{use.source_on ? "On" : "Off"}</span>
+      <span className="sub nowrap">{text}</span>
+    </>
+  );
 }
 
 /** /admin/projects: all projects. A click on one opens its page, which has everything about it. */
@@ -45,6 +64,9 @@ export function AdminProjects() {
               <th scope="col">Project</th>
               <th scope="col">Tickets from</th>
               <th scope="col">Code graph</th>
+              <th scope="col" className="nowrap">
+                Source code
+              </th>
               <th scope="col" className="num nowrap">
                 Own skills
               </th>
@@ -89,6 +111,7 @@ export function AdminProjects() {
                       <span className="tag warn">None yet</span>
                     )}
                   </td>
+                  <td>{use && !deleted && <SourceState use={use} />}</td>
                   <td className="num">{!deleted && use?.skills}</td>
                   <td className="num">{!deleted && use?.investigations.toLocaleString("en-GB")}</td>
                   <td>
@@ -99,7 +122,7 @@ export function AdminProjects() {
             })}
             {projects.data?.length === 0 && (
               <tr>
-                <td colSpan={6} className="none">
+                <td colSpan={7} className="none">
                   No projects yet. <Link to="/admin/projects/new">Add the first one</Link>.
                 </td>
               </tr>

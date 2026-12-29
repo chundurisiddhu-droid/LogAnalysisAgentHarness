@@ -35,7 +35,7 @@ from lumina.models import (
     TrackerType,
     Turn,
 )
-from lumina.reports import good_run, template
+from lumina.reports import good_run, source, template
 from lumina.reports.checks import CODE_PATH, walk_refs
 from lumina.services import investigations
 from lumina.trackers.base import TrackerError, parse_ref
@@ -206,6 +206,9 @@ def _cited_by(report: Report) -> dict[str, list[str]]:
         elif key == "alternatives":
             for a in content[key]:
                 cite(a, f"alternative:{a['id']}")
+        elif key == source.GAP:
+            for g in content[key]:
+                cite(g, f"implementation_gap:{g['id']}")
         elif key == good_run.KEY:
             cite({"refs": good_run.refs_of(content[key])}, key)
         else:
@@ -232,6 +235,13 @@ def _excerpt(ex: dict[str, Any]) -> dict[str, Any]:
         return out
     if kind == "engineer":
         return {"text": ex.get("text", "")}
+    if kind == "source":
+        start = int(ex["start"])
+        out = {"text": "\n".join(f"{start + i} │ {line}" for i, line in enumerate(ex["lines"]))}
+        out |= {"function": ex["function"]} if ex["function"] else {}
+        if ex["cut"]:
+            out["note"] = "The report keeps the first of these lines."
+        return out
     if kind == "code":
         return {k: ex[k] for k in ("graph", "node", "statement") if ex.get(k)}
     if kind == "path":

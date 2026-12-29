@@ -13,15 +13,16 @@ import { ProjectState } from "./AdminProjects";
 import { Overview } from "./project/Overview";
 import { People } from "./project/People";
 import { Settings } from "./project/Settings";
+import { SourceCode } from "./project/SourceCode";
 import { Tickets } from "./project/Tickets";
 
-const PARTS = ["", "tickets", "graph", "skills", "feedback", "people", "settings"];
+const PARTS = ["", "tickets", "graph", "source", "skills", "feedback", "people", "settings"];
 
 function Graph({ projectKey, onChanged }: { projectKey: string; onChanged: () => void }) {
   const { page, error, load } = useGraphPage(projectKey);
   const [params] = useSearchParams();
   // The page asks again every few seconds while a check runs: say so only when something is different.
-  const now = page && page.versions.map((v) => `${v.number} ${v.status}`).join();
+  const now = page && page.versions.map((v) => `${v.number} ${v.status} ${v.source_state}`).join();
   const was = useRef(now);
   useEffect(() => {
     if (was.current && was.current !== now) onChanged();
@@ -89,6 +90,7 @@ export function AdminProject() {
   const needs = (home?.needs ?? []).filter((n) => n.project_key === key);
   const has = (...kinds: string[]) => needs.some((n) => kinds.some((k) => n.kind.startsWith(k)));
   const at = `/admin/projects/${key}`;
+  const use = home?.projects.find((p) => p.key === key);
   const saved = () => {
     projects.reload();
     reload();
@@ -133,6 +135,7 @@ export function AdminProject() {
           { to: at, name: "Overview" },
           { to: `${at}/tickets`, name: "Tickets and files", dot: has("no_tracker") || tracker?.state?.ok === false },
           { to: `${at}/graph`, name: "Code graph", dot: has("graph_", "no_graph") },
+          { to: `${at}/source`, name: "Source code", dot: !!use?.source_on && (!use.source_lines || !use.source_fits) },
           { to: `${at}/skills`, name: "Skills and instructions", dot: has("not_live", "scripts") },
           { to: `${at}/feedback`, name: "Root cause feedback" },
           { to: `${at}/people`, name: "People" },
@@ -149,7 +152,7 @@ export function AdminProject() {
         <Overview
           key={key}
           project={project}
-          use={home?.projects.find((p) => p.key === key)}
+          use={use}
           needs={needs}
           tracker={tracker}
         />
@@ -167,6 +170,7 @@ export function AdminProject() {
         />
       )}
       {part === "graph" && <Graph key={key} projectKey={key} onChanged={reload} />}
+      {part === "source" && <SourceCode key={key} projectKey={key} name={project.name} onChanged={reload} />}
       {part === "skills" && <Skills key={key} projectKey={key} projects={projects.data} onChanged={reload} />}
       {part === "feedback" && <FeedbackResults key={key} project={key} />}
       {part === "people" && <People key={key} project={project} />}

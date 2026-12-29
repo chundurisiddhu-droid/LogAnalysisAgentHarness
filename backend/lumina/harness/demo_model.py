@@ -18,7 +18,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMe
 from langchain_core.outputs import ChatGeneration, ChatResult
 
 from lumina.harness import demo_fta, demo_fta_only, demo_good_run, good_run
-from lumina.harness.agent_setup import GRAPH_TOOLS, LOG_TOOLS
+from lumina.harness.agent_setup import CODE_TOOLS, GRAPH_TOOLS, LOG_TOOLS
 from lumina.harness.demo_fta import result_text
 from lumina.harness.llm import PROVIDER
 from lumina.harness.middleware import HURRY
@@ -97,6 +97,8 @@ class DemoModel(BaseChatModel):
             idle += LOG_TOOLS
         if "# No code graph" in instructions:
             idle += GRAPH_TOOLS
+        if "# The source code" not in instructions:
+            idle += CODE_TOOLS
         if "# The good run" not in instructions:
             idle += ("compare_runs", *good_run.MAIN_ONLY)
         return self.model_copy(
@@ -225,6 +227,8 @@ class DemoModel(BaseChatModel):
                     tool_calls=[_call("graph_locate", {"text": text}, n)],
                 )
             done.add("graph_locate")
+        if stopped is None and (reading := _read_code(self.tool_names, done, results, n)):
+            return reading
         if "ask_user" in self.tool_names and "ask_user" not in done and not add_fta:
             q = {
                 "text": "Does the problem happen every time, or only sometimes?",
@@ -280,7 +284,7 @@ class DemoModel(BaseChatModel):
             sections = _demo_report(
                 results.get("error_groups", ""), ticket, results.get("log_inventory", "")
             )
-            code = _code_involved(results.get("graph_locate", ""))
+            code = _code_involved(results.get("graph_locate", ""), results.get("code_read", ""))
             if sections and code:
                 sections["code_involved"] = code
             if sections and fta:
@@ -675,10 +679,54 @@ def _line_text(lines: str, loc: re.Match[str]) -> str:
 _LOCATED = re.compile(r"^1\. (graph:\S+) · (\S+) (\S+) in (.+?) · (\S+)$", re.M)
 
 
-def _code_involved(located: str) -> dict[str, Any] | None:
+_CODE_LINES = re.compile(r"^code:(\S+):\n((?:  \d+: ?.*\n?)+)", re.M)
+
+
+def _read_code(
+    tools: list[str], done: set[str], results: dict[str, str], n: int
+) -> AIMessage | None:
+    """With the source code: what is around the function in the graph, the function itself, and
+    who else uses its name in the same folder."""
+    m = _LOCATED.search(results.get("graph_locate", ""))
+    if m is None or "code_read" not in tools:
+        return None
+    ref = re.sub(r":L\d+$", "", m.group(1))
+    if "code_read" not in done:
+        return AIMessage(
+            content="Demo model: reading the function that prints this line.",
+            tool_calls=[
+                _call("graph_neighbors", {"ref": ref, "direction": "both"}, n),
+                _call("code_read", {"where": ref}, n),
+            ],
+        )
+    lines = _CODE_LINES.search(results["code_read"])
+    if lines and "code_search" in tools and "code_search" not in done:
+        name = m.group(4).removesuffix("()").rsplit(".", 1)[-1]
+        folder = lines.group(1).rpartition("/")[0]
+        args = {"pattern": rf"\b{re.escape(name)}\s*\(", "folder": f"{folder}/" if folder else ""}
+        return AIMessage(content="", tool_calls=[_call("code_search", args, n)])
+    return None
+
+
+def _code_involved(located: str, code: str = "") -> dict[str, Any] | None:
     m = _LOCATED.search(located)
     if not m:
         return None
+    lines = _CODE_LINES.search(code)
+    if lines:
+        numbers = re.findall(r"^  (\d+):", lines.group(2), re.M)
+        at = re.search(r":L(\d+)$", m.group(1))
+        here = at.group(1) if at and at.group(1) in numbers else numbers[0]
+        return {
+            "items": [
+                {
+                    "ref": f"code:{lines.group(1)}:{here}",
+                    "role": "can print the first error line",
+                    "why": f"The code graph led from the line to {m.group(4)}. The demo model "
+                    "shows the code; it doesn't judge it.",
+                }
+            ]
+        }
     return {
         "items": [
             {

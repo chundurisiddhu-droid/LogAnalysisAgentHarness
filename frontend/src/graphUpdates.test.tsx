@@ -140,7 +140,7 @@ describe("a project's graph page", () => {
     expect(dialog.getByRole("radio", { name: /Stay on v1/ })).toHaveProperty("checked", true);
     fireEvent.click(dialog.getByRole("radio", { name: /Take the next new graph/ }));
     fireEvent.click(dialog.getByRole("button", { name: "Roll back" }));
-    await waitFor(() => expect(make).toHaveBeenCalledWith("SUZ", "v1", false, "", false));
+    await waitFor(() => expect(make).toHaveBeenCalledWith("SUZ", "v1", false, "", false, undefined));
   });
 
   it("looks into the folder when asked, and says when it can't", async () => {

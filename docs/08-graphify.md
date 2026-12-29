@@ -241,6 +241,8 @@ Where the build differs from, or settles, the proposals above:
 - **Report.** "Code involved" (from template version 2 on): cited code with its role, and
   a call path whose every step must be an edge in the graph; inferred edges are
   marked. Cited nodes are copied into the report (F-3).
+- **The source code** isn't in the graph, only names, calls and log statements. Since 0.38.0 the agent can get it too
+  ([21](21-source-code.md)).
 - **Not yet tried on a real graph.** The format follows Graphify 0.9.111 output
   for made-up code and PR #1875's log nodes as described above. Run the checks on
   a real graph before relying on it; graphs stay on the company server.
@@ -269,9 +271,13 @@ the job puts the graph into the project's folder, and LUMINA does the rest. Uplo
   then the code date is the day of the file and no software version is shown.
 - **Skips the same code.** When no node, link, log statement or file differs from the newest version, the graph isn't kept. The
   list *What came in* still shows that it came. It is kept when it is for another software version, or passes checks that the
-  earlier one didn't pass.
+  earlier one didn't pass, or when the project's [source code](21-source-code.md#with-every-new-code-graph) is not the same any more.
 - **Makes it live** when every check passes. With a warning it waits for a person; with a failed check it is stopped. The old
   graph stays live in both cases. A graph never replaces a newer one that a person made live in the meantime.
+
+- **Takes the source code with it** when the project has that switched on, and compares the two. Other code than the graph's is a
+  warning, so the graph waits. The job must therefore put the graph into its folder while the source code on the server is still the one it was built from
+  ([21](21-source-code.md#with-every-new-code-graph)).
 
 **What people do**, on the project's graph page: read what is wrong and make the new graph live or keep the old one, copy a text for
 the team that built it, look for a new graph now, and choose after how many days without one LUMINA says so (3). Going back

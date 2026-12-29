@@ -562,7 +562,7 @@ def test_fta_starts_without_files(client, run_jobs, settings, demo):
     status = call(client, key, "get_status", investigation_id=made["id"])
     assert status["status"] == "completed", status
     report = call(client, key, "get_report", investigation_id=made["id"])
-    assert report["template"] == "lumina-fta v2" and report["root_cause_label"] == "hypothesis"
+    assert report["template"] == "lumina-fta v3" and report["root_cause_label"] == "hypothesis"
     assert report["gaps"] and report["items"][0]["title"] == "Leading cause"
 
     # With a ticket: its suggested files by default, none with an empty list.

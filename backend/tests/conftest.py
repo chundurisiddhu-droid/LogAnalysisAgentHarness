@@ -21,7 +21,7 @@ from lumina.services import logins  # noqa: E402
 
 # Fixtures for tests that run the agent (``model``, ``project``), and for company sign-in
 # (``company``, ``browser``, ``admin``).
-pytest_plugins = ["agent_helpers", "oidc_service"]
+pytest_plugins = ["agent_helpers", "oidc_service", "source_helpers"]
 
 ADMIN_PASSWORD = "correct horse battery"
 USER = {"X-Lumina-User": "Test%20User"}

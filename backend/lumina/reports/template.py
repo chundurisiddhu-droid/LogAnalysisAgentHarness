@@ -39,10 +39,10 @@ from pydantic import (
 from lumina.fta import tree as ft
 
 TEMPLATE_ID = "lumina-rca"
-TEMPLATE_VERSION = "4"
-RCA_FTA_TEMPLATE_VERSION = "3"
-FTA_TEMPLATE_VERSION = "2"
-FLOW_TEMPLATE_VERSION = "1"
+TEMPLATE_VERSION = "5"
+RCA_FTA_TEMPLATE_VERSION = "4"
+FTA_TEMPLATE_VERSION = "3"
+FLOW_TEMPLATE_VERSION = "2"
 
 Label = Literal["confirmed", "hypothesis", "ruled_out"]
 RootLabel = Literal["confirmed", "hypothesis"]
@@ -203,7 +203,7 @@ class LogEvidence(_M):
 
 
 class CodeItem(_M):
-    ref: Ref  # graph:<node id>, or graph:<node id>:L<line> for a log statement
+    ref: Ref  # graph:<node id>, graph:<node id>:L<line> for a log statement, or code:<path>:<line>
     role: Short
     why: Text
 
@@ -213,6 +213,27 @@ class CodeInvolved(_M):
     # A call path through the graph, in order; every step must be an edge of the graph.
     path: Annotated[list[Ref], Field(max_length=20)] = []
     path_note: str = Field(default="", max_length=2_000)
+
+
+class ShouldDo(_M):
+    text: Text
+    refs: Annotated[list[Ref], Field(max_length=20)] = []
+
+
+class Happened(_M):
+    answer: Literal["yes", "not_known"]
+    text: str = Field(default="", max_length=2_000)
+    refs: Annotated[list[Ref], Field(max_length=20)] = []
+
+
+class CodeGap(_M):
+    """A place where the code doesn't do what it should. LUMINA adds the label."""
+
+    id: Annotated[str, Field(min_length=1, max_length=16)]
+    statement: Text
+    should: ShouldDo
+    does: Evidence
+    happened: Happened
 
 
 class NextStep(_M):
@@ -255,6 +276,7 @@ class Section:
     guidance: str
     shape: Any  # a type for pydantic's TypeAdapter
     example: Any
+    source: bool = False  # only in investigations with the source code
 
     def validate(self, content: Any) -> tuple[Any, list[str]]:
         """The content in its normal form, and what is wrong with it."""
@@ -345,6 +367,31 @@ SECTIONS: tuple[Section, ...] = (
             "evidence_against": [],
             "how_to_confirm": "...",
         },
+    ),
+    Section(
+        "implementation_gap",
+        "Implementation gap",
+        "implementation_gap",
+        False,
+        "Only when the source code shows one: a place where the code doesn't do what it should "
+        "(an answer that nobody looks at, a missing case, a wrong limit, an order that isn't "
+        "kept). Not a matter of style, and not what you didn't read. should: what it should do, "
+        "from the ticket, a comment in the code, a skill or a doc, with refs where there are any. "
+        "does: what the code does, with the lines that show it (code:<path>:<line>). happened: "
+        "yes when a log, the ticket or an engineer shows that it happened in this failure, with "
+        "those refs; else not_known, and text says what would show it. The one that has to do "
+        "with the cause comes first. LUMINA adds the label.",
+        _list(CodeGap, 0, 10),
+        [
+            {
+                "id": "G1",
+                "statement": "...",
+                "should": {"text": "...", "refs": ["/inputs/ticket.md:12"]},
+                "does": {"text": "...", "refs": ["code:<path>:<first>-<last>"]},
+                "happened": {"answer": "yes", "text": "...", "refs": ["/inputs/a.log:92"]},
+            }
+        ],
+        source=True,
     ),
     Section(
         "findings",
@@ -484,7 +531,8 @@ SECTIONS: tuple[Section, ...] = (
         False,
         "From the code graph, when the project has one: the functions and log statements that "
         "matter (cite them as the graph tools print them: graph:<node id>, and "
-        "graph:<node id>:L<line> for a log statement), each with its role and why; and "
+        "graph:<node id>:L<line> for a log statement; lines of the source code as "
+        "code:<path>:<first>-<last>), each with its role and why; and "
         "optionally the call path that connects them, in order (each step must be an edge in "
         "the graph). LUMINA copies the nodes into the report.",
         CodeInvolved,
@@ -591,13 +639,16 @@ class Template:
     def by_id(self) -> dict[str, Section]:
         return {s.id: s for s in self.sections}
 
-    def guide(self) -> str:
-        """The template as the agent sees it in its system prompt."""
+    def guide(self, source: bool = False) -> str:
+        """The template as the agent sees it in its system prompt. ``source``: whether it can read
+        the source code."""
         lines = [
             f"Template {self.id} v{self.version}. Sections (id, kind, required) and what "
             "goes in each, with the shape of its content:"
         ]
         for s in self.sections:
+            if s.source and not source:
+                continue
             req = "required" if s.required else "optional"
             lines.append(f"- {s.id} ({req}): {s.guidance}\n  Shape: {json.dumps(s.example)}")
         if self.note:
@@ -699,6 +750,7 @@ _FTA: tuple[Section, ...] = (
             }
         ],
     ),
+    BY_ID["implementation_gap"],
     BY_ID["code_involved"],
     replace(
         BY_ID["timeline"],

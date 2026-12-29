@@ -496,8 +496,8 @@ def test_the_template_guide_is_in_the_system_prompt():
 
     text = prompt.system_prompt("rca", True)
     assert "report_fill_section" in text and template.TEMPLATE_ID in text
-    for s in template.SECTIONS:
-        assert f"- {s.id} (" in text
+    for s in template.SECTIONS:  # the gap in the code only with the source code
+        assert (f"- {s.id} (" in text) == (s.id != "implementation_gap")
 
 
 def test_the_demo_model_makes_a_report_and_follows_a_review(
