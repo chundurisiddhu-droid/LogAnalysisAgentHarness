@@ -24,7 +24,7 @@ export interface Folder {
 /** The folders as a tree, with how much of each the agent sees. */
 export function folders(tree: Tree, out: string[]): Folder[] {
   const children = new Map<string, string[]>();
-  for (const path of Object.keys(tree))
+  for (const path of Object.keys(tree).sort())
     if (path) children.set(parentOf(path), [...(children.get(parentOf(path)) ?? []), path]);
   const known = out.filter((o) => tree[o]);
   const make = (path: string, depth: number): Folder => {

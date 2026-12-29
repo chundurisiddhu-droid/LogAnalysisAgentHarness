@@ -784,7 +784,7 @@ function Detail({
         {tab === "map" && <GraphMap page={page} v={v} />}
         {tab === "notes" && <Notes page={page} v={v} onSaved={reload} />}
       </div>
-      <div className="gm-actions">
+      <div className={`gm-actions${again && canLive ? " many" : ""}`}>
         <span className="muted">
           {v.status === "live" &&
             (byItself(v) && v.live_by === v.uploaded_by
@@ -923,10 +923,10 @@ export function CodeGraph({ page, reload, upload = false }: { page: Page; reload
                 <tr>
                   <th>Version</th>
                   <th>Code date</th>
-                  <th>Software</th>
+                  {!page.source_on && <th>Software</th>}
                   <th>Checks</th>
                   {page.source_on && <th>Source code</th>}
-                  <th>{updates ? "Came" : "Uploaded"}</th>
+                  {!page.source_on && <th>{updates ? "Came" : "Uploaded"}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -942,8 +942,22 @@ export function CodeGraph({ page, reload, upload = false }: { page: Page; reload
                       </button>{" "}
                       <StatusTag v={v} sending={sending?.id === v.id ? sending.progress : null} />
                     </th>
-                    <td className="nowrap">{fmtDay(v.code_date)}</td>
-                    <td className="mono">{v.software_version || <span className="muted">Not given</span>}</td>
+                    <td className="nowrap">
+                      {fmtDay(v.code_date)}
+                      {/* The source code's column takes the room of two: the software, and who brought it
+                          and when, which the right part says too. */}
+                      {page.source_on && v.software_version && (
+                        <>
+                          <br />
+                          <span className="mono muted" style={{ fontSize: 12.5 }}>
+                            {v.software_version}
+                          </span>
+                        </>
+                      )}
+                    </td>
+                    {!page.source_on && (
+                      <td className="mono">{v.software_version || <span className="muted">Not given</span>}</td>
+                    )}
                     <td>
                       <ResultTag v={v} />
                     </td>
@@ -952,13 +966,15 @@ export function CodeGraph({ page, reload, upload = false }: { page: Page; reload
                         <SourceTag v={v} />
                       </td>
                     )}
-                    <td>
-                      {byItself(v) ? "By itself" : v.uploaded_by}
-                      <br />
-                      <span className="muted nowrap" style={{ fontSize: 12.5 }}>
-                        {fmtWhen(v.created_at)}
-                      </span>
-                    </td>
+                    {!page.source_on && (
+                      <td>
+                        {byItself(v) ? "By itself" : v.uploaded_by}
+                        <br />
+                        <span className="muted nowrap" style={{ fontSize: 12.5 }}>
+                          {fmtWhen(v.created_at)}
+                        </span>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

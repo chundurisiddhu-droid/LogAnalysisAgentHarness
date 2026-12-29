@@ -152,6 +152,7 @@ box-shadow:inset 3px 0 0 var(--red)}
 padding:1px 6px;white-space:nowrap}
 ol.steps{margin:0;padding-left:20px}ol.steps li{margin-bottom:5px}
 .src{margin:8px 0 10px;border:1px solid #e0e0e0;border-radius:3px;overflow:hidden}
+details>.src{margin:0;border-width:1px 0 0;border-radius:0}
 .src-f{font:12px var(--mono);color:var(--muted);padding:6px 12px;background:#fafafa;
 border-bottom:1px solid #eee;overflow-wrap:anywhere}.src-f b{color:var(--ink)}
 .src-c{overflow-x:auto;background:#fdfdfd;padding:6px 0}

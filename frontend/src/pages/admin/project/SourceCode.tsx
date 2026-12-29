@@ -144,7 +144,7 @@ function OtherCode({
         </div>
         <span className="sub">
           {few
-            ? `Only ${fmtCount(f.graph_files_here)} of the ${fmtCount(f.graph_files)} files in graph v${graph.number} are in this folder.`
+            ? `${f.graph_files_here ? `Only ${fmtCount(f.graph_files_here)}` : "None"} of the ${fmtCount(f.graph_files)} files in graph v${graph.number} are in this folder.`
             : `Only ${onLine(f)} in graph v${graph.number} are on their line in this folder.`}
         </span>
       </div>
@@ -669,8 +669,8 @@ export function SourceCode({
           <span className="sub">LUMINA has no copy of the source code that belongs to the live graph.</span>
         </div>
         <p className="src-p">
-          The agent gets only the code graph until then. Bring the folder to the code of v{graph.number}, then check it
-          again.
+          Bring the folder to the code of v{graph.number}, then check it again. Until then the agent gets only the code
+          graph.
         </p>
       </>
     );

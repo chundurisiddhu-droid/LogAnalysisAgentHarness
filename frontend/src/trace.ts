@@ -211,10 +211,10 @@ export function argSummary(name: string, args: Record<string, unknown>): string 
     if (a.only) parts.push(`· only /${s(a.only)}/`);
   } else if (name === "code_read") {
     const where = s(a.where ?? "");
-    parts.push(where.startsWith("graph:") ? (where.split(/[./]/).pop() ?? where) : where.replace(/^code:/, ""));
+    parts.push(where.startsWith("graph:") ? (where.split(/[./]/).pop() ?? where) : shortPath(where.replace(/^code:/, "")));
   } else if (name === "code_search") {
     parts.push(`"${s(a.pattern)}"`);
-    if (a.folder) parts.push(`in ${s(a.folder)}`);
+    if (a.folder) parts.push(`in ${shortPath(s(a.folder))}`);
   } else if (name === "compare_findings") {
     parts.push(s(a.summary));
   } else if (name === "compact_context") {
@@ -230,11 +230,18 @@ export function argSummary(name: string, args: Record<string, unknown>): string 
   return out.length > 140 ? out.slice(0, 140) + "…" : out;
 }
 
+/** A long path in a row of the feed: its last folder and the file. The open step has all of it. */
+export function shortPath(path: string): string {
+  const parts = path.split("/");
+  const keep = path.endsWith("/") ? 3 : 2;
+  return path.length > 48 && parts.length > keep ? `…/${parts.slice(-keep).join("/")}` : path;
+}
+
 /** The same for a step: of source code, which function it was. */
 export function stepArgs(s: ToolStep): string {
   if (s.code?.what !== "read") return argSummary(s.name, s.args);
   const { path, first, last, name } = s.code;
-  return name ? `${path}, ${name}` : `${path}:${first}-${last}`;
+  return name ? `${shortPath(path)}, ${name}` : `${shortPath(path)}:${first}-${last}`;
 }
 
 /** These say nothing about how long the agent has been at its step. */

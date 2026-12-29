@@ -318,7 +318,12 @@ def set_folders(
         action="source_code.folders",
         entity="project",
         entity_id=str(project.id),
-        summary=f"Source code of {project.key}: {len(now)} folders stay out",
+        summary=f"Source code of {project.key}: "
+        + (
+            f"{len(now)} folder{'s' * (len(now) != 1)} stay{'s' * (len(now) == 1)} out"
+            if now
+            else "no folder stays out"
+        ),
         before={"left_out": before},
         after={"left_out": now},
     )
@@ -557,7 +562,8 @@ def _add_checks(results: checks.Results, copy: SourceCopy) -> None:
         other = ""
         if f.get("same_commit") is False:
             other = f" The folder has commit {commit[:7]}, the graph was made from {graph[:7]}."
-        results.add(AREA, SAME, "warn", f"Only {_places(copy)} in {copy.folder}.{other}")
+        places = f"Only {_places(copy)}" if f.get("on_line") else f"None {_places(copy)[2:]}"
+        results.add(AREA, SAME, "warn", f"{places} in {copy.folder}.{other}")
     results.add(
         AREA,
         FOLDER,

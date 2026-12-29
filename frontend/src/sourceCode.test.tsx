@@ -11,11 +11,11 @@ import { buildFeed, stepArgs, type ToolStep } from "./trace";
 
 const tree: SourceFound["tree"] = {
   "": [2, 20, 200],
-  "audio/": [10, 1000, 5000],
   "vendor/": [9, 900, 4500],
   "vendor/hal/": [4, 400, 2000],
   "vendor/maps/": [3, 300, 1500],
   "vendor/maps/tiles/": [1, 100, 500],
+  "audio/": [10, 1000, 5000], // the database keeps no order
 };
 const found: SourceFound = {
   files: 21, lines: 1920, size: 9700, all_files: 30, statements: 40, on_line: 39, what: "log statements",
@@ -167,7 +167,7 @@ describe("the tab Source code", () => {
     given(page({ folder: "/data/src", check: copy({ folder: "/data/src" }, { fits: false, graph_files_here: 0, hint: "/data/src/ivi" }) }));
     const check = vi.spyOn(sourceApi, "check").mockResolvedValue(page({ check: copy({ status: "checking", found: null }) }));
     show();
-    expect(await screen.findByText("Only 0 of the 12 files in graph v12 are in this folder.")).toBeTruthy();
+    expect(await screen.findByText("None of the 12 files in graph v12 are in this folder.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Check this one" }));
     await waitFor(() => expect(check).toHaveBeenCalledWith("IVI", "/data/src/ivi"));
     expect(await screen.findByText("LUMINA looks at the folder")).toBeTruthy();

@@ -784,14 +784,17 @@ function Activity({
                 <button
                   className="act-tool-h"
                   aria-expanded={ex}
-                  onClick={() =>
+                  onClick={(e) => {
+                    const row = e.currentTarget.parentElement;
                     setExpanded((prev) => {
                       const next = new Set(prev);
                       if (next.has(s.n)) next.delete(s.n);
                       else next.add(s.n);
                       return next;
-                    })
-                  }
+                    });
+                    // The last step of the list opens below its edge.
+                    if (!ex) requestAnimationFrame(() => row?.scrollIntoView?.({ block: "nearest" }));
+                  }}
                 >
                   <span className="mono act-n">#{s.n}</span>
                   {s.agent && <span className="act-agent">{s.agent}</span>}

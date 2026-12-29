@@ -858,6 +858,7 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .gm-notes textarea { resize: vertical; min-height: 180px; }
 .gm-actions { flex: 0 0 auto; display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; border-top: 1px solid var(--a-line); padding-top: 10px; }
 .gm-actions > .muted { margin-right: auto; font-size: 13px; flex: 1 1 240px; }
+.gm-actions.many > .muted { flex-basis: 100%; } /* three buttons: the sentence has its own line */
 .gm-bar { height: 6px; background: #e3e6ec; border-radius: 99px; overflow: hidden; }
 .gm-bar > div { height: 100%; background: var(--indigo); border-radius: 99px; }
 
