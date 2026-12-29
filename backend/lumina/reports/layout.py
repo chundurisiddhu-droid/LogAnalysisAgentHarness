@@ -322,12 +322,13 @@ def view(
         }
         for g in out[source.GAP]
     ]
-    # Every template shows ``missing``, so what a stop left out is said there too.
+    # Every template shows ``missing``, so what a stop or a request left out is said there too.
     out["gaps"] = [
         {
             **g,
             "stopped_by": g.get("stopped_by", ""),
             "good_run": bool(g.get("good_run")),
+            "left_out": bool(g.get("left_out")),
             "missing": f"{g['missing']} {why}".strip(),
         }
         for g in out["gaps"]

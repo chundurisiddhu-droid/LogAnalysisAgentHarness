@@ -227,3 +227,35 @@ describe("Everyone else", () => {
     expect(cancel).toHaveBeenCalled();
   });
 });
+
+describe("An investigation that ended without a report, as asked", () => {
+  const ended = () => [
+    ...atWork(),
+    ev("no_report", { by: "Ana", words: "just analyse it" }),
+    ev("message", { role: "agent", author: "LUMINA", text: "The whole analysis.", turn: 1 }),
+    ev("turn_finished", { number: 1, status: "done" }),
+  ];
+
+  it("says who asked for that, and can still get its report", async () => {
+    const write = vi.spyOn(api, "writeReport").mockRejectedValueOnce(new Error("LUMINA is working on this investigation."));
+    await open(ended(), { status: "completed" });
+    const card = await screen.findByRole("region", { name: "No report, as asked" });
+    expect(card.textContent).toContain("Ana asked: “just analyse it”. LUMINA's answer above is the result.");
+    fireEvent.click(button("Write the report now"));
+    expect((await screen.findByRole("alert")).textContent).toBe("LUMINA is working on this investigation.");
+    write.mockResolvedValue({} as Awaited<ReturnType<typeof api.writeReport>>);
+    fireEvent.click(button("Write the report now"));
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+    expect(write).toHaveBeenCalledWith("i1");
+  });
+
+  it.each([
+    { status: "running" },
+    { status: "completed", report_version: 1 },
+    { status: "completed", files_deleted_at: "2026-09-02T10:00:00Z", files_deleted_by: "Ana" },
+  ] as Partial<Investigation>[])("offers no report when it can't have one: %o", async (over) => {
+    await open(ended(), over);
+    await screen.findByRole("region", { name: "No report, as asked" });
+    no("Write the report now");
+  });
+});

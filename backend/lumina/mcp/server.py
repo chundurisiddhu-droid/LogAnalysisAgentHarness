@@ -58,6 +58,7 @@ from lumina.services import (
     added_files,
     flow,
     investigations,
+    no_report,
     people,
     projects,
     stored_files,
@@ -74,6 +75,7 @@ log = logging.getLogger(__name__)
 CHANNEL = "mcp"
 MAX_WAIT = 60  # seconds a tool may wait for news
 MAX_TEXT = 4000  # characters of one message in a status answer
+MAX_REPLY = 20_000  # the same for a reply that stands in place of a report
 MAX_FILES = 300  # files listed per source
 MAX_EVENTS = 60  # events in one status answer
 MAX_UPLOAD_TEXT = 2 * 1024 * 1024
@@ -115,6 +117,10 @@ name it in good_runs. LUMINA then looks for the first place where the log with t
 While it works, the person who started it can change its direction: send_message with now=true \
 reaches the agent after its current step, and stop_and_report makes it write the report with \
 what it has. cancel_investigation ends it without a report.
+
+The agent follows what the person asks in `request` of start_investigation and in send_message: \
+another way to check, what not to use, or no report. Without a report the result is last_reply of \
+get_status.
 
 For what LUMINA already found, on a ticket or in an earlier investigation, use \
 get_investigation: it starts nothing. search_investigations finds investigations by words.
@@ -554,6 +560,7 @@ SHOWN_EVENTS = {
     "good_run",
     "good_run_marked",
     "source",
+    no_report.KIND,
 }
 
 
@@ -612,6 +619,8 @@ def _event(kind: str, data: dict[str, Any]) -> dict[str, Any] | None:
         if off := data.get("off"):
             return {"source_code": "off", "reason": _short(off)}
         return {"source_code": "on", "code_graph": data.get("graph"), "fits": data.get("fits")}
+    if kind == no_report.KIND:  # someone asked for none: the reply is the result
+        return {"by": data.get("by"), "words": data.get("words")}
     if kind == "compaction":
         return {"number": data.get("number"), "kind": data.get("kind")}
     if kind == "agent_changed":
@@ -677,9 +686,18 @@ def _status(db: Session, base: str, inv: Investigation, after: int) -> dict[str,
         )
     if out["done"]:
         reply = _last_reply(db, inv)
+        unwanted = no_report.said_so(db, inv)  # then the reply has the whole analysis
         if reply:
-            out["last_reply"] = _short(reply)
-        out["next"] = "Read the result with get_report." if inv.report_version else "No report yet."
+            out["last_reply"] = _short(reply, MAX_REPLY if unwanted else MAX_TEXT)
+        if inv.report_version:
+            out["next"] = "Read the result with get_report."
+        elif unwanted:
+            out["next"] = (
+                "No report, as asked: last_reply is the result. If the person wants the report "
+                f"after all, call send_message with the text '{no_report.WRITE_NOW}'"
+            )
+        else:
+            out["next"] = "No report yet."
     else:
         out["next"] = f"Call get_status again with after={last} and wait_seconds=60."
     return out
@@ -903,7 +921,12 @@ def build(settings: Settings) -> MCPServer:
             Field(description="Ticket comments to give the agent: none, all, or their ids"),
         ] = "none",
         request: Annotated[
-            str, Field(description="What to look at in particular, expected behaviour")
+            str,
+            Field(
+                description="An instruction that the agent follows: what to look at first, "
+                "another way to check, what not to use, the expected behaviour, or 'no report, "
+                "just the analysis' (then last_reply of get_status is the result)"
+            ),
         ] = "",
         agent: Annotated[
             Literal["rca", "rca_fta", "fta"] | None,

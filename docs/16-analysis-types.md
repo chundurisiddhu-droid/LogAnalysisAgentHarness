@@ -17,7 +17,7 @@ path, and why? The **expected path** is the map. The **fault tree** holds the wa
 | 2. **Check the path with the good run** | with a good run | Each step is found in the good run. Where the good run shows another step or another order, it corrects the path |
 | 3. **Check the logs against the path** | with a log of the failure | Each step is *healthy*, *diverged* or *no data*, with its line. That carries over to the tree: proven causes are Confirmed, disproven ones Ruled out, the others stay open |
 | 4. **Find where it went wrong and go deeper** | with a log of the failure | The fence stands between the last step shown to work and the first one that isn't. Only from there on the causes are broken down further. If a line proves the cause, the agent stops there: a short tree |
-| 5. **Review and one report** | always | `reviewer` looks at the tree and the draft, then there is one report |
+| 5. **Review and one report** | always, unless a person [asked for no report](09-analysis-engine.md#what-people-ask) | `reviewer` looks at the tree and the draft, then there is one report |
 
 **LUMINA's code picks the stages, not the model** (`services/flow.py`), so the same inputs always give the same stages. The agent decides only
 how deep it goes in one. A stage that is left out is shown with the reason: in the *Plan* tab, in the report and over MCP. The start form

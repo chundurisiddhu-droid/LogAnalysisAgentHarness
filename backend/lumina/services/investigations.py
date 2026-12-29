@@ -642,6 +642,12 @@ def previous_for_ticket(db: Session, project: Project, ticket_key: str) -> list[
 # --- Preparing the workspace -------------------------------------------------------------
 
 
+def request_part(request: str) -> str:
+    """The user's request as ticket.md has it. The agent gets it as a message of its own too, which
+    is what it follows: the ticket is only data."""
+    return "\n".join(["## Additional request", "", *request.splitlines(), ""])
+
+
 def _ticket_markdown(inv: Investigation, ticket: Ticket | None) -> str:
     lines = [f"# {inv.title}", ""]
     if ticket is not None:
@@ -656,7 +662,7 @@ def _ticket_markdown(inv: Investigation, ticket: Ticket | None) -> str:
         lines += ["- No ticket: the user's own files only.", ""]
     lines += ["## Bug description", "", inv.description, ""]
     if inv.additional_request:
-        lines += ["## Additional request", "", inv.additional_request, ""]
+        lines += [request_part(inv.additional_request)]
     if ticket is not None and inv.comment_ids:
         picked = set(inv.comment_ids)
         lines += ["## Comments picked by the user", ""]

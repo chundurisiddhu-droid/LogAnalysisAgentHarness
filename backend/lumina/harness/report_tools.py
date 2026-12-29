@@ -1,4 +1,5 @@
-"""The report tools (phase 4): fill the template section by section, then submit.
+"""The report tools (phase 4): fill the template section by section, then submit. Or say that
+nobody wants a report (``skip_report``).
 
 The draft is ``/notes/report-draft.json``: part of the notes, so it carries over to the
 next turn (the agent updates only what changed) and the engineers see it fill up. Only
@@ -149,3 +150,42 @@ def make_report_tools(
         )
 
     return [report_fill_section, report_clear_section, submit_report]
+
+
+SKIPPED = """No report, as {by} asked. Your reply is the result now. Give the whole analysis in it:
+- what should have happened, and where it went wrong;
+- the cause with its label (Confirmed or Hypothesis) and the evidence, as /inputs/<file>:<line>;
+- what speaks against it, and the other causes that stay open;
+- what you did not check, and what would decide the open causes.
+The engineers can ask for the report later."""
+
+
+def make_skip_report(
+    who_asked: Callable[[str], str],
+    skipped: Callable[[str, str], None],
+    has_report: Callable[[], bool],
+) -> BaseTool:
+    """``who_asked`` says which person wrote the words, or nothing. ``skipped`` records it."""
+
+    @tool
+    def skip_report(words: str, tool_call_id: Annotated[str, InjectedToolCallId] = "") -> str:
+        """End without a report, because an engineer asked for none. Not for thin evidence: that
+        is a report with a Hypothesis and gaps.
+
+        Args:
+            words: The words of the engineer's request or message that ask for no report, copied
+                word for word.
+        """
+        if has_report():
+            return "There is a report already, and nothing asks for another version. Just reply."
+        by = who_asked(words)
+        if not by:
+            return (
+                "Error: no engineer wrote these words to you. Copy them word for word from the "
+                "request or a message. If nobody asked for no report, write it: "
+                "report_fill_section, then submit_report."
+            )
+        skipped(words, by)
+        return SKIPPED.replace("{by}", by)
+
+    return skip_report

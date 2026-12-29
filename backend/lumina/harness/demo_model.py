@@ -17,7 +17,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
-from lumina.harness import demo_fta, demo_fta_only, demo_good_run, good_run
+from lumina.harness import demo_fta, demo_fta_only, demo_good_run, good_run, prompt
 from lumina.harness.agent_setup import CODE_TOOLS, GRAPH_TOOLS, LOG_TOOLS
 from lumina.harness.demo_fta import result_text
 from lumina.harness.llm import PROVIDER
@@ -106,6 +106,36 @@ class DemoModel(BaseChatModel):
         )
 
     def _next(self, messages: list[BaseMessage]) -> AIMessage:
+        """The next step, and with a request its answer and no report if it wants none."""
+        after_all = _report_after_all(messages)
+        messages = after_all or messages
+        reply = self._step(messages)
+        if "skip_report" not in self.tool_names or (request := _request(messages)) is None:
+            return reply
+        request, turn = request
+        none = None if after_all else _NO_REPORT.search(request)
+        names = {c["name"] for c in reply.tool_calls}
+        if not any(isinstance(m, AIMessage) for m in turn) and names:
+            reply.content = (
+                f"**Demo model, no LLM.** You ask: “{request[:300].rstrip('.')}”. A real "
+                "model works that way; I always do the same steps"
+                + (", but I give no report." if none else ".")
+            )
+        elif none and names & {"report_fill_section", "submit_report"}:
+            skipped = any(m.name == "skip_report" for m in turn if isinstance(m, ToolMessage))
+            if not skipped:
+                call = _call("skip_report", {"words": none.group(0)}, len(turn))
+                return AIMessage(content="", tool_calls=[call])
+            return AIMessage(
+                content="**Demo model, no LLM.** No report, as you asked. I listed the inputs, "
+                "grouped the errors and built a small fault tree; my notes are in "
+                "/notes/findings.md.\n\nLabel: **Hypothesis**. A real model would give its whole "
+                "analysis here: the cause with its evidence, what speaks against it and what stays "
+                "open."
+            )
+        return reply
+
+    def _step(self, messages: list[BaseMessage]) -> AIMessage:
         # Only this turn's part of the conversation decides the next step.
         last_human = max(
             (i for i, m in enumerate(messages) if isinstance(m, HumanMessage) and not _between(m)),
@@ -113,7 +143,7 @@ class DemoModel(BaseChatModel):
         )
         # More than one message in a row when an earlier turn ended before the agent began.
         first_human = last_human
-        while first_human > 0 and str(messages[first_human - 1].id or "").endswith("-start"):
+        while first_human > 0 and str(messages[first_human - 1].id or "").endswith(_FIRST):
             first_human -= 1
         human = "\n\n".join(str(m.content) for m in messages[first_human : last_human + 1])
         turn = messages[last_human + 1 :]
@@ -457,7 +487,7 @@ class DemoModel(BaseChatModel):
                 content="",
                 tool_calls=[_call("read_file", {"file_path": "/notes/findings.md"}, n)],
             )
-        asked = human.split("wrote:", 1)[-1].strip()[:200]
+        asked = human.split("wrote:", 1)[-1].strip()[:200].rstrip(".")
         return AIMessage(
             content=(
                 f"**Demo model, no LLM.** You wrote: “{asked}”. I re-read my notes "
@@ -622,6 +652,35 @@ _STOPPED = re.compile(r"\[LUMINA\] .+ stopped the search:")
 def _between(m: BaseMessage) -> bool:
     """Did it come while the agent worked (harness/redirects.py)? Then it starts no turn."""
     return bool(re.match(r"turn-\d+-r-", m.id or "")) or m.id == HURRY
+
+
+_FIRST = ("-start", "-request")  # the ids of the first messages, when more follow (runner.py)
+_ASKS = " asks, with the start of this investigation:"  # prompt.request_message
+_NO_REPORT = re.compile(r"\b(?:no|without|don['’]?t|do not|skip)\b[^.\n]{0,40}\breport\b", re.I)
+
+
+def _request(messages: list[BaseMessage]) -> tuple[str, list[BaseMessage]] | None:
+    """What the user asked for at the start, and the turn so far; nothing in a later turn."""
+    at = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage) and not _between(m)))
+    text = str(messages[at].content)
+    if _ASKS not in text.split("\n", 1)[0]:
+        return None
+    return text.split(_ASKS, 1)[1].split("[LUMINA]", 1)[0].strip(), messages[at + 1 :]
+
+
+def _report_after_all(messages: list[BaseMessage]) -> list[BaseMessage] | None:
+    """Someone wants the report that nobody wanted before: the conversation as one turn, so that it
+    goes on after what it has found."""
+    last = next((m for m in reversed(messages) if isinstance(m, HumanMessage)), None)
+    if last is None or prompt.WRITE_NOW not in str(last.content):
+        return None
+    out: list[BaseMessage] = []
+    begun = False
+    for m in messages:
+        begun = begun or isinstance(m, AIMessage)
+        if not begun or not isinstance(m, HumanMessage) or _between(m):
+            out.append(m)
+    return out
 
 
 def _said(m: HumanMessage) -> str:

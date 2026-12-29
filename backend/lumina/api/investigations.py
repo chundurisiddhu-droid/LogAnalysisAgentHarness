@@ -40,7 +40,7 @@ from lumina.schemas import (
     WorkspaceEntry,
     WorkspaceFile,
 )
-from lumina.services import added_files, investigations, starting
+from lumina.services import added_files, investigations, no_report, starting
 
 router = APIRouter(prefix="/api/v1/investigations", tags=["investigations"])
 
@@ -138,6 +138,13 @@ def stop(investigation_id: uuid.UUID, user: User, admin: OptionalAdmin, db: Db) 
     """Stop searching after the current step and write the report with what is there."""
     r = redirects.stop(db, _inv(db, investigation_id), user, admin is not None)
     return RedirectOut.model_validate(r)
+
+
+@router.post("/{investigation_id}/write-report", response_model=TurnOut, status_code=201)
+def write_report(investigation_id: uuid.UUID, body: RetryIn, user: User, db: Db) -> TurnOut:
+    """The report of an investigation that ended without one because someone asked for none."""
+    turn = no_report.write_now(db, _inv(db, investigation_id), user, body.model_id)
+    return TurnOut.model_validate(turn)
 
 
 @router.post("/{investigation_id}/redirects/{redirect_id}/take-back", response_model=RedirectOut)

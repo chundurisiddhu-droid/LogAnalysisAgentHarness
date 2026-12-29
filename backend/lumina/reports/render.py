@@ -723,9 +723,11 @@ def _section_body(sid: str, value: Any, refs: _Refs, like: str = "rca") -> str:
 
 
 def not_checked_text(gap: dict[str, Any]) -> str:
-    """Why this gap is there, when someone stopped the search before the agent looked at it."""
-    by = gap.get("stopped_by")
-    return f"Not checked, because {by} stopped the search." if by else ""
+    """Why this gap is there, when someone stopped the search before the agent looked at it, or
+    asked it to leave this alone."""
+    if by := gap.get("stopped_by"):
+        return f"Not checked, because {by} stopped the search."
+    return "Not checked: left out on request." if gap.get("left_out") else ""
 
 
 def _stopped(gap: dict[str, Any]) -> str:

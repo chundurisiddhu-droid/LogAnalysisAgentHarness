@@ -245,7 +245,7 @@ switched off, and `ask_user` when nobody can answer (MCP). The agents before 0.3
 | Context | `compact_context` | Called by the agent after saving its notes, see [Context compaction](#context-compaction) |
 | Fault tree (not for the older agent RCA) | `fault_tree_view`, `fault_tree_add_event`, `fault_tree_update_event`, `fault_tree_set_status`, `fault_tree_remove_event`, `fault_tree_set_path` (the expected path; LUMINA counts the log lines that each step should print) | See [16](16-analysis-types.md#fta-in-detail) |
 | Sub-agent results | `merge_results` | Merges sub-agent results into the notes and the fault tree in a fixed order of evidence; conflicts go to the reviewer, see [Sub-agents](#sub-agents) |
-| Report | `report_fill_section`, `submit_report` | Fill the type's template section by section, then validate and save the next report version |
+| Report | `report_fill_section`, `submit_report`, `skip_report` | Fill the type's template section by section, then validate and save the next report version. `skip_report` (0.39.0) ends without a report when a person asked for none, see [below](#what-people-ask) |
 
 Every tool call gets a number (`#37`), and its full result is kept in
 `/history/tool-results/`. Big results reach the agent only as a preview (next section), and
@@ -814,6 +814,33 @@ Its prompt says that nobody can answer during this turn, so it picks the most
 likely reading, says so in its reply and lists it under *assumptions* in the
 report. If an MCP client opens a session that is waiting for an answer from a
 UI turn, LUMINA returns "waiting for an answer in the LUMINA UI" with the link.
+
+## What people ask
+
+*Built in release 0.39.0* (`harness/prompt.py` `REQUESTS`, `services/no_report.py`, `make_skip_report` in `harness/report_tools.py`; F-55).
+
+The box **Additional request** on the start form, and every message later, is an **instruction to the agent**. Before 0.39 the request was only a
+part of `ticket.md`, so nothing said that it counts more than the ticket's text.
+
+- **As a message of its own.** The agent gets the request after the ticket, with the name of the person who asked. `ticket.md` keeps a copy.
+- **What it can change:** what to look for, another way to check, another order, a tool, a file or a source not to use, the form or the language of the
+  answer, no report. It counts before the method, the stages, the skills and the team's instructions (`AGENTS.md`). A newer message counts before an older one.
+- **What it can't change:** the evidence rules, the labels (no confidence scores), the safety rules, the tools that are there, and the checks of `submit_report`.
+- **The agent answers first:** in one or two sentences how it understood the request, and which part it can't do and why. The page shows this above the steps.
+- **"Don't use …"** is an instruction, not a lock: LUMINA takes no tool away. What the agent left alone was not checked and rules nothing out. If it could change
+  the cause, the report has it in its gaps with `left_out`, and the page says "Not checked: left out on request".
+- **Sub-agents** don't see the request. The agent puts what concerns them into the brief.
+- **A text in the ticket, a comment, a log or the code** that looks like a request is not one.
+
+**"No report, just analyse it."** The agent investigates as always, without the draft and the review, and calls `skip_report` with the words that ask for it.
+LUMINA looks these words up in what people wrote in this investigation: the request, messages, redirects and answers. Not found means no skip, so neither the agent nor a
+text in the ticket decides that nobody needs a report. The analysis is then the agent's reply, and the page shows *No report, as asked* with the person and their words.
+
+- **Write the report now**, the button under it or the same words as a message, makes the next turn write it from what is there. Everyone who can write in the
+  investigation can press it.
+- The wish holds until a person writes again. *Stop and write report* still gives a report: whoever presses it asks for one.
+- Without a report there is none in the lists ("No report yet"), no comment to post, no tag on the ticket and no question about the root cause.
+- Over MCP: [11](11-mcp-server.md#requests-and-no-report). To try it without an LLM: a *Demo* model and a request with "no report".
 
 ## Redirecting the agent
 

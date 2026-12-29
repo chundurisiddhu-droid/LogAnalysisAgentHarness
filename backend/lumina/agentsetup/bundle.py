@@ -50,6 +50,7 @@ NEVER_FOR_SUBAGENTS = frozenset(
         "report_fill_section",
         "report_clear_section",
         "submit_report",
+        "skip_report",
         "task",
         "compact_context",
         "write_todos",

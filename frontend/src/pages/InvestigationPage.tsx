@@ -663,9 +663,65 @@ function FeedRow({
       return <div className="endnote">{item.text}</div>;
     case "run":
       return <RunNote inv={inv} item={item} />;
+    case "no_report":
+      return <NoReportCard inv={inv} item={item} sent={onPosted} />;
     case "report":
       return <ReportCard inv={inv} item={item} missing={missing} report={report} onPosted={onPosted} />;
   }
+}
+
+/** Someone asked for no report: the reply above is the result. The report can still follow. */
+function NoReportCard({
+  inv,
+  item,
+  sent,
+}: {
+  inv: Investigation;
+  item: Extract<FeedItem, { type: "no_report" }>;
+  sent: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const possible = !inv.report_version && !inv.files_deleted_at && !ACTIVE.has(inv.status);
+  async function write() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.writeReport(inv.id);
+      sent();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="msg agent rcard" aria-label="No report, as asked">
+      <div className="msg-h">
+        <strong>No report, as asked</strong>
+        <span className="muted">{fmtWhen(item.at)}</span>
+      </div>
+      <p className="msg-t">
+        {item.by} asked: “{item.words}”. LUMINA's answer above is the result.
+      </p>
+      {possible && (
+        <button
+          type="button"
+          className="ebtn sm"
+          title="LUMINA writes the report from what it has found"
+          disabled={busy}
+          onClick={write}
+        >
+          {busy ? "Asking…" : "Write the report now"}
+        </button>
+      )}
+      {error && (
+        <div className="error" role="alert">
+          {error}
+        </div>
+      )}
+    </section>
+  );
 }
 
 function ReportCard({
@@ -714,6 +770,18 @@ function ReportCard({
           <h3>Not checked, because {item.stoppedBy} stopped the search</h3>
           <ul>
             {item.notChecked.map((what) => (
+              <li key={what}>
+                <span>{what}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {item.leftOut.length > 0 && (
+        <section className="miss rd-left" aria-label="Left out on request">
+          <h3>Not checked: left out on request</h3>
+          <ul>
+            {item.leftOut.map((what) => (
               <li key={what}>
                 <span>{what}</span>
               </li>

@@ -118,6 +118,7 @@ Since 0.37.2 the agent has the same tools, skills and sub-agents in every invest
 [16](16-analysis-types.md#what-it-is-made-of)). Not tried with a real model: look if it calls tools that have nothing to read.
 Since 0.38.0 the agent can get a project's source code, when a LUMINA Admin turns it on, and reports name implementation gaps ([below](#source-code-for-the-agent-between-phases-8-and-9)).
 Since 0.38.1 the line under the message box names the model while LUMINA works (Siddhu, 29 Dec: "when the agent is running we cant see the llm model name").
+Since 0.39.0 the agent follows what people write into *Additional request*, also "no report" ([below](#what-people-ask-between-phases-8-and-9)).
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -1035,3 +1036,19 @@ agent", then, after a plan with five questions: "first lets design ui, codebase 
   and if its gaps are real. A real code graph with its source code, and the command for the rights on RHEL.
 - Proposed here, not confirmed by Siddhu one by one: only LUMINA Admins turn it on; the limits for "the same code"; a new graph waits when the folder has other code; turning off counts at once, also for running investigations; a gap is
   Confirmed by the code alone, a root cause never is; files with keys and files of more than 2 MB stay out; no page to browse the source code; the tab *Code* doesn't open by itself.
+
+### What people ask (between phases 8 and 9)
+
+**As built (29 Dec 2026, release 0.39.0, no migration).** Siddhu, 29 Dec: "what if, user in the additional request box ask something like a new way to check or dont use or something like that. what happens then?", "or say
+dont give the report just analyse it." Until then the request was a part of the ticket's text, and LUMINA reminded an agent that wrote no report. After a proposal in four points, Siddhu: "Yes build it". How it works:
+[09](09-analysis-engine.md#what-people-ask).
+
+- **For people:** LUMINA first says how it understood the request. "No report" gives the analysis as an answer, with a button to have the report after all. A report names what was left out on request.
+- **For the agent:** the request as a message of its own, a section in its instructions about what a request can change and what not, and the tool `skip_report`. All agents have it, also those from before 0.37.
+- Where it is: `services/no_report.py`, `harness/prompt.py` (`REQUESTS`, `REQUEST`, `WRITE_NOW`), `harness/report_tools.py`, `harness/runner.py` (`_start_messages`); `frontend/src/trace.ts` and `NoReportCard` in
+  `frontend/src/pages/InvestigationPage.tsx`. Tests: `backend/tests/test_requests.py`, `frontend/src/trace.test.ts`, `redirect.test.tsx`.
+- **After the update** nothing has to be set. Investigations that exist go on as before; their next turn has the new instructions.
+- **Tried:** in a browser with the demo model: a request, "no report", the report later, an investigation without logs. **Not tried:** a real model, which matters most: if it follows a request, says how it
+  understood it, and quotes the right words for `skip_report`. A real good run or code graph together with "don't use".
+- Proposed here, not confirmed by Siddhu one by one: a request counts before the team's instructions and the skills; the agent must quote the person's words, else there is a report; no draft and no review without a report; *Stop and
+  write report* still gives one; everyone can press *Write the report now*; the words "left out on request" in the report; the lists go on saying "No report yet".

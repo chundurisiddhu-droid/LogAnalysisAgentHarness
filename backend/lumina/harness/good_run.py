@@ -456,7 +456,7 @@ def attach_good_run(
             if (
                 not problems
                 and not compared & {*ctx.good_runs}
-                and not any(g.get("good_run") for g in gaps)
+                and not any(g.get("good_run") or g.get("left_out") for g in gaps)
             ):
                 problems.append(
                     "gaps: the good run could not be compared. Add what a good run has to show, "

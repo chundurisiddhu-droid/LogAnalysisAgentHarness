@@ -158,6 +158,14 @@ of its own, and all tools work with it.
 - `get_status` shows as `run_started` that someone started another run, and as `run_used` that someone chose this one.
 - Starting another run, choosing one and the comparison are only in the web app. An assistant can read both reports with `get_investigation`.
 
+### Requests, and no report
+
+*Changed in release 0.39.0.* `request` of `start_investigation`, and the text of `send_message`, are instructions to the agent ([09](09-analysis-engine.md#what-people-ask)):
+another way to check, something not to use, no report. The server's instructions tell the assistant to pass on what the person asked for, in their words.
+
+When a person wanted no report, `get_status` has the event `no_report` with who asked and their words, and `last_reply` is the whole analysis (up to 20,000 characters;
+otherwise it is short, because the report has it all). For the report later: `send_message` with "Write the report now."
+
 ### Redirecting the working agent
 
 *Added in release 0.25.0.* The rules are those of the web app ([09](09-analysis-engine.md#redirecting-the-agent)): only the person who
