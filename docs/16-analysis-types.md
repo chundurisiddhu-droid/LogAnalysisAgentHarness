@@ -57,11 +57,14 @@ The agent, the *Fault tree* tab and the report show the same numbers. They are p
 | Part | What |
 |------|------|
 | Instructions | `harness/prompt.py`, `FLOW_*`: only the stages that run |
-| Skills | `one-flow` (the method), and `log-reading` when there are logs |
+| Skills | `one-flow` (the method) and `log-reading` |
 | Sub-agents | Those of the agent setup, `scope`, `branch-checker` and `reviewer` |
-| Tools | The fault-tree tools always; the log tools with any log; `compare_runs` with a log of the failure and a good run |
+| Tools | All of them, whatever the files are ([09](09-analysis-engine.md#tools)) |
 | Report template | `lumina-flow`, or `lumina-flow-no-logs` without a log of the failure. They have the sections of `lumina-rca-fta` and `lumina-fta`, so the team's HTML template shows them too |
 | Checks | Those of the tree, a review by `reviewer`, and *Logs and data to collect* while a cause is open. When a log line proved the root cause, that list may be empty |
+
+**Only the stages follow the files.** Tools, skills and sub-agents are the same in every investigation (F-53, since 0.37.2). A tool
+that has nothing to read, because there is no log, no good run or no code graph, says so.
 
 ### Without a log of the failure
 

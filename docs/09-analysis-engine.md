@@ -225,6 +225,10 @@ The workspace is stored with the session, so every turn, and every later
 
 ## Tools
 
+**The agent has the same tools in every investigation** (0.37.2; Siddhu, 29 Dec: "give all tools everytime"). A tool that has nothing to read, because there is no log, no good run or no code
+graph, says so, and the prompt names it and says not to call it. Only two things take a tool away, and neither is about the files: Python that an admin
+switched off, and `ask_user` when nobody can answer (MCP). The agents before 0.37 still get only the tools that fit their files.
+
 | Group | Tools | Notes |
 |-------|-------|-------|
 | Files (Deep Agents built-in) | `ls`, `read_file` (paged), `glob`, `grep`, `write_file`, `edit_file` | Writes only in `/notes/` and `/scripts/session/` |
@@ -232,8 +236,8 @@ The workspace is stored with the session, so every turn, and every later
 | Sub-agents (built-in) | `task` | See below |
 | Skills (built-in) | Skill list in the prompt; the agent opens a skill's `SKILL.md` with `read_file` | See [Skills](#skills) |
 | Logs | `log_inventory`, `log_search` (regex, time window, context lines), `log_slice` (merge files by time), `error_groups` (normalised signatures + counts), `stacktraces`, `log_lines` (exact lines for citations) | Outputs are capped; logs are never loaded whole |
-| Good run | `compare_runs` (two logs lined up at the same step: what is different after it), `compare_findings` (the agent's reading of it), `skip_good_run` (why a good run doesn't fit) | Only when people marked a file as a good run, see [below](#comparing-with-a-good-run) |
-| Graph | `graph_explore`, `graph_tree`, `graph_search`, `graph_node`, `graph_neighbors`, `graph_path`, `graph_locate`, `graph_community` | Built in phase 5 (H7), see [08](08-graphify.md#as-built-phase-5-21-dec-2026). `graph_tree(path)` lists one folder on demand (G-10). `graph_explore` (0.19.0) takes several phrases at once, follows calls, callers or both for up to 6 steps, also through interfaces, finds the way from one place to another, and counts for each log text it shows how many lines the logs have ([08](08-graphify.md#following-the-code-from-a-few-words-graph_explore)). Only when the project has a live graph; the investigation keeps the version it started with |
+| Good run | `compare_runs` (two logs lined up at the same step: what is different after it), `compare_findings` (the agent's reading of it), `skip_good_run` (why a good run doesn't fit) | Something to compare only when people marked a file as a good run, see [below](#comparing-with-a-good-run) |
+| Graph | `graph_explore`, `graph_tree`, `graph_search`, `graph_node`, `graph_neighbors`, `graph_path`, `graph_locate`, `graph_community` | Built in phase 5 (H7), see [08](08-graphify.md#as-built-phase-5-21-dec-2026). `graph_tree(path)` lists one folder on demand (G-10). `graph_explore` (0.19.0) takes several phrases at once, follows calls, callers or both for up to 6 steps, also through interfaces, finds the way from one place to another, and counts for each log text it shows how many lines the logs have ([08](08-graphify.md#following-the-code-from-a-few-words-graph_explore)). Something to read only when the project has a live graph; the investigation keeps the version it started with |
 | Python | `run_python` | Runs a script in the sandbox |
 | Project tools | One tool per approved project script (for example `decode_dlt`) | From each script's manifest |
 | Questions | `ask_user` | UI turns only |
@@ -356,8 +360,8 @@ shorter window, fewer files or a higher min_level.
 
 ### Comparing with a good run
 
-*As built in release 0.29.0.* When people marked a log as a good run ([06](06-ticket-sources.md#good-runs)), the agent gets three more tools
-and a part in its prompt. The other log tools leave a good run out unless the agent names the file, so that lines of a run that worked
+*As built in release 0.29.0.* When people marked a log as a good run ([06](06-ticket-sources.md#good-runs)), the agent uses three more tools
+and gets a part in its prompt. The other log tools leave a good run out unless the agent names the file, so that lines of a run that worked
 never pass for lines of the failure.
 
 **`compare_runs(good, problem, seconds=60, seconds_before=1, only=…)`** compares without a model:

@@ -30,7 +30,7 @@ LOG_TOOLS = (
     "error_groups",
     "stacktraces",
     "log_lines",
-    "compare_runs",  # only when people marked a good run
+    "compare_runs",
 )
 GRAPH_TOOLS = (
     "graph_explore",
@@ -349,12 +349,14 @@ def subagent_specs(
     checks: str = "",
     logs: bool = True,
     failure: bool = True,
+    good_run: bool = False,
 ) -> list[dict[str, Any]]:
     """Deep Agents sub-agent specs. Each gets only the tools its header lists (never
     ask_user, the report tools or task), its skills, and the trace under its own name.
     ``extra_tools`` are tools only sub-agents get (the result tools of a fault tree);
     ``checks`` is what they are told about the decision model; ``logs`` whether the
-    investigation has log files, ``failure`` whether one is from the run with the problem."""
+    investigation has log files, ``failure`` whether one is from the run with the problem, and
+    ``good_run`` whether one is from a run that worked."""
     by_name = {
         t.name: t for t in [*tools, *(extra_tools or [])] if t.name not in bb.NEVER_FOR_SUBAGENTS
     }
@@ -363,7 +365,7 @@ def subagent_specs(
     for name, (_scope, sub) in sorted(subagents(setup).items()):
         wanted = sub.tools if sub.tools is not None else [*DEFAULT_SUBAGENT_TOOLS, *script_names]
         chosen = [by_name[t] for t in wanted if t in by_name]
-        # compare_runs is there only with a good run: nothing to miss without one.
+        # The older agents have compare_runs only with a good run: nothing to miss without one.
         known = {*by_name, *bb.FILE_TOOLS, "compare_runs"}
         missing = [t for t in wanted if t not in known and sub.tools]
         lines, pinned = skill_lines(setup, only=sub.skills)
@@ -385,6 +387,7 @@ def subagent_specs(
                 checks=checks,
                 logs=logs,
                 failure=failure,
+                good_run=good_run,
             ),
             "tools": chosen,
             "middleware": [

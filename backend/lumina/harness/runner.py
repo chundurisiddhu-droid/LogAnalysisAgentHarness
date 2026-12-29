@@ -28,6 +28,7 @@ from deepagents.backends import FilesystemBackend
 from langchain.agents.middleware import TodoListMiddleware
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.tools import BaseTool
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command, StateSnapshot
 from sqlalchemy import select
@@ -68,7 +69,15 @@ from lumina.harness.middleware import (
 from lumina.harness.path_lines import PathLines
 from lumina.harness.report_tools import make_report_tools
 from lumina.harness.thinking import LuminaThinking
-from lumina.harness.tools import ToolContext, describe, make_ask_user, make_log_tools
+from lumina.harness.tools import (
+    NO_GRAPH,
+    NO_LOGS,
+    ToolContext,
+    describe,
+    idle,
+    make_ask_user,
+    make_log_tools,
+)
 from lumina.models import (
     WITH_FAULT_TREE,
     AgentType,
@@ -614,28 +623,35 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             if fta
             else ([], [])
         )
+
+        def having(there: object, made: list[BaseTool], why_not: str) -> list[BaseTool]:
+            """Tools that read something an investigation may not have. The one flow has them all
+            the same, and they say why there is nothing to read; the older agents don't."""
+            return made if there else idle(made, why_not) if one_flow else []
+
+        not_compared = good_run.NO_FAILURE if has_good_run else good_run.NO_GOOD_RUN
         tools = (
-            (make_log_tools(tools_ctx) if logs else [])
-            + ([good_run.make_compare_runs(tools_ctx)] if compares else [])
-            + (
+            having(logs, make_log_tools(tools_ctx), NO_LOGS)
+            + having(compares, [good_run.make_compare_runs(tools_ctx)], not_compared)
+            + having(
+                graph,
                 make_graph_tools(
                     graph,
                     tools_ctx.fit,
                     graph_label,
                     (lambda: tools_ctx.index) if logs else None,
                     lambda: tools_ctx.good_runs,
-                )
-                if graph
-                else []
+                ),
+                NO_GRAPH,
             )
             + python_tools
             + fta_main
-            + (
+            + having(
+                compares,
                 good_run.make_good_run_tools(
                     tools_ctx, number, on_change=lambda found: st.event("good_run", found)
-                )
-                if compares
-                else []
+                ),
+                not_compared,
             )
         )
         subagents = agent_setup.subagent_specs(
@@ -648,6 +664,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             checks=decider.prompt_rules(),
             logs=logs,
             failure=failure,
+            good_run=has_good_run,
         )
         # A report with a fault tree needs a review from this turn first, when the reviewer
         # can hand one in.

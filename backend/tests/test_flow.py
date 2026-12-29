@@ -2,12 +2,14 @@
 expected log lines of a path, the report, and the demo model running it. A project gets an older
 agent only when its admin lets people pick one."""
 
+import re
 from pathlib import Path
 
 import pytest
 from agent_helpers import LOG, events, run_turns, start, upload_graph
 from conftest import USER
 from langchain_core.messages import AIMessage
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from test_added_files import pick, say
 from test_fta import _demo_project, _finish_first_turn, run
 from test_fta_only import LOG_TOOLS, start_without_logs
@@ -19,8 +21,10 @@ from test_mcp import make_key
 from lumina import builtin, migrate
 from lumina.db import get_engine
 from lumina.fta import tree as ft
-from lumina.harness import fta_tools, logindex, prompt
+from lumina.harness import fta_tools, good_run, logindex, prompt, runner
+from lumina.harness.agent_setup import GRAPH_TOOLS
 from lumina.harness.path_lines import PathLines, told
+from lumina.harness.tools import NO_GRAPH, NO_LOGS
 from lumina.reports import render, sample, template
 from lumina.reports.checks import EvidenceReader
 from lumina.services import flow
@@ -94,7 +98,6 @@ def test_it_starts_with_whatever_there_is(client, project, one_flow, run_jobs, m
     assert nothing["agent"] == "flow" and runs(nothing) == ["path", "report"]
     model.script = [AIMessage(content="Nothing yet.")]
     run_turns(settings)
-    assert not set(model.tool_names) & LOG_TOOLS
     text = system_of(model)
     assert "3. Check the logs against the path (left out). There is no log of the failure." in text
     assert "# There are no logs" in text and "Template lumina-flow-no-logs v1" in text
@@ -105,10 +108,78 @@ def test_it_starts_with_whatever_there_is(client, project, one_flow, run_jobs, m
     assert runs(good) == ["path", "good_run", "report"]
     model.script = [AIMessage(content="Nothing yet.")]
     run_turns(settings)
-    assert set(model.tool_names) >= LOG_TOOLS and "compare_runs" not in model.tool_names
     text = system_of(model)
     assert "# There is no log of the failure" in text and "Stage 2, check the path" in text
     assert "Template lumina-flow-no-logs v1" in text and "Stage 4, find" not in text
+
+
+def _missing(text: str) -> list[str]:
+    return re.findall(r"Not available in this run: (.+?)\.", text)
+
+
+@pytest.mark.parametrize("graph", [False, True])
+def test_it_has_the_same_tools_every_time(
+    client, admin_headers, project, one_flow, run_jobs, model, settings, monkeypatch, graph
+):
+    """Whatever the files are, the agent has the same tools, skills and sub-agents, word for word.
+    A tool that has nothing to read says why."""
+    built: list[dict] = []
+    make = runner.create_deep_agent
+    monkeypatch.setattr(runner, "create_deep_agent", lambda **k: built.append(k) or make(**k))
+    one_flow(project)
+    if graph:
+        upload_graph(client, run_jobs, admin_headers)
+    bad, good = ("bad.log", LOG, False), ("good.log", LOG, True)
+    for files in ([], [good], [bad], [bad, good]):
+        if files:
+            assert begin(client, run_jobs, *files, agent=None)["code"] == 201
+        else:
+            start_without_logs(client, run_jobs, agent=None)
+        model.script = [AIMessage(content="Nothing yet.")]
+        run_turns(settings)
+    assert len(built) == 4
+
+    def given(k: dict) -> dict:
+        return {
+            "main": [convert_to_openai_tool(t) for t in k["tools"]],
+            "skills": [ln for ln in k["system_prompt"].splitlines() if "/SKILL.md" in ln],
+            **{
+                s["name"]: (s["description"], [convert_to_openai_tool(t) for t in s["tools"]])
+                for s in k["subagents"]
+            },
+        }
+
+    nothing, only_good, only_bad, both = built
+    everything = given(both)
+    assert given(nothing) == given(only_good) == given(only_bad) == everything
+    names = {t.name for t in both["tools"]}
+    assert names >= {*LOG_TOOLS, *GRAPH_TOOLS, "compare_runs", "compare_findings", "skip_good_run"}
+    assert set(everything) == {"main", "skills", "scope", "branch-checker", "reviewer"}
+    # Only an admin's switch takes one away: Python is off here.
+    missing = {m for k in built for s in k["subagents"] for m in _missing(s["system_prompt"])}
+    assert missing == {"run_python"}
+
+    def says(k: dict, name: str, **args) -> str:
+        return run(next(t for t in k["tools"] if t.name == name), args)
+
+    # A sub-agent is told which of its tools have nothing to read.
+    def checker(k: dict) -> str:
+        text = next(s for s in k["subagents"] if s["name"] == "branch-checker")["system_prompt"]
+        return text.partition("# Your tools\n")[2].partition("\n\n")[0]
+
+    assert "so compare_runs has nothing" not in checker(both)
+    assert "There is no good run, so compare_runs has nothing" in checker(only_bad)
+    assert "There is no log of the failure, so compare_runs has nothing" in checker(only_good)
+    assert "no log files, so the log tools" in checker(nothing)
+    assert "There is no good run, so compare_runs has nothing" in checker(nothing)
+
+    two = {"good": "/inputs/good.log:1", "problem": "/inputs/bad.log:1"}
+    assert says(nothing, "log_search", pattern="401") == f"Error: {NO_LOGS}"
+    assert says(nothing, "compare_runs", **two) == f"Error: {good_run.NO_GOOD_RUN}"
+    assert says(only_bad, "compare_runs", **two) == f"Error: {good_run.NO_GOOD_RUN}"
+    assert says(only_good, "compare_runs", **two) == f"Error: {good_run.NO_FAILURE}"
+    if not graph:
+        assert says(both, "graph_search", query="uplink") == f"Error: {NO_GRAPH}"
 
 
 def test_the_first_logs_bring_their_stages(client, project, one_flow, run_jobs, model, settings):
@@ -144,17 +215,48 @@ def test_the_instructions_have_only_the_stages_that_run():
     assert "(left out)" not in full and "Template lumina-flow v1" in full
     assert "{" + "stages}" not in full and "{" + "cause}" not in full
     alone = prompt.system_prompt("flow", True, None, logs=False)
-    assert "log_inventory" not in alone and "leading" in alone
-    # The older agents hear nothing of it.
+    assert "leading" in alone
+    assert "so the log tools have nothing to read. You work" in alone
+    assert "so the graph tools have nothing to read: build" in alone
+    # The older agents hear nothing of it: they get only the tools for their files.
     for agent in ("rca", "rca_fta", "fta"):
         assert "One flow" not in prompt.system_prompt(agent, True, "v1")
+    older = prompt.system_prompt("fta", True, None, logs=False)
+    assert "so there are no log tools. You work" in older and "log_inventory" not in older
+    assert "so there are no graph tools: build" in older
+    for text in (full, alone, older):
+        assert "{" + "tools}" not in text
+
+
+def test_it_knows_which_tools_have_nothing_to_read():
+    """It has all tools every time, so the prompt names those that find nothing here, and says
+    nowhere to start with them."""
+
+    def idle(**has) -> str:
+        text = prompt.system_prompt("flow", True, **has)
+        assert ("log_inventory (start here)" in text) == has.get("logs", True)
+        return text.partition("so don't call them:\n")[2].partition("\n\n")[0]
+
+    assert idle(graph="v1", good_run=True) == ""
+    assert "nothing to read in this one" not in prompt.system_prompt(
+        "flow", True, "v1", good_run=True
+    )
+    compare = "- compare_runs, compare_findings and skip_good_run: there is no "
+    assert idle(graph="v1") == compare + "good run"
+    assert idle(graph="v1", good_run=True, failure=False) == compare + "log of the failure"
+    log, comparing, graph = idle(graph=None, logs=False).splitlines()
+    assert log.startswith("- log_inventory, ") and log.endswith("there are no log files")
+    assert (comparing, graph) == (
+        compare + "good run",
+        "- the graph tools: the project has no code graph",
+    )
 
 
 def test_its_built_in_setup():
     own = builtin.for_agent("flow")
     assert not own.problems and set(own.skills) == {"one-flow", "log-reading"}
     assert set(own.subagents) == {"branch-checker", "reviewer", "scope"}
-    assert set(builtin.for_agent("flow", logs=False).skills) == {"one-flow"}
+    assert builtin.for_agent("flow", logs=False).files == own.files
 
 
 # -- the lines of the path ----------------------------------------------------------------------
@@ -241,6 +343,7 @@ def test_the_demo_model_with_a_log(client, admin_headers, run_jobs, settings, gr
     got = _finish_first_turn(client, settings, inv)
     assert got["status"] == "completed", got["status_detail"]
     assert not [e["data"] for e in events(client, inv["id"]) if e["data"].get("failed")]
+    assert not [e for e in events(client, inv["id"]) if "nothing to" in str(e["data"])]
     tree = client.get(f"{API}/{inv['id']}/fault-tree").json()["tree"]
     [line] = tree["stages"][0]["lines"]
     assert line["found"] and line["good"] is None
@@ -256,13 +359,14 @@ def test_the_demo_model_with_a_log(client, admin_headers, run_jobs, settings, gr
     assert r.status_code == 409
 
 
-@pytest.mark.parametrize("good", [False, True])
+@pytest.mark.parametrize(("good", "graph"), [(False, True), (True, True), (False, False)])
 def test_the_demo_model_without_a_log_of_the_failure(
-    client, admin_headers, run_jobs, settings, good, one_flow
+    client, admin_headers, run_jobs, settings, good, graph, one_flow
 ):
     _demo_project(client, admin_headers)
     one_flow(client.get("/api/v1/projects").json()[0])
-    upload_graph(client, run_jobs, admin_headers)
+    if graph:
+        upload_graph(client, run_jobs, admin_headers)
     if good:
         inv = begin(client, run_jobs, ("good.log", LOG, True), agent=None)
     else:
@@ -270,6 +374,7 @@ def test_the_demo_model_without_a_log_of_the_failure(
     got = _finish_first_turn(client, settings, inv)
     assert got["status"] == "completed", got["status_detail"]
     assert not [e["data"] for e in events(client, inv["id"]) if e["data"].get("failed")]
+    assert not [e for e in events(client, inv["id"]) if "nothing to" in str(e["data"])]
     report = client.get(f"{API}/{inv['id']}/reports/0").json()
     assert report["template_id"] == "lumina-flow-no-logs" and report["cause"] == "Leading cause"
     assert report["content"]["gaps"]

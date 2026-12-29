@@ -241,14 +241,15 @@ def in_logs(
 
 
 def make_graph_tools(
-    graph: GraphIndex,
+    graph: GraphIndex | None,
     fit: Fit,
     version_label: str,
     logs: Callable[[], LogIndex] | None = None,
     good_runs: Callable[[], Collection[str]] = tuple,
 ) -> list[BaseTool]:
-    """``logs``: the investigation's log index, when it has log files. ``good_runs``: those of them
-    that show a run that worked."""
+    """``graph``: None only when ``tools.idle`` replaces what the tools do. ``logs``: the
+    investigation's log index, when it has log files. ``good_runs``: those of them that show a run
+    that worked."""
 
     @tool(parse_docstring=True)
     def graph_locate(

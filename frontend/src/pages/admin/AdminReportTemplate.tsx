@@ -220,7 +220,13 @@ function LiveRow({
   onSet: (number: number | null) => void;
 }) {
   const [chosen, setChosen] = useState(live);
-  useEffect(() => setChosen(live), [live]);
+  // Follows a new live template while rendering, not in an effect: that also ran just after the row
+  // came up, and could take back a choice made at once.
+  const [shown, setShown] = useState(live);
+  if (shown !== live) {
+    setShown(live);
+    setChosen(live);
+  }
   return (
     <div className="rt-row">
       <label className="field">

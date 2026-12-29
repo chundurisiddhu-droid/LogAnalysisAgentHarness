@@ -114,6 +114,8 @@ Since 0.34.0 people build skills for their project in a chat, from the code grap
 Since 0.35.0 LUMINA Admin has a [Health page](#the-health-page-between-phases-8-and-9).
 Since 0.36.0 the skill builder takes several files at once, works in fewer steps, and shows calls, tokens and cost ([below](#the-skill-builder-again-between-phases-8-and-9)).
 Since 0.37.0 there is one flow in place of RCA, RCA + FTA and FTA ([below](#one-flow-between-phases-8-and-9)).
+Since 0.37.2 the agent has the same tools, skills and sub-agents in every investigation (Siddhu, 29 Dec: "no need to divide inside, give all tools everytime";
+[16](16-analysis-types.md#what-it-is-made-of)). Not tried with a real model: look if it calls tools that have nothing to read.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
