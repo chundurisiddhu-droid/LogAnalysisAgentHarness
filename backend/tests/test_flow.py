@@ -162,6 +162,17 @@ def test_it_has_the_same_tools_every_time(
     def says(k: dict, name: str, **args) -> str:
         return run(next(t for t in k["tools"] if t.name == name), args)
 
+    # A sub-agent is told which of its tools have nothing to read.
+    def checker(k: dict) -> str:
+        text = next(s for s in k["subagents"] if s["name"] == "branch-checker")["system_prompt"]
+        return text.partition("# Your tools\n")[2].partition("\n\n")[0]
+
+    assert "so compare_runs has nothing" not in checker(both)
+    assert "There is no good run, so compare_runs has nothing" in checker(only_bad)
+    assert "There is no log of the failure, so compare_runs has nothing" in checker(only_good)
+    assert "no log files, so the log tools" in checker(nothing)
+    assert "There is no good run, so compare_runs has nothing" in checker(nothing)
+
     two = {"good": "/inputs/good.log:1", "problem": "/inputs/bad.log:1"}
     assert says(nothing, "log_search", pattern="401") == f"Error: {NO_LOGS}"
     assert says(nothing, "compare_runs", **two) == f"Error: {good_run.NO_GOOD_RUN}"
@@ -204,8 +215,7 @@ def test_the_instructions_have_only_the_stages_that_run():
     assert "(left out)" not in full and "Template lumina-flow v1" in full
     assert "{" + "stages}" not in full and "{" + "cause}" not in full
     alone = prompt.system_prompt("flow", True, None, logs=False)
-    assert "leading" in alone and "log_inventory" in alone
-    # It has the tools all the same, and knows which have nothing to read.
+    assert "leading" in alone
     assert "so the log tools have nothing to read. You work" in alone
     assert "so the graph tools have nothing to read: build" in alone
     # The older agents hear nothing of it: they get only the tools for their files.
@@ -216,6 +226,30 @@ def test_the_instructions_have_only_the_stages_that_run():
     assert "so there are no graph tools: build" in older
     for text in (full, alone, older):
         assert "{" + "tools}" not in text
+
+
+def test_it_knows_which_tools_have_nothing_to_read():
+    """It has all tools every time, so the prompt names those that find nothing here, and says
+    nowhere to start with them."""
+
+    def idle(**has) -> str:
+        text = prompt.system_prompt("flow", True, **has)
+        assert ("log_inventory (start here)" in text) == has.get("logs", True)
+        return text.partition("so don't call them:\n")[2].partition("\n\n")[0]
+
+    assert idle(graph="v1", good_run=True) == ""
+    assert "nothing to read in this one" not in prompt.system_prompt(
+        "flow", True, "v1", good_run=True
+    )
+    compare = "- compare_runs, compare_findings and skip_good_run: there is no "
+    assert idle(graph="v1") == compare + "good run"
+    assert idle(graph="v1", good_run=True, failure=False) == compare + "log of the failure"
+    log, comparing, graph = idle(graph=None, logs=False).splitlines()
+    assert log.startswith("- log_inventory, ") and log.endswith("there are no log files")
+    assert (comparing, graph) == (
+        compare + "good run",
+        "- the graph tools: the project has no code graph",
+    )
 
 
 def test_its_built_in_setup():

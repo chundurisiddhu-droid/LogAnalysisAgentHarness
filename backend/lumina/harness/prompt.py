@@ -190,9 +190,7 @@ method. The stages of this turn:
 
 Read your notes from earlier turns first, if any. Plan with write_todos, one item for each stage
 that runs, named like the stage: the engineers follow in the plan where you are.
-You have the same tools in every investigation. One that has nothing to read in this one (no log,
-no good run, no code graph) only says so: don't call it.
-{method}
+{idle}{method}
 The expected path and the fault tree are /notes/fault-tree.json; only the fault-tree tools
 change it (fault_tree_add_event, fault_tree_update_event, fault_tree_set_status,
 fault_tree_remove_event, fault_tree_set_path, merge_results). fault_tree_view shows it with the
@@ -202,6 +200,12 @@ the counts of the expected log lines, so don't work them out yourself.
 In later turns, change the path and the tree first when the evidence changes (an engineer's
 answer or review of an event is evidence: source engineer, cited as 'engineer: <who, what>'),
 then the report. Keep your notes current.
+"""
+
+FLOW_IDLE = """\
+You have the same tools in every investigation. These have nothing to read in this one and only
+say so, so don't call them:
+{tools}
 """
 
 FLOW_PATH = """
@@ -464,7 +468,27 @@ def _flow_method(has: flow.Inputs) -> str:
         method += [FLOW_LOGS, FLOW_DIVERGENCE]
     cause = FLOW_ROOT_CAUSE if has.failure else FLOW_LEADING_CAUSE
     method.append(FLOW_REPORT.replace("{cause}", cause))
-    return FLOW_METHOD.replace("{stages}", "\n".join(listed)).replace("{method}", "".join(method))
+    return (
+        FLOW_METHOD.replace("{stages}", "\n".join(listed))
+        .replace("{idle}", _idle(has))
+        .replace("{method}", "".join(method))
+    )
+
+
+def _idle(has: flow.Inputs) -> str:
+    """The tools that have nothing to read in this investigation, by name."""
+    lines = []
+    if not (has.good_run or has.failure):
+        lines.append(
+            "- log_inventory, log_search, log_slice, error_groups, stacktraces and log_lines: "
+            "there are no log files"
+        )
+    if not (has.good_run and has.failure):
+        why = "there is no log of the failure" if has.good_run else "there is no good run"
+        lines.append(f"- compare_runs, compare_findings and skip_good_run: {why}")
+    if not has.graph:
+        lines.append("- the graph tools: the project has no code graph")
+    return FLOW_IDLE.replace("{tools}", "\n".join(lines)) if lines else ""
 
 
 def _no(what: str, agent: str, text: str) -> str:
@@ -499,8 +523,9 @@ def system_prompt(
     base = "".join(
         (
             intro,
+            # Without logs the one flow has the log tools too, but how to use them would mislead.
             WORKSPACE.replace("{inputs}", INPUTS if logs else NO_LOG_INPUTS).replace(
-                "{log_tools}", LOG_TOOLS if logs or agent == "flow" else ""
+                "{log_tools}", LOG_TOOLS if logs else ""
             ),
             method,
             EVIDENCE,
@@ -587,6 +612,7 @@ def subagent_prompt(
     checks: str = "",
     logs: bool = True,
     failure: bool = True,
+    good_run: bool = False,
 ) -> str:
     failure = failure and logs
     tool_text = (
@@ -598,6 +624,9 @@ def subagent_prompt(
         tool_text += " Not available in this run: " + ", ".join(missing) + "."
     if not logs and "log_search" in tools:
         tool_text += " There are no log files, so the log tools have nothing to read."
+    if "compare_runs" in tools and not (good_run and failure):
+        why = "no log of the failure" if good_run else "no good run"
+        tool_text += f" There is {why}, so compare_runs has nothing to compare."
     if not graph and any(t.startswith("graph_") for t in tools):
         tool_text += " The project has no code graph, so the graph tools have nothing to read."
     if graph:

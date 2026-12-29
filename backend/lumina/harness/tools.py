@@ -223,7 +223,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
     def log_inventory(tool_call_id: Annotated[str, InjectedToolCallId] = "") -> str:
         """List the input files: size, lines, log format, clock, time range, boot sessions, levels.
 
-        Call this first. Paths are what the other log tools and read_file take.
+        Call this before the other log tools. Paths are what the other log tools and read_file take.
         """
         try:
             files = ctx.index.files()

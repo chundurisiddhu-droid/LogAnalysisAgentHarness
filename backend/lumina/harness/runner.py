@@ -664,6 +664,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             checks=decider.prompt_rules(),
             logs=logs,
             failure=failure,
+            good_run=has_good_run,
         )
         # A report with a fault tree needs a review from this turn first, when the reviewer
         # can hand one in.

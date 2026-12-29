@@ -226,7 +226,7 @@ The workspace is stored with the session, so every turn, and every later
 ## Tools
 
 **The agent has the same tools in every investigation** (0.37.2; Siddhu, 29 Dec: "give all tools everytime"). A tool that has nothing to read, because there is no log, no good run or no code
-graph, says so, and the prompt says not to call it. Only two things take a tool away, and neither is about the files: Python that an admin
+graph, says so, and the prompt names it and says not to call it. Only two things take a tool away, and neither is about the files: Python that an admin
 switched off, and `ask_user` when nobody can answer (MCP). The agents before 0.37 still get only the tools that fit their files.
 
 | Group | Tools | Notes |

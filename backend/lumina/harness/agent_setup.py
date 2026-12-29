@@ -349,12 +349,14 @@ def subagent_specs(
     checks: str = "",
     logs: bool = True,
     failure: bool = True,
+    good_run: bool = False,
 ) -> list[dict[str, Any]]:
     """Deep Agents sub-agent specs. Each gets only the tools its header lists (never
     ask_user, the report tools or task), its skills, and the trace under its own name.
     ``extra_tools`` are tools only sub-agents get (the result tools of a fault tree);
     ``checks`` is what they are told about the decision model; ``logs`` whether the
-    investigation has log files, ``failure`` whether one is from the run with the problem."""
+    investigation has log files, ``failure`` whether one is from the run with the problem, and
+    ``good_run`` whether one is from a run that worked."""
     by_name = {
         t.name: t for t in [*tools, *(extra_tools or [])] if t.name not in bb.NEVER_FOR_SUBAGENTS
     }
@@ -385,6 +387,7 @@ def subagent_specs(
                 checks=checks,
                 logs=logs,
                 failure=failure,
+                good_run=good_run,
             ),
             "tools": chosen,
             "middleware": [
