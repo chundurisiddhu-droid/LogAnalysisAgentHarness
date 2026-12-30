@@ -865,6 +865,7 @@ def start_test_run(
         status=InvestigationStatus.queued,
         status_detail=f"Test run of {what} of the agent setup.",
         graph_version_id=of.graph_version_id,
+        logs_versions=of.logs_versions,
         test_run=True,
         test_of_id=of.id,
         test_config_version_id=snapshot.id,

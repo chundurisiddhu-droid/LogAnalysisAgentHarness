@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.39.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.41.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -25,7 +25,7 @@ same as a page, but loads its viewer from the internet, so it stays empty on a c
 | Method | Path | Purpose |
 |--------|------|---------|
 | GET | `/health` | Is LUMINA up, its release and database. No name needed |
-| GET | `/me`, `/projects`, `/projects/{key}`, `/models`, `/limits` | The name sent, projects, models to pick from, file limits |
+| GET | `/me`, `/projects`, `/projects/{key}`, `/models`, `/limits` | The name sent, projects, models to pick from, file limits. `graphs` of a project: the versions of its code graph that people can choose, the newest code first; empty when there is only one, or while choosing is switched off. `graph` is the default |
 | GET | `/stats` | Numbers for the dashboard |
 
 ## Company sign-in
@@ -43,7 +43,7 @@ For the web app. `callback` is the address that the company's sign-in service se
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| POST | `/projects/{key}/tickets/fetch` | `{ref, refresh}`: fetch a ticket by key or link |
+| POST | `/projects/{key}/tickets/fetch` | `{ref, refresh}`: fetch a ticket by key or link. `versions` are the software versions it names, and `graph_version_id` the code graph of one of them; both are empty while [people can't choose](08-graphify.md#several-versions-at-the-same-time) |
 | GET | `/tickets/{id}` | The ticket again, with the state of its downloads |
 | POST | `/tickets/{id}/downloads` | Download attachments (a background job) |
 | GET | `/attachments/{id}/tree` | The files inside an attachment, archives opened |
@@ -56,7 +56,7 @@ For the web app. `callback` is the address that the company's sign-in service se
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| POST | `/investigations` | Start one: `{project_key, ticket_id, description, additional_request, agent, model_id, comment_ids, files}`. `agent` is `rca`, `rca_fta` or `fta`; `files` may be empty only for `fta`. A file is `{source, id, member, good_run}`; `good_run` marks a log of a run that worked ([06](06-ticket-sources.md#good-runs)) |
+| POST | `/investigations` | Start one: `{project_key, ticket_id, description, additional_request, agent, model_id, comment_ids, files, graph_version_id}`. `graph_version_id` is one of the project's `graphs`; left out, it is the one of the ticket's software version, else the default. `agent` is `rca`, `rca_fta` or `fta`; `files` may be empty only for `fta`. A file is `{source, id, member, good_run}`; `good_run` marks a log of a run that worked ([06](06-ticket-sources.md#good-runs)) |
 | GET | `/investigations` | List: `project`, `ticket`, `active`, `limit` |
 | GET | `/investigations/search` | `q`, `project`, `agent`, `status`, `label`, `started_by`, `days`, `limit`, `offset` |
 | GET | `/investigations/{id}` | One, with its turns, reports and open question. A report has `gaps`: the implementation gaps in it, with `id`, `statement`, `label` and `refs`. `stages`: those of the one flow, each with `runs` and a `note` (empty for the older agents). `mine`, here and in the lists: the caller started it. A file in `files` that was added later has `turn_number`, `added_by`, `added_at`, `gap` (the missing item it is for) and `waiting` (the agent doesn't have it yet). `good_run` says if it is a good run. `missing` is what the latest report says is missing, each with the files that were added for it. `run_number`, and with several [runs](09-analysis-engine.md#run-again) `runs` (all of them; `stands`: the lists show it) and `run_from`. In the lists an investigation with several runs is one row with `run_group` |
@@ -82,8 +82,8 @@ For the web app. `callback` is the address that the company's sign-in service se
 | GET | `/investigations/{id}/good-run/lines?zero=&first=&count=` | Lines that a comparison left out (up to 1,000), with their times from line `zero` |
 | POST | `/investigations/{id}/add-fta` | The older agent RCA becomes RCA + FTA. Refused for the others, which have a tree already |
 | GET | `/investigations/{id}/fault-tree` | The current fault tree |
-| GET | `/investigations/{id}/runs/plan` | The number of the next run, and `said`: what people wrote that it would get. Changes nothing |
-| POST | `/investigations/{id}/runs` | Run it again from the start, for everyone: `{model_id, with_chat, agent}`. `agent` as at the start. Answers the new investigation |
+| GET | `/investigations/{id}/runs/plan` | The number of the next run, and `said`: what people wrote that it would get, and `graphs`, the versions of the code graph to choose from (empty when there is nothing to choose). Changes nothing |
+| POST | `/investigations/{id}/runs` | Run it again from the start, for everyone: `{model_id, with_chat, agent, graph_version_id}`. `graph_version_id` left out: the same graph. `agent` as at the start. Answers the new investigation |
 | POST | `/investigations/{id}/runs/use` | From now on the lists and the dashboard show this run. It needs a report |
 | GET | `/investigations/{id}/compare?left=&right=` | Two [reports side by side](10-reports-and-sharing.md#comparing-two-reports). `left` and `right` are run and version (`2.1`) or a run (`2`: its latest); without them the first run and this one |
 
@@ -150,7 +150,8 @@ For the project's Graph Manager, its Project Admin or the LUMINA Admin.
 | GET, POST | `/projects/{key}/graphs` | Versions, and who you are here (`access`, or `signed_in_as` for someone without a role in this project); start an upload `{filename, size, code_date, software_version, notes, make_live_if_pass}` |
 | PUT | `/projects/{key}/graphs/{vid}/content?offset=` | Send a piece; then `POST …/complete` starts the checks |
 | GET | `/projects/{key}/graphs/{vid}`, `/graph.md` | Checks and counts; the map the agent reads |
-| POST | `/projects/{key}/graphs/{vid}/live` | Make it live, also an older one (roll back). `hold` true: stay on it; false: the next new graph may go live by itself |
+| POST | `/projects/{key}/graphs/{vid}/live` | Make it live, also an older one (roll back). `hold` true: stay on it; false: the next new graph may go live by itself. With `several` in the answer of `GET …/graphs`, also `default`: true makes it the one that is chosen at first, false only offers it, left out follows the [rules](08-graphify.md#several-versions-at-the-same-time) |
+| POST | `/projects/{key}/graphs/{vid}/take-out` | People can't choose this version any more. Not for the default |
 | PUT | `/projects/{key}/graphs/updates` | New graphs that come in by themselves: `{hold, quiet_days, settled_number}`. How it stands is in `updates` of `GET /projects/{key}/graphs`, which is null while it is switched off |
 | POST | `/projects/{key}/graphs/look` | Look into the project's folder now |
 | PUT, DELETE | `/projects/{key}/graphs/{vid}/notes`, `/projects/{key}/graphs/{vid}` | Notes; delete the files (LUMINA Admin) |
@@ -241,6 +242,7 @@ For the LUMINA Admin, and the Project Admin of that project:
 | GET, POST | `/admin/trackers` | Jira and RTC connections with the projects that use them; create `{name, tracker_type, mode, base_url, auth_type, username, secret, post_summaries, ...}`. The secret is write-only. `state` says whether the last sign-in worked, and since when it doesn't |
 | PATCH, DELETE | `/admin/trackers/{id}` | Change what is sent (`clear_secret` removes the secret); delete one that no project uses. `POST …/test` signs in once and, with `post_summaries`, asks for the right to add comments |
 | GET, PUT | `/admin/graph-updates` | New code graphs by themselves: `{on}`, and how every project stands |
+| GET, PUT | `/admin/graph-choice` | [Several versions of a code graph](08-graphify.md#several-versions-at-the-same-time) at the same time: `{on}`, and the projects in which people have a choice now, with their versions and the default |
 | POST | `/admin/projects/{id}/lock`, `/unlock` | Stop and allow new work |
 | POST | `/admin/projects/{id}/ticket-tag/check` | Asks the project's Jira if the service account may edit tickets: `{ok, message}`, always 200. RTC can't say it in advance |
 | GET, PUT, DELETE | `/admin/projects/{id}/file-rules` | Which files are ticked; `DELETE` goes back to the defaults |

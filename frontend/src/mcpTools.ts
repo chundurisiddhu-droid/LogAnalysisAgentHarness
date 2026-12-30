@@ -41,7 +41,7 @@ export const TOOL_GROUPS: { title: string; note: string; tools: GuideTool[] }[] 
       },
       {
         name: "start_investigation",
-        does: "Starts an investigation, with logs or without. LUMINA picks its stages from the files and says which ones run. If the ticket was investigated before, it shows you those investigations first. With a log of a run that worked, the agent looks for the first place where the two differ.",
+        does: "Starts an investigation, with logs or without. LUMINA picks its stages from the files and says which ones run. If the ticket was investigated before, it shows you those investigations first. With a log of a run that worked, the agent looks for the first place where the two differ. If LUMINA has the code of several software versions, you can say which one the logs are from.",
       },
       { name: "get_status", does: "Says how far it is: the plan, the agent's messages, reports and errors." },
       {

@@ -1,5 +1,6 @@
 """Fetching tickets and downloading their attachments (docs/06, T-4, F-17, F-30)."""
 
+import logging
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -10,15 +11,19 @@ from sqlalchemy.orm import Session
 from lumina import jobs
 from lumina.config import Settings
 from lumina.errors import Invalid, NotFound
+from lumina.graphs import choice
 from lumina.models import DownloadStatus, Project, Ticket, TicketAttachment
 from lumina.services import stored_files, trackers
 from lumina.trackers.base import (
     AttachmentData,
     LoginRefused,
     TicketNotFound,
+    TrackerAdapter,
     TrackerError,
     parse_ref,
 )
+
+log = logging.getLogger("lumina.tickets")
 
 PROGRESS_EVERY_SECONDS = 1.0
 
@@ -40,12 +45,16 @@ def fetch(
         raise Invalid(str(exc)) from exc
     ticket = db.scalar(select(Ticket).where(Ticket.project_id == project.id, Ticket.key == key))
     fresh = datetime.now(UTC) - timedelta(seconds=settings.ticket_cache_seconds)
-    if ticket is not None and not refresh and ticket.fetched_at >= fresh:
+    # Asked for only when people can choose a version, so nothing changes while that is off.
+    with_versions = choice.is_on(db)
+    known = ticket is not None and (ticket.versions is not None or not with_versions)
+    if ticket is not None and known and not refresh and ticket.fetched_at >= fresh:
         return ticket
 
     adapter = trackers.adapter_for(settings, project)
     try:
         data = adapter.fetch_ticket(key)
+        versions = _versions(adapter, key) if with_versions else None
     except TicketNotFound as exc:
         raise NotFound(str(exc)) from exc
     except LoginRefused as exc:
@@ -69,6 +78,7 @@ def fetch(
     ticket.reporter = data.reporter
     ticket.created = data.created
     ticket.comments = [c.to_json() for c in data.comments]
+    ticket.versions = versions
     ticket.fetched_at = datetime.now(UTC)
     ticket.fetched_by = user
 
@@ -97,6 +107,16 @@ def fetch(
             att.present = False
     db.flush()
     return ticket
+
+
+def _versions(adapter: TrackerAdapter, key: str) -> list[str]:
+    """The software versions that the ticket names. Nothing when the tracker can't say: the person
+    chooses one, and the ticket is as good without."""
+    try:
+        return adapter.fetch_versions(key)
+    except TrackerError as exc:
+        log.warning("The software version of %s couldn't be read: %s", key, exc)
+        return []
 
 
 def request_downloads(db: Session, ticket: Ticket, attachment_ids: list[Any]) -> list[str]:

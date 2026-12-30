@@ -18,11 +18,12 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from lumina.graphs import checks
+from lumina.graphs import checks, choice
 from lumina.models import GraphArrival, GraphInbox, GraphStatus, GraphVersion
 
 INFO = "graph-info.json"
 INFO_MAX_BYTES = 64 * 1024
+MOST_LOOKED_AT = 200  # versions, for the newest one of the same software
 ACTOR, ROLE = "LUMINA", "system"  # who uploaded it, in GraphVersion and the audit log
 
 
@@ -167,8 +168,9 @@ def nothing_new(result: str, software_version: str, before: GraphVersion) -> boo
 
 
 def newest_before(db: Session, version: GraphVersion) -> GraphVersion | None:
-    """The newest checked version before this one: the live one, or one that waits."""
-    return db.scalar(
+    """The newest checked version before this one: the live one, or one that waits. When several
+    can be live, the newest of the same software, if there is one."""
+    found = db.scalars(
         select(GraphVersion)
         .where(
             GraphVersion.project_id == version.project_id,
@@ -177,8 +179,11 @@ def newest_before(db: Session, version: GraphVersion) -> GraphVersion | None:
             GraphVersion.result.is_not(None),
         )
         .order_by(GraphVersion.number.desc())
-        .limit(1)
-    )
+        .limit(MOST_LOOKED_AT if choice.is_on(db) else 1)
+    ).all()
+    name = choice.key(version.software_version)
+    same = (v for v in found if choice.key(v.software_version) == name)
+    return next(same, None) or next(iter(found), None)
 
 
 def may_go_live(db: Session, version: GraphVersion, live: GraphVersion | None) -> bool:

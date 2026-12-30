@@ -883,7 +883,7 @@ and cost. So everything that works for an investigation works for a run: message
 |------------------|----------------|
 | the ticket's text and comments as the earlier run had them, the description and the extra request | the earlier run's report, findings and fault tree |
 | all of its files, also those added later, and which of them are good runs. They are linked, not downloaded again | its notes, its plan and its scripts |
-| the same agent (RCA, RCA + FTA, FTA) and the same code graph version | its conversation, and what LUMINA wrote in it |
+| the same agent (RCA, RCA + FTA, FTA) and the same code graph version, or another one when [several are live](08-graphify.md#several-versions-at-the-same-time) | its conversation, and what LUMINA wrote in it |
 | what people wrote in the chat, if the box is ticked (it is at first): messages, and answers to the agent's questions, with name, time and question | reviews of the earlier report, because they speak of its findings |
 
 It is meant as a second answer, not as an echo. What people wrote stands at the end of `ticket.md`, under "What people wrote earlier", with

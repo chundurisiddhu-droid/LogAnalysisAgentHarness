@@ -1,6 +1,6 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.39.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.41.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages
@@ -19,7 +19,7 @@ that a page had before 0.26 (try *agent setup*).
 | | **Python scripts** | *Approvals*: yes or no to one exact Python file. *Where scripts run*: the Python sandbox, its engine, image, limits and a test. Off at first |
 | | **Report template** | The HTML file that decides how new reports look: upload, preview, make live, go back ([19](19-report-template.md)) |
 | Connections | **Jira and RTC** | The servers that tickets come from, each with its login, kept once for all projects, and since when one doesn't work. [Below](#jira-and-rtc) |
-| | **New code graphs** | Lets the job that builds the code graphs hand them to LUMINA: the switch, how every project stands, and the text for the team that builds them ([08](08-graphify.md#new-graphs-by-themselves)). Off at first |
+| | **New code graphs** | Lets the job that builds the code graphs hand them to LUMINA: the switch, how every project stands, and the text for the team that builds them ([08](08-graphify.md#new-graphs-by-themselves)). Off at first. *Several versions at the same time*: people choose the software version when they start an investigation ([08](08-graphify.md#several-versions-at-the-same-time)). Off at first too |
 | | **Models** | *Models* with their context window, limits and [effort level](09-analysis-engine.md#effort-level), which a button tries. *LLM proxy*: its address and key. *Long investigations*: sizes of tool results, calls before compaction. *Decision model*: a small model that reads big tool results before the agent, off, watch or on per project, its numbers and its wrong answers ([09](09-analysis-engine.md#decision-model)) |
 | Access | **People** | Who looks after LUMINA and its projects: adding someone with an ID and a password, roles, blocking. With company sign-in also whose an earlier typed name is. [Below](#people) |
 | | **MCP keys** | One key per person, shown once, can be revoked. Links the MCP guide for the people who get one |
@@ -92,7 +92,7 @@ start them by itself.
 |-----|----------|
 | **Overview** | What the project has and what is still open, each with a button; its use in the last 30 days; the last changes |
 | **Tickets and files** | The Jira or RTC connection, the ticket keys that are its own, the [tag on analysed tickets](#the-tag-on-analysed-tickets), and which files of a ticket are ticked for the agent |
-| **Code graph** | Upload, checks, make live, go back ([08](08-graphify.md)) |
+| **Code graph** | Upload, checks, make live, go back; with several live versions also which one is the default, and taking one out of the list ([08](08-graphify.md)) |
 | **Source code** | If the agent gets only the code graph, or the source code too: the folder on the server, the check, the folders that stay out ([21](21-source-code.md)). Off at first |
 | **Skills and instructions** | What the agent knows only here. [Below](#skills-and-instructions) |
 | **Root cause feedback** | If the root causes were right in this project. [Below](#root-cause-feedback) |
@@ -160,6 +160,8 @@ entered once. A project only chooses one, so a new password is typed in one plac
   account, one each time a person presses *Post*. The account needs the right to add comments. *Save and test* asks Jira for it, in
   the ticket prefixes of the projects that use the connection; RTC shows it only with the first comment. What is posted:
   [06](06-ticket-sources.md#comments-that-lumina-writes).
+- **Field with the software version** (since 0.41.0, only while several versions of a code graph can be live): where a ticket says which software it is about. Empty
+  means *Affects versions* in Jira and *Found In* in RTC ([06](06-ticket-sources.md#the-software-version)).
 - **State** says whether the last sign-in worked, of a test or of someone who fetched a ticket or posted a summary, and since when it doesn't.
   A missing right to add comments doesn't count here, because tickets still come in; the test says it.
 - **Demo** is a connection without a server: made-up tickets with generated logs.

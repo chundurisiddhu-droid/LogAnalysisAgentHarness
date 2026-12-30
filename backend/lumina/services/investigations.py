@@ -36,13 +36,12 @@ from lumina.config import Settings
 from lumina.errors import Conflict, Invalid, LuminaError, NotFound
 from lumina.files import archives
 from lumina.files.rules import Classifier, FileRules
+from lumina.graphs import choice
 from lumina.harness import trace, turns
 from lumina.models import (
     AgentType,
     CodeQuestion,
     DownloadStatus,
-    GraphStatus,
-    GraphVersion,
     InventoryStatus,
     Investigation,
     InvestigationFile,
@@ -419,7 +418,10 @@ def create(
     comment_ids: list[str],
     files: list[FilePick],
     started_via: str = "ui",
+    graph_version_id: uuid.UUID | None = None,
 ) -> Investigation:
+    """``graph_version_id``: the version of the code graph that a person chose, when there are
+    several (graphs/choice.py)."""
     if project.status == ProjectStatus.locked:
         reason = f": {project.locked_reason}" if project.locked_reason else ""
         raise Conflict(f"{project.name} is locked{reason}. New investigations can't start.")
@@ -451,6 +453,11 @@ def create(
     resolved = resolve(db, settings, project, ticket, files)
     total = sum(r.size for r in resolved)
 
+    # The graph that is live now, or the chosen one, stays this investigation's graph (docs/08).
+    graph, logs_versions = choice.for_new(
+        db, project.id, graph_version_id, ticket.versions if ticket else None
+    )
+
     title = (ticket.summary if ticket and ticket.summary else description.splitlines()[0])[:200]
     inv = Investigation(
         project_id=project.id,
@@ -467,12 +474,8 @@ def create(
         started_by=user.name,
         started_by_id=user.person_id,
         started_via=started_via,
-        # The graph that is live now stays this investigation's graph (docs/08).
-        graph_version_id=db.scalar(
-            select(GraphVersion.id).where(
-                GraphVersion.project_id == project.id, GraphVersion.status == GraphStatus.live
-            )
-        ),
+        graph_version_id=graph.id if graph else None,
+        logs_versions=logs_versions,
     )
     inv.files.extend(input_files(resolved))
     good_runs.check(inv.files, inv.agent)
@@ -650,12 +653,14 @@ def request_part(request: str) -> str:
 
 def _ticket_markdown(inv: Investigation, ticket: Ticket | None) -> str:
     lines = [f"# {inv.title}", ""]
+    in_ticket = bool(ticket and ticket.versions and inv.logs_versions)
     if ticket is not None:
         lines += [
             f"- Ticket: {ticket.key} ({ticket.url})",
             f"- Status: {ticket.status or '-'} · Priority: {ticket.priority or '-'}",
             f"- Component: {ticket.component or '-'} · Reporter: {ticket.reporter or '-'}",
             f"- Created: {ticket.created.isoformat() if ticket.created else '-'}",
+            *([f"- Software version: {', '.join(ticket.versions)}"] if in_ticket else []),
             "",
         ]
     else:

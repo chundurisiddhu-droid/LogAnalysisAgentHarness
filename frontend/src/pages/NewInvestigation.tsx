@@ -17,6 +17,7 @@ import { AskFeedback } from "../components/Feedback";
 import { KindIcon, leaves, parsePickKey, pickKey } from "../components/FileTree";
 import { GoodRunMark } from "../components/GoodRun";
 import { graphText } from "../components/GraphLine";
+import { SoftwarePicker, chosenSoftware } from "../components/SoftwarePicker";
 import { InvestigatedBefore, TicketDialog, type TicketSelection } from "../components/TicketDialog";
 import { count, fmtBytes } from "../format";
 import { useUserName } from "../identity";
@@ -82,6 +83,7 @@ export function NewInvestigation() {
   const [request, setRequest] = useState("");
   const [agent, setAgent] = useState<AgentType>("flow");
   const [modelId, setModelId] = useState("");
+  const [softwareId, setSoftwareId] = useState<string | null>(null); // chosen by hand
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -98,6 +100,7 @@ export function NewInvestigation() {
     setFetchError(null);
     setError(null);
     setAgent("flow");
+    setSoftwareId(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectKey]);
   useEffect(() => {
@@ -218,6 +221,9 @@ export function NewInvestigation() {
   const oneFlow = agent === "flow";
   const logsOptional = oneFlow || agent === "fta";
   const chosen = uploads.find((u) => u.upload?.id === chooseUpload);
+  // The code graphs of several software versions, when people can choose one.
+  const versions = project?.graphs ?? [];
+  const software = chosenSoftware(versions, project?.graph ?? null, ticket, softwareId);
 
   async function start() {
     if (!project) return;
@@ -233,6 +239,7 @@ export function NewInvestigation() {
         model_id: modelId || null,
         comment_ids: selection?.commentIds ?? [],
         files: files.map((r) => ({ ...parsePickKey(r.key), ...(isGood(r) && { good_run: true }) })),
+        ...(software && { graph_version_id: software.id }),
       });
       startedHere(inv.id);
       reloadInvestigations();
@@ -240,6 +247,7 @@ export function NewInvestigation() {
     } catch (err) {
       setError((err as Error).message);
       setStarting(false);
+      if (software) projects.reload(); // perhaps someone took this version out
     }
   }
 
@@ -311,14 +319,18 @@ export function NewInvestigation() {
                 </option>
               ))}
             </select>
-            <span className="hint" title={project?.graph?.label}>
-              {graphText(
-                project?.graph,
-                logsOptional
-                  ? "No code graph yet: the agent works from the ticket, and from logs if you add them"
-                  : "No code graph yet: the agent works from the logs only",
-              )}
-            </span>
+            {versions.length > 0 ? (
+              <span className="hint">Code graphs of {versions.length} software versions</span>
+            ) : (
+              <span className="hint" title={project?.graph?.label}>
+                {graphText(
+                  project?.graph,
+                  logsOptional
+                    ? "No code graph yet: the agent works from the ticket, and from logs if you add them"
+                    : "No code graph yet: the agent works from the logs only",
+                )}
+              </span>
+            )}
           </div>
           <div className="ncol">
             <label className="lbl" htmlFor="bug">
@@ -392,6 +404,17 @@ export function NewInvestigation() {
               <InvestigatedBefore items={ticket.investigations} compact />
             </div>
           </div>
+        )}
+
+        {versions.length > 0 && (
+          <SoftwarePicker
+            versions={versions}
+            value={software}
+            ticket={ticket}
+            byHand={!!softwareId && software?.id === softwareId}
+            onPick={setSoftwareId}
+            disabled={locked}
+          />
         )}
 
         {project?.agent_choice && (
@@ -552,6 +575,7 @@ export function NewInvestigation() {
                   mine.busy ||
                   (!files.length && !logsOptional) ||
                   (onlyGood && !oneFlow) ||
+                  (versions.length > 0 && !software) ||
                   !description.trim()
                 }
                 onClick={start}

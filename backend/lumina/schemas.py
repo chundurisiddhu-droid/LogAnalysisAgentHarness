@@ -117,6 +117,9 @@ class ProjectOut(Orm):
     status: str
     locked_reason: str
     graph: GraphBrief | None = None  # the live code graph
+    # The versions that people can choose, the newest code first; ``graph`` is the default. Empty
+    # when there is only one, or when choosing is switched off.
+    graphs: list[GraphBrief] = []
 
 
 class TrackerRef(Orm):
@@ -732,6 +735,10 @@ class TicketOut(BaseModel):
     comments: list[CommentOut]
     attachments: list[AttachmentOut]
     investigations: list[InvestigationBrief]
+    # The software versions that it names, and the one of ``ProjectOut.graphs`` that fits. Empty
+    # while choosing is switched off.
+    versions: list[str] = []
+    graph_version_id: uuid.UUID | None = None
 
 
 class DownloadRequest(BaseModel):
@@ -793,6 +800,8 @@ class InvestigationCreate(BaseModel):
     model_id: uuid.UUID | None = None
     comment_ids: list[str] = Field(default_factory=list, max_length=5_000)
     files: list[FilePickIn] = Field(default_factory=list, max_length=50_000)
+    # One of ProjectOut.graphs. Left out: the one of the ticket's version, else the default.
+    graph_version_id: uuid.UUID | None = None
 
 
 class InvestigationFileOut(Orm):
@@ -963,6 +972,7 @@ class RunOut(BaseModel):
     report_version: int | None
     root_cause_label: str | None
     stands: bool  # the lists and the dashboard show this one
+    software: str = ""  # of its code graph, when the runs have different ones
 
 
 class SaidOut(Orm):
@@ -1007,6 +1017,9 @@ class InvestigationOut(InvestigationBrief):
     question: QuestionOut | None = None
     reports: list["ReportBrief"] = []
     graph: GraphBrief | None = None  # the code graph its turns use
+    # The software versions of its logs, as far as LUMINA knows. Empty when nobody could choose.
+    logs_versions: list[str] = []
+    other_software: str = ""  # those versions, when the graph is of another one
     start: StartOut | None = None  # empty for test runs and for those from before 0.18.0
     test_of_id: uuid.UUID | None = None  # a test run: the investigation it copies
     test_of_title: str | None = None
@@ -1020,12 +1033,14 @@ class RunPlanOut(BaseModel):
 
     number: int
     said: list[SaidOut]
+    graphs: list[GraphBrief] = []  # to choose from; empty when there is nothing to choose
 
 
 class RunIn(BaseModel):
     model_id: uuid.UUID | None = None
     with_chat: bool = True  # what people wrote in the chat goes along
     agent: AgentType | None = None  # as for a new investigation
+    graph_version_id: uuid.UUID | None = None  # one of RunPlanOut.graphs; left out: the same
 
 
 class CiteOut(Orm):
@@ -1684,6 +1699,8 @@ class GraphVersionOut(GraphBrief):
     investigations: int = 0
     # Its source code: yes | other (used, although it doesn't fit) | waits | checking | "" (none)
     source_state: str = ""
+    # People can choose it too, besides the live one, which is the default.
+    offered: bool = False
 
 
 class GraphCreate(BaseModel):
@@ -1703,6 +1720,9 @@ class GraphLiveIn(BaseModel):
     hold: bool | None = None
     # The source code doesn't fit this version: what the agent gets.
     source: Literal["with", "without"] | None = None
+    # When several can be live: chosen at first (true), or only offered (false). Left out: a new
+    # software version becomes the default, a newer graph takes the place of the one it replaces.
+    default: bool | None = None
 
 
 class GraphNotesIn(BaseModel):
@@ -1790,6 +1810,22 @@ class GraphUpdatesSwitch(BaseModel):
     on: bool
 
 
+class GraphChoiceProject(BaseModel):
+    """A project in which people have a choice now, or would have one."""
+
+    key: str
+    name: str
+    versions: list[GraphBrief]  # the newest code first
+    default: uuid.UUID
+
+
+class GraphChoiceAdmin(BaseModel):
+    """Several versions of a code graph at the same time (graphs/choice.py)."""
+
+    on: bool
+    projects: list[GraphChoiceProject]  # with more than one version; empty while it is off
+
+
 class GraphPage(BaseModel):
     project_key: str
     project_name: str
@@ -1799,6 +1835,7 @@ class GraphPage(BaseModel):
     versions: list[GraphVersionOut]
     updates: GraphUpdatesOut | None = None  # None: switched off, or not signed in
     source_on: bool = False  # the agent gets the source code of this project
+    several: bool = False  # several versions can be live, and people choose one
 
 
 # --- The source code for the agent (docs/21) ------------------------------------------------

@@ -31,6 +31,7 @@ import { comparePage, isAtWork, reported } from "../runs";
 import { useAddFiles, type AddFiles } from "../useAddFiles";
 import { getUserName } from "../identity";
 import { parseCitation, placeText } from "../logPlace";
+import { softwareOf, softwareText } from "../software";
 import { StartScreen } from "../starting/StartScreen";
 import { useStartScreen } from "../starting/useStartScreen";
 import {
@@ -471,6 +472,7 @@ function inputsText(inv: Investigation) {
 }
 
 function StartCard({ inv, withSource }: { inv: Investigation; withSource: boolean }) {
+  const software = softwareText(inv);
   const run = inv.run_number ?? 1;
   const good = inv.files.filter((f) => f.turn_number === null && f.good_run).map((f) => f.input_path);
   return (
@@ -502,12 +504,27 @@ function StartCard({ inv, withSource }: { inv: Investigation; withSource: boolea
             {good.length > 1 && ` and ${good.length - 1} more`}
           </>
         )}
-        {withSource && inv.graph && (
+        {software ? (
           <>
-            {" · "}Code graph v{inv.graph.number} <b className="src-with">with source code</b>
+            {" · "}
+            <b className="src-with">{software}</b>, code graph v{inv.graph!.number}
+            {withSource && " with source code"}
           </>
+        ) : (
+          withSource &&
+          inv.graph && (
+            <>
+              {" · "}Code graph v{inv.graph.number} <b className="src-with">with source code</b>
+            </>
+          )
         )}
       </p>
+      {inv.other_software && inv.graph && (
+        <p className="ra-same">
+          The problem was seen in {inv.other_software}, and the code is of {softwareOf(inv.graph)}. The agent knows that
+          lines can be missing or different.
+        </p>
+      )}
       <SameAs inv={inv} />
     </div>
   );

@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from lumina import audit, jobs
 from lumina.config import Settings
 from lumina.errors import Conflict, Forbidden, Invalid
-from lumina.graphs import arrivals, checks
+from lumina.graphs import arrivals, checks, choice
 from lumina.graphs import service as graphs
 from lumina.home import LAYOUT
 from lumina.models import (
@@ -685,7 +685,9 @@ def _tell_version(db: Session, settings: Settings, version: GraphVersion, copy: 
     if version.status != GraphStatus.checked or before == "pass" or version.result != "pass":
         return
     if version.make_live_if_pass and arrivals.may_go_live(
-        db, version, graphs.live(db, version.project_id)
+        db,
+        version,
+        choice.compared_with(db, version, graphs.live(db, version.project_id)),
     ):
         came = arrivals.of_version(db, version)
         if came is not None:

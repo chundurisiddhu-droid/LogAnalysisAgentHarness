@@ -178,7 +178,7 @@ describe("the page New code graphs in LUMINA Admin", () => {
         <AdminGraphUpdates />
       </MemoryRouter>,
     );
-    expect(await screen.findByText("This is switched off")).toBeTruthy();
+    expect(await screen.findByText("Graphs that come in by themselves are switched off")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Switch it on" }));
     expect(await screen.findByText("Graphs come in by themselves. 1 project needs you.")).toBeTruthy();
     expect(flip).toHaveBeenCalledWith(true);

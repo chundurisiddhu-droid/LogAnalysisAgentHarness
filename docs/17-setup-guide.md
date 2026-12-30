@@ -4,7 +4,7 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.39.0** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.41.0** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
@@ -145,7 +145,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.39.0                                   # the version in the zip's name
+V=0.41.0                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -656,6 +656,10 @@ Real graphs are confidential: they stay on this server.
 
 **Check:** start a new investigation; its report has a *Code involved* section. An older
 investigation keeps the graph it started with.
+
+**Several software versions at the same time** (optional, off at first, since 0.41.0): LUMINA Admin, *New code graphs*, *Let several versions be live*. Then make the graph of each
+software version live, and people choose one when they start an investigation ([08](08-graphify.md#several-versions-at-the-same-time)). **[Not tried]** with a real Jira or RTC: fetch a ticket whose version you know and look if the form
+chooses it. If not, enter the field under *Jira and RTC*, *Edit*, *Field with the software version*.
 
 ### The source code for the agent
 

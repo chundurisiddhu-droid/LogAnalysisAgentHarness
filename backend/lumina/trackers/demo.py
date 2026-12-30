@@ -265,6 +265,10 @@ class DemoAdapter:
             attachments=attachments,
         )
 
+    def fetch_versions(self, key: str) -> list[str]:
+        """Made up, like the rest. One in four names none."""
+        return _rng(key, "version").choice([["1.2.3"], ["1.2.2"], ["1.2.1"], []])
+
     def download(self, attachment: AttachmentData, out: IO[bytes], progress: Progress) -> int:
         index = int(attachment.id.removeprefix("demo-")) - 1
         key = attachment.content_url

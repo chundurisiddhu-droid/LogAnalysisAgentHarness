@@ -13,6 +13,7 @@ from lumina.api.public import graph_brief
 from lumina.config import Settings
 from lumina.errors import Conflict
 from lumina.files.rules import Classifier, FileRules, attachment_hint
+from lumina.graphs import choice
 from lumina.harness import turns
 from lumina.identity import AppSettings, Db, User, UserName
 from lumina.models import (
@@ -165,6 +166,8 @@ def _ticket_out(db: Db, ticket: Ticket) -> TicketOut:
     project = projects.get_project(db, ticket.project_id)
     rules = _rules(project)
     previous = investigations.previous_for_ticket(db, project, ticket.key)
+    names = ticket.versions or [] if choice.is_on(db) else []
+    graph = choice.find(names, choice.offered(db, project.id)) if names else None
     return TicketOut(
         id=ticket.id,
         project_key=project.key,
@@ -181,6 +184,8 @@ def _ticket_out(db: Db, ticket: Ticket) -> TicketOut:
         comments=[CommentOut(**c, by_lumina=by_lumina(c["body"])) for c in ticket.comments],
         attachments=[_attachment_out(a, rules) for a in ticket.attachments if a.present],
         investigations=[_brief(db, i) for i in previous],
+        versions=names,
+        graph_version_id=graph.id if graph else None,
     )
 
 
@@ -365,6 +370,7 @@ def investigation_out(db: Db, settings: AppSettings, inv: Investigation) -> Inve
     rows = db.scalars(select(Turn).where(Turn.investigation_id == inv.id).order_by(Turn.number))
     all_turns = [TurnOut.model_validate(t) for t in rows]
     numbers = {t.id: t.number for t in all_turns}
+    graph = db.get(GraphVersion, inv.graph_version_id) if inv.graph_version_id else None
     return InvestigationOut(
         **brief.model_dump(),
         ticket_url=ticket.url if ticket else None,
@@ -387,17 +393,23 @@ def investigation_out(db: Db, settings: AppSettings, inv: Investigation) -> Inve
         turns=all_turns,
         question=_question_out(turns.open_question(db, inv)),
         reports=report_briefs(db, inv),
-        graph=graph_brief(
-            db.get(GraphVersion, inv.graph_version_id),
-            bool(source_code.has_copy(db, [inv.graph_version_id])),
-        )
-        if inv.graph_version_id
-        else None,
+        graph=graph_brief(graph, bool(source_code.has_copy(db, [graph.id]))) if graph else None,
+        logs_versions=inv.logs_versions or [],
+        other_software=choice.other_software(inv.logs_versions, graph),
         start=start_out(db, settings, inv),
-        runs=[_run_out(r) for r in runs.of(db, inv)],
+        runs=_runs_out(db, runs.of(db, inv)),
         run_from=_run_from(inv),
         **_test_fields(db, inv),
     )
+
+
+def _runs_out(db: Db, all_runs: list[Investigation]) -> list[RunOut]:
+    out = [_run_out(r) for r in all_runs]
+    if len({r.graph_version_id for r in all_runs}) > 1:
+        for run, shown in zip(all_runs, out, strict=True):
+            graph = db.get(GraphVersion, run.graph_version_id) if run.graph_version_id else None
+            shown.software = graph.software_version if graph else ""
+    return out
 
 
 def _run_out(run: Investigation) -> RunOut:
@@ -546,6 +558,7 @@ def start_investigation(
             investigations.FilePick(f.source, f.id, f.member, good_run=f.good_run)
             for f in body.files
         ],
+        graph_version_id=body.graph_version_id,
     )
     db.commit()
     jobs.wake()

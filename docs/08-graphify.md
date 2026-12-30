@@ -176,7 +176,8 @@ affected, and the commit before and after.
 - One **active** version per project (or per repo if a project has several repos, Q G-4).
 - A run pins the graph version at start. The report shows "Graph v7 (commit a1b2c3d)".
 - Older versions are kept (Q G-5 for how many). Rollback means activating an older version.
-- Bug on an older software release (Q G-3): the user may choose the graph version that matches the software version in the ticket.
+- Bug on an older software release (Q G-3): with [several versions live](#several-versions-at-the-same-time), people choose the graph of the software
+  that the ticket names. Until that is switched on, every new investigation uses the live one.
 
 ## Agent graph tools
 
@@ -230,7 +231,7 @@ Where the build differs from, or settles, the proposals above:
 - **Who.** The project's Graph Managers and Project Admins, as many as it needs
   ([07](07-lumina-admin.md#people)). The page is `/graphs/<key>`, and for a
   LUMINA Admin the tab *Code graph* of the project: upload, checks, notes, make live, roll back. Delete and override stay with the LUMINA Admin.
-- **Versions.** Make live, roll back (make an older one live), delete (never the
+- **Versions.** Make live (one, or [several](#several-versions-at-the-same-time)), roll back (make an older one live), delete (never the
   live one; the files go, the row stays). An investigation keeps the version that
   was live when it started; if that version is deleted, its next turn uses the
   live one and the agent is told.
@@ -285,6 +286,43 @@ to an older graph asks whether to **stay** on it: new graphs are then kept and c
 allows it again. LUMINA Admin lists every project with its state, and counts those that need someone.
 
 A locked project takes no graph; the files stay in its folder. Rights for the job's user: [17, step 11](17-setup-guide.md#new-code-graphs-by-themselves).
+
+## Several versions at the same time
+
+**Built in 0.41.0, switched off** until a LUMINA Admin turns it on (*New code graphs*, *Several versions at the same time*), for all projects at once.
+Siddhu's answer: F-57 in [15](15-open-questions.md). Code: `graphs/choice.py`; tests: `tests/test_graph_choice.py`.
+
+Software 1.2.2 is in the cars and 1.2.3 is being tested, and tickets come in for both. So both graphs are live, and whoever starts an investigation
+picks the one that fits.
+
+**In a project**
+
+- **Each software version is in the list once.** A newer graph of 1.2.3 takes the place of the older one. Capitals and spaces make no difference.
+- **One of them is the default.** It is chosen at first, and everything without a choice uses it: the skill builder, the check of the source code, the home page of
+  LUMINA Admin.
+- **A new software version joins the others and becomes the default.** Whoever makes it live can say *only offer it*. A graph of software that was live before, such as
+  a correction for an older release, only joins.
+- **Graphs that come in by themselves** follow the same rules, and are compared with the graph whose place they take. The question whether to stay on an older graph isn't
+  asked, because the older one stays in the list anyway.
+- **A version stays in the list** until a Graph Manager, Project Admin or LUMINA Admin takes it out. The default can't be taken out; make another one the default
+  first. One that is in the list can't be deleted. Investigations keep their version in any case.
+- **A graph without a software version** is named by its code date, and all of them count as one software.
+
+**In an investigation**
+
+| Where | What people see |
+|-------|-----------------|
+| Start form | *Software version*, only in a project with more than one. The one that the ticket names is chosen already ([06](06-ticket-sources.md#the-software-version)), else the default |
+| The ticket names software without a graph | Nothing is chosen, and the investigation can't start until the person picks one |
+| [Run again](09-analysis-engine.md#run-again) | The version of the earlier run; another one can be chosen |
+| Investigation and report | Which version it is, and a line when the problem was seen in other software than that of the graph |
+| [MCP](11-mcp-server.md#the-software-version) and the API | The version can be named. Left out, it is the ticket's, else the default, and the answer says so |
+
+**When the software of the problem and that of the code differ**, the agent is told both (`OTHER_SOFTWARE` in `harness/prompt.py`), and its sub-agents too. A log line that
+the code doesn't have is no finding then, code alone rules nothing out, and the report's summary says which code it was.
+
+**Switched off again,** the default goes on as the one live version. The others keep their files and their mark, and are in the list again when it is switched on.
+In the database the default has the status `live` as before, and the others are `retired` with `offered`. So an older release works with this database too.
 
 ## Following the code from a few words: `graph_explore`
 

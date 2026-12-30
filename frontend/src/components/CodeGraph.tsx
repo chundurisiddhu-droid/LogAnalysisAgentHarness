@@ -16,7 +16,9 @@ import {
 import { Dialog } from "./Dialog";
 import { Arrivals, UpdatesCard } from "./GraphUpdates";
 import { fmtBytes, fmtCount, fmtDate, fmtDay, fmtWhen } from "../format";
+import { list } from "../runs";
 import { setLogin, useLogin } from "../identity";
+import { isLive, liveFor, softwareOf, spoken, wasLive } from "../software";
 import { Icon } from "./Icon";
 import { uploadGraph, type UploadProgress } from "../uploader";
 
@@ -61,6 +63,37 @@ function StatusTag({ v, sending }: { v: GraphVersion; sending?: UploadProgress |
     case "deleted":
       return <span className="tag old">Deleted</span>;
   }
+}
+
+/** The state of a version when several can be live (F-57): people can choose it, it is the default, or
+ * why it isn't in their list. */
+function StateTags({ page, v, sending }: { page: Page; v: GraphVersion; sending?: UploadProgress | null }) {
+  if (!page.several || !["live", "retired"].includes(v.status)) return <StatusTag v={v} sending={sending} />;
+  if (!isLive(v)) return <span className="tag old">{liveFor(v, page.versions) ? "Replaced" : "Not in the list"}</span>;
+  return (
+    <span className="vv-s">
+      <span className="tag ok">Live</span>
+      {v.status === "live" && page.versions.some((x) => x.offered) && <span className="tag def">Default</span>}
+    </span>
+  );
+}
+
+/** What people see when they start an investigation. */
+function Offered({ versions }: { versions: GraphVersion[] }) {
+  const all = versions.filter(isLive).sort((a, b) => b.code_date.localeCompare(a.code_date) || b.number - a.number);
+  return (
+    <div className="vv-see">
+      <h3>People choose between {all.length} versions</h3>
+      <ol>
+        {all.map((v) => (
+          <li key={v.id} className={v.status === "live" ? "d" : undefined}>
+            {softwareOf(v)}
+            {v.status === "live" && <small>chosen at first</small>}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
 }
 
 function ResultTag({ v }: { v: GraphVersion }) {
@@ -280,8 +313,14 @@ function LiveDialog({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const flagged = version.checks.filter((c) => c.result === (version.result === "fail" ? "fail" : "warn"));
-  const back = !!live && live.number > version.number;
-  const updates = page.updates;
+  // Several can be live: this one takes the place of the graph of the same software, or joins the others.
+  const several = !!page.several;
+  const old = several ? liveFor(version, page.versions) : undefined;
+  const joins = several && !!live && !old;
+  const known = wasLive(version, page.versions);
+  const [first, setFirst] = useState(!known);
+  const back = !several && !!live && live.number > version.number;
+  const updates = several ? null : page.updates;
   const ask = !!updates && (back || !!updates.hold_at);
   const [hold, setHold] = useState(back);
   // The source code in the folder doesn't fit: the agent gets none, or a LUMINA Admin says otherwise.
@@ -303,6 +342,7 @@ function LiveDialog({
         reason.trim(),
         ask ? hold : undefined,
         askSource ? source : undefined,
+        ...(joins ? [first] : []),
       );
       onDone();
     } catch (err) {
@@ -313,14 +353,53 @@ function LiveDialog({
 
   const ok =
     version.result === "fail" ? !!reason.trim() : version.result === "warn" ? read || onlySource : true;
+  const others = page.versions.filter((v) => isLive(v) && v.id !== version.id);
+  const title = back
+    ? `Roll back to v${version.number}?`
+    : several
+      ? `Make ${spoken(version)}${old ? ` with graph v${version.number}` : ""} live?`
+      : `Make v${version.number} live?`;
   return (
-    <Dialog title={back ? `Roll back to v${version.number}?` : `Make v${version.number} live?`} onClose={onClose}>
+    <Dialog title={title} onClose={onClose}>
       <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55 }}>
-          New investigations of {page.project_name} use <strong>{versionText(version)}</strong> from now on
-          {live ? <>, instead of v{live.number}</> : null}. Investigations that have started keep the
-          graph they started with. You can make another version live at any time.
-        </p>
+        {old ? (
+          <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55 }}>
+            The list already has {spoken(version)}, with graph v{old.number}. Graph v{version.number} takes its place, so
+            people still see it once{old.status === "live" && others.length > 1 && ", and it stays the default"}.
+            Investigations that have started with graph v{old.number} keep it.
+          </p>
+        ) : joins ? (
+          <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55 }}>
+            People can then choose <strong>{spoken(version)}</strong> when they start an investigation of{" "}
+            {page.project_name}. {list(others.map(spoken))} {others.length > 1 ? "stay" : "stays"} in the list.
+          </p>
+        ) : (
+          <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55 }}>
+            New investigations of {page.project_name} use <strong>{versionText(version)}</strong> from now on
+            {live ? <>, instead of v{live.number}</> : null}. Investigations that have started keep the
+            graph they started with. You can make another version live at any time.
+          </p>
+        )}
+        {joins && live && (
+          <fieldset className="gu-ask">
+            <legend>Which version is chosen at first?</legend>
+            <label className={`choice${first ? " on" : ""}`}>
+              <input type="radio" name="first" checked={first} onChange={() => setFirst(true)} />
+              <span>
+                {spoken(version)}
+                {!known && ", the new one"}
+                <small>People who don't choose get this version</small>
+              </span>
+            </label>
+            <label className={`choice${first ? "" : " on"}`}>
+              <input type="radio" name="first" checked={!first} onChange={() => setFirst(false)} />
+              <span>
+                Still {spoken(live)}
+                <small>For example, while few tickets come from the other version</small>
+              </span>
+            </label>
+          </fieldset>
+        )}
         {flagged.length > 0 && (
           <div className="gm-flagged">
             {flagged.map((c, i) => (
@@ -412,6 +491,51 @@ function LiveDialog({
   );
 }
 
+function TakeOutDialog({
+  page,
+  version,
+  onDone,
+  onClose,
+}: {
+  page: Page;
+  version: GraphVersion;
+  onDone: () => void;
+  onClose: () => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function out() {
+    setBusy(true);
+    setError(null);
+    try {
+      await graphApi.takeOut(page.project_key, version.id);
+      onDone();
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog title={`Take ${spoken(version)} out of the list?`} onClose={onClose}>
+      <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55 }}>
+        People can't choose {spoken(version)} for new investigations any more. The graph is kept, so you can put it back
+        at any time. Investigations that use it go on with it, and their reports stay as they are.
+      </p>
+      {error && <div className="error">{error}</div>}
+      <div className="dlg-actions">
+        <button type="button" className="btn" onClick={onClose}>
+          Cancel
+        </button>
+        <button type="button" className="btn pri" disabled={busy} onClick={out}>
+          Take out
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
 function DeleteDialog({
   page,
   version,
@@ -446,8 +570,8 @@ function DeleteDialog({
           <>
             {" "}
             {version.investigations} {version.investigations === 1 ? "investigation uses" : "investigations use"}{" "}
-            it: their next turns use the live graph instead, and their reports keep the code they
-            cited.
+            it: their next turns use {page.several ? "the live graph of the same software, or the default," : "the live graph"}{" "}
+            instead, and their reports keep the code they cited.
           </>
         )}
       </p>
@@ -504,7 +628,7 @@ const DIFF_ROWS: [keyof NonNullable<GraphVersion["diff"]>, string][] = [
   ["files", "Files"],
 ];
 
-function Changes({ v }: { v: GraphVersion }) {
+function Changes({ v, several }: { v: GraphVersion; several: boolean }) {
   const d = v.diff;
   if (!d)
     return (
@@ -517,7 +641,8 @@ function Changes({ v }: { v: GraphVersion }) {
   return (
     <>
       <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-        Compared with the graph that was live when this one was checked.
+        Compared with {d.compared_to && several ? `graph v${d.compared_to}, which` : "the graph that"} was live when this
+        one was checked.
       </p>
       <table className="t">
         <thead>
@@ -667,6 +792,7 @@ function Detail({
   live,
   sending,
   onLive,
+  onTakeOut,
   onDelete,
   onResume,
   reload,
@@ -676,6 +802,7 @@ function Detail({
   live: GraphVersion | undefined;
   sending: UploadProgress | null;
   onLive: () => void;
+  onTakeOut: () => void;
   onDelete: () => void;
   onResume: () => void;
   reload: () => void;
@@ -683,22 +810,25 @@ function Detail({
   const [tab, setTab] = useState<Tab>("checks");
   const access = page.access!;
   const s = v.stats;
-  const canLive = v.status === "checked" || v.status === "retired";
+  const several = !!page.several;
+  const offered = several && !!v.offered; // people can choose it, and it isn't the default
+  const canLive = !offered && (v.status === "checked" || v.status === "retired");
+  const old = several ? liveFor(v, page.versions) : undefined;
   const blocked = canLive && v.result === "fail" && !access.can_override;
   const canDelete =
-    access.can_delete && !["live", "checking", "deleted"].includes(v.status);
-  const back = !!live && live.number > v.number;
+    access.can_delete && !offered && !["live", "checking", "deleted"].includes(v.status);
+  const back = !several && !!live && live.number > v.number;
   // The source code (docs/21): it doesn't fit, or there is none for this version yet.
-  const again = page.source_on && (canLive || v.status === "live") && v.source_state !== "yes";
+  const again = page.source_on && (canLive || offered || v.status === "live") && v.source_state !== "yes";
   const flagged = v.checks.filter((c) => c.result === "warn");
   const onlySource = flagged.length > 0 && flagged.every((c) => c.area === "Source code");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  async function takeSource() {
+  async function act(what: () => Promise<unknown>) {
     setBusy(true);
     setError(null);
     try {
-      await graphApi.takeSource(page.project_key, v.id);
+      await what();
       reload();
     } catch (e) {
       setError((e as Error).message);
@@ -718,8 +848,14 @@ function Detail({
       <div className="gm-dh">
         <div style={{ minWidth: 0 }}>
           <h2 id="gm-dh">
-            v{v.number} · code date {fmtDay(v.code_date)}
-            {software(v)}
+            {several && v.software_version ? (
+              `${v.software_version} · graph v${v.number} · code date ${fmtDay(v.code_date)}`
+            ) : (
+              <>
+                v{v.number} · code date {fmtDay(v.code_date)}
+                {software(v)}
+              </>
+            )}
           </h2>
           <p className="gm-sub">
             {file}
@@ -734,7 +870,7 @@ function Detail({
             · {byItself(v) ? "came in by itself" : `uploaded by ${v.uploaded_by}`} {fmtWhen(v.created_at)}
           </p>
         </div>
-        <StatusTag v={v} sending={sending} />
+        <StateTags page={page} v={v} sending={sending} />
       </div>
       {v.result && (
         <div className="gm-tiles">
@@ -780,18 +916,23 @@ function Detail({
       </div>
       <div className="gm-body" role="tabpanel">
         {tab === "checks" && <Checks v={v} />}
-        {tab === "changes" && <Changes v={v} />}
+        {tab === "changes" && <Changes v={v} several={!!page.several} />}
         {tab === "map" && <GraphMap page={page} v={v} />}
         {tab === "notes" && <Notes page={page} v={v} onSaved={reload} />}
       </div>
       <div className={`gm-actions${again && canLive ? " many" : ""}`}>
         <span className="muted">
-          {v.status === "live" &&
+          {offered && "People can choose it. "}
+          {several && v.status === "live" && page.versions.some((x) => x.offered) &&
+            "Chosen at first. To take it out, make another version the default. "}
+          {(v.status === "live" || offered) &&
             (byItself(v) && v.live_by === v.uploaded_by
               ? `Live since ${fmtWhen(v.live_at)}. It went live by itself.`
               : `Live since ${fmtWhen(v.live_at)}, made live by ${v.live_by}.`) +
               (v.override_reason ? ` Checks failed; reason given: ${v.override_reason}` : "")}
-          {v.status === "retired" && `Was live until ${fmtWhen(v.retired_at)}.`}
+          {several && v.status === "retired" && !offered &&
+            (old ? `Graph v${old.number} is live for ${spoken(v)}. ` : "People can't choose it. ")}
+          {v.status === "retired" && !offered && `Was live until ${fmtWhen(v.retired_at)}.`}
           {v.status === "deleted" &&
             `Deleted ${fmtDate(v.deleted_at)} by ${v.deleted_by}. Investigations that used it moved to the live graph.`}
           {v.status === "receiving" && !sending && !byItself(v) &&
@@ -807,7 +948,7 @@ function Detail({
         </span>
         {error && <span className="error">{error}</span>}
         {again && (
-          <button className="btn" disabled={busy || v.source_state === "checking"} onClick={takeSource}>
+          <button className="btn" disabled={busy || v.source_state === "checking"} onClick={() => act(() => graphApi.takeSource(page.project_key, v.id))}>
             {v.source_state === "checking" ? "Comparing…" : "Take the source code again"}
           </button>
         )}
@@ -820,6 +961,20 @@ function Detail({
           <button className="btn pri" onClick={onResume}>
             Continue the upload…
           </button>
+        )}
+        {offered && (
+          <>
+            <button className="btn" onClick={onTakeOut}>
+              Take out of the list…
+            </button>
+            <button
+              className="btn pri"
+              disabled={busy}
+              onClick={() => act(() => graphApi.makeLive(page.project_key, v.id, false, "", undefined, undefined, true))}
+            >
+              Make it the default
+            </button>
+          </>
         )}
         {canLive && (
           <button className="btn pri" disabled={blocked} onClick={onLive}>
@@ -836,13 +991,14 @@ export function CodeGraph({ page, reload, upload = false }: { page: Page; reload
   const [chunk, setChunk] = useState(8 * 1024 * 1024);
   const [selected, setSelected] = useState<string | null>(null);
   const [dialog, setDialog] = useState<
-    { kind: "upload"; resume: GraphVersion | null } | { kind: "live" | "delete"; v: GraphVersion } | null
+    { kind: "upload"; resume: GraphVersion | null } | { kind: "live" | "out" | "delete"; v: GraphVersion } | null
   >(upload ? { kind: "upload", resume: null } : null);
   const [sending, setSending] = useState<Sending | null>(null);
   const [came, setCame] = useState(false); // the list shows what came in, not the versions
   const updates = page.updates;
   const versions = page.versions;
   const live = versions.find((v) => v.status === "live");
+  const several = !!page.several;
   const current = versions.find((v) => v.id === selected) ?? live ?? versions[0];
 
   useEffect(() => {
@@ -868,15 +1024,21 @@ export function CodeGraph({ page, reload, upload = false }: { page: Page; reload
   return (
     <div className="gm">
       <div className="gm-line">
-        <p>
-          {live ? (
-            <>
-              Agents use <strong>{versionText(live)}</strong>. Investigations that run keep the graph they started with.
-            </>
-          ) : (
-            "No graph is live yet, so investigations here see only the logs, not the code."
-          )}
-        </p>
+        {several && versions.some((v) => v.offered) ? (
+          <Offered versions={versions} />
+        ) : (
+          <p>
+            {live ? (
+              <>
+                Agents use <strong>{versionText(live)}</strong>. Investigations that run keep the graph they started
+                with.
+              </>
+            ) : (
+              "No graph is live yet, so investigations here see only the logs, not the code."
+            )}
+            {several && live && " Make a graph of another software version live, and people can choose between them."}
+          </p>
+        )}
         <button className="btn pri" onClick={() => setDialog({ kind: "upload", resume: null })}>
           <Icon name="up" size={16} />
           {updates ? "Upload by hand" : "Upload new graph"}
@@ -920,17 +1082,53 @@ export function CodeGraph({ page, reload, upload = false }: { page: Page; reload
           ) : versions.length ? (
             <table className="t">
               <thead>
-                <tr>
-                  <th>Version</th>
-                  <th>Code date</th>
-                  {!page.source_on && <th>Software</th>}
-                  <th>Checks</th>
-                  {page.source_on && <th>Source code</th>}
-                  {!page.source_on && <th>{updates ? "Came" : "Uploaded"}</th>}
-                </tr>
+                {several ? (
+                  <tr>
+                    <th scope="col">Software</th>
+                    <th scope="col">Graph</th>
+                    <th scope="col">Checks</th>
+                    {page.source_on && <th scope="col">Source code</th>}
+                    <th scope="col">State</th>
+                  </tr>
+                ) : (
+                  <tr>
+                    <th>Version</th>
+                    <th>Code date</th>
+                    {!page.source_on && <th>Software</th>}
+                    <th>Checks</th>
+                    {page.source_on && <th>Source code</th>}
+                    {!page.source_on && <th>{updates ? "Came" : "Uploaded"}</th>}
+                  </tr>
+                )}
               </thead>
               <tbody>
-                {versions.map((v) => (
+                {several && versions.map((v) => (
+                  <tr
+                    key={v.id}
+                    className={`${v.id === current?.id ? "on" : ""}${v.status === "retired" && !isLive(v) ? " vv-old" : ""}`.trim() || undefined}
+                    onClick={() => setSelected(v.id)}
+                  >
+                    <th scope="row" className="long wide vv-n">
+                      <button className="gm-pick" onClick={() => setSelected(v.id)} aria-pressed={v.id === current?.id}>
+                        {v.software_version || <span className="muted">Not given</span>}
+                      </button>
+                      <div className="muted gu-sub nowrap">code of {fmtDay(v.code_date)}</div>
+                    </th>
+                    <td>v{v.number}</td>
+                    <td>
+                      <ResultTag v={v} />
+                    </td>
+                    {page.source_on && (
+                      <td>
+                        <SourceTag v={v} />
+                      </td>
+                    )}
+                    <td>
+                      <StateTags page={page} v={v} sending={sending?.id === v.id ? sending.progress : null} />
+                    </td>
+                  </tr>
+                ))}
+                {!several && versions.map((v) => (
                   <tr
                     key={v.id}
                     className={v.id === current?.id ? "on" : undefined}
@@ -1000,6 +1198,7 @@ export function CodeGraph({ page, reload, upload = false }: { page: Page; reload
             live={live}
             sending={sending?.id === current.id ? sending.progress : null}
             onLive={() => setDialog({ kind: "live", v: current })}
+            onTakeOut={() => setDialog({ kind: "out", v: current })}
             onDelete={() => setDialog({ kind: "delete", v: current })}
             onResume={() => setDialog({ kind: "upload", resume: current })}
             reload={reload}
@@ -1032,6 +1231,7 @@ export function CodeGraph({ page, reload, upload = false }: { page: Page; reload
       {dialog?.kind === "live" && (
         <LiveDialog page={page} version={dialog.v} live={live} onDone={done} onClose={close} />
       )}
+      {dialog?.kind === "out" && <TakeOutDialog page={page} version={dialog.v} onDone={done} onClose={close} />}
       {dialog?.kind === "delete" && (
         <DeleteDialog page={page} version={dialog.v} onDone={done} onClose={close} />
       )}
