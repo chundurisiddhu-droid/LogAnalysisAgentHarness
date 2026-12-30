@@ -11,7 +11,7 @@ from lumina import jobs
 from lumina.config import Settings
 from lumina.errors import Invalid, NotFound
 from lumina.models import DownloadStatus, Project, Ticket, TicketAttachment
-from lumina.services import stored_files, trackers
+from lumina.services import people, stored_files, trackers
 from lumina.trackers.base import (
     AttachmentData,
     LoginRefused,
@@ -27,6 +27,7 @@ def get_ticket(db: Session, ticket_id: Any) -> Ticket:
     ticket = db.get(Ticket, ticket_id)
     if ticket is None:
         raise NotFound("Ticket not found.")
+    people.check_open(db, ticket.project_id)
     return ticket
 
 

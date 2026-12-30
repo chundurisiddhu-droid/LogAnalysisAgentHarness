@@ -4,7 +4,7 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.39.0** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.40.0** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
@@ -145,7 +145,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.39.0                                   # the version in the zip's name
+V=0.40.0                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -877,7 +877,7 @@ LUMINA works without. It needs HTTPS (step 7), and what it does is in
    | Redirect address | `https://lumina.example.com/api/v1/auth/callback` |
    | Address after signing out | `https://lumina.example.com/signed-out` |
    | Scopes | `openid profile email` |
-   | Who may use it | everyone who may read all investigations: whoever they let in can |
+   | Who may use it | everyone who may read all investigations: whoever they let in can, until [project access](#project-access-some-days-later) is on |
 
    They give back the **issuer** (an address), the **client ID**, and a **client secret** with its end date. If their rules
    forbid secrets, make a key and a certificate on the server and give them only the certificate.
@@ -911,6 +911,20 @@ key still works.
 - *Nobody is LUMINA Admin any more:* open `/admin`, *Use an ID and a password*, then *People*.
 - **Write down** in the handover note who to ask at IT, and when the secret or certificate **expires**.
 
+### Project access, some days later
+
+With company sign-in alone, everyone who signs in opens every project. *Project access* is a second switch: people open only the projects they were given access to, and ask for others
+([07](07-lumina-admin.md#project-access)). **Only when Siddhu or the person asks for it.** Give people some days with company sign-in first, because LUMINA knows only who signed in once.
+
+1. **LUMINA Admin, *Company sign-in*, *Who lets people in*:** every project should have a Project Admin with a company account. *Only LUMINA Admins* means that you answer its requests. *Choose a Project Admin* leads to the right page.
+2. **Let people in who need it on the first day** (optional): on a project's tab *People*, or on *People* in LUMINA Admin with the role *User*. Whoever has no role asks once.
+3. **MCP keys:** on *People*, say whose the typed names with a key are. Keys without a person open nothing from the switch on.
+4. **Tell people and the Project Admins,** then set *Project access* to *On*. LUMINA says before how many people have no project yet. It sends no mails: Project Admins find *Access requests* with a number in the menu of LUMINA.
+
+**Check:** someone without a role sees the page where they choose projects, and a link to a report says whose project it is. After a Project Admin says yes, both open by themselves.
+
+- *Too much went wrong at once:* set it to *Off* on the same page. Everyone opens everything again at once, and the access that was given stays for the next time.
+
 ## Looking after it
 
 | When | What |
@@ -935,6 +949,7 @@ key still works.
 | The source code for the agent | A made-up project; the source of Linux for size and time; the command for the rights on Ubuntu | *Same code as the graph* on the tab *Source code*; which functions the agent reads, and if its gaps are real |
 | New code graphs by themselves, with the team's job | A second user on the same machine and a small script | step 11, rights of the job's user |
 | Podman without root on RHEL (SV-2, SV-7) | Docker | step 12 |
+| Project access with the company's own people | A made-up sign-in service, 60 made-up people, 35 projects | whether the Project Admins see the requests in time without a mail |
 | Company sign-in with the company's own service | Keycloak 26.6 on the same machine, with a secret and with a certificate | which field has the full name, the company CA, whether IT allows a client secret |
 | Claude Code on the company network | The official MCP Python client, and connecting Claude Code to a LUMINA on the same computer | the company CA and the web proxy in the assistant's own settings; the MCP guide, *When it doesn't work* |
 | 30 to 40 people at once, 5 GB of logs | Small logs | Reading logs into the index runs at 1.5 to 4 MB/s, so **5 GB can take an hour**. The start screen shows how far it is, and *Cancel* works in the middle; both were tried with 240 MB |

@@ -14,7 +14,7 @@ from lumina.files.rules import validate as validate_rules
 from lumina.identity import AdminContext
 from lumina.models import LlmModel, Project, ProjectStatus
 from lumina.schemas import ProjectAdminOut, ProjectCreate, ProjectUpdate
-from lumina.services import trackers
+from lumina.services import people, trackers
 
 
 def _snapshot(project: Project) -> dict:
@@ -42,7 +42,8 @@ def _name_taken(db: Session, name: str, *, except_id: uuid.UUID | None = None) -
 
 
 def list_projects(db: Session, *, include_deleted: bool = False) -> list[Project]:
-    query = select(Project).order_by(func.lower(Project.name))
+    """Those that the caller may open."""
+    query = select(Project).where(people.opens(db, Project.id)).order_by(func.lower(Project.name))
     if not include_deleted:
         query = query.where(Project.deleted_at.is_(None))
     return list(db.scalars(query))
@@ -52,6 +53,7 @@ def get_project(db: Session, project_id: uuid.UUID) -> Project:
     project = db.get(Project, project_id)
     if project is None:
         raise NotFound("Project not found.")
+    people.check_open(db, project.id)
     return project
 
 
@@ -61,6 +63,7 @@ def get_live_project_by_key(db: Session, key: str) -> Project:
     )
     if project is None:
         raise NotFound(f"No project with key {key.upper()}.")
+    people.check_open(db, project.id)
     return project
 
 

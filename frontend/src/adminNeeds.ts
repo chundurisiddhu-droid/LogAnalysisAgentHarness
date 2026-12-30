@@ -103,6 +103,20 @@ export function needText(n: AdminNeed, here = false): NeedText {
         button: "Choose one",
         to: `${at}/tickets`,
       };
+    case "access_alone":
+      return {
+        title: `${n.count === 1 ? `${n.by} asks` : `${n.count} people ask`} for access to ${here ? "this project" : project}`,
+        text: "It has no Project Admin, so only you can answer.",
+        button: "Answer",
+        to: here ? `${at}/people` : "/admin/people/requests",
+      };
+    case "access_late":
+      return {
+        title: of(`${n.count === 1 ? `the request of ${n.by} for access has` : `${n.count} requests for access have`} no answer for days`),
+        text: `Asked ${inText(n.at)}. ${n.message} can answer, and you.`,
+        button: "Look",
+        to: here ? `${at}/people` : "/admin/people/requests",
+      };
     case "not_live":
       return {
         title: project ? of("changes of the skills are not live yet") : "Changes of the skills for all projects are not live yet",

@@ -25,6 +25,8 @@ served by the LUMINA process itself.
   earlier for a typed name belongs to whoever gets that name on the page
   [*People*](07-lumina-admin.md#people); without anyone it goes on for 90 days after the switch. The `401` says which of
   these it is. *MCP keys* shows it too (*Asleep*, *Person blocked*).
+- **With [project access](13-security-and-operations.md#project-access) on,** a key opens the projects that its person can open. `list_projects` and the searches leave the
+  others out; a tool that is asked for one says that the person has no access and where to ask for it. A key that belongs only to a typed name opens nothing.
 - **Acts as the person:** everything an assistant does is recorded under the key's
   name, like the name typed in the web app, or the person's (started by, messages, report views). An
   investigation started over MCP says so on its page (*via MCP*), and so does every

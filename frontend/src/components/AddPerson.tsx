@@ -4,11 +4,13 @@ import { firstPassword, idFor, MIN_PASSWORD } from "../passwords";
 import { Dialog } from "./Dialog";
 import { Snippet } from "./Snippet";
 
-/** The two roles in a project, as options. */
-export function RoleOptions() {
+/** The roles in a project, as options. ``user``: also the one of whoever only opens it, which is for
+ * company accounts (F-56). */
+export function RoleOptions({ user = false }: { user?: boolean }) {
+  const roles = (Object.keys(ROLE_LABELS) as ProjectRoleName[]).filter((r) => user || r !== "user");
   return (
     <>
-      {(Object.keys(ROLE_LABELS) as ProjectRoleName[]).map((r) => (
+      {roles.map((r) => (
         <option key={r} value={r}>
           {ROLE_LABELS[r]}
         </option>

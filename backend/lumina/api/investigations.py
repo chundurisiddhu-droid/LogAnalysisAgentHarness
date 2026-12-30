@@ -18,9 +18,9 @@ from sqlalchemy import func, select
 
 from lumina import db as dbmod
 from lumina import identity
-from lumina.errors import Invalid, NotFound
+from lumina.errors import Invalid, LuminaError, NotFound
 from lumina.harness import redirects, trace, turns
-from lumina.identity import AppSettings, Db, OptionalAdmin, User
+from lumina.identity import AppSettings, Db, OptionalAdmin, OptionalCaller, User
 from lumina.models import Investigation, ModelCall, Turn
 from lumina.schemas import (
     AddedFileIn,
@@ -40,7 +40,8 @@ from lumina.schemas import (
     WorkspaceEntry,
     WorkspaceFile,
 )
-from lumina.services import added_files, investigations, no_report, starting
+from lumina.services import added_files, investigations, no_report, people, starting
+from lumina.services.people import Caller
 
 router = APIRouter(prefix="/api/v1/investigations", tags=["investigations"])
 
@@ -188,16 +189,17 @@ def events(
 
 @router.get("/{investigation_id}/stream")
 async def stream(
-    investigation_id: uuid.UUID, request: Request, after: int = 0
+    investigation_id: uuid.UUID, request: Request, who: OptionalCaller, after: int = 0
 ) -> StreamingResponse:
     """Server-Sent Events: every new event of the trace as it is recorded."""
     sessions = dbmod.get_sessionmaker()
 
-    def check() -> uuid.UUID:
+    def check(who: Caller | None) -> uuid.UUID:
         with sessions() as db:
+            people.set_caller(db, who)
             return _inv(db, investigation_id).id
 
-    inv_id = await anyio.to_thread.run_sync(check)
+    inv_id = await anyio.to_thread.run_sync(check, who)
     last = int(request.headers.get("last-event-id") or after or 0)
 
     def fetch(since: int) -> list[dict[str, Any]]:
@@ -208,11 +210,12 @@ async def stream(
             ]
 
     def still_allowed() -> bool:
-        """The answer stays open for half an hour. Someone who signed out, was blocked, or typed
-        a name before company sign-in was switched on, must not go on reading that long."""
+        """The answer stays open for half an hour. Someone who signed out, was blocked, lost
+        their access to the project, or typed a name before company sign-in was switched on, must
+        not go on reading that long."""
         try:
-            identity.caller(request, None, request.headers.get("authorization"))
-        except HTTPException:
+            check(identity.caller(request, None, request.headers.get("authorization")))
+        except (HTTPException, LuminaError):
             return False
         return True
 

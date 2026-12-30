@@ -274,7 +274,11 @@ def news(db: Db) -> SkillNews:
     waiting = db.scalars(
         select(SkillChat)
         .join(Project, Project.id == SkillChat.project_id)
-        .where(SkillChat.news.is_(True), Project.deleted_at.is_(None))
+        .where(
+            SkillChat.news.is_(True),
+            Project.deleted_at.is_(None),
+            people.opens(db, SkillChat.project_id),
+        )
     ).unique()
     count = sum(skill_chats.started(c, who) for c in waiting)
     return SkillNews(on=skill_chats.is_on(db), news=count)

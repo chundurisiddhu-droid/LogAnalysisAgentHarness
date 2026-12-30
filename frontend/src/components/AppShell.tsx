@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate, useOutletContext } from "react-router-dom";
+import { useAccess } from "../access";
 import { api, skillsApi, type DeleteMode, type InvestigationBrief, type Project } from "../api";
 import { fmtWhen } from "../format";
 import { useIsAdmin } from "../identity";
@@ -7,6 +8,7 @@ import { useAsync, type AsyncState } from "../useAsync";
 import { StartCards } from "../starting/StartCards";
 import { isAtWork, openId, runsText, startOf, statusOf } from "../runs";
 import { useStoredFlag } from "../useStoredFlag";
+import { AskDialog } from "./AskAccess";
 import { DeleteInvestigationDialog, whyNotDelete } from "./DeleteInvestigation";
 import { Icon } from "./Icon";
 import { STATUS_LABELS } from "./InvestigationsTable";
@@ -23,6 +25,8 @@ export interface ShellContext {
   /** Whether the sidebar is shown; this browser remembers it. */
   sidebar: boolean;
   toggleSidebar: () => void;
+  /** Opens the dialog that asks for another project, when there is one to ask for (F-56). */
+  askForMore: (() => void) | null;
 }
 
 export function useShell() {
@@ -66,6 +70,11 @@ export function AppShell() {
   // The dialog is not part of the list: the list reloads, and the investigation can leave it meanwhile.
   const [deleting, setDeleting] = useState<InvestigationBrief | null>(null);
   const [deletions, setDeletions] = useState(0);
+  const { state: access } = useAccess();
+  const [asking, setAsking] = useState(false);
+  const askForMore = access?.projects.some((p) => !p.open) ? () => setAsking(true) : null;
+  const requests = access?.decides.reduce((sum, d) => sum + d.waiting, 0) ?? 0;
+  const decides = access?.decides.find((d) => d.waiting > 0) ?? access?.decides[0];
 
   // Keep the sidebar's counts fresh while people start and finish investigations.
   useEffect(() => {
@@ -79,6 +88,18 @@ export function AppShell() {
     reload();
     reloadNews();
   }, [location.pathname, reload, reloadNews]);
+
+  // Somebody gave this person another project, or took one away.
+  const open = access?.projects.filter((p) => p.open).map((p) => p.key).join();
+  const opened = useRef(open);
+  const reloadProjects = projects.reload;
+  useEffect(() => {
+    if (opened.current !== undefined && open !== undefined && opened.current !== open) {
+      reloadProjects();
+      reload();
+    }
+    opened.current = open;
+  }, [open, reloadProjects, reload]);
 
   function projectCount(p: Project) {
     if (p.status === "locked") return "locked";
@@ -144,6 +165,16 @@ export function AppShell() {
               )}
             </NavLink>
           )}
+          {decides && (
+            <NavLink className="ps-link" to={`/people/${decides.key}`}>
+              <span>Access requests</span>
+              {requests > 0 && (
+                <span className="kb-badge" title={requests === 1 ? "Somebody waits for your answer" : `${requests} people wait for your answer`}>
+                  {requests}
+                </span>
+              )}
+            </NavLink>
+          )}
         </nav>
         <div className="ps-h">
           Projects <span>{list.length}</span>
@@ -158,6 +189,11 @@ export function AppShell() {
           {projects.loading && !list.length && <span className="ps-proj muted">Loading…</span>}
           {!projects.loading && !list.length && (
             <span className="ps-proj muted">No projects yet</span>
+          )}
+          {askForMore && (
+            <button type="button" className="ps-proj pa-more" onClick={askForMore}>
+              <span>Ask for another project</span>
+            </button>
           )}
         </nav>
         <div className="ps-h">
@@ -214,6 +250,7 @@ export function AppShell() {
                 deletions,
                 sidebar,
                 toggleSidebar,
+                askForMore,
               } satisfies ShellContext
             }
           />
@@ -227,6 +264,7 @@ export function AppShell() {
           onClose={() => setDeleting(null)}
         />
       )}
+      {asking && access && <AskDialog state={access} onClose={() => setAsking(false)} />}
     </div>
   );
 }

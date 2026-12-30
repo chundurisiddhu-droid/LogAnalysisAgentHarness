@@ -1,6 +1,6 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.39.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.40.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages
@@ -21,9 +21,9 @@ that a page had before 0.26 (try *agent setup*).
 | Connections | **Jira and RTC** | The servers that tickets come from, each with its login, kept once for all projects, and since when one doesn't work. [Below](#jira-and-rtc) |
 | | **New code graphs** | Lets the job that builds the code graphs hand them to LUMINA: the switch, how every project stands, and the text for the team that builds them ([08](08-graphify.md#new-graphs-by-themselves)). Off at first |
 | | **Models** | *Models* with their context window, limits and [effort level](09-analysis-engine.md#effort-level), which a button tries. *LLM proxy*: its address and key. *Long investigations*: sizes of tool results, calls before compaction. *Decision model*: a small model that reads big tool results before the agent, off, watch or on per project, its numbers and its wrong answers ([09](09-analysis-engine.md#decision-model)) |
-| Access | **People** | Who looks after LUMINA and its projects: adding someone with an ID and a password, roles, blocking. With company sign-in also whose an earlier typed name is. [Below](#people) |
+| Access | **People** | Who looks after LUMINA and its projects: adding someone with an ID and a password, roles, blocking. With company sign-in also whose an earlier typed name is. With project access also the tab *Access requests*. [Below](#people) |
 | | **MCP keys** | One key per person, shown once, can be revoked. Links the MCP guide for the people who get one |
-| | **Company sign-in** | Single sign-on (SSO) with the company's own accounts: off, test or on, the values from the IT team, and a try ([13](13-security-and-operations.md#company-sign-in-sso)). Off at first |
+| | **Company sign-in** | Single sign-on (SSO) with the company's own accounts: off, test or on, the values from the IT team, and a try ([13](13-security-and-operations.md#company-sign-in-sso)). A second switch, *Project access*: people open only the projects they were given access to ([below](#project-access)). Both off at first |
 | Server | **Storage** | Free disk space, deleting old investigations, unused downloads ([13](13-security-and-operations.md#freeing-the-disk)) |
 | | **Audit log** | Who changed what, before and after; also for one project or one person |
 
@@ -96,7 +96,7 @@ start them by itself.
 | **Source code** | If the agent gets only the code graph, or the source code too: the folder on the server, the check, the folders that stay out ([21](21-source-code.md)). Off at first |
 | **Skills and instructions** | What the agent knows only here. [Below](#skills-and-instructions) |
 | **Root cause feedback** | If the root causes were right in this project. [Below](#root-cause-feedback) |
-| **People** | Its Project Admins and Graph Managers |
+| **People** | Its Project Admins and Graph Managers. With [project access](#project-access) on, everyone who may open it, and who asks to |
 | **Settings** | Name, description, the agent and model that investigations start with; lock and delete |
 
 A project's own people have three of these parts at `/manage/<KEY>` (skills and instructions), `/graphs/<KEY>` (code graph) and
@@ -136,6 +136,30 @@ account:
 - **Names that were typed** before the company sign-in, with their investigations and MCP keys. Say whose a name is, and
   that person can cancel and delete what was started under it, and goes on with the key. Investigations keep showing the typed name. It can be
   undone. LUMINA suggests nobody: anyone could have typed any name.
+
+## Project access
+
+Since 0.40.0, **off at first**: everyone opens every project, as before. It has a switch of its own on the page *Company sign-in*, because it is meant to come some days
+after company sign-in (F-56). While company sign-in is off it can't be switched on, and doesn't count. The order of the steps: [17](17-setup-guide.md#project-access-some-days-later).
+
+**With it on, people open only the projects in which they have a role.** The role *User* opens a project and does nothing else; Project Admins and Graph
+Managers open theirs anyway, and a LUMINA Admin opens all of them.
+
+| Who | What they see |
+|-----|---------------|
+| Someone without a project | One page, *Choose your projects*: the names of all projects and who decides about each. They tick one or more, may write a line, and send. The page opens LUMINA by itself after the first yes |
+| Someone who opens a link to a report of another project | Whose project it is, and a button to ask for it. After the yes the report opens at the same address |
+| Someone with some projects | Their projects, and *Ask for another project* on the dashboard |
+| A Project Admin | *Access requests* in the menu, with the number that waits, and the page `/people/<KEY>`: *Give access* or *Decline*, one click each, and *Undo*. Everyone who may open the project, to remove them or to let in someone who didn't ask |
+| A LUMINA Admin | The same for all projects: *People*, tab *Access requests*, with the last 100 answers, and the tab *People* of each project |
+
+- **Who decides:** the Project Admins of the project, and LUMINA Admins for every project. A Project Admin can give and remove only the role *User*. Making someone a Project Admin or Graph Manager
+  stays with a LUMINA Admin. A project without a Project Admin who has a company account is up to the LUMINA Admins; the page *Company sign-in* lists who decides for each project.
+- **LUMINA sends no mails.** Home shows a LUMINA Admin the requests that only they can answer, and those that wait for more than 3 days. A person who
+  waits can write to the Project Admins from their own mail program.
+- **A no** can have a reason, which the person sees. They can ask again. Requests don't expire.
+- **Removing someone counts at once,** also for a page that is open, live steps and their MCP key. What they started stays, and running investigations go on.
+- **Switching it off** lets everyone who signs in open everything again. Roles and requests stay for the next time.
 
 ## Projects
 
@@ -270,6 +294,7 @@ Good to know:
 | Read investigations and reports, start and continue them, review | ✔ | ✔ | ✔ | ✔ |
 | Say if a root cause was right | ✔ | ✔ | ✔ | ✔ |
 | See what people said about root causes | ✔ | own project | — | own answer |
+| Give people access to a project and remove it, while [project access](#project-access) is on | ✔ | own project | — | — |
 | Cancel or delete an investigation | ✔ | — | — | who started it |
 | Projects, Jira and RTC connections, file rules, models, LLM proxy, sandbox, report template, MCP keys, *Storage*, company sign-in, people, audit log | ✔ | — | — | — |
 | *Health*, and trying failed investigations again there | ✔ | — | — | — |
@@ -287,7 +312,7 @@ Good to know:
 
 While company sign-in is off, "everyone" is whoever reaches the address, and "who started it" is a typed name. When it is
 on, "everyone" is whoever the company's sign-in service lets in, and "who started it" is that person
-([13](13-security-and-operations.md#who-can-do-what)). The three roles belong to people, with an ID and a password or, once it is on, with their company account.
+([13](13-security-and-operations.md#who-can-do-what)). With [project access](#project-access) on too, "everyone" is whoever has access to the project. The three roles belong to people, with an ID and a password or, once it is on, with their company account.
 
 ## Not built
 

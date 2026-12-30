@@ -1,10 +1,14 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { AccessProvider, useAccess } from "./access";
+import { api, type AccessState } from "./api";
 import { askCompany, companyExpected, SIGNED_IN, SIGNED_OUT } from "./companySignIn";
 import { AppShell } from "./components/AppShell";
 import { FeedbackResults } from "./components/FeedbackResults";
 import { SignInAgain } from "./components/SignInAgain";
+import { noteNoAccess, useNoAccess } from "./denied";
 import { useCompany, useUserName } from "./identity";
+import { AskPage, NoAccessPage } from "./pages/AskForAccess";
 import { SignedInPage, SignedOutPage, SignInPage } from "./pages/CompanySignIn";
 import { Opening } from "./opening/Opening";
 import { ComparePage } from "./pages/ComparePage";
@@ -18,11 +22,13 @@ import { LogPage } from "./pages/LogPage";
 import { ManagePage, ManageSkillsPage } from "./pages/ManagePage";
 import { McpGuide } from "./pages/McpGuide";
 import { NewInvestigation } from "./pages/NewInvestigation";
+import { PeoplePage } from "./pages/PeoplePage";
 import { ProjectPage } from "./pages/ProjectPage";
 import { ReportPage } from "./pages/ReportPage";
 import { SkillBuilder } from "./pages/SkillBuilder";
 import { SkillChatPage } from "./pages/SkillChatPage";
 import { Welcome } from "./pages/Welcome";
+import { AdminAccessRequests } from "./pages/admin/AdminAccessRequests";
 import { AdminAllSkills, AdminSkillCost } from "./pages/admin/AdminAllSkills";
 import { AdminAudit } from "./pages/admin/AdminAudit";
 import { AdminGraphUpdates } from "./pages/admin/AdminGraphUpdates";
@@ -71,17 +77,50 @@ function Entrance() {
   if (company && !name && !company.ended && !/^\/admin(\/|$)/.test(pathname)) return <SignInPage />;
   return (
     <>
-      {name || company ? <Pages /> : <Welcome />}
+      {name || company ? (
+        <AccessProvider>
+          <Pages />
+        </AccessProvider>
+      ) : (
+        <Welcome />
+      )}
       <SignInAgain />
       <Opening />
     </>
   );
 }
 
+/** The pages of something in a project: an investigation, or a chat of the skill builder. The server says
+ * whether they belong to a project that the person can open. */
+const OF_A_PROJECT = /^\/(investigations|skill-builder\/[^/]+)\/[^/]/;
+
+/** When somebody takes a project away from this person, the page of it that is open closes too, and not
+ * only with the next click on it. */
+function useTakenAway(state: AccessState | null, pathname: string) {
+  const had = useRef<string[]>([]);
+  useEffect(() => {
+    const lost = (state?.projects ?? []).filter((p) => !p.open && had.current.includes(p.key));
+    had.current = (state?.projects ?? []).filter((p) => p.open).map((p) => p.key);
+    if (!lost.length) return;
+    const [, place, id] = pathname.split("/");
+    // The address of an investigation doesn't say its project, so the server does.
+    if (place === "investigations" && id) void api.investigation(id).catch(() => undefined);
+    else if (place !== "projects") lost.filter((p) => p.key === id).forEach((p) => noteNoAccess(p, pathname));
+  }, [state, pathname]);
+}
+
 function Pages() {
+  const { pathname } = useLocation();
+  const { state, loading } = useAccess();
+  useTakenAway(state, pathname);
+  const refused = useNoAccess(pathname);
+  // With project access on, someone can have no project yet (F-56).
+  if (loading) return null;
+  if (refused) return <NoAccessPage key={pathname} project={refused} pathname={pathname} />;
+  const none = state !== null && !state.projects.some((p) => p.open);
   return (
     <Routes>
-      <Route element={<AppShell />}>
+      <Route element={none && !OF_A_PROJECT.test(pathname) ? <AskPage state={state} /> : <AppShell />}>
         <Route index element={<Dashboard />} />
         <Route path="projects/:key" element={<ProjectPage />} />
         <Route path="new" element={<NewInvestigation />} />
@@ -103,6 +142,7 @@ function Pages() {
       <Route path="manage/:key/all-skills" element={<ManageSkillsPage />} />
       <Route path="manage/:key/all-skills/:name" element={<ManageSkillsPage />} />
       <Route path="feedback/:key" element={<FeedbackPage />} />
+      <Route path="people/:key" element={<PeoplePage />} />
       <Route path="admin" element={<AdminLayout />}>
         <Route index element={<AdminHome />} />
         <Route path="health" element={<AdminHealth />} />
@@ -125,6 +165,7 @@ function Pages() {
         <Route path="models" element={<AdminModels />} />
         <Route path="models/:part" element={<AdminModels />} />
         <Route path="people" element={<AdminPeople />} />
+        <Route path="people/requests" element={<AdminAccessRequests />} />
         <Route path="mcp-keys" element={<AdminMcpKeys />} />
         <Route path="storage" element={<AdminStorage />} />
         <Route path="audit" element={<AdminAudit />} />

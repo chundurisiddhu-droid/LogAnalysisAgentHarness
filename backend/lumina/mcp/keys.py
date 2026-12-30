@@ -205,5 +205,7 @@ def check(db: Session, authorization: str | None) -> Caller:
         db.commit()
     # While people type their names, a key stands for a name too: nobody is known by person.
     if cfg.mode != "on" or now_is.person is None:
-        return Caller(row.user_name)
+        # A mere name can't have access to a project.
+        nothing = people.access_required(db)
+        return Caller(row.user_name, only_projects=frozenset() if nothing else None)
     return people.as_caller(db, now_is.person)

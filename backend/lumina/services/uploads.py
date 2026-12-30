@@ -13,7 +13,7 @@ from lumina import jobs, secret_box
 from lumina.config import Settings
 from lumina.errors import Conflict, Invalid, NotFound
 from lumina.models import Project, Upload
-from lumina.services import stored_files
+from lumina.services import people, stored_files
 
 CHUNK_SIZE = 8 * 1024 * 1024  # what the browser sends per request
 LINK_SECONDS = 24 * 3600  # how long the address of one upload works without a sign-in
@@ -35,6 +35,7 @@ def get_upload(db: Session, upload_id: Any) -> Upload:
     upload = db.get(Upload, upload_id)
     if upload is None or upload.status == "removed":
         raise NotFound("Upload not found.")
+    people.check_open(db, upload.project_id)
     return upload
 
 

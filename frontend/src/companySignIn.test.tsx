@@ -49,6 +49,9 @@ async function serve(url: string, init: RequestInit = {}): Promise<Response> {
     return answer({ people: [], total: 0, typed_names: [], sign_in_on: server.company });
   }
   if (path.startsWith("/admin/company-sign-in")) return answer(server.settings);
+  if (path === "/admin/project-access") {
+    return answer({ on: false, sign_in_on: server.settings.mode === "on", projects: [], waiting: [], decided: [], without: 0 });
+  }
   if (path.includes("/messages")) return answer({ id: 1 }, 201);
   return answer(path.includes("/search") ? { items: [], total: 0 } : []);
 }
