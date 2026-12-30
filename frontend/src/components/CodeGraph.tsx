@@ -198,14 +198,13 @@ function UploadDialog({
           <label className="field">
             Software version
             <input
-              required
               maxLength={80}
               value={software}
               disabled={sending || !!resume}
               onChange={(e) => setSoftware(e.target.value)}
               placeholder="e.g. 24.12.1"
             />
-            <span className="hint">The release the logs will come from</span>
+            <span className="hint">Optional. The release the logs will come from</span>
           </label>
         </div>
         <label className="field">
@@ -252,7 +251,7 @@ function UploadDialog({
           <button
             type="submit"
             className="btn pri"
-            disabled={sending || !file || !!mismatch || !codeDate || !software.trim()}
+            disabled={sending || !file || !!mismatch || !codeDate}
           >
             {resume ? "Continue and check" : "Upload and check"}
           </button>
@@ -640,7 +639,7 @@ const TABS: [Tab, string][] = [
   ["notes", "Notes"],
 ];
 
-/** A graph that came in by itself may not say which software it is from. */
+/** The software version is optional, so a graph may not say which software it is from. */
 function software(v: GraphVersion) {
   return v.software_version ? ` · software ${v.software_version}` : "";
 }

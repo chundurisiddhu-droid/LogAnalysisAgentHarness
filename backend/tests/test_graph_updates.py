@@ -272,6 +272,14 @@ def test_without_the_info_file_it_still_goes_live(box) -> None:
     assert detail["result"] == "info" and "The code date is the day of the file" in detail["detail"]
 
 
+def test_the_info_file_may_leave_out_the_software_version(box) -> None:
+    info = {k: v for k, v in INFO.items() if k != "software_version"}
+    v1 = box.came(info=info)["versions"][0]
+    assert (v1["status"], v1["software_version"]) == ("live", "")
+    found = check(v1, "graph-info.json")
+    assert (found["result"], found["detail"]) == ("pass", "It has the commit's date.")
+
+
 @pytest.mark.parametrize(
     ("text", "says"),
     [

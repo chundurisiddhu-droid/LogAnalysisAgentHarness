@@ -319,7 +319,6 @@ def test_upload_limits(client, admin_headers, project) -> None:
 
     assert create(filename="graph.tar").status_code == 422
     assert create(size=6 * 1024**3).status_code == 422
-    assert create(software_version=" ").status_code == 422
     assert (
         client.post(
             "/api/v1/projects/SUZ/graphs",
@@ -340,6 +339,19 @@ def test_upload_limits(client, admin_headers, project) -> None:
         headers=admin_headers,
     )
     assert r.status_code == 409
+
+
+def test_software_version_is_optional(client, run_jobs, admin_headers, project) -> None:
+    v1 = upload_graph(client, run_jobs, admin_headers, software=" ")
+    assert (v1["status"], v1["software_version"]) == ("live", "")
+    assert "software" not in v1["label"]
+    url = f"/api/v1/projects/SUZ/graphs/{v1['id']}/graph.md"
+    assert "software version: not given" in client.get(url, headers=admin_headers).text
+    # A script may leave the field out, also for the next version.
+    body = {"filename": "graph.json", "size": 10, "code_date": "2026-12-13"}
+    r = client.post("/api/v1/projects/SUZ/graphs", json=body, headers=admin_headers)
+    assert r.status_code == 201, r.text
+    assert (r.json()["number"], r.json()["software_version"]) == (2, "")
 
 
 def test_json_copy_reads_back(tmp_path: Path) -> None:

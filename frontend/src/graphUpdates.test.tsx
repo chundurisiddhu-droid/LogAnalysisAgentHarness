@@ -89,6 +89,24 @@ describe("a project's graph page", () => {
     expect(screen.queryByText("And the graphs that come in by themselves?")).toBeNull();
   });
 
+  it("takes a graph without a software version", async () => {
+    page.updates = null;
+    const create = vi.spyOn(graphApi, "create").mockReturnValue(new Promise(() => undefined));
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Upload new graph" }));
+    const dialog = within(screen.getByRole("dialog"));
+    const send = dialog.getByRole("button", { name: "Upload and check" });
+    fireEvent.change(dialog.getByLabelText(/Graph file/), { target: { files: [new File(["{}"], "graph.json")] } });
+    expect(send).toHaveProperty("disabled", true); // the code date is still needed
+    fireEvent.change(dialog.getByLabelText(/Code date/), { target: { value: "2026-12-30" } });
+    expect(dialog.getByLabelText(/Software version/)).toHaveProperty("required", false);
+    expect(send).toHaveProperty("disabled", false);
+    fireEvent.click(send);
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith("SUZ", expect.objectContaining({ code_date: "2026-12-30", software_version: "" })),
+    );
+  });
+
   it("shows that everything is fine, and lists what came in", async () => {
     show();
     const c = await card();
