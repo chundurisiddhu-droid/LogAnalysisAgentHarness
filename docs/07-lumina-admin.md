@@ -147,7 +147,7 @@ Managers open theirs anyway, and a LUMINA Admin opens all of them.
 
 | Who | What they see |
 |-----|---------------|
-| Someone without a project | One page, *Choose your projects*: the names of all projects and who decides about each. They tick one or more, may write a line, and send. The page opens LUMINA by itself after the first yes |
+| Someone without a project | One page, *Which project do you need?*: the names of all projects and who decides about each. They tick one or more, may write what they need it for, and send. LUMINA opens by itself after the first yes |
 | Someone who opens a link to a report of another project | Whose project it is, and a button to ask for it. After the yes the report opens at the same address |
 | Someone with some projects | Their projects, and *Ask for another project* on the dashboard |
 | A Project Admin | *Access requests* in the menu, with the number that waits, and the page `/people/<KEY>`: *Give access* or *Decline*, one click each, and *Undo*. Everyone who may open the project, to remove them or to let in someone who didn't ask |
