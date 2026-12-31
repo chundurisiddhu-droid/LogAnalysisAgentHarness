@@ -12,9 +12,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from sqlalchemy import ColumnElement, and_, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import ColumnElement, and_, func, or_, select, true
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
+from lumina.errors import NoAccess, NotFound
 from lumina.models import (
     AdminRole,
     AppSetting,
@@ -26,6 +27,7 @@ from lumina.models import (
 )
 
 SIGN_IN_KEY = "sign_in"
+ACCESS_KEY = "project_access"
 _CALLER = "caller"
 _LOGIN = "login"
 
@@ -42,6 +44,8 @@ class Caller:
     # Project -> role in it. None stands for LUMINA as a whole.
     roles: Mapping[uuid.UUID | None, str] = field(default_factory=dict)
     signed_in_until: datetime | None = None
+    # The projects they may open while project access is on. None: all of them.
+    only_projects: frozenset[uuid.UUID] | None = None
 
 
 def name_key(name: str) -> str:
@@ -59,12 +63,15 @@ def roles_of(db: Session, person_id: uuid.UUID) -> dict[uuid.UUID | None, str]:
 
 def as_caller(db: Session, person: Person, until: datetime | None = None) -> Caller:
     names = db.scalars(select(TypedName.key).where(TypedName.person_id == person.id))
+    roles = roles_of(db, person.id)
+    limited = access_required(db) and roles.get(None) != AdminRole.lumina_admin
     return Caller(
         person.name,
         person.id,
         names=frozenset(names),
-        roles=roles_of(db, person.id),
+        roles=roles,
         signed_in_until=until,
+        only_projects=frozenset(p for p in roles if p is not None) if limited else None,
     )
 
 
@@ -73,6 +80,14 @@ def sign_in_required(db: Session) -> bool:
     changes nothing for people (services/sign_in.py)."""
     setting = db.get(AppSetting, SIGN_IN_KEY)
     return setting is not None and setting.value.get("mode") == "on"
+
+
+def access_required(db: Session) -> bool:
+    """Does everyone open only the projects they were given access to (services/access.py)? It has
+    a switch of its own, which counts only while company sign-in is on: a typed name proves
+    nothing."""
+    setting = db.get(AppSetting, ACCESS_KEY)
+    return setting is not None and setting.value.get("on") is True and sign_in_required(db)
 
 
 def set_caller(db: Session, who: Caller | None) -> None:
@@ -147,14 +162,43 @@ def is_admin(who: Caller | None) -> bool:
 def role_in(
     db: Session, roles: Mapping[uuid.UUID | None, str], project_key: str
 ) -> tuple[uuid.UUID, str] | None:
-    """The role in the project with this key, and the project's id."""
+    """The role of someone who looks after the project with this key, and the project's id."""
     if not roles:
         return None
     project_id = db.scalar(
         select(Project.id).where(Project.key == project_key.upper(), Project.deleted_at.is_(None))
     )
     role = roles.get(project_id) if project_id else None
-    return (project_id, role) if project_id and role else None
+    return (project_id, role) if project_id and role and role != AdminRole.user else None
+
+
+# --- What may they open? --------------------------------------------------------------------------
+# Whatever belongs to a project asks one of these three. Without them a new page or MCP tool would
+# show the project to people who have no access to it (tests/test_access.py walks through all).
+
+
+def may_open(db: Session, project_id: uuid.UUID) -> bool:
+    """May this caller open this project, and everything in it?"""
+    who = caller_of(db)
+    return who is None or who.only_projects is None or project_id in who.only_projects
+
+
+def check_open(db: Session, project_id: uuid.UUID) -> None:
+    """:func:`may_open`, or an error that the web app turns into "ask for access"."""
+    if may_open(db, project_id):
+        return
+    project = db.get(Project, project_id)
+    if project is None or project.deleted_at is not None:
+        raise NotFound("The project was deleted.")
+    raise NoAccess(project.key, project.name)
+
+
+def opens(db: Session, project_id: InstrumentedAttribute[uuid.UUID]) -> ColumnElement[bool]:
+    """:func:`may_open` for a query, on its column with the project's id."""
+    who = caller_of(db)
+    if who is None or who.only_projects is None:
+        return true()
+    return project_id.in_(who.only_projects)
 
 
 def admins(db: Session, issuer: str) -> list[Person]:

@@ -32,12 +32,13 @@ from lumina.models import (
     TypedName,
 )
 from lumina.security import hash_password
-from lumina.services import logins, people, sign_in
+from lumina.services import access, logins, people, sign_in
 
 ROLE_NAMES = {
     AdminRole.lumina_admin: "LUMINA Admin",
     AdminRole.project_admin: "Project Admin",
     AdminRole.graph_manager: "Graph Manager",
+    AdminRole.user: "User",
 }
 
 
@@ -68,9 +69,14 @@ class OldName:
 
 
 def find(
-    db: Session, q: str = "", project_id: uuid.UUID | None = None, limit: int = 200
+    db: Session,
+    q: str = "",
+    project_id: uuid.UUID | None = None,
+    limit: int = 200,
+    no_role: bool = False,
 ) -> tuple[list[Shown], int]:
-    """People by name, those who may do something first. With a project: who has a role in it."""
+    """People by name, those who may do something first. With a project: who has a role in it.
+    ``no_role``: who has none at all."""
     query = select(Person).where(
         or_(Person.issuer != logins.ISSUER, Person.id.in_(select(Login.person_id)))
     )
@@ -90,8 +96,10 @@ def find(
         query = query.where(
             Person.id.in_(select(PersonRole.person_id).where(PersonRole.project_id == project_id))
         )
-    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
     has_role = Person.id.in_(select(PersonRole.person_id))
+    if no_role:
+        query = query.where(~has_role)
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = db.scalars(query.order_by(has_role.desc(), func.lower(Person.name)).limit(limit))
     return _show(db, list(rows)), total
 
@@ -340,6 +348,8 @@ def set_role(
         project = db.get(Project, project_id)
         if project is None or project.deleted_at is not None:
             raise NotFound("That project doesn't exist.")
+        if role == AdminRole.user and person.issuer == logins.ISSUER:
+            raise Invalid(f"{person.name} has no company account. Only those are Users.")
     row = db.scalar(
         select(PersonRole)
         .where(
@@ -363,6 +373,8 @@ def set_role(
         )
     else:
         row.role, row.given_by, row.given_at = role, admin.actor, datetime.now(UTC)
+    if project is not None and role is not None:
+        access.close(db, project, person.id, admin.actor)
     where = f" of {project.key}" if project else ""
     summary = (
         f"{person.name} is now {ROLE_NAMES[AdminRole(role)]}{where}"

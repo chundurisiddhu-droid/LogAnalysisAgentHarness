@@ -37,7 +37,7 @@ from lumina.models import (
 )
 from lumina.reports import good_run, source, template
 from lumina.reports.checks import CODE_PATH, walk_refs
-from lumina.services import investigations
+from lumina.services import investigations, people
 from lumina.trackers.base import TrackerError, parse_ref
 
 Part = Literal["report", "evidence", "fault_tree", "files", "conversation", "steps", "notes"]
@@ -106,7 +106,8 @@ def find(
     if project is not None:
         scope = [project]
     else:
-        scope = [p for p in db.scalars(select(Project)).unique() if _readable(p)]
+        opened = select(Project).where(people.opens(db, Project.id))
+        scope = [p for p in db.scalars(opened).unique() if _readable(p)]
     found: list[Investigation] = []
     for tracker in TrackerType:
         key = _ticket_key(ref, tracker)

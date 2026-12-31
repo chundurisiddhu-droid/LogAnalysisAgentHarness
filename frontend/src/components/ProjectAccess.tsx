@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { useAccess } from "../access";
 import { loginApi, ROLE_LABELS, type GraphAccess } from "../api";
 import { useCompany, useLogin } from "../identity";
 import { AdminShell, MenuLink } from "./AdminShell";
@@ -68,6 +69,7 @@ export function ProjectFrame({
   name,
   access,
   error,
+  people = false,
   children,
 }: {
   projectKey: string;
@@ -75,14 +77,23 @@ export function ProjectFrame({
   name?: string;
   access: Pick<GraphAccess, "role" | "actor" | "by_password"> | null;
   error: string | null;
+  /** This is the page People: the menu leads to it in the other projects too. */
+  people?: boolean;
   children: ReactNode;
 }) {
+  const { state } = useAccess();
   const login = useLogin();
   const [changing, setChanging] = useState(false);
   if (!access) return error ? <p className="error adm-err">{error}</p> : null;
 
-  // Someone with a company account can have other projects too. LUMINA tells only about this one.
-  const projects = [...(login?.roles ?? [])];
+  // Someone with a company account can have other projects too. LUMINA tells about them only while
+  // project access is on, and then only about those whose requests they answer (F-56).
+  const decides = state?.decides ?? [];
+  const waiting = (key: string) => decides.find((d) => d.key === key)?.waiting ?? 0;
+  const projects = [
+    ...(login?.roles ?? []),
+    ...decides.map((d) => ({ project_key: d.key, project_name: d.name, role: "project_admin" as const })),
+  ];
   if (!projects.some((p) => p.project_key === projectKey) && access.role !== "lumina_admin")
     projects.push({ project_key: projectKey, project_name: name ?? projectKey, role: access.role });
   return (
@@ -106,7 +117,12 @@ export function ProjectFrame({
         <>
           <span className="adm-lbl">{projects.length === 1 ? "Your project" : "Your projects"}</span>
           {projects.map((p) => (
-            <MenuLink key={p.project_key} to={pageOf(p.project_key, p.role)} on={p.project_key === projectKey}>
+            <MenuLink
+              key={p.project_key}
+              to={people && p.role === "project_admin" ? `/people/${p.project_key}` : pageOf(p.project_key, p.role)}
+              on={p.project_key === projectKey}
+              badge={waiting(p.project_key)}
+            >
               {p.project_name}
             </MenuLink>
           ))}
@@ -125,6 +141,9 @@ export function ProjectFrame({
           ...(access.role === "graph_manager" ? [] : [{ to: `/manage/${projectKey}`, name: "Skills and instructions" }]),
           { to: `/graphs/${projectKey}`, name: "Code graph" },
           ...(access.role === "graph_manager" ? [] : [{ to: `/feedback/${projectKey}`, name: "Root cause feedback" }]),
+          ...(decides.some((d) => d.key === projectKey)
+            ? [{ to: `/people/${projectKey}`, name: "People", count: waiting(projectKey) }]
+            : []),
         ]}
       />
       {error && <div className="error">{error}</div>}

@@ -6,7 +6,8 @@ import type { AdminHome, AdminProjectUse } from "./api";
 export interface AdminPage {
   to: string;
   name: string;
-  /** What "Needs you" has for this page is counted in the menu. Of "health", each part counts. */
+  /** What "Needs you" has for this page is counted in the menu. Of "health", each part counts, and of
+   * "asking" each request for access, also those that a Project Admin can answer. */
   needs?: string[];
 }
 
@@ -43,7 +44,7 @@ export const MENU: { head?: string; pages: AdminPage[] }[] = [
   {
     head: "Access",
     pages: [
-      { to: "/admin/people", name: "People" },
+      { to: "/admin/people", name: "People", needs: ["asking"] },
       { to: "/admin/mcp-keys", name: "MCP keys" },
       { to: "/admin/sign-in", name: "Company sign-in" },
     ],
@@ -58,8 +59,9 @@ export const MENU: { head?: string; pages: AdminPage[] }[] = [
 ];
 
 /** How much on a page needs someone now. Of scripts, each one counts. */
-export function badge(page: AdminPage, home: Pick<AdminHome, "health" | "needs">): number {
+export function badge(page: AdminPage, home: Pick<AdminHome, "health" | "needs" | "asking">): number {
   if (page.needs?.includes("health")) return home.health.length;
+  if (page.needs?.includes("asking")) return home.asking ?? 0;
   return home.needs
     .filter((n) => page.needs?.includes(n.kind))
     .reduce((sum, n) => sum + (n.kind === "scripts" ? n.count : 1), 0);
@@ -102,8 +104,10 @@ const PAGES: Findable[] = [
   { name: "Long investigations", where: "Models", to: "/admin/models/limits", words: "limits compaction tokens tool results preview harness" },
   { name: "Decision model", where: "Models", to: "/admin/models/decision", words: "small model filter leave out watch only" },
   { name: "People", where: "Access", to: "/admin/people", words: "person id password role lumina admin project admin graph manager forgot block" },
+  { name: "Access requests", where: "People, while project access is on", to: "/admin/people/requests", words: "permission grant approve decline allow user who may open" },
   { name: "MCP keys", where: "Access", to: "/admin/mcp-keys", words: "claude code assistant key" },
   { name: "Company sign-in (SSO)", where: "Access", to: "/admin/sign-in", words: "sso openid oidc login entra" },
+  { name: "Project access", where: "Company sign-in", to: "/admin/sign-in", words: "permission restrict limit who may open see projects ask request grant user" },
   { name: "My password", where: "At the bottom of the menu", to: "/admin/password", words: "change password own" },
   { name: "Storage", where: "Server", to: "/admin/storage", words: "disk space delete investigations files free" },
   { name: "Audit log", where: "Server", to: "/admin/audit", words: "history who changed log" },
@@ -120,7 +124,7 @@ function ofProject(p: AdminProjectUse): Findable[] {
     { name: `${p.name}: source code`, where, to: `${at}/source`, words: `${words} codebase repository git folder agent reads code turn on off left out` },
     { name: `${p.name}: tickets, tag and file rules`, where, to: `${at}/tickets`, words: `${words} jira rtc connection prefix files tag label analysed done automatic` },
     { name: `${p.name}: root cause feedback`, where, to: `${at}/feedback`, words: `${words} answers right wrong quality numbers` },
-    { name: `${p.name}: people`, where, to: `${at}/people`, words: `${words} project admin graph manager role` },
+    { name: `${p.name}: people`, where, to: `${at}/people`, words: `${words} project admin graph manager role user access request permission` },
     { name: `${p.name}: settings`, where, to: `${at}/settings`, words: `${words} lock delete rename default agent model` },
   ];
 }

@@ -306,6 +306,7 @@ class AdminHome(Orm):
     projects: list[AdminProjectUse]
     this_week: int
     running: int
+    asking: int  # requests for access that wait for an answer, in all projects
 
 
 # --- Health (LUMINA Admin) ----------------------------------------------------------------
@@ -2168,6 +2169,8 @@ class SignInState(BaseModel):
     name: str | None = None
     email: str = ""
     admin: bool = False  # has the role LUMINA Admin
+    # Project access is on, and this person opens only the projects they were given access to.
+    limited: bool = False
     ends_at: datetime | None = None
     address: str = ""  # where the sign-in starts and ends; people may use another name for LUMINA
 
@@ -2244,7 +2247,7 @@ class ProjectRoleOut(BaseModel):
     project_id: uuid.UUID
     project_key: str
     project_name: str
-    role: Literal["project_admin", "graph_manager"]
+    role: Literal["project_admin", "graph_manager", "user"]
     given_by: str
     given_at: datetime
 
@@ -2288,6 +2291,7 @@ class PeopleOut(BaseModel):
     total: int  # that fit the search; ``people`` holds the first of them
     typed_names: list[TypedNameOut]  # that belong to nobody yet
     sign_in_on: bool
+    access_on: bool  # people open only the projects they have a role in
 
 
 class ProjectRoleIn(BaseModel):
@@ -2313,11 +2317,145 @@ class PersonRoleIn(BaseModel):
     """One role for LUMINA as a whole (no project), and one per project. None takes it away."""
 
     project_id: uuid.UUID | None = None
-    role: Literal["lumina_admin", "project_admin", "graph_manager"] | None = None
+    role: Literal["lumina_admin", "project_admin", "graph_manager", "user"] | None = None
 
 
 class TypedNameIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
+
+
+# --- Project access: asking for a project, and answering (services/access.py) ----------------
+
+
+class AccessAdmin(BaseModel):
+    name: str
+    email: str  # only for a project that the person asked for, else ""
+
+
+class AccessMyRequest(BaseModel):
+    id: uuid.UUID
+    status: Literal["waiting", "declined"]
+    asked_at: datetime
+    decided_at: datetime | None
+    decided_by: str
+    reason: str
+
+
+class AccessProject(BaseModel):
+    key: str
+    name: str
+    open: bool  # this person may open it
+    admins: list[AccessAdmin]  # who answers; empty: a LUMINA Admin
+    request: AccessMyRequest | None
+
+
+class AccessNews(BaseModel):
+    id: uuid.UUID
+    project_key: str
+    project_name: str
+    by: str
+
+
+class AccessDecides(BaseModel):
+    key: str
+    name: str
+    waiting: int
+
+
+class AccessState(BaseModel):
+    """What someone who signed in may open, and what became of their requests."""
+
+    on: bool
+    everything: bool  # they open every project; the lists are empty then
+    projects: list[AccessProject] = []
+    lumina_admins: list[AccessAdmin] = []  # who answers for a project without a Project Admin
+    news: list[AccessNews] = []  # a yes that they haven't closed yet
+    decides: list[AccessDecides] = []  # the projects they answer for
+
+
+class AccessAskIn(BaseModel):
+    projects: list[str] = Field(min_length=1, max_length=500)
+    text: str = Field(default="", max_length=500)
+
+
+class AccessGiveIn(BaseModel):
+    requests: list[uuid.UUID] = Field(min_length=1, max_length=1000)
+
+
+class AccessDeclineIn(BaseModel):
+    reason: str = Field(default="", max_length=500)
+
+
+class AccessPerson(BaseModel):
+    id: uuid.UUID
+    name: str
+    email: str
+
+
+class AccessRequestOut(BaseModel):
+    """A request, for whoever answers."""
+
+    id: uuid.UUID
+    person: AccessPerson
+    project_key: str
+    project_name: str
+    text: str
+    asked_at: datetime
+    status: Literal["waiting", "given", "declined"]
+    decided_at: datetime | None
+    decided_by: str
+    reason: str
+    has: list[str] = []  # the names of the projects they may open already
+    admins: list[str] = []  # the Project Admins, who can answer it
+    late: bool = False  # it waits for more than 3 days
+
+
+class AccessMember(BaseModel):
+    person: AccessPerson
+    role: Literal["project_admin", "graph_manager", "user"]
+    given_by: str
+    given_at: datetime
+    last_sign_in_at: datetime | None
+
+
+class AccessBy(BaseModel):
+    """Whoever opened the page."""
+
+    role: str
+    actor: str
+    by_password: bool  # else with a company account
+
+
+class ProjectPeople(BaseModel):
+    """The page People of one project, for whoever answers."""
+
+    on: bool
+    project_key: str
+    project_name: str
+    access: AccessBy
+    waiting: list[AccessRequestOut]
+    members: list[AccessMember]
+
+
+class AccessAdminProject(BaseModel):
+    key: str
+    name: str
+    admins: list[str]
+
+
+class AccessAdminPage(BaseModel):
+    """Project access for a LUMINA Admin: the switch, and who answers for which project."""
+
+    on: bool  # the position of the switch
+    sign_in_on: bool  # else the switch doesn't count
+    projects: list[AccessAdminProject]
+    waiting: list[AccessRequestOut]
+    decided: list[AccessRequestOut]
+    without: int  # people with a company account who can't open any project
+
+
+class AccessSwitchIn(BaseModel):
+    on: bool
 
 
 # --- Deleting investigations, and the Storage page ------------------------------------------

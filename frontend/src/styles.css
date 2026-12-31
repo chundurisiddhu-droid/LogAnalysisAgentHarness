@@ -2499,3 +2499,114 @@ a.kb-name:hover { color: inherit; text-decoration: underline; }
 .src-gap h3 { margin: 0 0 6px; font-size: 14px; display: flex; align-items: center; gap: 9px; }
 .src-gap p { margin: 0 0 8px; font-size: 13.5px; line-height: 1.5; }
 .src-gap .elk { text-decoration: none; }
+
+/* ---------- project access: asking for a project, and answering ---------- */
+.elk[disabled] { opacity: .55; cursor: not-allowed; }
+.pa-wel { height: 100vh; min-height: 560px; flex-wrap: nowrap; }
+.pa-wel .welcome-l { flex: 1 1 0; min-width: 0; padding: 48px 56px; justify-content: flex-start; gap: 44px; overflow: auto; }
+.pa-wel .welcome-l h1 { font-size: 38px; font-weight: 600; overflow-wrap: anywhere; }
+.pa-wel .welcome-l p { font-size: 16.5px; }
+.pa-hello { max-width: 520px; }
+.pa-wel .welcome-l li strong { display: block; }
+.pa-wel .welcome-l li > span.now { background: var(--red); border-color: var(--red); color: #fff; }
+.pa-wel .welcome-l li > span.done { background: var(--ok-bg); border-color: #b9dcc3; color: var(--ok); }
+.pa-brand { display: flex; align-items: center; gap: 12px; }
+.pa-brand b { display: block; font-size: 24px; letter-spacing: .02em; line-height: 1; }
+.pa-brand small { display: block; margin-top: 4px; font-size: 13px; color: var(--muted); }
+.pa-wel .pa-r { flex: 1.15 1 0; min-width: 0; flex-direction: column; justify-content: flex-start; gap: 22px; padding: 18px 40px 32px; overflow: auto; }
+.pa-r > .pa-card { margin: auto 0; }
+.pa-me { align-self: flex-end; margin: 0; font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
+.pa-me strong { color: var(--ink); }
+.card-form.pa-card { flex: 0 0 auto; max-width: 560px; padding: 28px 32px; gap: 18px; }
+.csi .pa-card { max-width: 500px; }
+.pa-card h2 { font-size: 22px; font-weight: 600; overflow-wrap: anywhere; }
+.pa-form { display: flex; flex-direction: column; gap: 18px; min-height: 0; }
+.pa-form textarea { resize: vertical; }
+.pa-form > .error { overflow-wrap: anywhere; }
+.pa-find { border: 1px solid #ccc; border-radius: 3px; padding: 8px 12px; min-height: 42px; font-size: 15px; background: #fff; outline-color: var(--red); }
+/* The list of projects scrolls, so that the button below stays in sight. */
+.pa-ps { display: flex; flex-direction: column; gap: 8px; max-height: max(166px, calc(100vh - 400px)); overflow-y: auto; }
+.pa-find ~ .pa-ps { max-height: max(166px, calc(100vh - 460px)); }
+.pa-p { flex: 0 0 auto; display: flex; align-items: center; gap: 12px; padding: 9px 14px; border: 1px solid #cfcfcf; border-radius: 3px; background: #fff; cursor: pointer; font-size: 15px; }
+.pa-p:hover:not(.off) { border-color: #8a8a8a; }
+.pa-p.on { border-color: var(--red); background: #fff8f9; }
+.pa-p.off { cursor: default; background: #fafafa; }
+.pa-p input { flex: 0 0 auto; width: 17px; height: 17px; margin: 0; accent-color: var(--red); }
+.pa-p > span:first-of-type { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.pa-p b { display: block; font-weight: 600; }
+.pa-p small { display: block; margin-top: 1px; font-size: 13px; color: var(--muted-2); }
+.pa-p .chip { flex: 0 0 auto; }
+.pa-card .pa-nothing, .pa-nothing { margin: 0; padding: 14px 0; font-size: 14px; }
+.pa-acts { display: flex; gap: 10px; align-items: center; }
+.pa-lks { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.pa-lks .elk { display: inline-flex; align-items: center; min-height: 24px; text-align: left; text-decoration: none; }
+.pa-lks .elk:hover { text-decoration: underline; }
+.pa-mine { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 3px; max-height: max(196px, calc(100vh - 330px)); overflow-y: auto; }
+.pa-mi { padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+.pa-mi + .pa-mi { border-top: 1px solid #e4e4e4; }
+.pa-mih { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 15.5px; }
+.pa-mih b { min-width: 0; overflow-wrap: anywhere; }
+.pa-mi p { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.pa-mi .pa-q, .pa-no .pa-q { color: var(--ink); }
+.pa-no { display: flex; flex-direction: column; gap: 6px; font-size: 14.5px; overflow-wrap: anywhere; }
+.pa-in { max-width: 560px; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; font-size: 14.5px; line-height: 1.55; }
+.pa-in p { margin: 0; overflow-wrap: anywhere; }
+.dlg.pa-dlg { border-radius: 4px; }
+.dlg.pa-dlg .field textarea { border-color: #ccc; border-radius: 3px; font-family: inherit; outline-color: var(--red); }
+.pa-news { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 14px; border: 1px solid #b9dcc3; border-radius: 3px; background: var(--ok-bg); color: var(--ok); font-size: 14.5px; font-weight: 500; }
+.pa-news > span { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.pa-news button { flex: 0 0 auto; width: 30px; height: 30px; display: grid; place-items: center; border: 0; background: none; color: inherit; cursor: pointer; }
+.pa-tile { background: #fafafa; border-style: dashed; border-color: #bdbdbd; }
+.pa-tile p { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--muted-2); overflow-wrap: anywhere; }
+.pa-tile .pa-q { color: var(--ink); }
+.pa-plus { flex-direction: row; align-items: center; justify-content: center; gap: 8px; border-style: dashed; border-color: #bdbdbd; background: transparent; color: var(--red); font-weight: 600; font-size: 14px; cursor: pointer; }
+.pa-plus:hover { background: #fff; }
+.pa-more { border: 0; background: none; text-align: left; color: var(--red); font-weight: 500; cursor: pointer; }
+.pa-more:hover { color: var(--red-dark); }
+/* The same for whoever answers, in LUMINA Admin's look. */
+.pa-ch { display: flex; justify-content: space-between; align-items: center; gap: 20px; }
+.pa-ch h2, .pa-h { font-size: 16px; }
+.pa-ch p { margin: 3px 0 0; font-size: 13.5px; line-height: 1.45; color: var(--a-muted); }
+.pa-pad { padding: 14px 18px 12px; }
+.pa-asks { gap: 12px; }
+.pa-asks ul { list-style: none; margin: 0 -18px -14px; padding: 0; }
+.pa-asks li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto; gap: 20px; align-items: center; padding: 11px 18px; border-top: 1px solid var(--a-line-2); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.pa-asks b { font-weight: 600; }
+.pa-asks small, .pa-t small { display: block; margin-top: 1px; font-size: 12.5px; font-weight: 400; color: var(--a-muted); }
+.pa-btns { display: flex; justify-content: flex-end; gap: 8px; }
+.pa-t { table-layout: fixed; }
+.pa-t th, .pa-t td { padding: 9px 18px; line-height: 1.4; overflow-wrap: anywhere; }
+.pa-t thead th { padding: 7px 18px; }
+.pa-t tbody th { font-weight: 400; }
+.pa-t tbody th b { font-weight: 600; }
+.pa-t thead th:nth-child(1) { width: 32%; }
+.pa-t thead th:nth-child(2) { width: 18%; }
+.pa-t thead th:nth-child(3) { width: 24%; }
+.pa-t thead th:nth-child(4) { width: 14%; }
+.pa-t thead th:nth-child(5) { width: 12%; }
+.pa-t.pa-t-w thead th:nth-child(1) { width: 21%; }
+.pa-t.pa-t-w thead th:nth-child(2) { width: 16%; }
+.pa-t.pa-t-w thead th:nth-child(3) { width: 22%; }
+.pa-t.pa-t-w thead th:nth-child(4) { width: 17%; }
+.pa-t.pa-t-w thead th:nth-child(5) { width: 24%; }
+.pa-t.pa-t-d thead th:nth-child(1) { width: 25%; }
+.pa-t.pa-t-d thead th:nth-child(2) { width: 18%; }
+.pa-t.pa-t-d thead th:nth-child(3) { width: 36%; }
+.pa-t.pa-t-d thead th:nth-child(4) { width: 21%; }
+.pa-t.pa-t-l thead th:nth-child(1) { width: 32%; }
+.pa-t.pa-t-l thead th:nth-child(2) { width: 46%; }
+.pa-t.pa-t-l thead th:nth-child(3) { width: 22%; }
+.pa-t select { min-height: 34px; padding: 4px 8px; border: 1px solid #c9ceda; border-radius: 8px; background: #fff; font: 13.5px Inter, sans-serif; outline-color: var(--indigo); }
+.pa-t a.lk { display: inline-flex; align-items: center; text-decoration: none; }
+.pa-t a.lk:hover { text-decoration: underline; }
+.pa-late { color: #8a4200 !important; }
+.pa-found { display: flex; flex-direction: column; max-height: min(260px, 34vh); overflow-y: auto; border: 1px solid var(--a-line, #e0e4eb); border-radius: 10px; }
+.pa-found label { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; padding: 8px 12px; cursor: pointer; font-size: 14px; }
+.pa-found label + label { border-top: 1px solid #eceff4; }
+.pa-found label.on { background: #f3f5ff; }
+.pa-found label > span { min-width: 0; overflow-wrap: anywhere; }
+.pa-found b { font-weight: 600; }
+.pa-found small { display: block; font-size: 12.5px; color: #566074; }
+.pa-found p { margin: 0; padding: 14px 12px; font-size: 13.5px; color: #566074; }
+.pa-ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 1.5; }
+.csi-pos.pa-sw { grid-template-columns: repeat(2, minmax(0, 1fr)); }

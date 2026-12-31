@@ -16,8 +16,10 @@ import { count, fmtWhen } from "../../format";
 import { useLogin } from "../../identity";
 import { firstPassword, MIN_PASSWORD } from "../../passwords";
 import { useAsync } from "../../useAsync";
+import { PeopleTabs } from "./AdminAccessRequests";
 
 const EVERYONE = 1000;
+const NOBODY = "none"; // in the list of projects: whoever has no role at all
 
 /** /admin/people: who may do what, with which login or company account; who is blocked; and with
  * company sign-in, whose a typed name is. ``?add=1`` opens the form for someone new. */
@@ -26,7 +28,10 @@ export function AdminPeople() {
   const [q, setQ] = useState("");
   const [projectId, setProjectId] = useState("");
   const projects = useAsync(() => adminApi.projects());
-  const found = useAsync(() => peopleApi.list({ q, project_id: projectId }), [q, projectId]);
+  const found = useAsync(
+    () => peopleApi.list(projectId === NOBODY ? { q, no_role: true } : { q, project_id: projectId }),
+    [q, projectId],
+  );
   const [openId, setOpenId] = useState<string | null>(null);
   const [asked, setAsked] = useSearchParams();
 
@@ -46,16 +51,18 @@ export function AdminPeople() {
         <div>
           <h1>People</h1>
           <p>
-            Who looks after LUMINA and its projects. Several people can have the same role. Whoever only runs
-            investigations needs no ID.
+            {data?.access_on
+              ? "Who may open which project, and who looks after them."
+              : "Who looks after LUMINA and its projects. Several people can have the same role. Whoever only runs investigations needs no ID."}
           </p>
         </div>
         <button className="btn pri" onClick={() => setAsked({ add: "1" })}>
           Add a person
         </button>
       </div>
+      {data?.access_on && <PeopleTabs />}
       <div className="adm-scroll">
-        {data?.sign_in_on ? (
+        {data?.access_on ? null : data?.sign_in_on ? (
           <p className="ppl-off">
             <Link to="/admin/sign-in">Company sign-in</Link> is on, so roles count for company accounts. An ID
             and a password only open LUMINA for a LUMINA Admin, for the day the company sign-in is down.
@@ -87,6 +94,7 @@ export function AdminPeople() {
                   {p.name} ({p.key})
                 </option>
               ))}
+              {company && <option value={NOBODY}>no project yet</option>}
             </select>
           </label>
         </div>
@@ -111,7 +119,14 @@ export function AdminPeople() {
               </thead>
               <tbody>
                 {data.people.map((p) => (
-                  <Row key={p.id} p={p} on={data.sign_in_on} company={company} onOpen={() => setOpenId(p.id)} />
+                  <Row
+                    key={p.id}
+                    p={p}
+                    on={data.sign_in_on}
+                    limited={data.access_on}
+                    company={company}
+                    onOpen={() => setOpenId(p.id)}
+                  />
                 ))}
                 {data.people.length === 0 && (
                   <tr>
@@ -137,6 +152,8 @@ export function AdminPeople() {
         <PersonDialog
           p={open}
           projects={projects.data ?? []}
+          users={open.company && Boolean(data?.sign_in_on)}
+          limited={Boolean(data?.access_on)}
           onDone={found.reload}
           onClose={() => setOpenId(null)}
         />
@@ -153,7 +170,20 @@ export function AdminPeople() {
   );
 }
 
-function Row({ p, on, company, onOpen }: { p: Person; on: boolean; company: boolean; onOpen: () => void }) {
+function Row({
+  p,
+  on,
+  limited,
+  company,
+  onOpen,
+}: {
+  p: Person;
+  on: boolean;
+  /** Without a role, nobody opens a project. */
+  limited: boolean;
+  company: boolean;
+  onOpen: () => void;
+}) {
   return (
     <tr className={p.blocked_at ? "mk-revoked" : undefined}>
       <th scope="row" className="long wide" style={{ fontWeight: 600 }}>
@@ -181,7 +211,9 @@ function Row({ p, on, company, onOpen }: { p: Person; on: boolean; company: bool
             {ROLE_LABELS[r.role]} of {r.project_key}
           </div>
         ))}
-        {!p.admin && p.roles.length === 0 && <span className="muted">None</span>}
+        {!p.admin &&
+          p.roles.length === 0 &&
+          (limited && p.company ? <span className="tag old">No project yet</span> : <span className="muted">None</span>)}
         {on && !p.company && !p.admin && <div className="muted ppl-sub">opens nothing now</div>}
       </td>
       <td>
@@ -312,11 +344,17 @@ function LoginPart({ p, onDone, onGone }: { p: Person; onDone: () => void; onGon
 function PersonDialog({
   p,
   projects,
+  users,
+  limited,
   onDone,
   onClose,
 }: {
   p: Person;
   projects: AdminProject[];
+  /** They can be a User: that role is for company accounts. */
+  users: boolean;
+  /** Without a role, nobody opens a project. */
+  limited: boolean;
   onDone: () => void;
   onClose: () => void;
 }) {
@@ -324,7 +362,7 @@ function PersonDialog({
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   const [projectId, setProjectId] = useState("");
-  const [role, setRole] = useState<ProjectRoleName>("graph_manager");
+  const [role, setRole] = useState<ProjectRoleName>(users && limited ? "user" : "graph_manager");
 
   async function run(change: () => Promise<unknown>) {
     setBusy(true);
@@ -377,7 +415,7 @@ function PersonDialog({
                   void run(() => peopleApi.setRole(p.id, r.project_id, e.target.value as ProjectRoleName))
                 }
               >
-                <RoleOptions />
+                <RoleOptions user={users || r.role === "user"} />
               </select>
               <button
                 className="lk"
@@ -409,7 +447,7 @@ function PersonDialog({
                 value={role}
                 onChange={(e) => setRole(e.target.value as ProjectRoleName)}
               >
-                <RoleOptions />
+                <RoleOptions user={users} />
               </select>
               <button
                 className="btn"
@@ -423,8 +461,10 @@ function PersonDialog({
             </div>
           )}
           <p className="muted ppl-sub">
-            A Graph Manager looks after the project's code graph. A Project Admin does that too, and changes
-            the project's skills and instructions.
+            {users && !limited && "Everyone opens every project now, so the role User counts once project access is on. "}
+            {users && limited
+              ? "A User runs investigations and reads reports. A Graph Manager also looks after the code graph. A Project Admin does all of this, changes skills and instructions, and lets people in."
+              : "A Graph Manager looks after the project's code graph. A Project Admin does that too, and changes the project's skills and instructions."}
           </p>
         </section>
 

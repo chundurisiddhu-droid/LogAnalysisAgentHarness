@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { Dialog } from "../../components/Dialog";
 import { count, fmtWhen } from "../../format";
 import { useAsync } from "../../useAsync";
+import { ProjectAccess } from "./ProjectAccess";
 
 const POSITIONS: { mode: SignInMode; name: string; text: string }[] = [
   { mode: "off", name: "Off", text: "People type a name. Nobody checks it, and whoever reaches LUMINA can read everything." },
@@ -41,6 +42,7 @@ export function AdminSignIn() {
       {now && (
         <div className="adm-scroll">
           <Position now={now} onChange={setNow} />
+          {now.mode === "on" && <ProjectAccess signInOn />}
           <div className="csi-grid">
             <Settings now={now} onChange={setNow} />
             <div className="csi-col">
@@ -48,6 +50,7 @@ export function AdminSignIn() {
               <TryIt now={now} onAdmin={again} />
             </div>
           </div>
+          {now.mode !== "on" && <ProjectAccess signInOn={false} />}
         </div>
       )}
     </>

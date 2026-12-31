@@ -4,6 +4,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -13,6 +14,7 @@ from starlette.routing import Route
 
 from lumina import __version__, db, jobs, logs, migrate, releases
 from lumina.api import (
+    access,
     admin,
     agentsetup,
     feedback,
@@ -35,7 +37,7 @@ from lumina.api import (
     storage,
 )
 from lumina.config import Settings, get_settings
-from lumina.errors import Invalid, LuminaError
+from lumina.errors import Invalid, LuminaError, NoAccess
 from lumina.harness import turns
 from lumina.home import ensure_layout
 from lumina.identity import caller
@@ -189,7 +191,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.exception_handler(LuminaError)
     async def lumina_error(_: Request, exc: LuminaError) -> JSONResponse:
-        return JSONResponse({"detail": exc.message}, status_code=exc.status_code)
+        body: dict[str, Any] = {"detail": exc.message}
+        if isinstance(exc, NoAccess):
+            body["no_access"] = exc.project
+        return JSONResponse(body, status_code=exc.status_code)
 
     @app.exception_handler(Exception)
     async def unexpected_error(_: Request, __: Exception) -> JSONResponse:
@@ -246,6 +251,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         sign_in,
         logins,
         people,
+        access,
     ):
         api.include_router(module.router)
     app.include_router(api)

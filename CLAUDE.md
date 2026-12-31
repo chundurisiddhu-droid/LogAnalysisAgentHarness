@@ -19,7 +19,7 @@ next.
 | Find out why something failed | `docs/13-security-and-operations.md`, "Finding out what went wrong" |
 | Know why something is the way it is | `docs/15-open-questions.md` (Siddhu's answers), `docs/14-roadmap.md` (what was built) |
 
-The docs describe release 0.39.1. 06, 08 and 09 began as designs and say where the build differs. When a doc and
+The docs describe release 0.40.0. 06, 08 and 09 began as designs and say where the build differs. When a doc and
 the code differ, the code is right: fix the doc. Words used everywhere are explained in `docs/04-architecture.md`.
 
 ## Rules
@@ -36,6 +36,8 @@ the code differ, the code is right: fix the doc. Words used everywhere are expla
 - **Company sign-in (SSO) is built and switched off**; people type a name, and only LUMINA Admins, Project Admins and
   Graph Managers sign in, each with their own ID and password. A feature must work both ways: read
   `docs/18-adding-a-feature.md`, "Who is calling".
+- **Project access is built and switched off too**, with a switch of its own for some days after SSO. While it is on, people open only the
+  projects they were given access to. So whatever shows something of a project asks `people.check_open` or `people.opens` first.
 - **Migrations only add.** Reports and investigations of every earlier release must still open.
 - All data under `LUMINA_HOME`, none in the release folder. No new service, no Redis.
 - Business rules live in `backend/lumina/services/`; routes and MCP tools only call them.

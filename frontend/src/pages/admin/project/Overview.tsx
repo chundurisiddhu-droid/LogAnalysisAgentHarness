@@ -70,7 +70,7 @@ export function Overview({
   const todo = (n: AdminNeed): Row => ({ ok: false, ...needText(n, true) });
   const broken = tracker?.state && !tracker.state.ok ? tracker.state : null;
   const names = (people.data?.people ?? [])
-    .filter((p) => !p.blocked_at && p.roles.some((r) => r.project_id === project.id))
+    .filter((p) => !p.blocked_at && p.roles.some((r) => r.project_id === project.id && r.role !== "user"))
     .map((p) => p.name);
 
   const rows: Row[] = [];
@@ -120,6 +120,8 @@ export function Overview({
       button: use.skills ? "Open" : "Add one",
       to: `${at}/skills`,
     });
+  const asks = own(["access_"]);
+  if (asks) rows.push(todo(asks));
   if (people.data)
     rows.push({
       ok: true,

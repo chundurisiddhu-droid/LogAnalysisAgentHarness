@@ -66,15 +66,17 @@ def list_people(
     db: Db,
     q: Annotated[str, Query(max_length=200)] = "",
     project_id: uuid.UUID | None = None,
+    no_role: bool = False,
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
 ) -> PeopleOut:
     """Everyone with a login or a company account, those with a role first."""
-    found, total = people_admin.find(db, q, project_id, limit)
+    found, total = people_admin.find(db, q, project_id, limit, no_role)
     return PeopleOut(
         people=[_out(s) for s in found],
         total=total,
         typed_names=[TypedNameOut(**vars(n)) for n in people_admin.names_without_person(db)],
         sign_in_on=people.sign_in_required(db),
+        access_on=people.access_required(db),
     )
 
 

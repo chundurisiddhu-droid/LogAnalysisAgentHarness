@@ -23,3 +23,12 @@ class Conflict(LuminaError):
 
 class Forbidden(LuminaError):
     status_code = 403
+
+
+class NoAccess(Forbidden):
+    """The caller may not open this project, because nobody gave them access to it yet
+    (services/access.py). The web app shows them the page where they ask for it."""
+
+    def __init__(self, key: str, name: str) -> None:
+        super().__init__(f"You don't have access to {name} yet. Open LUMINA and ask for it.")
+        self.project = {"key": key, "name": name}

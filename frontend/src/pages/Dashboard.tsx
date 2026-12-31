@@ -1,6 +1,9 @@
 import { Link } from "react-router-dom";
-import { api, TRACKER_LABELS, type Project, type ProjectStats } from "../api";
+import { accessApi, api, TRACKER_LABELS, type AccessProject, type AccessState, type Project, type ProjectStats } from "../api";
+import { useAccess } from "../access";
 import { useShell } from "../components/AppShell";
+import { RequestActions, RequestChip, RequestText, useSend } from "../components/AskAccess";
+import { Icon } from "../components/Icon";
 import { InvestigationSearch } from "../components/InvestigationSearch";
 import { money } from "../components/RunPanels";
 import { fmtWhen } from "../format";
@@ -44,8 +47,47 @@ export function ProjectTile({ p, s }: { p: Project; s?: ProjectStats }) {
   );
 }
 
+/** "Asha Rao gave you access to Gateway.", until the person closes it. */
+function AccessNews({ news }: { news: AccessState["news"][number] }) {
+  const { send, busy } = useSend();
+  return (
+    <div className="pa-news" role="status">
+      <Icon name="check" size={17} />
+      <span>
+        {news.by} gave you access to {news.project_name}.
+      </span>
+      <button type="button" aria-label="Close" disabled={busy} onClick={() => void send(() => accessApi.seen(news.id))}>
+        <Icon name="x" size={15} />
+      </button>
+    </div>
+  );
+}
+
+/** A project that the person asked for. */
+function AskedTile({ p, state }: { p: AccessProject; state: AccessState }) {
+  const { send, busy } = useSend();
+  const request = p.request!;
+  return (
+    <div className="tile pa-tile">
+      <div className="tile-h">
+        <b title={p.name}>{p.name}</b>
+        <RequestChip project={p} />
+      </div>
+      <RequestText project={p} />
+      <RequestActions state={state} project={p}>
+        {request.status === "declined" && (
+          <button type="button" className="elk" disabled={busy} onClick={() => void send(() => accessApi.seen(request.id))}>
+            Hide
+          </button>
+        )}
+      </RequestActions>
+    </div>
+  );
+}
+
 export function Dashboard() {
-  const { projects, investigations } = useShell();
+  const { projects, investigations, askForMore } = useShell();
+  const { state: access } = useAccess();
   const list = projects.data ?? [];
   const stats = useAsync(api.stats, [investigations.data]);
   const byKey = new Map((stats.data ?? []).map((s) => [s.key, s]));
@@ -56,7 +98,12 @@ export function Dashboard() {
         <div>
           <h1>Dashboard</h1>
           <p>
-            Every investigation{projects.data && ` in all ${list.length} ${list.length === 1 ? "project" : "projects"}`}.
+            Every investigation
+            {projects.data &&
+              (access
+                ? ` in your ${list.length === 1 ? "project" : `${list.length} projects`}`
+                : ` in all ${list.length} ${list.length === 1 ? "project" : "projects"}`)}
+            .
             Search, filter, open a report or continue an investigation in the chat.
           </p>
         </div>
@@ -67,13 +114,22 @@ export function Dashboard() {
 
       {projects.error && <div className="notice">Couldn't load projects: {projects.error}</div>}
 
+      {access?.news.map((n) => <AccessNews key={n.id} news={n} />)}
+
       <section aria-labelledby="proj-h" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <h2 id="proj-h">Projects</h2>
+        <h2 id="proj-h">{access ? "Your projects" : "Projects"}</h2>
         {list.length ? (
           <div className="grid4 tiles-row">
             {list.map((p) => (
               <ProjectTile key={p.id} p={p} s={byKey.get(p.key)} />
             ))}
+            {access?.projects.filter((p) => p.request).map((p) => <AskedTile key={p.key} p={p} state={access} />)}
+            {askForMore && (
+              <button type="button" className="tile pa-plus" onClick={askForMore}>
+                <Icon name="plus" size={18} />
+                Ask for another project
+              </button>
+            )}
           </div>
         ) : (
           !projects.loading && (

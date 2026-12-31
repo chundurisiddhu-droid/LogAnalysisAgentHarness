@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.39.1. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.40.0. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -9,7 +9,8 @@ How LUMINA protects data and how to run it, as built in release 0.39.1. Setting 
   checked. **Whoever can reach the address can read every ticket, log and report in LUMINA.** Keep it on the internal
   network, and don't publish the address outside.
 - **With [company sign-in](#company-sign-in-sso) on**, only people who signed in with their company account get in, and
-  their name comes from there. Everyone the company's sign-in service lets in can still read everything.
+  their name comes from there. Everyone the company's sign-in service lets in can still read everything, until
+  [project access](#project-access) is switched on as well. Then people read only the projects they were given access to.
 - **Three roles sign in with an ID and a password:** LUMINA Admins (everything), and per project its Project Admins (agent
   setup, code graph) and Graph Managers (code graph). Each person has their own ([07](07-lumina-admin.md#people)), so the audit
   log says who it was. What each may do: [07](07-lumina-admin.md#permissions). With company sign-in on, people have these roles
@@ -111,6 +112,24 @@ The page only says that it didn't work; the reason is in LUMINA's log (`grep ser
   [roll back](../deploy/release/INSTALL.md#roll-back).
 - Tried with Keycloak 26.6, with a secret and with a certificate, but never with a company's real service.
 - Not built: SAML, roles from the company's groups, signing in from an AI assistant instead of a key (OAuth for MCP).
+
+## Project access
+
+**As built, release 0.40.0, switched off.** With it on, someone who signed in opens only the projects in which they have a role. What people and admins see:
+[07](07-lumina-admin.md#project-access). Switching it on: [17](17-setup-guide.md#project-access-some-days-later).
+
+- **It needs company sign-in.** A typed name proves nothing, so the switch counts only while company sign-in is on, and turns itself back on with it. A Project Admin's
+  ID and password open nothing then, as before.
+- **What is checked:** everything that belongs to a project, at each request: pages, searches, counts on the dashboard, reports and their files, share links, log lines, code graph, source code, tickets,
+  uploads, live steps (they end within 20 seconds), the skill builder and all MCP tools. The answer names the project and nothing else.
+- **What everyone who signed in can see:** the names of all projects and who their Project Admins are, because people have to choose. The e-mail addresses of
+  those who decide show only after asking. Skills and instructions for *all* projects are used in every project, so nothing secret belongs there.
+- **A LUMINA Admin** opens every project, with a company account or with an ID and a password.
+- **MCP keys** open what their person can open. A key that belongs only to a typed name opens nothing until a LUMINA Admin says whose the name is.
+- **A report that somebody downloaded** or a summary that was posted to a ticket is outside LUMINA: removing someone's access doesn't reach it.
+- **Restricted tickets** (F-14) are still not known to LUMINA: whoever may open a project sees all its tickets there.
+- Asking, answers, undoing, giving, removing and the switch are in the audit log with the person's name.
+- Not built: roles from the company's groups, access for a limited time, mails.
 
 ## Data handling
 

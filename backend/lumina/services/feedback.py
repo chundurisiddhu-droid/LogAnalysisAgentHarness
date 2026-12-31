@@ -83,6 +83,7 @@ def question(db: Session, who: Caller) -> tuple[Investigation, Report] | None:
             Investigation.status.not_in(ACTIVE),  # someone is still at it
             Report.created_at <= now - REPORT_AGE,
             Project.deleted_at.is_(None),
+            people.opens(db, Investigation.project_id),
         )
         .order_by(Investigation.created_at.desc())
         .limit(1)

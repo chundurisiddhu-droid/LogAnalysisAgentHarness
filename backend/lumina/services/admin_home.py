@@ -27,9 +27,11 @@ from lumina.models import (
     ScriptApproval,
 )
 from lumina.services import (
+    access,
     graph_updates,
     health,
     investigations,
+    people,
     project_skills,
     source_code,
 )
@@ -82,6 +84,7 @@ class Home:
     projects: list[InUse] = field(default_factory=list)
     this_week: int = 0
     running: int = 0
+    asking: int = 0
 
 
 def home(db: Session, settings: Settings) -> Home:
@@ -97,7 +100,7 @@ def home(db: Session, settings: Settings) -> Home:
     source = source_code.briefs(db, live)
     out = Home()
     for p in projects:
-        count, people = used.get(p.id, (0, 0))
+        count, busy = used.get(p.id, (0, 0))
         graph = live.get(p.id)
         by, at = waiting.get(str(p.id), ("", None))
         code = source.get(p.id)
@@ -107,7 +110,7 @@ def home(db: Session, settings: Settings) -> Home:
                 name=p.name,
                 status=p.status,
                 investigations=count,
-                people=people,
+                people=busy,
                 skills=skills.get(p.id, 0),
                 waiting_by=by,
                 waiting_at=at,
@@ -122,8 +125,11 @@ def home(db: Session, settings: Settings) -> Home:
     out.this_week, out.running = _now(db)
     active = [p for p in projects if p.status == ProjectStatus.active]
     out.health = [part for part in health.parts(db, settings) if part.bad]
+    asked = access.waiting(db) if people.access_required(db) else []
+    out.asking = len(asked)
     out.needs = [
         *_models(db),
+        *_asked(asked),
         *_scripts(db, projects),
         *(
             Need(
@@ -248,6 +254,32 @@ def _scripts(db: Session, projects: list[Project]) -> list[Need]:
         for pid, count, by, at in rows
         if pid is None or pid in known
     ]
+
+
+def _asked(waiting: list[access.Asked]) -> list[Need]:
+    """Requests for access that only a LUMINA Admin can answer, and those that nobody answered for
+    days. Each project once."""
+    out: dict[tuple[str, Any], Need] = {}
+    late = datetime.now(UTC) - access.LATE
+    for a in waiting:  # the oldest first
+        r = a.request
+        kind = "access_late" if a.admins else "access_alone"
+        if a.admins and r.asked_at > late:
+            continue
+        need = out.setdefault(
+            (kind, r.project_id),
+            Need(
+                kind,
+                "warn",
+                project_key=r.project.key,
+                project_name=r.project.name,
+                by=r.person.name,
+                message=", ".join(a.admins),
+                at=r.asked_at,
+            ),
+        )
+        need.count += 1
+    return list(out.values())
 
 
 def _graphs(

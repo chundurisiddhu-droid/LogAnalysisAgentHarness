@@ -185,6 +185,7 @@ def get(db: Session, chat_id: uuid.UUID, lock: bool = False) -> SkillChat:
     chat = db.scalar(query)
     if chat is None or chat.project.deleted_at is not None:
         raise NotFound("That chat isn't there any more.")
+    people.check_open(db, chat.project_id)
     return chat
 
 

@@ -138,7 +138,7 @@ export function AdminProject() {
           { to: `${at}/source`, name: "Source code", dot: !!use?.source_on && (!use.source_lines || !use.source_fits) },
           { to: `${at}/skills`, name: "Skills and instructions", dot: has("not_live", "scripts") },
           { to: `${at}/feedback`, name: "Root cause feedback" },
-          { to: `${at}/people`, name: "People" },
+          { to: `${at}/people`, name: "People", dot: has("access_") },
           { to: `${at}/settings`, name: "Settings" },
         ]}
       />
