@@ -90,18 +90,7 @@ export function Dashboard() {
   return (
     <main className="page dash">
       <div className="page-head">
-        <div>
-          <h1>Dashboard</h1>
-          <p>
-            Every investigation
-            {projects.data &&
-              (access
-                ? ` in your ${list.length === 1 ? "project" : `${list.length} projects`}`
-                : ` in all ${list.length} ${list.length === 1 ? "project" : "projects"}`)}
-            .
-            Search, filter, open a report or continue an investigation in the chat.
-          </p>
-        </div>
+        <h1>Dashboard</h1>
         <Link className="btn-red" to="/new">
           + New investigation
         </Link>
@@ -146,7 +135,7 @@ export function Dashboard() {
 
       <section aria-labelledby="inv-h" className="grow-sec">
         <h2 id="inv-h">Investigations</h2>
-        <InvestigationSearch />
+        <InvestigationSearch short />
       </section>
     </main>
   );

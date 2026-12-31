@@ -11,10 +11,13 @@ export function InvestigationSearch({
   initial = {},
   showProject = true,
   lockProject,
+  short = false,
 }: {
   initial?: SearchParams;
   showProject?: boolean;
   lockProject?: string;
+  /** The dashboard's list, with fewer columns. */
+  short?: boolean;
 }) {
   const { projects, investigations, reloadInvestigations } = useShell();
   const [f, setF] = useState<SearchParams>({ ...initial, project: lockProject ?? initial.project });
@@ -131,6 +134,7 @@ export function InvestigationSearch({
       <InvestigationsTable
         items={result.data?.items ?? []}
         showProject={showProject}
+        short={short}
         onDeleted={() => {
           result.reload();
           reloadInvestigations();

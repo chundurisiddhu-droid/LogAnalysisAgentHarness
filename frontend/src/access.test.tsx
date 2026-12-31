@@ -270,6 +270,7 @@ describe("while project access is off", () => {
     const button = await within(section).findByRole("link", { name: "Infotainment" });
     expect(button.getAttribute("href")).toBe("/projects/INF");
     expect(section.textContent).toBe("ProjectsInfotainment");
+    expect(screen.getByRole("heading", { name: "Dashboard" }).parentElement!.textContent).toBe("Dashboard+ New investigation");
     expect(sent("/stats")).toHaveLength(0);
   });
 
