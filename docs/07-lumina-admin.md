@@ -1,6 +1,6 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.44.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.45.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages
@@ -16,6 +16,7 @@ that a page had before 0.26 (try *agent setup*).
 | | **All skills** | The skills of all projects: what people built in the [skill builder](20-skill-builder.md) and waits for approval, and a switch for each skill in use. [Below](#all-skills) |
 | | **Root cause feedback** | If the agent's root causes were right, as people say once they know the real one. [Below](#root-cause-feedback) |
 | | **Guides** | Step by step, with pictures: the work of a Project Admin and of a Graph Manager. They have theirs in a tab *Guide* on their own pages ([22](22-guides.md)) |
+| | **Contact** | The names, e-mail addresses and the text that everyone sees with *Contact* at the bottom of the sidebar. *Preview* shows it before it is saved |
 | For all projects | **Skills and instructions** | What the agent knows in every project. [Below](#skills-and-instructions) |
 | | **Python scripts** | *Approvals*: yes or no to one exact Python file. *Where scripts run*: the Python sandbox, its engine, image, limits and a test. Off at first |
 | | **Report template** | The HTML file that decides how new reports look: upload, preview, make live, go back ([19](19-report-template.md)) |

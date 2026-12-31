@@ -35,6 +35,7 @@ import { Welcome } from "./pages/Welcome";
 import { AdminAccessRequests } from "./pages/admin/AdminAccessRequests";
 import { AdminAllSkills, AdminSkillCost } from "./pages/admin/AdminAllSkills";
 import { AdminAudit } from "./pages/admin/AdminAudit";
+import { AdminContact } from "./pages/admin/AdminContact";
 import { AdminGraphUpdates } from "./pages/admin/AdminGraphUpdates";
 import { AdminGuides } from "./pages/admin/AdminGuides";
 import { AdminHealth } from "./pages/admin/AdminHealth";
@@ -196,6 +197,7 @@ function Pages() {
         <Route path="storage" element={<AdminStorage />} />
         <Route path="audit" element={<AdminAudit />} />
         <Route path="sign-in" element={<AdminSignIn />} />
+        <Route path="contact" element={<AdminContact />} />
         <Route path="guides" element={<AdminGuides />} />
         <Route path="guides/:which" element={<AdminGuides />} />
         <Route path="password" element={<AdminPassword />} />

@@ -661,21 +661,6 @@ export interface SearchParams {
   offset?: number;
 }
 
-export interface ProjectStats {
-  key: string;
-  name: string;
-  status: string;
-  total: number;
-  active: number;
-  completed: number;
-  failed: number;
-  confirmed: number;
-  hypothesis: number;
-  no_report: number;
-  cost: number;
-  last_at: string | null;
-}
-
 // --- Phase 3: turns, trace, questions, usage, workspace -------------------------------------
 
 export type TurnStatus = "queued" | "running" | "waiting" | "done" | "failed" | "cancelled";
@@ -1347,7 +1332,6 @@ export const api = {
       `/investigations/search?${q}`,
     );
   },
-  stats: () => request<ProjectStats[]>("GET", "/stats"),
 
   reports: (id: string) => request<ReportBrief[]>("GET", `/investigations/${id}/reports`),
   report: (id: string, version: number) =>
@@ -2209,6 +2193,25 @@ export const mcpKeysApi = {
 };
 
 export type McpKeyMakers = "everyone" | "admins";
+
+export interface ContactPerson {
+  name: string;
+  /** What to ask them about. */
+  about: string;
+  email: string;
+  phone: string;
+}
+
+/** Whom to ask about LUMINA, as LUMINA Admins entered it. */
+export interface Contact {
+  people: ContactPerson[];
+  text: string;
+}
+
+export const contactApi = {
+  get: () => request<Contact>("GET", "/contact"),
+  save: (contact: Contact) => request<Contact>("PUT", "/admin/contact", contact, true),
+};
 
 /** One of the person's own keys. */
 export interface OwnMcpKey {

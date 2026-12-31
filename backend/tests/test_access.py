@@ -227,6 +227,7 @@ def test_no_route_shows_a_project_without_access(client, full, switched, admin):
             ("POST", f"{API}/access/requests"),
             ("POST", f"{API}/access/requests/{{request_id}}/seen"),
             ("POST", f"{API}/access/requests/{{request_id}}/take-back"),
+            ("GET", f"{API}/contact"),
             ("GET", f"{API}/feedback/question"),
             ("GET", f"{API}/investigations"),
             ("GET", f"{API}/investigations/search"),

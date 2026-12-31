@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.44.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.45.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -26,7 +26,8 @@ same as a page, but loads its viewer from the internet, so it stays empty on a c
 |--------|------|---------|
 | GET | `/health` | Is LUMINA up, its release and database. No name needed |
 | GET | `/me`, `/projects`, `/projects/{key}`, `/models`, `/limits` | The name sent, projects, models to pick from, file limits. `graphs` of a project: the versions of its code graph that people can choose, the newest code first; empty when there is only one, or while choosing is switched off. `graph` is the default |
-| GET | `/stats` | Numbers for the dashboard |
+| GET | `/stats` | Numbers per project, for scripts. The dashboard showed them before 0.45.0 |
+| GET | `/contact` | Whom to ask about LUMINA, as LUMINA Admins entered it: `{people: [{name, about, email, phone}], text}` |
 
 ## Your own MCP keys
 
@@ -285,6 +286,7 @@ For the LUMINA Admin, and the Project Admin of that project:
 | GET | `/admin/report-layouts/preview?agent=&number=&small=` | A made-up report in a template |
 | GET, DELETE | `/admin/report-layouts/{n}/file`, `/admin/report-layouts/{n}` | Download; delete one that isn't live |
 | GET, POST | `/admin/mcp-keys`, `/admin/mcp-keys/{id}/revoke` | MCP keys; a new key `{person_id, note}` is shown once (`user_name` instead of `person_id` while company sign-in is off). `state`: `active`, `asleep`, `blocked`, `revoked`; `works_until`; `by_themselves`; `opens_nothing` |
+| PUT | `/admin/contact` | What `GET /contact` shows, all of it at once. At most 30 people, each with a name |
 | GET, PUT | `/admin/mcp-keys/makers` | Who makes keys while company sign-in is on: `{makers}` is `everyone` or `admins` |
 | GET | `/admin/people?q=&project_id=&limit=` | People with their roles, and their `login` (ID) or `company` account; typed names that belong to nobody; with company sign-in on, `earlier`: roles of people with an ID, and the `accounts` that look like theirs |
 | POST | `/admin/people` | Someone new: `{name, login_id, password, admin, roles: [{project_id, role}]}`, with a first password. While company sign-in is on, only with `admin: true` |

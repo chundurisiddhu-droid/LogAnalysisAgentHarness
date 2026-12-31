@@ -34,12 +34,13 @@ LUMINA asks for a name once, and the browser stores it. No password is required.
 
 The dashboard then lists the investigations of all teams, newest first. All investigations and reports are visible to every user, unless a LUMINA Admin has restricted the access to projects.
 
-![The dashboard with project tiles, a search box and a list of investigations](dashboard)
-1. One tile for each project. Click a tile to show only that project.
-2. Search by ticket, title, root cause or name, and filter by status, root cause or time. A search before starting shows whether the problem has already been investigated.
+![The dashboard with a button for each project, a search box and a list of investigations](dashboard)
+1. One button for each project. Click a button to show only the investigations of that project.
+2. Search by ticket, title, root cause or name, and filter by project, status or time. The page of a project also filters by root cause. A search before starting shows whether the problem has already been investigated.
 3. **+ New investigation** starts a new investigation. The button is available on every page.
 4. Changes the name, for example on a shared computer.
 5. **Admin login** is only for LUMINA Admins, Project Admins and Graph Managers.
+6. **Contact** shows whom to ask about LUMINA.
 
 <!-- Starting an investigation -->
 ## Start from a ticket {#ticket}
@@ -394,6 +395,8 @@ An assistant can open the same projects as its user. It cannot answer questions 
 | A project or report cannot be opened | A LUMINA Admin has restricted the access. The page contains a button to request access. |
 
 ### Contacts
+
+**Contact** at the bottom of the list on the left shows the names of the persons in charge of LUMINA. In general, the roles have these responsibilities:
 
 | Role | Responsible for |
 |---|---|

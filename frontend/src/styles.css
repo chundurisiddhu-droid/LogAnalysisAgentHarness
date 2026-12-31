@@ -120,14 +120,16 @@ h2 { margin: 0; font-size: 15px; }
 .btn-red[disabled] { background: #c9a3a9; cursor: not-allowed; }
 
 .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-/* The dashboard's project tiles: about a row in a low window, more in a high one, the rest scrolls. */
-.tiles-row { grid-auto-rows: max-content; max-height: max(150px, calc(100vh - 560px)); overflow-y: auto; }
+/* The dashboard's projects, a button each: three rows in a low window, more in a high one, the rest scrolls. */
+.proj-row { display: flex; flex-wrap: wrap; gap: 10px; max-height: max(150px, calc(100vh - 560px)); overflow-y: auto; }
+.proj-row .ebtn { max-width: min(100%, 360px); }
+.proj-row .ebtn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.proj-row .grid4 { flex: 1 1 100%; }
 .tile { background: #fff; border: 1px solid var(--line); border-radius: 3px; padding: 10px 14px; display: flex; flex-direction: column; gap: 4px; min-height: 96px; }
 .tile b { font-size: 15px; }
 .tile-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .tile-h b { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .tile-h .chip { flex: 0 0 auto; }
-.tile .sub { font-size: 12.5px; color: var(--muted-2); }
 .tag-ag { display: inline-block; font: 500 12px var(--mono); border: 1px solid #cfcfcf; border-radius: 2px; padding: 1px 6px; white-space: nowrap; color: var(--ink); background: #fff; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .chip.ok { background: var(--ok-bg); color: var(--ok); }
@@ -767,7 +769,7 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .rcard-rc { display: flex; gap: 10px; align-items: baseline; font-size: 14px; font-weight: 500; }
 .rcard-sum .md { font-size: 13.5px; color: var(--muted-2); }
 
-/* lists: root cause column, filters, paging, project tiles */
+/* lists: root cause column, filters, paging */
 .rc-cell { max-width: clamp(170px, 15vw, 240px); white-space: nowrap; }
 .et .inv-link { min-width: 190px; }
 /* A narrower window (a laptop, or a 1920 x 1080 screen at 150 %): the list of investigations gets the room. */
@@ -796,9 +798,6 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
   .fwho { width: 110px; }
 }
 .pager { flex: 0 0 auto; display: flex; gap: 8px; align-items: center; justify-content: flex-end; font-size: 13px; }
-.tile-n { font-size: 13.5px; }
-.tile-rc { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 12px; }
-.tile-rc .lchip { font-size: 11.5px; padding: 1px 7px; }
 .before-rc { font-weight: 500; }
 
 /* ---------- Phase 5: code graph page (Graph Manager and LUMINA Admin, admin look) ---------- */
@@ -1174,7 +1173,26 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 
 /* ---------- which release runs: the sidebar, the name menu, the name page, LUMINA Admin ---------- */
 .rel { display: block; font-size: 12px; color: var(--muted-2); }
-.ps-foot .rel { margin-top: 8px; text-align: center; }
+.ps-rel { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; padding: 0 2px; }
+.ct-btn { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 4px; border: 0; background: none; color: var(--red); font: 600 13px "IBM Plex Sans", sans-serif; cursor: pointer; }
+.ct-btn:hover { text-decoration: underline; }
+.dlg.ct-dlg { border-radius: 4px; }
+.ct-people { list-style: none; margin: 0; padding: 0; }
+.ct-people li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 20px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14.5px; }
+.ct-people li:first-child { border-top: 0; padding-top: 0; }
+.ct-people li > span { min-width: 0; overflow-wrap: anywhere; }
+.ct-people small { display: block; font-size: 13px; color: var(--muted-2); }
+.ct-how { display: flex; flex-direction: column; align-items: flex-end; text-align: right; font-size: 14px; }
+.ct-dlg a { color: var(--red); }
+.ct-text { margin: 0; font-size: 14.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ct-people + .ct-text { padding-top: 14px; border-top: 1px solid var(--line); }
+.ct-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.ct-rows { display: flex; flex-direction: column; gap: 8px; }
+.ct-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.3fr) minmax(0, 1fr) 32px; gap: 10px; align-items: center; }
+.ct-row-h { font-size: 13px; font-weight: 600; }
+.adm .ct-row input { min-height: 38px; padding: 6px 10px; font-size: 14px; }
+.ct-row .lk { display: grid; place-items: center; }
+.ct-acts { display: flex; align-items: center; gap: 10px; font-size: 14px; }
 .mn-p .rel { flex: 0 0 auto; margin-top: 6px; padding: 8px 10px 4px; border-top: 1px solid #e4e4e4; }
 
 /* ---------- the MCP guide: a text to read, so the page scrolls and the list of sections stays ---------- */
@@ -2607,7 +2625,7 @@ a.kb-name:hover { color: inherit; text-decoration: underline; }
 .pa-tile { background: #fafafa; border-style: dashed; border-color: #bdbdbd; }
 .pa-tile p { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--muted-2); overflow-wrap: anywhere; }
 .pa-tile .pa-q { color: var(--ink); }
-.pa-plus { flex-direction: row; align-items: center; justify-content: center; gap: 8px; border-style: dashed; border-color: #bdbdbd; background: transparent; color: var(--red); font-weight: 600; font-size: 14px; cursor: pointer; }
+.pa-plus { border-style: dashed; background: transparent; color: var(--red); font-weight: 600; }
 .pa-plus:hover { background: #fff; }
 .pa-more { border: 0; background: none; text-align: left; color: var(--red); font-weight: 500; cursor: pointer; }
 .pa-more:hover { color: var(--red-dark); }

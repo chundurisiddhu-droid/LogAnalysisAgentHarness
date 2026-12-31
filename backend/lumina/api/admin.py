@@ -24,6 +24,7 @@ from lumina.schemas import (
     AdminStatus,
     AuditEventOut,
     AuditPage,
+    Contact,
     DecisionOut,
     DecisionProjectIn,
     DecisionProjectOut,
@@ -56,6 +57,7 @@ from lumina.schemas import (
 )
 from lumina.services import (
     admin_home,
+    contact,
     decisions,
     llm_models,
     logins,
@@ -332,6 +334,17 @@ def revoke_mcp_key(key_id: uuid.UUID, admin: Admin, db: Db) -> McpKeyOut:
     row = mcp_keys.revoke_key(db, key_id, admin)
     db.commit()
     return _mcp_key_out(db, row, mcp_keys.standings(db)(row))
+
+
+# --- Contact --------------------------------------------------------------------------
+
+
+@router.put("/contact", response_model=Contact)
+def set_contact(body: Contact, admin: Admin, db: Db) -> Contact:
+    """What people see when they click *Contact*. Everyone reads it at ``GET /contact``."""
+    saved = contact.save(db, body.model_dump(), admin)
+    db.commit()
+    return Contact.model_validate(saved)
 
 
 # --- Audit log ------------------------------------------------------------------------

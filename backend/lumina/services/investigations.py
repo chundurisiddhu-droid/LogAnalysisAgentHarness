@@ -581,7 +581,7 @@ def search(
 
 
 def stats(db: Session) -> list[dict[str, Any]]:
-    """Per-project counts for the dashboard (the live projects that the caller may open, with or
+    """Per-project counts for GET /stats (the live projects that the caller may open, with or
     without investigations). An investigation with more runs counts once, with the root cause of
     the run that stands for it; what its runs cost is added up."""
     inv = Investigation

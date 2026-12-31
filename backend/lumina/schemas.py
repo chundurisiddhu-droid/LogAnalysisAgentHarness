@@ -2200,6 +2200,20 @@ class McpKeyCreated(McpKeyOut):
     key: str  # shown once, never again
 
 
+class ContactPerson(Orm):
+    name: str = Field(default="", max_length=120)
+    about: str = Field(default="", max_length=200)  # what to ask them about
+    email: str = Field(default="", max_length=200)
+    phone: str = Field(default="", max_length=80)
+
+
+class Contact(Orm):
+    """Whom people ask about LUMINA, as LUMINA Admins entered it."""
+
+    people: list[ContactPerson] = []
+    text: str = Field(default="", max_length=4_000)
+
+
 class McpKeyMakers(BaseModel):
     """Who makes keys once company sign-in is on: everyone for themselves, or only LUMINA Admins.
     Until then a LUMINA Admin makes each one, whatever stands here."""

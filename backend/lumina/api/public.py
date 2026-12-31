@@ -8,8 +8,8 @@ from lumina.graphs import choice
 from lumina.graphs import service as graphs
 from lumina.identity import Db, OpenDb, OptionalCaller
 from lumina.models import GraphVersion, Project
-from lumina.schemas import GraphBrief, Health, Me, ModelRef, ProjectOut
-from lumina.services import llm_models, projects, source_code
+from lumina.schemas import Contact, GraphBrief, Health, Me, ModelRef, ProjectOut
+from lumina.services import contact, llm_models, projects, source_code
 
 router = APIRouter(prefix="/api/v1", tags=["public"])
 # Not behind identity.caller: these answer whoever asks (see main.py).
@@ -52,6 +52,12 @@ def health(db: OpenDb) -> Health:
 @router.get("/me", response_model=Me)
 def me(who: OptionalCaller) -> Me:
     return Me(name=who.name if who else None)
+
+
+@router.get("/contact", response_model=Contact)
+def get_contact(db: Db) -> Contact:
+    """Whom to ask about LUMINA. Also for someone who has no project yet."""
+    return Contact.model_validate(contact.get(db))
 
 
 @router.get("/projects", response_model=list[ProjectOut])
