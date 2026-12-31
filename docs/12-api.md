@@ -163,7 +163,7 @@ For the project's Graph Manager, its Project Admin or the LUMINA Admin.
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET, POST | `/projects/{key}/graphs` | Versions, and who you are here (`access`, or `signed_in_as` for someone without a role in this project); start an upload `{filename, size, code_date, software_version, notes, make_live_if_pass}` |
+| GET, POST | `/projects/{key}/graphs` | Versions, and who you are here (`access`, or `signed_in_as` for someone without a role in this project); start an upload `{filename, size, code_date, software_version, notes, make_live_if_pass}`; `software_version` is optional since 0.39.1 |
 | PUT | `/projects/{key}/graphs/{vid}/content?offset=` | Send a piece; then `POST …/complete` starts the checks |
 | GET | `/projects/{key}/graphs/{vid}`, `/graph.md` | Checks and counts; the map the agent reads |
 | POST | `/projects/{key}/graphs/{vid}/live` | Make it live, also an older one (roll back). `hold` true: stay on it; false: the next new graph may go live by itself |

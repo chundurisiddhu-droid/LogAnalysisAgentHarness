@@ -1691,7 +1691,7 @@ class GraphCreate(BaseModel):
     filename: str = Field(min_length=1, max_length=255)
     size: int = Field(ge=1)
     code_date: date
-    software_version: str = Field(min_length=1, max_length=80)
+    software_version: str = Field(default="", max_length=80)
     notes: str = Field(default="", max_length=20_000)
     make_live_if_pass: bool = False
 

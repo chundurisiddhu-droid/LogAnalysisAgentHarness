@@ -119,6 +119,8 @@ Since 0.37.2 the agent has the same tools, skills and sub-agents in every invest
 Since 0.38.0 the agent can get a project's source code, when a LUMINA Admin turns it on, and reports name implementation gaps ([below](#source-code-for-the-agent-between-phases-8-and-9)).
 Since 0.38.1 the line under the message box names the model while LUMINA works (Siddhu, 29 Dec: "when the agent is running we cant see the llm model name").
 Since 0.39.0 the agent follows what people write into *Additional request*, also "no report" ([below](#what-people-ask-between-phases-8-and-9)).
+Since 0.39.1 a code graph can be added without a software version (Siddhu, 30 Dec: "dont make Software version mandatory while updating or adding graphs").
+The code date stays mandatory. Graphs from the folder never needed one; now their check doesn't mention it either.
 Since 0.40.0 people can ask for access to a project, and its Project Admins decide. It is switched off, with a switch of its own beside company sign-in ([below](#project-access-switched-off-between-phases-8-and-9)).
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
