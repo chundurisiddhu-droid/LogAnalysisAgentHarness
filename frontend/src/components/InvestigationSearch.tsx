@@ -16,7 +16,7 @@ export function InvestigationSearch({
   initial?: SearchParams;
   showProject?: boolean;
   lockProject?: string;
-  /** The dashboard's list, with fewer columns and without the filters for agent and root cause. */
+  /** Fewer columns, and no filters for agent and root cause: everywhere but on a project's page. */
   short?: boolean;
 }) {
   const { projects, investigations, reloadInvestigations } = useShell();

@@ -40,7 +40,7 @@ export function InvestigationsTable({
 }: {
   items: InvestigationBrief[];
   showProject?: boolean;
-  /** Without the root cause, the agent and the inputs, and so without *Delete*: the dashboard. */
+  /** Without the root cause, the agent and the inputs, and so without *Delete*: everywhere but on a project's page. */
   short?: boolean;
   empty: string;
   /** Given: people can delete the investigations they started from the list. */

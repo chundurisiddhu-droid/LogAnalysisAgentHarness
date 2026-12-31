@@ -36,7 +36,7 @@ The dashboard then lists the investigations of all teams, newest first. All inve
 
 ![The dashboard with a button for each project, a search box and a list of investigations](dashboard)
 1. One button for each project. Click a button to show only the investigations of that project.
-2. Search by ticket, title, root cause or name, and filter by project, status or time. The page **Investigations** also filters by root cause. A search before starting shows whether the problem has already been investigated.
+2. Search by ticket, title, root cause or name, and filter by project, status or time. The page of a project also filters by root cause. A search before starting shows whether the problem has already been investigated.
 3. **+ New investigation** starts a new investigation. The button is available on every page.
 4. Changes the name, for example on a shared computer.
 5. **Admin login** is only for LUMINA Admins, Project Admins and Graph Managers.

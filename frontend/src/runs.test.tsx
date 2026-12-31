@@ -248,7 +248,7 @@ describe("Lists", () => {
     expect(within(screen.getAllByRole("row")[2]).queryByText(/runs/)).toBeNull();
   });
 
-  it("have fewer columns on the dashboard", () => {
+  it("have fewer columns, but not on the page of a project", () => {
     const titles = () => screen.getAllByRole("columnheader").map((h) => h.textContent);
     const { rerender } = render(<MemoryRouter><InvestigationsTable items={[brief()]} empty="" /></MemoryRouter>);
     expect(titles()).toEqual(["Investigation", "Status", "Root cause", "Project", "Started by", "Started", "Agent", "Inputs"]);

@@ -271,10 +271,15 @@ describe("while project access is off", () => {
     expect(button.getAttribute("href")).toBe("/projects/INF");
     expect(section.textContent).toBe("ProjectsInfotainment");
     expect(screen.getByRole("heading", { name: "Dashboard" }).parentElement!.textContent).toBe("Dashboard+ New investigation");
-    expect(within(screen.getByRole("search")).getAllByRole("combobox").map((s) => s.getAttribute("aria-label"))).toEqual([
-      "Project", "Status", "Started",
-    ]);
     expect(sent("/stats")).toHaveLength(0);
+  });
+
+  it.each([["/", false], ["/investigations", false], ["/active", false], ["/projects/INF", true]])("has the filters of its list on %s", async (path, all) => {
+    server.limited = false;
+    server.state = { ...server.state, on: false, everything: true, projects: [project("INF", "Infotainment", { open: true })] };
+    open(path);
+    const names = within(await screen.findByRole("search")).getAllByRole("combobox").map((s) => s.getAttribute("aria-label"));
+    expect(names).toEqual(all ? ["Agent", "Status", "Root cause", "Started"] : ["Project", "Status", "Started"]);
   });
 
   it("notices when a LUMINA Admin switches it on", async () => {
