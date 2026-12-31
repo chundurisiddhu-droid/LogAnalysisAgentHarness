@@ -68,6 +68,8 @@ describe("the texts", () => {
     expect(ids).toHaveLength(text.match(/^## /gm)!.length); // each one has an id
     expect(new Set(ids).size).toBe(ids.length);
     expect(guide.sections.every((s) => s.group)).toBe(true);
+    // Formal (Siddhu, 31 Dec 2026): nobody is spoken to as "you". Names of buttons and states stay as they are.
+    expect(text.replace(/\*\*.+?\*\*|\{.+?\}/g, "").match(/\b(you|yours?|we|our)\b|n't\b/gi)).toBeNull();
 
     for (const name of picturesIn(text)) expect(Object.keys(sizes)).toContain(name);
     const { container } = render(<>{guide.sections.map((s) => <section key={s.id}>{s.body}</section>)}</>, {

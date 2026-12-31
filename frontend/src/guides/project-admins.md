@@ -1,271 +1,271 @@
 # Guide for Project Admins
-You teach the agent what your team knows about the project. The agent can read any log, but it doesn't know which error is harmless, what your states are called, or where to look first. Your team writes that down once, and every investigation uses it.
+The Project Admin maintains the project knowledge of the agent. The agent can read any log, but it has no information about harmless errors, the names of states, or the usual starting points of an analysis. This knowledge is recorded once and is then used in every investigation.
 
-<!-- Start here -->
-## Your job in short {#start}
+<!-- Introduction -->
+## Responsibilities {#start}
 
-1. Write short **instructions**: what the system is, its log tags, the errors that are harmless.
-2. Have a **skill** for each kind of problem your team knows well. You can write it, or approve one that a colleague built with LUMINA.
-3. **Try it** on a past investigation before it goes live.
-4. Look at **Root cause feedback** from time to time. Each wrong answer shows you which know-how is missing.
-5. Take care that the **code graph** fits the release your logs come from.
+1. Maintain short **instructions**: the purpose of the system, its log tags, and harmless errors.
+2. Provide a **skill** for each known kind of problem. Skills can be written directly, or approved after another user has built them in LUMINA.
+3. **Try** each change on a past investigation before it goes live.
+4. Review the **root cause feedback** regularly. Each wrong root cause indicates missing knowledge.
+5. Ensure that the **code graph** matches the release that the logs come from.
 
-| You can, in your project | Only a LUMINA Admin can |
+| Project Admins, in their project | LUMINA Admins only |
 |---|---|
-| Write and change skills, instructions, documents and sub-agents | Change what **all** projects have |
-| Approve or reject the skills that people build | Switch the skill builder on and off |
-| Add Python scripts | Approve a script, so that the agent may run it |
-| Try changes on past investigations, and go back to earlier versions | Add people, and give them roles and passwords |
-| Upload code graphs, make them live, go back | Delete a graph, or use one that failed a check |
-| See what people said about root causes | Change the project's settings, Jira or RTC, file rules, models, the tag on tickets |
+| Write and change skills, instructions, documents and sub-agents | Change the content that applies to **all** projects |
+| Approve or reject skills from the skill builder | Switch the skill builder on and off |
+| Add Python scripts | Approve scripts for use by the agent |
+| Try changes on past investigations, and return to earlier versions | Add persons, and assign roles and passwords |
+| Upload code graphs, make them live, and return to earlier ones | Delete a graph, or use a graph that failed a check |
+| View the root cause feedback | Change the project settings, Jira or RTC, file rules, models, and the tag on tickets |
 
-## Sign in {#signin}
+## Sign-in {#signin}
 
-A LUMINA Admin gives you an ID and a first password.
+A LUMINA Admin issues an ID and a first password.
 
 ![The page of a project with the button Code graph](open-code-graph)
-Open your project in LUMINA. Its key stands under its name, here `TCU`.
+The page of a project in LUMINA. The project key is shown below the name, in this example `TCU`.
 1. Click **Code graph** and sign in. The tab **Skills and instructions** is next to it.
 
-Or go there directly: the address ends with `/manage/` and the key of your project, for example `/manage/TCU`. Save it as a bookmark.
+The page can also be opened directly: its address ends with `/manage/` and the project key, for example `/manage/TCU`. A bookmark is recommended.
 
-The first time, you choose your own password. It needs at least 10 characters. If you forget it, a LUMINA Admin gives you a new first password. If your company's sign-in is switched on, you use your company account instead.
+A personal password has to be set at the first sign-in. It must have at least 10 characters. If it is forgotten, a LUMINA Admin issues a new first password. If company sign-in is switched on, the company account is used instead.
 
-## Your project's page {#page}
+## The project page {#page}
 
 ![The page Skills and instructions with the list of skills](skills)
 The page **Skills and instructions**.
-1. The parts of your page: what the agent knows, the code graph, what people said about the root causes, and this guide.
-2. Everything the agent knows, by kind. Below it: versions, tests and the files themselves.
-3. The list. **Used in** says if a skill is only for your project or for all projects.
-4. Write something new right here.
-5. Upload a file you have already.
-6. Change your password.
+1. The areas of the project page: skills and instructions, code graph, root cause feedback, and this guide.
+2. The project knowledge by kind. Below it: versions, tests and the files themselves.
+3. The list. **Used in** states whether a skill applies to this project only or to all projects.
+4. Creates a new entry on the page.
+5. Uploads an existing file.
+6. Changes the password.
 
-### What goes where?
+### Kinds of project knowledge
 
-| Kind | Use it for | When the agent reads it |
+| Kind | Content | Read by the agent |
 |---|---|---|
-| **Instructions** | What is always true: what the system does, its log tags, harmless errors, your rules. | At the start of **every** investigation |
-| **Skill** | Know-how for one kind of problem: what to look for, in which order. | When it fits the ticket |
-| **Document** | Things to look up: state tables, error codes, release notes, parts of a specification. | When it needs to look something up |
-| **Sub-agent** | A helper for one job, for example reading one long trace closely. | When the agent gives it work |
-| **Python script** | A tool for a file the agent can't read by itself, for example a recording. | When it needs it, and only after a LUMINA Admin approved it |
+| **Instructions** | General facts: the purpose of the system, its log tags, harmless errors, rules. | At the start of **every** investigation |
+| **Skill** | Knowledge about one kind of problem: what to examine, and in which order. | When it matches the ticket |
+| **Document** | Reference material: state tables, error codes, release notes, parts of a specification. | When information has to be looked up |
+| **Sub-agent** | An assistant for one task, for example the detailed reading of a long trace. | When the agent assigns a task to it |
+| **Python script** | A tool for files that the agent cannot read directly, for example a recording. | When required, and only after approval by a LUMINA Admin |
 
-> **Start small.** Good instructions of half a page and two or three skills help more than twenty long documents.
+> **A small, precise set is recommended.** Instructions of half a page and two or three skills are more effective than twenty long documents.
 
-<!-- Teach the agent -->
-## Write the instructions {#instructions}
+<!-- Project knowledge -->
+## Instructions {#instructions}
 
-Click **Instructions** in the list on the left. The agent reads this text at the start of every investigation, so keep it short.
+Click **Instructions** in the list on the left. The agent reads this text at the start of every investigation, so it should be short.
 
 ![The page Instructions with the text for all projects and the text of this project](instructions)
 The instructions of a project.
-1. The instructions for all projects come first. You can read them, a LUMINA Admin changes them.
-2. Your project's instructions. Change the text right here.
-3. Or upload a file. It takes the place of the text.
-4. Ticked: investigations that start from now on use it. Not ticked: it waits, so that you can try it first.
+1. The instructions for all projects are read first. They are shown here and are maintained by a LUMINA Admin.
+2. The instructions of this project. The text can be edited here.
+3. Uploads a file, which replaces the text.
+4. Ticked: investigations started from now on use the text. Not ticked: the change waits and can be tried first.
 
-Good instructions answer four questions:
+The instructions should cover four points:
 
-- **What is it?** One or two sentences about the system.
-- **What do the log tags mean?** `UPLINK`: upload of the trips. `POWER`: ignition, sleep and wake-up.
-- **What is harmless?** "`Frame 0x3E1 timeout` comes at every start and is harmless." This saves the most time.
-- **Which rules hold?** "After every wake-up the trips must be uploaded within 30 s."
+- **Purpose:** one or two sentences about the system.
+- **Log tags:** for example, `UPLINK`: upload of the trips. `POWER`: ignition, sleep and wake-up.
+- **Harmless errors:** for example, "`Frame 0x3E1 timeout` occurs at every start and is harmless." This information saves the most time.
+- **Rules:** for example, "After every wake-up, the trips must be uploaded within 30 s."
 
-What a person writes as an additional request counts before these instructions, for that one investigation.
+An additional request, entered at the start of an investigation, takes precedence over these instructions for that investigation.
 
-## Write a skill {#skill}
+## Writing a skill {#skill}
 
-A skill is the advice you would give to a new colleague about one kind of problem. Click **Skills**, then **Write one here**, or open a skill to change it.
+A skill describes how one kind of problem is examined. Click **Skills**, then **Write one here**, or open an existing skill to change it.
 
 ![The window of a skill with the line when to use it and the text](skill-text)
 A skill.
-1. **The most important line.** At first the agent sees only this one, and decides by it if it opens the skill. Name the errors and words that stand in the ticket or in the log.
-2. What the agent should do. Short steps in the right order work best.
-3. Not ticked here: the change waits, and can be tried first.
-4. Take a file in place of this text.
-5. Save it.
+1. **The most important line.** The agent initially sees only this line, and decides on this basis whether to open the skill. It should contain the errors and terms that appear in the ticket or in the log.
+2. The procedure for the agent. Short steps in the correct order are most effective.
+3. Not ticked in this example: the change waits and can be tried first.
+4. Replaces the text with a file.
+5. Saves the skill.
 
-| A line that works | A line that doesn't |
+| Suitable | Not suitable |
 |---|---|
-| "Use when the log shows UPLINK errors, HTTP 401, or uploads that don't go on after the ignition." | "Uplink know-how." |
+| "Use when the log shows UPLINK errors, HTTP 401, or uploads that do not continue after the ignition." | "Uplink knowledge." |
 | "Use when the battery is empty, or the unit does not sleep." | "Everything about power." |
 
-### Upload a file
+### Uploading a file
 
-If you have the text already, click **Upload skill**. LUMINA takes a `.md`, `.py` or other text file, or a `.zip`, and finds out what it is.
+An existing text can be added with **Upload skill**. LUMINA accepts a `.md`, `.py` or other text file, or a `.zip`, and identifies its kind.
 
 ![The window Upload a skill after a file was chosen](skill-upload)
-After you have chosen a file.
-1. What LUMINA found. If it isn't sure, it asks you.
-2. The name. If your project has one with this name, the new one takes its place.
-3. When the agent should use it. Change it if it isn't clear enough.
-4. Live at once, or not yet.
+The window after a file has been selected.
+1. The identified kind. If it is not clear, LUMINA asks.
+2. The name. An existing entry with the same name in the project is replaced.
+3. The condition for its use. It should be changed if it is not specific enough.
+4. Determines whether the skill goes live immediately.
 
-If a skill has the same name as one for all projects, your project uses yours. So you can adapt a shared skill without changing it for others.
+If a skill has the same name as a skill for all projects, the project uses its own version. A shared skill can thus be adapted without affecting other projects.
 
-## Approve the skills that people build {#approve}
+## Approving skills from the skill builder {#approve}
 
-Everyone can open **Skill builder** in the menu of LUMINA and have a skill written from the code graph and the team's documents. The agent gets such a skill **only after you have approved it**.
+Every user can open **Skill builder** in the menu of LUMINA and have a skill written from the code graph and the project's documents. The agent receives such a skill **only after approval**.
 
 ![The message that a skill waits for approval](skill-waits)
-A message on your page tells you when a skill waits.
+A message on the project page states when a skill is waiting.
 1. Click **Check**, and open the skill.
 
 ![The page on which a skill is checked](skill-check)
 The skill with its sources.
-1. Where the line comes from: a place in the code, a chapter of a document, or a person. Click it to read the words.
-2. **Worth a second look:** what the sources can't show by themselves. For example lines that only a person said, or names that LUMINA can't find anywhere.
-3. Correct a line yourself.
-4. Approve it. The agent has it from its next answer on.
-5. Reject it. Write why: the person sees it in the chat, can change the skill and send it again.
+1. The source of the line: a place in the code, a chapter of a document, or a person. Click it to read the original words.
+2. **Worth a second look:** points that the sources cannot prove, for example lines based only on the statement of a person, or names that LUMINA cannot find.
+3. Corrects the text.
+4. Approves the skill. It applies from the next answer of the agent.
+5. Rejects the skill. The reason is shown to the author, who can change the skill and send it again.
 
-You can also try it on a past investigation first. If an approved skill is changed, the change needs your approval again. Until then the agent keeps the version before.
+The skill can also be tried on a past investigation first. A change to an approved skill requires a new approval. Until then, the agent uses the previous version.
 
-When nothing waits, the button is called **All skills**. It opens the list of all skills of your project. You can turn one off and on again there. Nothing is deleted.
+If no skill is waiting, the button is called **All skills**. It opens the list of all skills of the project, where each skill can be turned off and on. Nothing is deleted.
 
-## Documents, sub-agents, scripts {#docs}
+## Documents, sub-agents and scripts {#docs}
 
-They work the same way: open the list on the left, then write or upload.
+The procedure is the same: open the list on the left, then write or upload the content.
 
 ### Documents
 
-Give each document one topic and a clear name, so that the agent finds the right one. Text only: copy the important tables out of a PDF or Word file into a text file. The skill builder does read PDF and Word files. If the agent must follow something each time, put it into the instructions or a skill instead.
+Each document should cover one topic and have a clear name, so that the agent can find it. Only text is supported: important tables from a PDF or Word file have to be copied into a text file. The skill builder does read PDF and Word files. Content that always has to be followed belongs in the instructions or in a skill.
 
 ### Python scripts
 
 ![A Python script that waits for approval](script-waits)
-A new script waits until a LUMINA Admin has read and approved it. If you change it, it has to be approved again.
+A new script waits until a LUMINA Admin has read and approved it. A changed script has to be approved again.
 
 ### Limits
 
-One file: 1 MB. All files of a project together: 20 MB and 1,000 files. Never put passwords, keys or personal data into them.
+One file: 1 MB. All files of a project together: 20 MB and 1,000 files. Passwords, keys and personal data must not be included.
 
-<!-- Change it safely -->
-## Try it before it goes live {#try}
+<!-- Changes -->
+## Trying a change {#try}
 
-If you didn't tick **Make it live right away**, your change waits. Investigations go on with the old version, and a bar at the top reminds you.
+If **Make it live right away** is not ticked, the change waits. Investigations continue to use the previous version, and a bar at the top of the page shows the pending change.
 
 ![The bar that says that one change is not live yet](change-waits)
 One change is waiting.
-1. See exactly what is different.
-2. Forget the change.
-3. Try it on a past investigation.
-4. Use it for all investigations that start from now on.
+1. Shows the exact differences.
+2. Discards the change.
+3. Tries the change on a past investigation.
+4. Applies the change to all investigations started from now on.
 
 ![The changes line by line](change-lines)
-**See the changes.** Red lines go away, green lines are new.
+**See the changes.** Red lines are removed, green lines are new.
 
-### Run a past investigation again
+### Repeating a past investigation
 
-Choose an investigation whose real cause you know. LUMINA runs a copy of it with your change, and puts both root causes next to each other.
+Select an investigation whose actual cause is known. LUMINA runs a copy of it with the change, and shows both root causes next to each other.
 
 ![The page Try it with a finished test run](try)
 The page **Try it**.
-1. Find the investigation, for example one whose root cause was wrong.
-2. Choose what to run it with: your change, the live version, or an earlier one.
-3. Start the test run. It takes as long as a normal investigation.
-4. The result: on the left what the report said, on the right what the agent says now. Here the changed skill makes it look at the antenna.
+1. Find the investigation, for example one with a wrong root cause.
+2. Select the version for the test: the change, the live version, or an earlier one.
+3. Starts the test run. It takes as long as a normal investigation.
+4. The result: the original report on the left, the new result on the right. In this example, the changed skill directs the agent to the antenna.
 
-Test runs don't appear in lists or numbers, and nobody is asked about them. Try two or three investigations, also one that was right before: it should stay right.
+Test runs are not included in lists or statistics, and no feedback is requested for them. Two or three investigations should be tested, including one whose root cause was correct before.
 
-## Make it live, or go back {#versions}
+## Versions {#versions}
 
 ![The window Make this change live](make-live)
-Write a short note, so that others understand later why you changed it.
+A short note documents the reason for the change.
 
-Investigations that are running finish with what they started with. Each time something goes live, LUMINA keeps a version.
+Running investigations finish with the version they started with. LUMINA stores a version each time a change goes live.
 
 ![The list of versions](versions)
 The page **Versions**.
 1. The version in use.
-2. Make an earlier version live again.
-3. Compare it with the version in use.
-4. Take this version as the start for a new change.
-5. Download all files of this version.
+2. Makes an earlier version live again.
+3. Compares it with the version in use.
+4. Uses this version as the basis for a new change.
+5. Downloads all files of this version.
 
 ### All files
 
 ![The page All files with the files of the project](all-files)
-**All files** shows the files as they are. Use it if you want to change several files at once, or keep them in your own Git repository: **Download** gives you a zip, and **Upload** takes it back.
+**All files** shows the files themselves. This page is suitable for changing several files at once, or for keeping them in a separate Git repository: **Download** creates a zip file, and **Upload** imports it.
 
-<!-- Make it better -->
-## Learn from root cause feedback {#feedback}
+<!-- Continuous improvement -->
+## Root cause feedback {#feedback}
 
-LUMINA asks people if the root cause was right, once they know the real one. Only you and the LUMINA Admins see the answers.
+LUMINA asks users whether the root cause was correct, once the actual cause is known. The answers are visible only to Project Admins and LUMINA Admins.
 
 ![The page Root cause feedback](feedback)
 The page **Root cause feedback**.
-1. How many root causes were right, and how many reports have an answer.
-2. The same by month. Does it get better after you changed a skill?
-3. In groups, for example by model or by label. Click a row to see only its answers. If many root causes marked Confirmed were wrong, tell your LUMINA Admin.
-4. The list starts with those that were not right.
-5. Click a title to see everything about it.
-6. Only the reports of the last weeks or months.
+1. The number of correct root causes, and the number of reports with an answer.
+2. The results by month. They show the effect of changes to the skills.
+3. The results by group, for example by model or by label. Click a row to see only its answers. If many root causes marked Confirmed were wrong, inform a LUMINA Admin.
+4. The list of answers. It begins with the root causes that were not correct.
+5. Click a title to see the details.
+6. Limits the period of the reports.
 
 ![One answer with what the report said and what it really was](feedback-answer)
-One answer. You see what the report said, what it really was, and with which version of your skills and of the code graph it ran.
+One answer. It shows the root cause in the report, the actual cause, and the versions of the skills and of the code graph that were used.
 
-### From a wrong answer to a better skill
+### Improving a skill on the basis of feedback
 
-1. Open the answer and read what it really was.
-2. Open the report. What did the agent look at, and what did it miss?
-3. Ask yourself: which sentence would have led a new colleague to the right place?
-4. Click **Open the skills** and add that sentence to the skill that fits. Don't make it live yet.
-5. **Try it** on the same investigation. If the root cause is right now, make it live.
+1. Open the answer and read the actual cause.
+2. Open the report. Determine what the agent examined and what it missed.
+3. Identify the information that would have led to the actual cause.
+4. Click **Open the skills** and add this information to the relevant skill. Do not make the change live yet.
+5. **Try it** on the same investigation. If the root cause is now correct, make the change live.
 
-> **Write the general rule, not the single case.** "A loose antenna plug looks the same as a filter that doesn't start again: look at the signal first" helps next time. "In TCU-1779 it was the plug" doesn't.
+> **Record the general rule, not the individual case.** Suitable: "A loose antenna plug has the same symptoms as a filter that does not restart: check the signal first." Not suitable: "In TCU-1779 it was the plug."
 
-## Look after the code graph {#graph}
+## Code graph {#graph}
 
-The code graph is the agent's map of your code. If your project has a Graph Manager, that person looks after it. If not, you do. You find it on the tab **Code graph**.
+The code graph is the agent's map of the code. It is maintained by the Graph Manager or, if the project has none, by the Project Admin. It is on the tab **Code graph**.
 
 ![The page Code graph with the versions of the graph](graph)
 The code graph of a project.
-1. The graph in use, with its date and software version. It should be the release that your logs come from.
-2. Upload a new graph.
+1. The graph in use, with its date and software version. It should belong to the release that the logs come from.
+2. Uploads a new graph.
 3. All versions.
-4. How large it is. If **Log statements** is 0, the agent can't find the code behind a log line.
-5. The checks of LUMINA.
+4. The size of the graph. If **Log statements** is 0, the agent cannot find the code behind a log line.
+5. The checks.
 6. The guides.
 
-How to build, upload and check a graph, and how to go back, is in the guide for Graph Managers. The switch at the top of this page takes you there.
+The guide for Graph Managers describes how a graph is built, uploaded and checked, and how to return to an earlier one. The switch at the top of this page opens it.
 
-## Give people access {#people}
+## Access to the project {#people}
 
-> **This is switched off at first.** A LUMINA Admin switches it on, some time after the company's sign-in. As long as it is off, everyone can open every project.
+> **This function is switched off by default.** A LUMINA Admin switches it on after the introduction of company sign-in. Until then, every user can open every project.
 
-When it is on, people open only the projects that they were given. They ask in LUMINA, and you decide for your project:
+When it is switched on, users can open only the projects for which they have access. They request access in LUMINA, and the Project Admin decides:
 
-- **Access requests** in the menu shows how many people are waiting. LUMINA sends no mails.
-- Click **Give access** or **Decline**. With a no you can write a reason. **Undo** takes your answer back.
-- The tab **People** shows who may open your project. You can let somebody in who didn't ask, or remove a person. That counts at once.
+- **Access requests** in the menu shows the number of open requests. LUMINA does not send e-mails.
+- Click **Give access** or **Decline**. A reason can be added to a refusal. **Undo** reverses the decision.
+- The tab **People** lists everyone with access to the project. Access can also be given without a request, or removed. A removal takes effect immediately.
 
-You give only the right to open the project. A LUMINA Admin makes somebody a Project Admin or a Graph Manager.
+A Project Admin can give access to the project only. The roles Project Admin and Graph Manager are assigned by a LUMINA Admin.
 
-## A simple routine {#routine}
+## Recommended schedule {#routine}
 
-| When | What |
+| Occasion | Action |
 |---|---|
-| When the project starts | Write the instructions and two or three skills. Try them on two past tickets whose cause you know. Check that the code graph is there. |
-| When a skill waits | Check it within a few days. The person who built it is waiting. |
-| Every two weeks | Open **Root cause feedback**. Look at each answer that was not right, and improve one skill. |
-| With each software release | Is the code graph of the new release live? Are there new log tags or states? Add them to the instructions. |
-| When a new error turns out to be harmless | Add one line to the instructions, right away. |
-| When somebody leaves or joins | Tell your LUMINA Admin who needs an ID, and who no longer does. |
+| Start of the project | Write the instructions and two or three skills. Try them on two past tickets with a known cause. Check that a code graph is available. |
+| A skill waits for approval | Check it within a few days. |
+| Every two weeks | Review the wrong root causes in **Root cause feedback**, and improve the relevant skill. |
+| New software release | Check that the code graph of the release is live. Add new log tags and states to the instructions. |
+| An error proves to be harmless | Add it to the instructions. |
+| A team member joins or leaves | Inform a LUMINA Admin which IDs are required and which are no longer needed. |
 
-<!-- Help -->
-## When something doesn't work {#help}
+<!-- Support -->
+## Troubleshooting {#help}
 
-| What you see | What to do |
+| Problem | Solution |
 |---|---|
-| You can't sign in | Check the ID. After 10 wrong tries your ID is locked for 15 minutes. A LUMINA Admin can give you a new password. |
-| The agent doesn't use a skill | Open the skill and read the line **The agent uses it when**. Does it have the words that stand in the ticket or in the log? Also check that the skill is **Live**. |
-| The agent ignores a rule in a document | It opens documents only when it needs them. Put the rule into the instructions. |
-| Your change has no effect | Is it live? Investigations that had started before keep the old version. Start a new one. |
-| A script never runs | It waits for approval, or Python is switched off on the server. The list says which. Ask a LUMINA Admin. |
-| Results got worse after a change | Open **Versions** and click **Go back to it** at the version before. |
-| You can't change a skill | It is for all projects. Ask a LUMINA Admin, or make one with the same name for your project. |
-| The same file is never ticked in tickets | That is a file rule. A LUMINA Admin changes it for your project. |
-| A graph failed its checks | Read which check failed. The guide for Graph Managers says what to do. |
+| The sign-in fails | Check the ID. After 10 failed attempts, the ID is locked for 15 minutes. A LUMINA Admin can issue a new password. |
+| The agent does not use a skill | Check the line **The agent uses it when**. It should contain the terms that appear in the ticket or in the log. Also check that the skill is **Live**. |
+| The agent does not follow a rule in a document | Documents are read only when required. Move the rule to the instructions. |
+| A change has no effect | Check that it is live. Investigations that had already started keep the previous version. Start a new investigation. |
+| A script is not executed | It waits for approval, or Python is switched off on the server. The list states which. Contact a LUMINA Admin. |
+| The results are worse after a change | Open **Versions** and click **Go back to it** at the previous version. |
+| A skill cannot be changed | It applies to all projects. Contact a LUMINA Admin, or create a skill with the same name for the project. |
+| The same file is never ticked in tickets | A file rule excludes it. A LUMINA Admin can change the rule for the project. |
+| A graph has failed its checks | Check the reason. The guide for Graph Managers describes the required action. |

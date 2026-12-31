@@ -54,7 +54,7 @@ export function Guide({ guide, before }: { guide: GuideText; before?: ReactNode 
           <h1>{title}</h1>
           <p className="gd-lead">{lead}</p>
           <p className="muted">
-            All tickets, projects, names and results in the pictures are made up. Click a picture to make it larger.
+            All tickets, projects, names and results in the pictures are fictitious. Click a picture to enlarge it.
           </p>
         </header>
         {sections.map((s) => (

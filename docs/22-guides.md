@@ -6,8 +6,8 @@ inside is in these docs instead.
 | Guide | For | Where people find it |
 |-------|-----|----------------------|
 | User guide | Everyone who investigates bugs | *User guide* at the top of every page, `/guide` |
-| Guide for Graph Managers | Whoever looks after a code graph | The tab *Guide* on the project's page, `/graphs/<KEY>/guide` |
-| Guide for Project Admins | Whoever teaches the agent what the team knows | The tab *Guide* on the project's page, `/manage/<KEY>/guide`. A switch opens the one for Graph Managers, because Project Admins do that work too |
+| Guide for Graph Managers | Whoever maintains a code graph | The tab *Guide* on the project's page, `/graphs/<KEY>/guide` |
+| Guide for Project Admins | Whoever maintains the skills and instructions of a project | The tab *Guide* on the project's page, `/manage/<KEY>/guide`. A switch opens the one for Graph Managers, because Project Admins do that work too |
 
 A **LUMINA Admin** finds both guides for a project under *Guides* in the menu (`/admin/guides`), and in the search. A link to the guide of a project takes them there too.
 
@@ -32,7 +32,7 @@ picture loads when someone comes near it.
 **A change that people see also changes the guides.** Look for the words of the screen in the three texts. Take a new picture if the old one would confuse people: a button that is gone or has moved, not a
 line that looks a bit different.
 
-What is switched off at first stands in the guides as "if it is switched on", so that nobody looks for it.
+What is switched off at first is marked in the guides ("This function is switched off by default"), so that nobody looks for it.
 
 ## How a text is written
 
@@ -56,7 +56,9 @@ Markdown, but only what is in this list. The tests say when something else is le
 
 Blocks have an empty line between them. A table, a list and a picture with its explanations are one block each.
 
-**The words:** short sentences, plain English, no words that only developers know. Name buttons exactly as they are on the page, in bold. Say "investigation". No percentages for findings.
+**The words:** formal, in short sentences and plain English (Siddhu, 31 Dec 2026: "please dont say, your job or you teach. keep it formal"). Nobody is spoken to as "you": name the role ("The
+Graph Manager maintains the code graph"), or say what to do ("Click **Make live**"). No "don't" or "can't". The tests look for both. Names of buttons and states stay exactly as they are on the page, in bold.
+Say "investigation". No percentages for findings.
 
 ## How a picture is made
 

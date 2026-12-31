@@ -14,7 +14,7 @@ export function GraphGuidePage() {
       <ProjectGate
         page={page}
         title="Guide for Graph Managers"
-        about={`How to look after the code graph of ${page.project_name}.`}
+        about={`For the persons who maintain the code graph of ${page.project_name}.`}
         go="Open the guide"
         roles="the project's Graph Managers and Project Admins"
       />
@@ -38,7 +38,7 @@ export function ProjectGuidePage() {
       <ProjectGate
         page={page}
         title="Guide for Project Admins"
-        about={`How to look after ${page.project_name} in LUMINA.`}
+        about={`For the persons who maintain ${page.project_name} in LUMINA.`}
         go="Open the guide"
         roles="the project's Project Admins"
       />

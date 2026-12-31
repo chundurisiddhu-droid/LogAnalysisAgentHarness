@@ -1,248 +1,248 @@
 # Guide for Graph Managers
-You keep the code graph of your project up to date. The code graph is the agent's map of the code. With it, the agent goes from a log line to the function that printed it, and from there to whoever called it.
+The Graph Manager maintains the code graph of a project. The code graph is the agent's map of the code: it leads from a log line to the function that printed it, and from there to the functions that called it.
 
-<!-- Start here -->
-## Your job in short {#start}
+<!-- Introduction -->
+## Responsibilities {#start}
 
-1. Build the graph with Graphify from the code of the release, **with log extraction on**.
-2. Open your project in LUMINA, click **Code graph** and sign in.
-3. Click **Upload new graph**. Give the file and the code date.
-4. Read the checks.
-5. Click **Make live**. Investigations that start from now on use the new graph.
+1. Build the graph with Graphify from the code of the release, **with log extraction enabled**.
+2. Open the project in LUMINA, click **Code graph** and sign in.
+3. Click **Upload new graph**. Provide the file and the code date.
+4. Review the checks.
+5. Click **Make live**. Investigations started from then on use the new graph.
 
-| You can | Only a LUMINA Admin can |
+| Graph Managers | LUMINA Admins only |
 |---|---|
-| Upload graphs and read their checks | Give you an ID, or a new password |
-| Make a graph live, also one with warnings | Make a graph live that **failed** a check |
-| Go back to an earlier graph | Delete a graph |
-| Write notes for the agent | Switch on that new graphs come in by themselves |
+| Upload graphs and review their checks | Issue IDs and new passwords |
+| Make a graph live, including a graph with warnings | Make a graph live that has **failed** a check |
+| Return to an earlier graph | Delete a graph |
+| Write notes for the agent | Switch on the automatic transfer of new graphs |
 
-Project Admins can do the same as you in their project.
+Project Admins have the same rights in their project.
 
-### What the graph does for a report
+### Purpose of the code graph
 
 ![The part Code involved of a report, with functions, files and lines](code-involved)
 With a code graph, a report names the functions behind the log lines. Without one, the agent has only the logs.
 
-## Sign in {#signin}
+## Sign-in {#signin}
 
-A LUMINA Admin gives you an ID and a first password. One ID opens all projects you look after.
+A LUMINA Admin issues an ID and a first password. One ID gives access to all assigned projects.
 
 ![The page of a project with the button Code graph](open-code-graph)
-Open your project in LUMINA.
+The page of a project in LUMINA.
 1. Click **Code graph** and sign in.
 
-The first time, you choose your own password. It needs at least 10 characters. Later you can change it with **My password** at the bottom of the menu. If you forget it, a LUMINA Admin gives you a new first password. If your company's sign-in is switched on, you use your company account instead.
+A personal password has to be set at the first sign-in. It must have at least 10 characters. It can be changed later with **My password** at the bottom of the menu. If it is forgotten, a LUMINA Admin issues a new first password. If company sign-in is switched on, the company account is used instead.
 
 ## The page Code graph {#page}
 
 ![The page Code graph with the list of versions and the details of one version](graph)
-Your project's code graph.
-1. The graph that the agent uses now. An investigation that has started keeps the graph it started with.
-2. Upload a new graph.
-3. All versions, newest first. Click one to see its details on the right.
-4. How large it is, and how many investigations ran with it. **Log statements** is the most important number.
-5. The checks, what changed, the map for the agent, and your notes.
+The code graph of a project.
+1. The graph in use. An investigation that has started keeps the graph it started with.
+2. Uploads a new graph.
+3. All versions, newest first. Click a version to see its details on the right.
+4. The size of the graph, and the number of investigations that used it. **Log statements** is the most important number.
+5. The checks, the changes, the map for the agent, and the notes.
 6. This guide.
 
 | Status | Meaning |
 |---|---|
 | {ok:Live} | The agent uses this graph. |
-| {old:Checked} | The checks are done, but nobody has made it live. |
-| {old:Earlier} | It was live before. You can go back to it. |
-| {warn:Checking} | LUMINA is checking it. The page updates by itself. |
-| {old:Upload not finished} | The upload stopped. You can continue it with the same file. |
+| {old:Checked} | The checks are complete, but the graph has not been made live. |
+| {old:Earlier} | The graph was live before. It can be made live again. |
+| {warn:Checking} | LUMINA is checking the graph. The page updates automatically. |
+| {old:Upload not finished} | The upload was interrupted. It can be continued with the same file. |
 | {fail:Couldn't be read} | The file is not a graph that LUMINA can read. |
 
-<!-- Your tasks -->
-## Build a good graph {#build}
+<!-- Tasks -->
+## Building a graph {#build}
 
-You build the graph with **Graphify**, outside of LUMINA. Four things decide if it is useful:
+The graph is built with **Graphify**, outside of LUMINA. Four conditions determine its quality:
 
-- **Log extraction must be on.** Without it, the agent can't find the code behind a log line, and LUMINA stops the graph.
-- **The right build of Graphify.** LUMINA was tested with Graphify 0.9.111 with the log extraction of PR #1875 (commit e357907).
-- **The code of the release that the logs come from.** If the code is newer or older than the software in the car, the agent reads the wrong lines.
-- **The whole code base.** If a folder is missing, the agent says "not found in the graph", and nobody notices why.
+- **Log extraction is enabled.** Without it, the agent cannot find the code behind a log line, and LUMINA rejects the graph.
+- **The supported build of Graphify is used.** LUMINA has been tested with Graphify 0.9.111 with the log extraction of PR #1875 (commit e357907).
+- **The code belongs to the release that the logs come from.** If the code is newer or older than the software in the vehicle, the agent reads the wrong lines.
+- **The code base is complete.** If a folder is missing, the agent reports "not found in the graph", and the reason is not apparent.
 
 ```
 graphify extract . --enable-logging --logging-config logging_config.yaml
 ```
 
-Log statements are found in **Java, Kotlin, C and C++**. If your code uses its own logging macro or function, name it in the file `logging_config.yaml`. Otherwise these lines are missing.
+Log statements are found in **Java, Kotlin, C and C++**. Project-specific logging macros and functions must be listed in the file `logging_config.yaml`. Otherwise, their log lines are missing.
 
-## Upload a new graph {#upload}
+## Uploading a graph {#upload}
 
 ![The window Upload a new graph](graph-upload)
 The window **Upload a new graph**.
-1. The zip that Graphify made, or `graph.json` alone. LUMINA takes only `graph.json` out of the zip.
-2. The day of the code, not the day of the upload.
-3. The software version that the logs will come from. You can leave it empty. If you give it, people see it when they start an investigation.
-4. Optional: what the agent should know about this code. You can change it later.
-5. Tick this if it may go live without you when every check passes. With a warning it always waits for you.
-6. Start the upload.
+1. The zip file created by Graphify, or `graph.json` alone. LUMINA takes only `graph.json` from the zip file.
+2. The date of the code, not the date of the upload.
+3. The software version that the logs will come from. This field is optional. The version is shown at the start of an investigation.
+4. Optional: information about this code for the agent. It can be changed later.
+5. If ticked, the graph goes live automatically when every check passes. With a warning, it always waits for a decision.
+6. Starts the upload.
 
-> **Keep the tab open while it uploads.** If the connection drops, LUMINA goes on where it stopped. If you closed the tab, open the version in the list, click **Continue the upload** and choose the same file again.
+> **Keep the tab open during the upload.** If the connection is interrupted, LUMINA continues where it stopped. If the tab was closed, open the version in the list, click **Continue the upload** and select the same file again.
 
-## Read the checks {#checks}
+## Reviewing the checks {#checks}
 
-LUMINA checks each graph after the upload. The live graph stays in use until you change it.
+LUMINA checks each graph after the upload. The live graph remains in use until another graph is made live.
 
-| Result | Meaning | What you do |
+| Result | Meaning | Action |
 |---|---|---|
-| {ok:Pass} | Fine. | Nothing. |
-| {old:Info} | A number to look at. | See if it is what you expect. |
-| {warn:Warning} | Something looks wrong, but the graph works. | Read it. Then decide: make it live, or build the graph again. |
-| {fail:Failed} | The graph would mislead the agent. | Build it again. Only a LUMINA Admin can make it live anyway, and has to say why. |
+| {ok:Pass} | No problem was found. | None. |
+| {old:Info} | A number for information. | Compare it with the expected value. |
+| {warn:Warning} | A possible problem. The graph can be used. | Read the warning. Then make the graph live, or build it again. |
+| {fail:Failed} | The graph would mislead the agent. | Build it again. Only a LUMINA Admin can make it live, and has to give a reason. |
 
 ![A version with warnings](graph-warnings)
 A graph with warnings.
-1. The list shows how many warnings there are.
-2. Each warning says what LUMINA found. This graph doesn't say from which commit it was built.
-3. You can use it, but read the warnings first.
+1. The list shows the number of warnings.
+2. Each warning states what LUMINA found. In this example, the graph does not state from which commit it was built.
+3. The graph can be used after the warnings have been read.
 
 ![A version that failed the check of the log statements](graph-failed)
-A graph that failed.
-1. One check failed.
-2. The reason: there are no log statements in it. It was built without log extraction.
-3. The button is off for you.
+A graph that has failed.
+1. One check has failed.
+2. The reason: the graph contains no log statements. It was built without log extraction.
+3. The button is not available to Graph Managers.
 
-### The warnings you will see most
+### Frequent warnings
 
-| Warning | Usual reason | What to do |
+| Warning | Usual reason | Action |
 |---|---|---|
-| Fewer nodes, or fewer log statements, than the live graph | A folder was left out, or the logging settings are missing. LUMINA warns when a fifth or more is gone. | Look at the tab **Changes**: which files were removed? If they were really deleted from the code, go on. |
-| No commit | The graph was built outside of a Git folder. | Build it in the checked-out repository. Then people can see which code it is. |
-| Duplicate IDs, edges to missing nodes | Graphify had trouble with some files. | A few are harmless. If there are many, tell the people who build the graph. |
+| Fewer nodes, or fewer log statements, than the live graph | A folder was left out, or the logging settings are missing. LUMINA warns when a fifth or more is missing. | Check the removed files on the tab **Changes**. If they were deleted from the code intentionally, continue. |
+| No commit | The graph was built outside of a Git folder. | Build it in the checked-out repository, so that the state of the code is known. |
+| Duplicate IDs, edges to missing nodes | Graphify had difficulties with some files. | A small number is harmless. Report a large number to the team that builds the graph. |
 
-### What makes a graph fail
+### Reasons for a failed check
 
-| Failed check | What to do |
+| Failed check | Action |
 |---|---|
-| Log statements: there are none | Build the graph again with `--enable-logging`. |
-| Graphify build: not tested with LUMINA | Build it with the tested version. LUMINA names it in the check. A LUMINA Admin can try another one. |
-| Nodes or edges: something is missing | The file is damaged or incomplete. Build it again. |
+| Log statements: none found | Build the graph again with `--enable-logging`. |
+| Graphify build: not tested with LUMINA | Use the tested build, which is named in the check. A LUMINA Admin can try another one. |
+| Nodes or edges: data is missing | The file is damaged or incomplete. Build the graph again. |
 
-### What changed
+### Changes
 
 ![The tab Changes with numbers and a list of files](graph-changes)
-The tab **Changes** compares the new graph with the one that was live. A new release usually adds files. If hundreds are removed, something went wrong.
+The tab **Changes** compares the new graph with the graph that was live. A new release usually adds files. If hundreds of files are removed, the graph is probably incomplete.
 
-## Make it live {#live}
+## Making a graph live {#live}
 
-Click **Make live** at the bottom of the version. If there are warnings, LUMINA shows them once more.
+Click **Make live** at the bottom of the version. If there are warnings, LUMINA shows them again.
 
 ![The window to make a version with two warnings live](graph-live)
 Making a graph with warnings live.
-1. The warnings. Here half of the code is missing. The right answer is **Cancel**, and to build the graph again.
-2. Tick this when you have read them.
+1. The warnings. In this example, half of the code is missing. The correct decision is **Cancel**, and to build the graph again.
+2. Confirms that the warnings have been read.
 3. New investigations use this graph from now on.
 
-Investigations that are running finish with the graph they started with. Nothing stops, and nobody has to start again.
+Running investigations are not interrupted. They finish with the graph they started with.
 
-## Go back to an earlier graph {#back}
+## Returning to an earlier graph {#back}
 
-All versions stay. If the new graph is worse, click the earlier version in the list, then **Roll back to this version**. It takes effect at once, and you can change it again at any time.
+All versions are kept. If the new graph is not suitable, click the earlier version in the list, then **Roll back to this version**. The change takes effect immediately and can be reversed at any time.
 
 ![The window to roll back to version 3](graph-back)
-Going back to version 3.
+Returning to version 3.
 
-## Tell the agent about the code {#notes}
+## Notes for the agent {#notes}
 
-At the start of each investigation the agent reads a short map of the graph. LUMINA writes it, and you see it on the tab **graph.md**. On the tab **Notes** you can add what no tool can know:
+At the start of each investigation, the agent reads a short map of the graph. LUMINA creates it and shows it on the tab **graph.md**. The tab **Notes** is for information that cannot be derived from the code:
 
-- your own logging macros, and the tag they print with
-- folders the agent should ignore, for example generated code or old variants
-- names that mean something special, or that changed with the last release
+- project-specific logging macros, and the tag they print
+- folders that the agent should ignore, for example generated code or old variants
+- names with a special meaning, or names that changed with the last release
 
 ![The tab Notes with a text for the agent](graph-notes)
-The tab **Notes**. Keep it short. Know-how about problems belongs into a skill: ask your Project Admin.
+The tab **Notes**. The text should be short. Knowledge about problems belongs in a skill, which is maintained by the Project Admin.
 
 ![The tab graph.md with the map of the graph](graph-map)
-The tab **graph.md**: what the agent reads first.
+The tab **graph.md**: the map that the agent reads first.
 
-<!-- If it is switched on -->
-## New graphs by themselves {#auto}
+<!-- Optional functions -->
+## Automatic transfer of new graphs {#auto}
 
-> **This is switched off at first.** A LUMINA Admin switches it on for all projects. If you see **Upload by hand** in place of **Upload new graph**, it is on.
+> **This function is switched off by default.** A LUMINA Admin switches it on for all projects. It is active if the button is called **Upload by hand** instead of **Upload new graph**.
 
-A job, for example in Jenkins, builds the graph and puts it into your project's folder on the server. LUMINA looks there from time to time, takes the graph and checks it. If every check passes, it goes live without you. With a warning it waits for you.
+A job, for example in Jenkins, builds the graph and places it in the project's folder on the server. LUMINA checks this folder regularly, takes the graph and checks it. If every check passes, the graph goes live automatically. With a warning, it waits for a decision.
 
 ![The card of the automatic updates, with a graph that waits for a decision](graph-auto)
-A graph came in with warnings.
-1. How it stands. The live graph stays in use.
-2. See what is wrong.
-3. Keep the graph you have. The message goes away.
-4. Use the new graph anyway.
-5. Everything that came in, and what LUMINA did with it.
+A graph has arrived with warnings.
+1. The current state. The live graph remains in use.
+2. Shows the checks.
+3. Keeps the current graph and closes the message.
+4. Makes the new graph live.
+5. All graphs that have arrived, and the result for each.
 
-| The card says | Meaning |
+| State on the card | Meaning |
 |---|---|
-| By hand so far | No graph has come in by itself yet. |
-| A new graph is coming | LUMINA is taking or checking one. |
-| Up to date | The last graph that came in is live. |
-| Waits for you | A graph is ready but didn't go live, for example because of a warning. Please decide. |
-| Stopped by a check | A check failed. **Tell the Graphify team** gives you a text to send. |
-| Stays on v6 | You went back to version 6 and wanted to stay there. |
-| Nothing new | No graph has come in for some days. Ask the owners of the job. |
-| Can't take graphs | LUMINA can't read the folder. The card says why. Tell your LUMINA Admin. |
+| **By hand so far** | No graph has arrived automatically yet. |
+| **A new graph is coming** | LUMINA is taking or checking a graph. |
+| **Up to date** | The last graph that arrived is live. |
+| **Waits for you** | A graph is ready but did not go live, for example because of a warning. A decision is required. |
+| **Stopped by a check** | A check has failed. **Tell the Graphify team** provides a text to send. |
+| **Stays on v6** | Version 6 was restored and is to be kept. |
+| **Nothing new** | No graph has arrived for some days. Contact the owners of the job. |
+| **Can't take graphs** | LUMINA cannot read the folder. The card states the reason. Inform a LUMINA Admin. |
 
-If the code hasn't changed, LUMINA keeps the graph it has. You see that on **What came in**.
+If the code has not changed, LUMINA keeps the current graph. This is shown on **What came in**.
 
-### Going back when graphs come in by themselves
+### Returning to an earlier graph with automatic transfer
 
 ![The window to roll back with two choices](graph-back-auto)
-LUMINA asks what should happen with the next graph.
-1. Stay on this version. New graphs are checked and kept, but none goes live until you click **Let new graphs go live again**.
-2. Take the next graph that passes every check.
+LUMINA asks how to proceed with the next graph.
+1. Keep this version. New graphs are checked and stored, but none goes live until **Let new graphs go live again** is clicked.
+2. Use the next graph that passes every check.
 
-### What the job has to do
+### Requirements for the job
 
-**What to ask the Graphify team** opens a text for the people who own the job. It has the right folder of your project in it. Copy it and send it.
+**What to ask the Graphify team** opens a text for the owners of the job. It contains the project's folder and can be copied and sent.
 
 ![The window with the text for the Graphify team](graph-team)
 The text for the team that builds the graphs.
 
 ## Several software versions {#several}
 
-> **This is switched off at first.** A LUMINA Admin switches it on for all projects.
+> **This function is switched off by default.** A LUMINA Admin switches it on for all projects.
 
-If tickets come in for two releases, for example 1.2.2 in the cars and 1.2.3 in the test, both graphs can be live. Whoever starts an investigation picks the software version that the logs come from.
+If tickets are received for two releases, for example 1.2.2 in the field and 1.2.3 in test, both graphs can be live. The software version that the logs come from is then selected at the start of an investigation.
 
-- **Give the software version** when you upload. Without it, people can only choose by the date of the code.
-- **Each software version is in the list once.** A newer graph of 1.2.3 takes the place of the older one.
-- **One of them is the default.** It is chosen at first. **Make it the default** changes that.
-- **Take out of the list** when nobody works with a release any more. The default can't be taken out.
+- **Provide the software version** at the upload. Without it, the graph is listed by the date of its code.
+- **Each software version is listed once.** A newer graph of 1.2.3 replaces the previous one.
+- **One version is the default.** It is selected in advance. **Make it the default** changes this.
+- **Take out of the list** removes a release that is no longer in use. The default version cannot be removed.
 
 ## Source code {#source}
 
-> **This is switched off at first.** A LUMINA Admin switches it on for a project. If the list of versions has a column **Source code**, it is on.
+> **This function is switched off by default.** A LUMINA Admin switches it on for each project. It is active if the list of versions has a column **Source code**.
 
-Then LUMINA takes a copy of the source code with each graph, and the agent can read the functions themselves. The report says where the code doesn't do what it should.
+LUMINA then stores a copy of the source code with each graph, and the agent can read the functions directly. The report states where the code does not do what it should.
 
-- The source code has to be **the same as in the graph**. LUMINA compares both. If they are different, the new graph waits for you.
-- Bring the folder on the server to the right code, then click **Take the source code again**.
-- Or make the graph live without source code. The agent then has the graph and the logs, as before.
+- The source code must **match the graph**. LUMINA compares both. If they differ, the new graph waits for a decision.
+- To correct this, update the folder on the server to the matching code, then click **Take the source code again**.
+- Alternatively, make the graph live without source code. The agent then uses the graph and the logs only.
 
-<!-- Help -->
-## When something doesn't work {#help}
+<!-- Support -->
+## Troubleshooting {#help}
 
-| What you see | What to do |
+| Problem | Solution |
 |---|---|
-| You can't sign in | Check the ID. After 10 wrong tries your ID is locked for 15 minutes. A LUMINA Admin can give you a new password. |
-| Your project isn't in the menu | You have no role in it. Ask a LUMINA Admin. |
-| The upload stopped | Open the version and click **Continue the upload**. Choose the same file. |
-| No log statements | Build the graph with `--enable-logging`. If your code has its own logging macros, name them in `logging_config.yaml`. |
-| Few log statements in one language | Look at **Per language** in the checks. If a language has almost none, its logging calls have other names. Add them to the logging settings. |
-| Reports name the wrong function | The graph may be from another release than the logs. Compare the software version of both. |
-| No graph comes in by itself | Click **Look now**. If there is nothing, ask the owners of the job. LUMINA takes only `.zip` and `.json`. |
-| Old graphs take too much space | Ask a LUMINA Admin to delete them. Nothing is deleted by itself. |
+| The sign-in fails | Check the ID. After 10 failed attempts, the ID is locked for 15 minutes. A LUMINA Admin can issue a new password. |
+| The project is not in the menu | No role has been assigned for it. Contact a LUMINA Admin. |
+| The upload was interrupted | Open the version, click **Continue the upload** and select the same file. |
+| There are no log statements | Build the graph with `--enable-logging`. List project-specific logging macros in `logging_config.yaml`. |
+| One language has few log statements | Check **Per language** in the checks. If a language has almost none, its logging calls have other names. Add them to the logging settings. |
+| Reports name the wrong function | The graph may belong to another release than the logs. Compare the software versions. |
+| No graph arrives automatically | Click **Look now**. If no graph is found, contact the owners of the job. LUMINA accepts only `.zip` and `.json`. |
+| Old graphs use too much disk space | Ask a LUMINA Admin to delete them. LUMINA does not delete anything automatically. |
 
-### Words
+### Terms
 
-| Word | Meaning |
+| Term | Meaning |
 |---|---|
-| Node | One thing in the code: a file, a class, a function or a log statement. |
-| Link, or edge | How two things belong together, for example "calls", "contains" or "prints this log". |
+| Node | An element of the code: a file, a class, a function or a log statement. |
+| Link, or edge | The relation between two elements, for example "calls", "contains" or "prints this log". |
 | Log statement | The place in the code that prints a log line. |
 | Live | In use for new investigations. |
 | Commit | The exact state of the code in Git. |

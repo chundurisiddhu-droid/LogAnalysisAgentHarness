@@ -1103,8 +1103,9 @@ the software. Siddhu: "it's not like that. What I mean here is that user can sta
 the user web ui? also attach graph manager documentation in the lumina admin graph manager web ui same with project admin". How it works: [22](22-guides.md).
 
 - **For users:** *User guide* at the top of every page. **For Graph Managers and Project Admins:** a tab *Guide* on their project's page; a Project Admin can switch between both. **For LUMINA Admins:** *Guides* in the menu, with both.
-- **The texts are new for this release:** the one flow, starting without logs, what people ask, the skill builder and its approval. Source code, several software versions, new graphs by themselves and project access are described as
-  "if it is switched on". All 60 pictures were taken again, with made-up projects, tickets and names.
+- **The texts are new for this release:** the one flow, starting without logs, what people ask, the skill builder and its approval. Source code, several software versions, new graphs by themselves and project access are marked as
+  switched off by default. All 60 pictures were taken again, with made-up projects, tickets and names.
+- **The tone is formal.** Siddhu, 31 Dec, on the first version: "please dont say, your job or you teach. keep it formal". So no "you" in the three guides, and a test for it.
 - **After the update** nothing has to be set.
 - **Tried:** all pages in a browser as a user, Graph Manager, Project Admin and LUMINA Admin, in windows of 1536 x 730 and 1280 x 580. **Not tried:** with company sign-in on (the pages use the same check as the pages next to them), and with people who
   don't know LUMINA yet. Whether a guide helps is best seen when someone new uses it.
