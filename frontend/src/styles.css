@@ -1055,6 +1055,11 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .snip pre { margin: 0; padding: 8px 10px; background: #fff; border: 1px solid var(--a-line, var(--line)); border-radius: 6px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mk-revoked th, .mk-revoked td { color: var(--a-muted); }
 .mk-confirm { display: inline-flex; gap: 12px; }
+.mk-who { flex: 0 0 auto; }
+.mk-who h2 { font-size: 16px; margin: 0 0 12px; }
+.mk-find { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+.mk-find .field { flex: 0 1 310px; gap: 0; }
+.mk-find .field input { min-height: 38px; padding: 6px 10px; font-size: 13.5px; }
 
 /* -- people and their roles (company sign-in) -------------------------------------------- */
 .adm-err { padding: 32px; }
@@ -1211,6 +1216,32 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .gd-t.tools { margin-top: 0; }
 .gd-t.tools th { font-weight: 400; }
 .gd .rel { display: inline; font-size: inherit; font-weight: 600; color: var(--ink); }
+/* The person's own keys in it (components/OwnMcpKeys.tsx) */
+.gd .mky-ask { font-size: inherit; text-decoration: underline; }
+.mky-make { display: flex; align-items: flex-end; gap: 12px; margin-top: 16px; padding: 16px 18px; max-width: 760px; background: var(--panel); border: 1px solid var(--line); border-radius: 3px; }
+.mky-make .field { flex: 1 1 0; max-width: 340px; }
+.mky-make .btn-red { flex: 0 0 auto; }
+.gd .mky-make + ul, .gd .mky-more + ul { margin-top: 16px; }
+.mky-more.ebtn { margin-top: 14px; }
+.mky-new { margin-top: 16px; padding: 12px 18px 16px; border: 1px solid #9fd0ae; border-radius: 3px; background: #f1f9f3; }
+.mky-new-h { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.mky-new-h b { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--ok); }
+.mky-new-h .ebtn { min-height: 34px; padding: 0 14px; font-size: 13.5px; }
+.gd .mky-new p { margin: 2px 0 0; }
+.gd .mky-new .snip pre { background: #fff; }
+.mky-live { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 10px 14px; min-height: 46px; border: 1px solid var(--line); border-radius: 3px; background: var(--panel); }
+.mky-live.yes { border-color: #9fd0ae; background: var(--ok-bg); color: var(--ok); font-weight: 600; }
+.mky-live svg, .mky-dot { flex: 0 0 auto; }
+.mky-dot { width: 10px; height: 10px; border: 2px solid #8a8f9b; border-radius: 50%; }
+.gd-t.mky-t { table-layout: fixed; min-width: 620px; }
+.gd-t.mky-t tbody th { width: auto; }
+.mky-t th:first-child { width: 28%; }
+.mky-t th:nth-child(2) { width: 20%; }
+.mky-t th:last-child { width: 20%; }
+.mky-t code { white-space: nowrap; }
+.mky-t .elk { font-size: 14px; line-height: 1.5; text-align: left; }
+.mky-rm { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.elk.mky-red { color: #a81f1f; }
 
 /* ---------- company sign-in ---------- */
 .csi { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 32px; background: var(--panel); }

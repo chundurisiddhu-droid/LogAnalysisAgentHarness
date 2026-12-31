@@ -301,9 +301,9 @@ def _person_col() -> Mapped[uuid.UUID | None]:
 
 
 class McpKey(Base):
-    """A person's key for LUMINA's MCP server (F-28: one key per person, made and revoked
-    by the LUMINA Admin). Only the SHA-256 of the key is stored; ``prefix`` is the start of
-    the key, shown so people can tell their keys apart."""
+    """A person's key for LUMINA's MCP server (mcp/keys.py says who makes them). Only the SHA-256 of
+    the key is stored; ``prefix`` is the start of the key, shown so people can tell their keys
+    apart."""
 
     __tablename__ = "mcp_keys"
 
@@ -1292,8 +1292,9 @@ class FeedbackAnswer(Base):
     verdict: Mapped[str] = mapped_column(String(8), nullable=False)
     # What the cause really was, or what was missing. Always empty for "right".
     comment: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    # Where they answered: the question before a new investigation, or the report's own button.
-    place: Mapped[str] = mapped_column(String(8), nullable=False)  # question | report
+    # Where they answered: the question before a new investigation, the report's own button, or
+    # their AI assistant.
+    place: Mapped[str] = mapped_column(String(8), nullable=False)  # question | report | mcp
     answered_by: Mapped[str] = mapped_column(String(80), nullable=False)
     answered_by_id: Mapped[uuid.UUID | None] = _person_col()
     answered_at: Mapped[datetime] = _now_col()

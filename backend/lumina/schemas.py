@@ -2183,6 +2183,8 @@ class McpKeyOut(Orm):
     # blocked: its person is. asleep: its person hasn't signed in for too long.
     state: Literal["active", "revoked", "blocked", "asleep"] = "active"
     works_until: datetime | None = None  # with company sign-in on, unless they sign in again
+    by_themselves: bool = False  # its person made it, on the page MCP guide
+    opens_nothing: bool = False  # project access is on, and it belongs to nobody
     note: str
     prefix: str
     created_by: str
@@ -2194,6 +2196,36 @@ class McpKeyOut(Orm):
 
 class McpKeyCreated(McpKeyOut):
     key: str  # shown once, never again
+
+
+class McpKeyMakers(BaseModel):
+    """Who makes keys once company sign-in is on: everyone for themselves, or only LUMINA Admins.
+    Until then a LUMINA Admin makes each one, whatever stands here."""
+
+    makers: Literal["everyone", "admins"]
+
+
+class OwnMcpKeyIn(BaseModel):
+    note: str = Field(default="", max_length=80)  # its name, such as "my laptop"
+
+
+class OwnMcpKey(Orm):
+    """One of the caller's own keys, on the page MCP guide."""
+
+    id: uuid.UUID
+    note: str
+    prefix: str
+    created_at: datetime
+    last_used_at: datetime | None
+
+
+class OwnMcpKeyCreated(OwnMcpKey):
+    key: str  # shown once, never again
+
+
+class OwnMcpKeys(BaseModel):
+    can_make: bool  # company sign-in is on, and everyone makes their own
+    keys: list[OwnMcpKey]
 
 
 # --- Company sign-in (SSO) ------------------------------------------------------------------

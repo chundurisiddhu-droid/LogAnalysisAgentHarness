@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
-import { api, mcpKeysApi, peopleApi, type McpKey, type Person } from "./api";
+import { api, mcpKeysApi, ownMcpKeysApi, peopleApi, type McpKey, type OwnMcpKey, type Person } from "./api";
 import { Snippet } from "./components/Snippet";
 import { setCompany, setUserName } from "./identity";
 import { AdminMcpKeys } from "./pages/admin/AdminMcpKeys";
@@ -29,8 +29,12 @@ const key = (over: Partial<McpKey> = {}): McpKey => ({
   person_id: null,
   state: "active",
   works_until: null,
+  by_themselves: false,
+  opens_nothing: false,
   ...over,
 });
+
+const meera = { name: "Meera Iyer", email: "", admin: true, limited: false, address: "", ended: false };
 
 describe("MCP keys (LUMINA Admin)", () => {
   it("makes a key, shows it once with the client setup, and revokes after a second click", async () => {
@@ -69,7 +73,8 @@ describe("MCP keys (LUMINA Admin)", () => {
 
 describe("MCP keys with company sign-in on", () => {
   it("makes a key for a person who signed in, and says which keys don't work", async () => {
-    setCompany({ name: "Meera Iyer", email: "", admin: true, limited: false, address: "", ended: false });
+    setCompany(meera);
+    vi.spyOn(mcpKeysApi, "makers").mockResolvedValue({ makers: "admins" });
     const person = (id: string, name: string, over: Partial<Person> = {}): Person => ({
       id, name, email: `${id}@example.com`, created_at: "", last_sign_in_at: null, signed_in: false,
       blocked_at: null, blocked_by: "", company: true, login: null, admin: false, roles: [], typed_names: [], mcp_keys: 0, ...over,
@@ -104,17 +109,151 @@ describe("MCP keys with company sign-in on", () => {
     fireEvent.click(screen.getByRole("button", { name: "Make a key" }));
     await waitFor(() => expect(create).toHaveBeenCalledWith({ person_id: "p1" }, ""));
   });
+
+  it("leaves the making to the people, until a LUMINA Admin decides otherwise", async () => {
+    setCompany(meera);
+    let makers: "everyone" | "admins" = "everyone";
+    vi.spyOn(mcpKeysApi, "makers").mockImplementation(async () => ({ makers }));
+    const set = vi.spyOn(mcpKeysApi, "setMakers").mockImplementation(async (who) => ({ makers: (makers = who) }));
+    vi.spyOn(mcpKeysApi, "list").mockResolvedValue([]);
+    vi.spyOn(peopleApi, "list").mockResolvedValue({ people: [], total: 0, typed_names: [], sign_in_on: true, access_on: false });
+    render(
+      <MemoryRouter>
+        <AdminMcpKeys />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("radio", { name: /Everyone, for themselves/, checked: true })).toBeTruthy();
+    expect(await screen.findByText(/People make them on the page MCP guide/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Make a key" })).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: /Only LUMINA Admins/ }));
+    expect(await screen.findByRole("button", { name: "Make a key" })).toBeTruthy();
+    expect(set).toHaveBeenCalledWith("admins");
+  });
+
+  it("finds a key among many", async () => {
+    setCompany(meera);
+    vi.spyOn(mcpKeysApi, "makers").mockResolvedValue({ makers: "everyone" });
+    vi.spyOn(mcpKeysApi, "list").mockResolvedValue([
+      key({ id: "k1", person_id: "p1", by_themselves: true, last_used_at: "2026-12-30T10:00:00Z" }),
+      key({ id: "k2", person_id: "p2", user_name: "Ravi K", note: "", state: "asleep" }),
+      key({ id: "k3", user_name: "Old name", note: "", opens_nothing: true }),
+      key({ id: "k4", user_name: "Gone", note: "", state: "revoked", revoked_at: "2026-12-30T10:00:00Z", revoked_by: "Admin" }),
+    ]);
+    render(
+      <MemoryRouter>
+        <AdminMcpKeys />
+      </MemoryRouter>,
+    );
+    const names = () => [...document.querySelectorAll("tbody th")].map((th) => th.textContent);
+    await screen.findByText("Old name");
+    expect(names()).toEqual(["Asha Raolaptop", "Ravi K", "Old name"]);
+    expect(screen.getByText(/by themselves/)).toBeTruthy();
+    expect(screen.getByText("Belongs to nobody, so it opens no project")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Never used 2" }));
+    expect(names()).toEqual(["Ravi K", "Old name"]);
+    fireEvent.click(screen.getByRole("button", { name: "Belongs to nobody 1" }));
+    expect(names()).toEqual(["Old name"]);
+    fireEvent.click(screen.getByRole("button", { name: "Revoked 1" }));
+    expect(names()).toEqual(["Gone"]);
+    fireEvent.click(screen.getByRole("button", { name: "All 3" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find a person" }), { target: { value: "ravi" } });
+    expect(names()).toEqual(["Ravi K"]);
+  });
+});
+
+function open() {
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "investigations").mockResolvedValue([]);
+  vi.spyOn(api, "health").mockResolvedValue({ status: "ok", database: "ok", version: "9.8.7" });
+  setUserName("Asha Rao");
+  window.history.replaceState(null, "", "/guide/mcp");
+  render(<App />);
+}
+
+describe("the person's own keys, with company sign-in on", () => {
+  const own = (over: Partial<OwnMcpKey> = {}): OwnMcpKey => ({
+    id: "o1", note: "my laptop", prefix: "lmn_AbCdEfGh", created_at: "2026-12-30T10:00:00Z", last_used_at: null, ...over,
+  });
+  /** A server that keeps the keys. */
+  function serve(can_make: boolean, keys: OwnMcpKey[] = []) {
+    const state = { keys };
+    vi.stubGlobal("fetch", async (url: string) =>
+      new Response(
+        JSON.stringify(
+          url.endsWith("/auth/session") ? { company: true, ...meera } : url.includes("/search") ? { items: [], total: 0 } : [],
+        ),
+      ));
+    vi.spyOn(ownMcpKeysApi, "list").mockImplementation(async () => ({ can_make, keys: state.keys }));
+    const make = vi.spyOn(ownMcpKeysApi, "make").mockImplementation(async (note) => {
+      const row = own({ id: `o${state.keys.length + 1}`, note });
+      state.keys = [...state.keys, row];
+      return { ...row, key: "lmn_SECRET123" };
+    });
+    const remove = vi.spyOn(ownMcpKeysApi, "remove").mockImplementation(async (id) => {
+      state.keys = state.keys.filter((k) => k.id !== id);
+    });
+    setCompany(meera);
+    return { state, make, remove };
+  }
+  const connect = () => document.querySelector("#connect")?.textContent ?? "";
+
+  it("makes a key, puts it into the command, and says when it works", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { state, make } = serve(true);
+      open();
+      expect(await screen.findByRole("heading", { name: /Your key$/ })).toBeTruthy();
+      expect(screen.queryByText(/Ask your LUMINA Admin/)).toBeNull();
+      expect(connect()).toContain("Bearer lmn_YOUR_KEY");
+      fireEvent.change(screen.getByLabelText(/Name of the key/), { target: { value: " my laptop " } });
+      fireEvent.click(screen.getByRole("button", { name: "Make my key" }));
+      expect(await screen.findByText("Your key is ready")).toBeTruthy();
+      expect(make).toHaveBeenCalledWith("my laptop");
+      expect(connect()).toContain("Bearer lmn_SECRET123");
+      expect(connect()).not.toContain("lmn_YOUR_KEY");
+      expect(screen.getByText("LUMINA is waiting for the first call with this key.")).toBeTruthy();
+
+      state.keys = [own({ last_used_at: "2026-12-31T10:00:00Z" })];
+      await vi.advanceTimersByTimeAsync(3_100);
+      expect(await screen.findByText("It works. Your assistant used this key just now.")).toBeTruthy();
+
+      // After "Done" nobody sees the key again.
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      expect(await screen.findByRole("table", { name: "Your keys" })).toBeTruthy();
+      expect(document.body.textContent).not.toContain("lmn_SECRET123");
+      expect(screen.getByText("lmn_AbCdEfGh…")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("removes a key after a second click, and makes another one", async () => {
+    const { remove } = serve(true, [own(), own({ id: "o2", note: "" })]);
+    open();
+    expect(await screen.findByText("Key without a name")).toBeTruthy();
+    expect(screen.queryByLabelText(/Name of the key/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Remove my laptop" }));
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Remove for good" }));
+    expect(await screen.findByText(/"my laptop" is removed/)).toBeTruthy();
+    expect(remove).toHaveBeenCalledWith("o1");
+    await waitFor(() => expect(screen.queryByText("my laptop")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Make another key" }));
+    expect(screen.getByLabelText(/Name of the key/)).toBeTruthy();
+  });
+
+  it("sends people to the LUMINA Admin when only admins make keys, and keeps theirs", async () => {
+    serve(false, [own()]);
+    open();
+    expect(await screen.findByRole("table", { name: "Your keys" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /Get your key$/ })).toBeTruthy();
+    expect(screen.getByText(/Ask your LUMINA Admin for an/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Make (my|another) key/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Remove my laptop" })).toBeTruthy();
+  });
 });
 
 describe("the MCP guide", () => {
-  function open() {
-    vi.spyOn(api, "projects").mockResolvedValue([]);
-    vi.spyOn(api, "investigations").mockResolvedValue([]);
-    vi.spyOn(api, "health").mockResolvedValue({ status: "ok", database: "ok", version: "9.8.7" });
-    setUserName("Asha Rao");
-    window.history.replaceState(null, "", "/guide/mcp");
-    render(<App />);
-  }
 
   it("shows how to connect each assistant to this server, and never a real key", async () => {
     open();

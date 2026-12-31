@@ -36,7 +36,7 @@ from lumina.services.investigations import ACTIVE
 from lumina.services.people import Caller
 
 LATER, SKIP = "later", "skip"
-PLACES = ("question", "report")
+PLACES = ("question", "report", "mcp")
 
 # When LUMINA asks. The cause is rarely known at once, and nobody should feel nagged.
 REPORT_AGE = timedelta(days=3)

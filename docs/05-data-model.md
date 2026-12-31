@@ -1,6 +1,6 @@
 # 05 – Data model
 
-**As built, release 0.41.0** (migration `0034`). The tables are in
+**As built, release 0.44.0** (migration `0034`). The tables are in
 `backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
 table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
 
@@ -54,7 +54,7 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 | `source_copies` | LUMINA's copies of the source code, each for one version of the code graph: status (`checking`, `ready`: waits for a person, `used`, `failed`), if it is the code of the graph (`fits`), what a look at the folder showed (`found`: files, lines, commit, statements on their line, the folders), and the reason when it is used although it doesn't fit. At most one of a version is `used`. The code itself is in a file next to the graph |
 | `app_settings` | Settings for the whole instance as key and value: LLM proxy (key encrypted), limits, sandbox, decision model, company sign-in (secret encrypted) and its last try, project access on or off, several versions of a code graph at the same time (`graph_choice`) |
 | `logins` | The ID and the hashed password of a person: one row at most for each. `must_change`: a LUMINA Admin made the password, and it opens only the form for a new one. `shared`: carried over from the time of one password for everyone |
-| `admin_sessions`, `mcp_keys` | Sign-ins with an ID and a password (`person_id` says whose; empty for those from before 0.21, which open nothing), and MCP keys, both only as SHA-256. A key made while people sign in has its person (`person_id`) |
+| `admin_sessions`, `mcp_keys` | Sign-ins with an ID and a password (`person_id` says whose; empty for those from before 0.21, which open nothing), and MCP keys, both only as SHA-256. A key made while people sign in has its person (`person_id`). Who makes keys then is the setting `mcp_keys` in `app_settings`: everyone for themselves, or only LUMINA Admins |
 | `audit_events` | Who changed what, with before and after |
 | `people` | Someone with a login or a company account: `issuer` and `subject` together, name, e-mail, blocked or not. Without a company account `issuer` is `lumina`. Everyone who only runs investigations is here only once [company sign-in](13-security-and-operations.md#company-sign-in-sso) is switched on. Never deleted |
 | `sign_ins` | One browser of a person that signed in with a company account: only the SHA-256 of its cookie, when it began, when it ends or was ended |
@@ -82,7 +82,7 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 | `ticket_tags` | What became of the project's tag on the ticket ([06](06-ticket-sources.md#the-tag-on-analysed-tickets)), one row per report for the last try: ticket, tag, `state` (`adding`, `added`, `there`: the ticket had it already, `failed` with the `error`), who added it (empty: LUMINA by itself) and when. Go with their report |
 | `report_layouts` | HTML templates for reports, uploaded by the LUMINA Admin ([19](19-report-template.md)). Which one is live is in `app_settings` |
 | `report_views` | Who opened or downloaded which version |
-| `feedback_answers` | Was the root cause right ([07](07-lumina-admin.md#root-cause-feedback))? `verdict` is `right`, `partly` or `wrong`, with what it really was, by whom, when, for which report version, and if it was the question or the button in the report (`place`). One row per person and report version, changed when they change their mind. The newest one of an investigation counts |
+| `feedback_answers` | Was the root cause right ([07](07-lumina-admin.md#root-cause-feedback))? `verdict` is `right`, `partly` or `wrong`, with what it really was, by whom, when, for which report version, and if it was the question, the button in the report, or an AI assistant that asked (`place`). One row per person and report version, changed when they change their mind. The newest one of an investigation counts |
 | `feedback_questions` | How often LUMINA asked the starter about an investigation, when last, and the reply when it wasn't an answer: `later` (*Don't know yet*), `skip`, or empty (closed without a reply) |
 | `code_questions` | Questions of *Ask the code*, which was taken out in 0.31.0 ([08](08-graphify.md#ask-the-code)). Nothing writes or shows them now; only their cost still counts in the project's. The question, who asked, the graph version and model, the answer (sentences, code, links), cost and tokens, and how many log lines of an investigation fit it. The lines themselves are in that investigation's folder |
 | `jobs` | Background work and its state |

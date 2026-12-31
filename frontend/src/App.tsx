@@ -93,6 +93,8 @@ function Entrance() {
 /** The pages of something in a project: an investigation, or a chat of the skill builder. The server says
  * whether they belong to a project that the person can open. */
 const OF_A_PROJECT = /^\/(investigations|skill-builder\/[^/]+)\/[^/]/;
+/** Nothing of a project is here: someone can connect their assistant while they wait for a yes. */
+const FOR_EVERYONE = /^\/guide\/mcp\/?$/;
 
 /** When somebody takes a project away from this person, the page of it that is open closes too, and not
  * only with the next click on it. */
@@ -120,7 +122,7 @@ function Pages() {
   const none = state !== null && !state.projects.some((p) => p.open);
   return (
     <Routes>
-      <Route element={none && !OF_A_PROJECT.test(pathname) ? <AskPage state={state} /> : <AppShell />}>
+      <Route element={none && !OF_A_PROJECT.test(pathname) && !FOR_EVERYONE.test(pathname) ? <AskPage state={state} /> : <AppShell />}>
         <Route index element={<Dashboard />} />
         <Route path="projects/:key" element={<ProjectPage />} />
         <Route path="new" element={<NewInvestigation />} />

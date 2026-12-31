@@ -123,6 +123,7 @@ Since 0.39.1 a code graph can be added without a software version (Siddhu, 30 De
 The code date stays mandatory. Graphs from the folder never needed one; now their check doesn't mention it either.
 Since 0.40.0 people can ask for access to a project, and its Project Admins decide. It is switched off, with a switch of its own beside company sign-in ([below](#project-access-switched-off-between-phases-8-and-9)).
 Since 0.41.0 several versions of a project's code graph can be live, and people choose one for an investigation; switched off for now ([below](#several-software-versions-between-phases-8-and-9)).
+Since 0.44.0 everyone can make their own key for an AI assistant once company sign-in is on, and the MCP tools are tidied up ([below](#mcp-for-everyone-between-phases-8-and-9)).
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -1095,3 +1096,22 @@ the software. Siddhu: "it's not like that. What I mean here is that user can sta
   **Not tried:** the version field of a real Jira or RTC, which may not be the one the team uses; a real code graph; a real model with the code of another version. Look at the first one before switching it on.
 - Proposed here, not confirmed by Siddhu one by one: each software version once; a new one becomes the default, but not a newer graph of software that was live before; versions stay until someone takes them out;
   people must choose when the ticket's version has no graph, while MCP goes on with the default and says so; one switch for all projects; Graph Managers may take a version out.
+
+### MCP for everyone (between phases 8 and 9)
+
+**As built (31 Dec 2026, release 0.44.0, no migration).** Siddhu, 31 Dec: "after sso login is implemented in prod, MCP should be available for all users. plan for this", and "I think we also have to change the tools in MCP". First a
+plan and clickable screens, then their choice: "Build it now, hidden until sign-in". How it works: [11](11-mcp-server.md), [07](07-lumina-admin.md#mcp-keys).
+
+- **For people,** once company sign-in is on: *Your key* on the page *MCP guide*. Make one, copy the command that has it in it already, and see *It works* when the assistant has used it. Several keys, with a name, and *Remove*. The page opens
+  also for someone who has no project yet.
+- **For LUMINA Admins:** all keys in one list, with a search; *Who makes the keys*. While company sign-in is off, both pages are as before.
+- **The tools,** at once for everyone: shorter instructions, so that no assistant cuts them; titles and hints; *mine* in the search; commands for Windows, and uploads that don't fill the memory; the way to ask for a project in the
+  answer; the new tool `rate_root_cause`. `add_fta` and the choice of an older agent went out.
+- Where it is: `mcp/keys.py`, `api/mcp_keys.py`, `mcp/server.py`, `services/investigations.py` (`Filters.mine`); `frontend/src/components/OwnMcpKeys.tsx`, `pages/McpGuide.tsx`, `pages/admin/AdminMcpKeys.tsx`. Tests: `backend/tests/test_mcp.py`,
+  `test_people.py`, `test_access.py`, `frontend/src/mcp.test.tsx`.
+- **Going back to an older release works:** nothing in the database changed. Keys that people made themselves go on working there, and a LUMINA Admin can revoke them.
+- **Tried:** in a browser with made-up people, both switches off and on, a very long name, windows of 1536 x 730 and 1280 x 580; Claude Code 2.1.358 connected with a key that a person made; over MCP on a running LUMINA: an upload with the
+  new command, an investigation with the demo model, the answer about its root cause.
+  **Not tried:** a real model with the changed tools, which matters most: if it asks the person about the root cause instead of answering itself. VS Code, Cursor, the commands on Windows, the company's network and its sign-in service.
+- Proposed here, not confirmed by Siddhu one by one: several keys for a person, without a limit; nobody approves a key; 90 days as before; people can remove their keys also when only admins make them; keys instead of OAuth; what stays only
+  in the web app: running again, posting to the ticket, deleting, the skill builder, everything of LUMINA Admin.

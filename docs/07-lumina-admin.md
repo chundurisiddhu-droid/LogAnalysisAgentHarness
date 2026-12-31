@@ -1,6 +1,6 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.41.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.44.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages
@@ -22,7 +22,7 @@ that a page had before 0.26 (try *agent setup*).
 | | **New code graphs** | Lets the job that builds the code graphs hand them to LUMINA: the switch, how every project stands, and the text for the team that builds them ([08](08-graphify.md#new-graphs-by-themselves)). Off at first. *Several versions at the same time*: people choose the software version when they start an investigation ([08](08-graphify.md#several-versions-at-the-same-time)). Off at first too |
 | | **Models** | *Models* with their context window, limits and [effort level](09-analysis-engine.md#effort-level), which a button tries. *LLM proxy*: its address and key. *Long investigations*: sizes of tool results, calls before compaction. *Decision model*: a small model that reads big tool results before the agent, off, watch or on per project, its numbers and its wrong answers ([09](09-analysis-engine.md#decision-model)) |
 | Access | **People** | Who looks after LUMINA and its projects: adding someone with an ID and a password, roles, blocking. With company sign-in also whose an earlier typed name is. With project access also the tab *Access requests*. [Below](#people) |
-| | **MCP keys** | One key per person, shown once, can be revoked. Links the MCP guide for the people who get one |
+| | **MCP keys** | The keys that people's AI assistants use LUMINA with, each shown once; they can be revoked. An admin makes them, or with company sign-in the people themselves. [Below](#mcp-keys) |
 | | **Company sign-in** | Single sign-on (SSO) with the company's own accounts: off, test or on, the values from the IT team, and a try ([13](13-security-and-operations.md#company-sign-in-sso)). A second switch, *Project access*: people open only the projects they were given access to ([below](#project-access)). Both off at first |
 | Server | **Storage** | Free disk space, deleting old investigations, unused downloads ([13](13-security-and-operations.md#freeing-the-disk)) |
 | | **Audit log** | Who changed what, before and after; also for one project or one person |
@@ -136,6 +136,14 @@ account:
 - **Names that were typed** before the company sign-in, with their investigations and MCP keys. Say whose a name is, and
   that person can cancel and delete what was started under it, and goes on with the key. Investigations keep showing the typed name. It can be
   undone. LUMINA suggests nobody: anyone could have typed any name.
+
+## MCP keys
+
+- **While people type their name,** you make one key per person here and give it to them. LUMINA shows it once, with the command for Claude Code.
+- **With company sign-in on,** everyone makes their own on the page *MCP guide* (F-59), and you have nothing to do. The list shows every key with its person, by whom it was made, when it was last used, and if it
+  works: *Asleep* after 90 days without a sign-in, *Person blocked*, or that it belongs to nobody. Find a person, or look only at the keys that were never used, are asleep or belong to nobody. *Revoke* stops one at once.
+- **Who makes the keys:** *Only LUMINA Admins* takes the making back to you. Keys that people have go on working, and they can still remove theirs. The setting shows only while company sign-in is on.
+- Making, removing and revoking a key and changing the setting are in the audit log, never the key itself.
 
 ## Project access
 
@@ -287,7 +295,7 @@ Good to know:
 - When an investigation was run again with another model, each run's report has its own button and answers, and each run with an answer
   counts: one model can be right where the other is wrong.
 - Deleting an investigation with everything deletes its answers too, so the numbers go down. Deleting only its log files keeps them.
-- Nothing of it is in the audit log or available over MCP.
+- Nothing of it is in the audit log. Over MCP people can answer the question about their own last investigation ([11](11-mcp-server.md#was-the-root-cause-right)); the results are only here.
 
 ## Permissions
 
@@ -296,6 +304,7 @@ Good to know:
 | Read investigations and reports, start and continue them, review | ✔ | ✔ | ✔ | ✔ |
 | Say if a root cause was right | ✔ | ✔ | ✔ | ✔ |
 | See what people said about root causes | ✔ | own project | — | own answer |
+| Make and remove their own [MCP keys](#mcp-keys), while company sign-in is on | ✔ | ✔ | ✔ | ✔ |
 | Give people access to a project and remove it, while [project access](#project-access) is on | ✔ | own project | — | — |
 | Cancel or delete an investigation | ✔ | — | — | who started it |
 | Projects, Jira and RTC connections, file rules, models, LLM proxy, sandbox, report template, MCP keys, *Storage*, company sign-in, people, audit log | ✔ | — | — | — |

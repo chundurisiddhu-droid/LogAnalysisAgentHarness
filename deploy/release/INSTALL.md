@@ -8,8 +8,8 @@ never moves data.
 /opt/lumina/
   releases/
     lumina-0.10.0/       one folder per release (code + its own venv)
-    lumina-0.41.0/
-  current -> releases/lumina-0.41.0    the release that runs (a symlink)
+    lumina-0.44.0/
+  current -> releases/lumina-0.44.0    the release that runs (a symlink)
 
 /srv/lumina/             the central folder (LUMINA_HOME)
   config/lumina.env      database address and settings, kept across releases
@@ -81,7 +81,7 @@ before. It is for RHEL 9.4 or newer on x86_64; run it as root (`sudo -i`).
 3. **Unpack and install the release** (`V` is the version in the name of the zip):
 
    ```bash
-   V=0.41.0
+   V=0.44.0
    install -d /opt/lumina/releases
    unzip lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
    /opt/lumina/releases/lumina-$V/install.sh
@@ -135,7 +135,7 @@ before. It is for RHEL 9.4 or newer on x86_64; run it as root (`sudo -i`).
 9. **MCP (optional).** AI assistants such as Claude Code use LUMINA at
    `https://<server>/mcp`. In LUMINA Admin, *MCP keys*, make a key for each person
    (it is shown once, with the command for Claude Code). The people find how to connect and what to
-   say in the web app, under *MCP guide*.
+   say in the web app, under *MCP guide*. With company sign-in on, everyone makes their own key there.
 
 10. **Decision model (optional).** A small model can read big tool results
     before the agent does. Add it under *Models* (switch it off there if
@@ -149,7 +149,7 @@ Read the notes of the new release first. LUMINA is down for a minute or two; inv
 running continue afterwards from their last step.
 
 ```bash
-NEW=0.41.0                                      # the version of the new zip
+NEW=0.44.0                                      # the version of the new zip
 unzip lumina-$NEW-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$NEW/install.sh
 restorecon -R /opt/lumina
@@ -173,6 +173,10 @@ passwords you have go on working, with these IDs, and the sign-in pages name the
 Whoever was signed in signs in once more. Then give each person an ID of their own (LUMINA Admin, *People*, *Add a person*), sign in with
 yours, and remove the three kinds of *Shared* IDs.
 
+**To 0.44 or newer:** nothing to do, and the keys for AI assistants go on working. While company sign-in is off, LUMINA Admins make them as before; with it on, everyone who signed in can make
+their own on the page *MCP guide*. If only LUMINA Admins should: LUMINA Admin, *MCP keys*, *Who makes the keys*. Assistants see new tools after a restart: `rate_root_cause` is new, `add_fta` is
+gone, and `start_investigation` always runs the one flow.
+
 **To 0.40 or newer:** nothing changes for anyone. Project access is new and off (LUMINA Admin, *Company sign-in*, *Project access*). It can be switched on only
 once company sign-in is on. When and how: docs/17-setup-guide.md in the repository, step 16.
 
@@ -181,8 +185,8 @@ doesn't show implementation gaps until you add them; what to add is in docs/19-r
 
 **To 0.37 or newer:** nobody picks RCA, RCA + FTA or FTA any more: LUMINA picks the stages of one flow from the files. Investigations and reports
 that exist stay as they are, and so do the live report templates. The default agent of a project is gone. To compare the older agents with the one flow,
-switch on *Let people pick an older agent* in the *Settings* of a project. Scripts and MCP clients that send an `agent` go on working; it has no effect
-without that switch.
+switch on *Let people pick an older agent* in the *Settings* of a project. Scripts that send an `agent` go on working; it has no effect
+without that switch, and none at all over MCP since 0.44.
 
 **To 0.26 or newer:** LUMINA Admin has a new menu. *Models and limits* and *Decision model* are now *Models*, *Agent setup* is *Skills and
 instructions*, *Script approvals* and *Python sandbox* are *Python scripts*, and what belongs to one project is on that project's page. Old

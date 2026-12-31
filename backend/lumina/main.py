@@ -26,6 +26,7 @@ from lumina.api import (
     investigations,
     log_view,
     logins,
+    mcp_keys,
     people,
     public,
     report_layouts,
@@ -252,6 +253,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         logins,
         people,
         access,
+        mcp_keys,
     ):
         api.include_router(module.router)
     app.include_router(api)

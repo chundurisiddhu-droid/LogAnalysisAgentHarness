@@ -4,17 +4,26 @@ check, the tools, and the whole flow from an MCP client with the demo tracker an
 import re
 import shutil
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 from agent_helpers import connect, run_turns
 from conftest import USER
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from lumina.harness import trace
 from lumina.mcp import details
-from lumina.models import AuditEvent, Investigation, McpKey, Project, Turn
+from lumina.models import (
+    AuditEvent,
+    FeedbackAnswer,
+    Investigation,
+    McpKey,
+    Project,
+    Report,
+    Turn,
+)
 from lumina.services import investigations
 
 PROTOCOL = "2025-11-25"
@@ -31,7 +40,7 @@ TOOLS = {
     "send_message",
     "review_report",
     "cancel_investigation",
-    "add_fta",
+    "rate_root_cause",
     "search_investigations",
     "get_investigation",
 }
@@ -133,10 +142,32 @@ def test_tools_and_prompt(client, admin_headers):
     tools = rpc(client, key, "tools/list").json()["result"]["tools"]
     assert {t["name"] for t in tools} == TOOLS
     assert not any("admin" in t["name"] or "ask" in t["name"] for t in tools)  # M-2
+    # A client that asks before a tool runs shows its title. Only one tool can lose something.
+    assert all(t["title"] for t in tools)
+    hints = {t["name"]: t["annotations"] for t in tools}
+    assert [n for n, h in hints.items() if h.get("destructiveHint", not h["readOnlyHint"])] == [
+        "cancel_investigation"
+    ]
     start = next(t for t in tools if t["name"] == "start_investigation")
     assert set(start["inputSchema"]["required"]) == {"project"}
     prompts = rpc(client, key, "prompts/list").json()["result"]["prompts"]
     assert [p["name"] for p in prompts] == ["investigate"]
+
+
+def test_an_assistant_reads_every_word(client, admin_headers):
+    """Claude Code cuts the instructions of a server, and each tool's text, after 2 KB."""
+    key = make_key(client, admin_headers)["key"]
+    init = {
+        "protocolVersion": PROTOCOL,
+        "capabilities": {},
+        "clientInfo": {"name": "t", "version": "1"},
+    }
+    said = rpc(client, key, "initialize", init).json()["result"]["instructions"]
+    assert len(said.encode()) < 2000 and said.endswith("Never answer it yourself.")
+    assert "never add confidence scores" in said and "link to the report" in said
+    for tool in rpc(client, key, "tools/list").json()["result"]["tools"]:
+        assert len(tool["description"].encode()) < 2000, tool["name"]
+        assert tool["name"] in said  # what it is for, and when
 
 
 def test_the_guide_in_the_web_app_names_every_tool():
@@ -208,11 +239,10 @@ def test_whole_flow_from_an_mcp_client(client, admin_headers, run_jobs, settings
         ticket="SUZ-4821",
         files=picks[:2],
         request="Look at the token refresh.",
-        agent="rca",  # so that there is something for add_fta to do
         wait_seconds=0,
     )
     assert started["outcome"] == "started", started
-    assert started["started_by"] == "Asha Rao" and started["agent"] == "rca"
+    assert started["started_by"] == "Asha Rao" and started["agent"] == "flow"
     assert started["link"].endswith(f"/investigations/{started['id']}")
     assert len(started["files"]) == 2
     inv_id = started["id"]
@@ -264,13 +294,8 @@ def test_whole_flow_from_an_mcp_client(client, admin_headers, run_jobs, settings
     replied = call(client, key, "get_status", investigation_id=inv_id, after=msg["after"])
     assert replied["done"] and replied["last_reply"]
 
-    # Add FTA over MCP: the next report is RCA + FTA.
-    fta = call(client, key, "add_fta", investigation_id=inv_id)
-    run_turns(settings)
-    upgraded = call(client, key, "get_status", investigation_id=inv_id, after=fta["after"])
-    assert upgraded["agent"] == "rca_fta"
     latest = call(client, key, "get_report", investigation_id=inv_id)
-    assert latest["template"].startswith("lumina-rca-fta") and latest["fault_tree"]["events"]
+    assert latest["template"].startswith("lumina-flow") and latest["fault_tree"]["events"]
 
     # The ticket now has an earlier investigation: "ask" returns it instead of starting.
     again = call(client, key, "start_investigation", project="SUZ", ticket="SUZ-4821")
@@ -301,9 +326,12 @@ def test_uploads_and_cancel_rules(client, admin_headers, run_jobs, settings, dem
     assert listed["ready"] and listed["sources"][0]["files"][0]["pick"] == "uploads/device.log"
 
     big = call(client, key, "create_upload", project="SUZ", filename="trace.log", size=5)
-    assert big["commands"][0].startswith("curl -sf -X PUT --data-binary @")
     url = f"/api/v1/uploads/{big['upload_id']}"
-    assert url + "?offset=0" in big["commands"][0]
+    send, done = big["commands"]
+    assert send.startswith('curl -sf -T "<path to trace.log>" "http') and f"{url}?offset=0" in send
+    # Windows has no single quotes, and its PowerShell takes "curl" for something else.
+    assert big["on_windows"] == [c.replace("curl ", "curl.exe ", 1) for c in (send, done)]
+    assert "'" not in send + done
     client.put(f"{url}?offset=0", content=b"hello")
     client.post(f"{url}/complete")
     run_jobs()
@@ -316,9 +344,8 @@ def test_uploads_and_cancel_rules(client, admin_headers, run_jobs, settings, dem
         description="Upload stops after the token expires.",
         uploads=[up["upload_id"], big["upload_id"]],
         files=["uploads/device.log"],
-        agent="rca_fta",
     )
-    assert started["outcome"] == "started" and started["agent"] == "rca_fta"
+    assert started["outcome"] == "started" and started["agent"] == "flow"
     assert started["files"] == ["uploads/device.log"]
     run_jobs()
 
@@ -357,7 +384,7 @@ def investigate(client, key: str, run_jobs, settings, **args: Any) -> str:
 
 def test_details_of_a_past_investigation(client, admin_headers, run_jobs, settings, db, demo):
     key = demo
-    inv_id = investigate(client, key, run_jobs, settings, agent="rca_fta", request="Look at USB.")
+    inv_id = investigate(client, key, run_jobs, settings, request="Look at USB.")
     turns = db.scalar(select(func.count()).select_from(Turn))
 
     # By ticket: the report with the lines it cites, the fault tree and the input files.
@@ -425,7 +452,7 @@ def test_details_pick_the_right_investigation(
     client, admin_headers, run_jobs, settings, db, demo, monkeypatch
 ):
     key = demo
-    done = investigate(client, key, run_jobs, settings, agent="rca")
+    done = investigate(client, key, run_jobs, settings)
     call(client, key, "review_report", investigation_id=done, version=1, comment="Check CAN too.")
     run_turns(settings)
     # A newer one without a report: cancelled before the agent started.
@@ -436,7 +463,7 @@ def test_details_pick_the_right_investigation(
 
     got = call(client, key, "get_investigation", investigation="SUZ-4821", project="SUZ")
     assert got["id"] == done and [o["id"] for o in got["other_investigations"]] == [newer]
-    assert "fault_tree" not in got  # an RCA
+    assert "fault_tree" in got
     empty = call(client, key, "get_investigation", investigation=newer)
     assert empty["status"] == "cancelled" and "report" not in empty
     assert empty["files"]["total"] > 0
@@ -546,36 +573,98 @@ def test_pages_keep_items_whole():
     assert details.pages_of([], 600) == [[]]
 
 
-def test_fta_starts_without_files(client, run_jobs, settings, demo):
+def test_it_starts_without_files(client, run_jobs, demo):
     key = demo
-    agents = call(client, key, "list_projects")["projects"][0]["older_agents"]
-    assert set(agents) == {"rca", "rca_fta", "fta"} and "without logs" in agents["fta"]
-    args = {"project": "SUZ", "description": "The uplink stays down.", "wait_seconds": 0}
-    for agent in ("rca", "rca_fta"):
-        assert "Without files, leave out agent" in call_error(
-            client, key, "start_investigation", agent=agent, **args
-        )
-    made = call(client, key, "start_investigation", agent="fta", **args)
-    assert made["outcome"] == "started" and made["files"] == [] and made["agent"] == "fta"
-    run_jobs()
-    run_turns(settings)
-    status = call(client, key, "get_status", investigation_id=made["id"])
-    assert status["status"] == "completed", status
-    report = call(client, key, "get_report", investigation_id=made["id"])
-    assert report["template"] == "lumina-fta v3" and report["root_cause_label"] == "hypothesis"
-    assert report["gaps"] and report["items"][0]["title"] == "Leading cause"
+    args = {"project": "SUZ", "wait_seconds": 0}
+    made = call(client, key, "start_investigation", description="The uplink is down.", **args)
+    assert made["outcome"] == "started" and made["files"] == []
 
     # With a ticket: its suggested files by default, none with an empty list.
     call(client, key, "fetch_ticket", project="SUZ", ticket="SUZ-4821")
-    args = {"project": "SUZ", "ticket": "SUZ-4821", "agent": "fta", "wait_seconds": 0}
+    args["ticket"] = "SUZ-4821"
     first = call(client, key, "start_investigation", **args)
     assert first["outcome"] == "files_not_ready"
     made = call(client, key, "start_investigation", attachments=[], **args)
     assert made["outcome"] == "started" and made["files"] == []
-    # For the others an empty list is the default, as before.
-    args["agent"] = "rca"
-    again = call(client, key, "start_investigation", attachments=[], mode="new", **args)
-    assert again["outcome"] == "files_not_ready"
+
+
+def test_reports_of_the_older_agents_are_read(client, run_jobs, settings, demo):
+    """They are only started in the web app now, where an admin lets people compare them."""
+    r = client.post(
+        "/api/v1/investigations",
+        json={"project_key": "SUZ", "description": "The uplink stays down.", "agent": "fta"},
+        headers=USER,
+    )
+    assert r.status_code == 201 and r.json()["agent"] == "fta", r.text
+    run_jobs()
+    run_turns(settings)
+    asks = client.get(f"/api/v1/investigations/{r.json()['id']}").json()["question"]
+    if asks:
+        address = f"/api/v1/investigations/{r.json()['id']}/questions/{asks['id']}/answer"
+        client.post(address, json={"answers": [], "skipped": True}, headers=USER)
+        run_turns(settings)
+    status = call(client, demo, "get_status", investigation_id=r.json()["id"])
+    assert (status["status"], status["agent"]) == ("completed", "fta"), status
+    report = call(client, demo, "get_report", investigation_id=r.json()["id"])
+    assert report["template"] == "lumina-fta v3" and report["items"][0]["title"] == "Leading cause"
+
+
+# -- was the root cause right? -------------------------------------------------------------------
+
+
+def test_the_assistant_passes_on_if_the_cause_was_right(
+    client, admin_headers, run_jobs, settings, db, demo
+):
+    key = demo
+    first = investigate(client, key, run_jobs, settings)
+
+    def start() -> dict[str, Any]:
+        more = {"project": "SUZ", "description": "Another bug.", "wait_seconds": 0}
+        return call(client, key, "start_investigation", **more)
+
+    assert "ask_the_person" not in start()  # nobody knows it so soon
+    long_ago = datetime.now(UTC) - timedelta(days=4)
+    db.execute(update(Report).values(created_at=long_ago))
+    db.commit()
+    asked = start()["ask_the_person"]
+    assert asked["investigation_id"] == first and "SUZ-4821 right" in asked["question"]
+    assert asked["root_cause"] and asked["report_link"].endswith(f"/{first}/report/1")
+    assert "ask_the_person" not in start()  # once a day, as in the web app
+
+    rate = {"investigation_id": first}
+    later = call(client, key, "rate_root_cause", verdict="not_known_yet", **rate)
+    assert later["saved"] == "not_known_yet"
+    words = "The supply came too late."
+    said = call(client, key, "rate_root_cause", verdict="partly", comment=words, **rate)
+    assert said == {"saved": "partly", "version": 1}
+    row = db.scalars(select(FeedbackAnswer)).one()
+    assert (row.answered_by, row.verdict, row.comment, row.place) == (
+        "Asha Rao",
+        "partly",
+        words,
+        "mcp",
+    )
+    call(client, key, "rate_root_cause", verdict="right", **rate)  # they know more now
+    db.expire_all()
+    assert db.scalars(select(FeedbackAnswer.verdict)).all() == ["right"]
+    # Anyone may say it, but LUMINA waits only for the answer of whoever started it.
+    other = make_key(client, admin_headers, "Ravi K")["key"]
+    assert "asks only Asha Rao" in call_error(
+        client, other, "rate_root_cause", verdict="not_known_yet", **rate
+    )
+    call(client, other, "rate_root_cause", verdict="wrong", **rate)
+
+
+def test_the_persons_own_investigations(client, admin_headers, demo):
+    other = make_key(client, admin_headers, "Asha R")["key"]  # a name that is nearly the same
+    made = {}
+    for key in (demo, other):
+        args = {"project": "SUZ", "description": "It hangs.", "wait_seconds": 0}
+        made[key] = call(client, key, "start_investigation", **args)["id"]
+    for key in (demo, other):
+        found = call(client, key, "search_investigations", mine=True, text="hangs")
+        assert [i["id"] for i in found["investigations"]] == [made[key]]
+    assert call(client, demo, "search_investigations", text="hangs")["total"] == 2
 
 
 def test_send_message_adds_files(client, admin_headers, run_jobs, settings, demo):
