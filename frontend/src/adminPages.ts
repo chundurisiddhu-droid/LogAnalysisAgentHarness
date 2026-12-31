@@ -20,6 +20,7 @@ export const MENU: { head?: string; pages: AdminPage[] }[] = [
       { to: "/admin/all-skills", name: "All skills", needs: ["skill_waiting"] },
       { to: "/admin/feedback", name: "Root cause feedback" },
       { to: "/admin/guides", name: "Guides" },
+      { to: "/admin/contact", name: "Contact" },
     ],
   },
   {
@@ -116,6 +117,7 @@ const PAGES: Findable[] = [
   { name: "Guide for Project Admins", where: "Guides", to: "/admin/guides/project-admins", words: "help documentation manual how to" },
   { name: "Guide for Graph Managers", where: "Guides", to: "/admin/guides/graph-managers", words: "help documentation manual how to" },
   { name: "User guide", where: "In LUMINA, at the top of every page", to: "/guide", words: "help documentation manual how to" },
+  { name: "Contact", where: "The names that people see at the bottom left", to: "/admin/contact", words: "help support info information button person e-mail phone team" },
   { name: "Audit log", where: "Server", to: "/admin/audit", words: "history who changed log" },
 ];
 

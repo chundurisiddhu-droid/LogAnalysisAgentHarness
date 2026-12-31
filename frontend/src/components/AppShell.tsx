@@ -8,6 +8,7 @@ import { useAsync, type AsyncState } from "../useAsync";
 import { StartCards } from "../starting/StartCards";
 import { isAtWork, openId, runsText, startOf, statusOf } from "../runs";
 import { useStoredFlag } from "../useStoredFlag";
+import { ContactButton } from "./Contact";
 import { AskDialog } from "./AskAccess";
 import { DeleteInvestigationDialog, whyNotDelete } from "./DeleteInvestigation";
 import { Icon } from "./Icon";
@@ -229,7 +230,10 @@ export function AppShell() {
           <NavLink className="ps-new" to={current ? `/new?project=${current.key}` : "/new"}>
             + New investigation
           </NavLink>
-          <Release />
+          <div className="ps-rel">
+            <Release />
+            <ContactButton />
+          </div>
         </div>
       </aside>
       <div className="main">

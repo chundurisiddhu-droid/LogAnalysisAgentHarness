@@ -1,6 +1,6 @@
 # 05 – Data model
 
-**As built, release 0.44.1** (migration `0034`). The tables are in
+**As built, release 0.45.0** (migration `0034`). The tables are in
 `backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
 table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
 
@@ -52,7 +52,7 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 | `graph_arrivals` | Every graph that came in by itself: file, size, what `graph-info.json` said, and what LUMINA did: `live`, `same` (the code of a version that is there already, so it got none of its own), `waiting`, `stopped`, `kept` |
 | `source_settings` | If the agent gets the [source code](21-source-code.md) of the project: on or off, the folder on the server, the folders that stay out, who changed it and when. No row: off |
 | `source_copies` | LUMINA's copies of the source code, each for one version of the code graph: status (`checking`, `ready`: waits for a person, `used`, `failed`), if it is the code of the graph (`fits`), what a look at the folder showed (`found`: files, lines, commit, statements on their line, the folders), and the reason when it is used although it doesn't fit. At most one of a version is `used`. The code itself is in a file next to the graph |
-| `app_settings` | Settings for the whole instance as key and value: LLM proxy (key encrypted), limits, sandbox, decision model, company sign-in (secret encrypted) and its last try, project access on or off, several versions of a code graph at the same time (`graph_choice`) |
+| `app_settings` | Settings for the whole instance as key and value: LLM proxy (key encrypted), limits, sandbox, decision model, company sign-in (secret encrypted) and its last try, project access on or off, several versions of a code graph at the same time (`graph_choice`), whom people can contact (`contact`) |
 | `logins` | The ID and the hashed password of a person: one row at most for each. `must_change`: a LUMINA Admin made the password, and it opens only the form for a new one. `shared`: carried over from the time of one password for everyone |
 | `admin_sessions`, `mcp_keys` | Sign-ins with an ID and a password (`person_id` says whose; empty for those from before 0.21, which open nothing), and MCP keys, both only as SHA-256. A key made while people sign in has its person (`person_id`). Who makes keys then is the setting `mcp_keys` in `app_settings`: everyone for themselves, or only LUMINA Admins |
 | `audit_events` | Who changed what, with before and after |

@@ -2194,6 +2194,25 @@ export const mcpKeysApi = {
 
 export type McpKeyMakers = "everyone" | "admins";
 
+export interface ContactPerson {
+  name: string;
+  /** What to ask them about. */
+  about: string;
+  email: string;
+  phone: string;
+}
+
+/** Whom to ask about LUMINA, as LUMINA Admins entered it. */
+export interface Contact {
+  people: ContactPerson[];
+  text: string;
+}
+
+export const contactApi = {
+  get: () => request<Contact>("GET", "/contact"),
+  save: (contact: Contact) => request<Contact>("PUT", "/admin/contact", contact, true),
+};
+
 /** One of the person's own keys. */
 export interface OwnMcpKey {
   id: string;

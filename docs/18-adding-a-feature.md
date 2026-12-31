@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.44.1**. Where this page and the code differ, the code is right: fix the
+It describes release **0.45.0**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -136,6 +136,7 @@ backend/lumina/
                   Another run of an investigation, and which one stands for it: services/runs.py. Two reports side by side:
                   services/comparison.py (which ones), reports/compare.py (what belongs together)
                   "Was the root cause right?": services/feedback.py (when to ask, the answers, the numbers)
+                  Whom people can contact: services/contact.py; components/Contact.tsx, pages/admin/AdminContact.tsx in the web app
   documents/      reads Word, PDF, HTML and pictures, in a process of its own
                   The skill builder (docs/20): services/skill_chats.py (the chat, versions, calls and cost),
                   services/project_skills.py (what admins do), skill_numbers.py (the sums), harness/skill_builder.py (its agent)
