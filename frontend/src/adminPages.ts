@@ -19,6 +19,7 @@ export const MENU: { head?: string; pages: AdminPage[] }[] = [
       { to: "/admin/projects", name: "Projects" },
       { to: "/admin/all-skills", name: "All skills", needs: ["skill_waiting"] },
       { to: "/admin/feedback", name: "Root cause feedback" },
+      { to: "/admin/guides", name: "Guides" },
     ],
   },
   {
@@ -111,6 +112,10 @@ const PAGES: Findable[] = [
   { name: "Project access", where: "Company sign-in", to: "/admin/sign-in", words: "permission restrict limit who may open see projects ask request grant user" },
   { name: "My password", where: "At the bottom of the menu", to: "/admin/password", words: "change password own" },
   { name: "Storage", where: "Server", to: "/admin/storage", words: "disk space delete investigations files free" },
+  { name: "Guides", where: "With pictures, step by step", to: "/admin/guides", words: "help documentation manual how to" },
+  { name: "Guide for Project Admins", where: "Guides", to: "/admin/guides/project-admins", words: "help documentation manual how to" },
+  { name: "Guide for Graph Managers", where: "Guides", to: "/admin/guides/graph-managers", words: "help documentation manual how to" },
+  { name: "User guide", where: "In LUMINA, at the top of every page", to: "/guide", words: "help documentation manual how to" },
   { name: "Audit log", where: "Server", to: "/admin/audit", words: "history who changed log" },
 ];
 

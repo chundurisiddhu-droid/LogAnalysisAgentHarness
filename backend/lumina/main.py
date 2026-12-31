@@ -1,6 +1,7 @@
 """The LUMINA API application. Also serves the built web app."""
 
 import logging
+import mimetypes
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -158,6 +159,8 @@ def _mount_web(app: FastAPI, web_dir: Path) -> None:
     """Serve the single-page app: real files as they are, every other path gets index.html."""
     index = web_dir / "index.html"
     if (web_dir / "assets").is_dir():
+        # The pictures of the guides. Python 3.12 knows this type only from the system's own list.
+        mimetypes.add_type("image/webp", ".webp")
         app.mount("/assets", StaticFiles(directory=web_dir / "assets"), name="assets")
 
     @app.get("/{path:path}", include_in_schema=False, response_model=None)

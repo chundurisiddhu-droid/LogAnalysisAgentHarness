@@ -123,6 +123,7 @@ Since 0.39.1 a code graph can be added without a software version (Siddhu, 30 De
 The code date stays mandatory. Graphs from the folder never needed one; now their check doesn't mention it either.
 Since 0.40.0 people can ask for access to a project, and its Project Admins decide. It is switched off, with a switch of its own beside company sign-in ([below](#project-access-switched-off-between-phases-8-and-9)).
 Since 0.41.0 several versions of a project's code graph can be live, and people choose one for an investigation; switched off for now ([below](#several-software-versions-between-phases-8-and-9)).
+Since 0.42.0 the guides for users, Graph Managers and Project Admins are inside LUMINA ([below](#the-guides-between-phases-8-and-9)).
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -1095,3 +1096,16 @@ the software. Siddhu: "it's not like that. What I mean here is that user can sta
   **Not tried:** the version field of a real Jira or RTC, which may not be the one the team uses; a real code graph; a real model with the code of another version. Look at the first one before switching it on.
 - Proposed here, not confirmed by Siddhu one by one: each software version once; a new one becomes the default, but not a newer graph of software that was live before; versions stay until someone takes them out;
   people must choose when the ticket's version has no graph, while MCP goes on with the default and says so; one switch for all projects; Graph Managers may take a version out.
+
+### The guides (between phases 8 and 9)
+
+**As built (31 Dec 2026, release 0.42.0, no migration).** Siddhu, 27 Dec: "Create HTML documentation with images for users, graph and project managers". These were three HTML files outside of LUMINA. Siddhu, 31 Dec: "did you attach it to
+the user web ui? also attach graph manager documentation in the lumina admin graph manager web ui same with project admin". How it works: [22](22-guides.md).
+
+- **For users:** *User guide* at the top of every page. **For Graph Managers and Project Admins:** a tab *Guide* on their project's page; a Project Admin can switch between both. **For LUMINA Admins:** *Guides* in the menu, with both.
+- **The texts are new for this release:** the one flow, starting without logs, what people ask, the skill builder and its approval. Source code, several software versions, new graphs by themselves and project access are described as
+  "if it is switched on". All 60 pictures were taken again, with made-up projects, tickets and names.
+- **After the update** nothing has to be set.
+- **Tried:** all pages in a browser as a user, Graph Manager, Project Admin and LUMINA Admin, in windows of 1536 x 730 and 1280 x 580. **Not tried:** with company sign-in on (the pages use the same check as the pages next to them), and with people who
+  don't know LUMINA yet. Whether a guide helps is best seen when someone new uses it.
+- Proposed here, not confirmed by Siddhu one by one: the places of the links; the guides belong to the release, so nobody can edit them in LUMINA; the two guides for a project need a sign-in; *Documentation* and *MCP guide* in the header stay.
