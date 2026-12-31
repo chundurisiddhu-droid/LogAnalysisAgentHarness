@@ -25,6 +25,7 @@ Investigation 0..1─* Investigation           (test runs, test_of_id)
 Investigation 0..1─* Investigation           (runs of the same problem, run_group_id)
 Project 1─* ProjectComponent, ProjectDocument          (what the skill builder knows)
 Project 1─* SkillChat 1─* SkillChatItem, SkillVersion  (one skill per chat)
+Project 1─* AccessRequest *─1 Person         (who asked to open it, and the answer)
 Project 1─* SkillUsage                       (what building skills used; stays without the chat)
 Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 ```
@@ -51,13 +52,14 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 | `graph_arrivals` | Every graph that came in by itself: file, size, what `graph-info.json` said, and what LUMINA did: `live`, `same` (the code of a version that is there already, so it got none of its own), `waiting`, `stopped`, `kept` |
 | `source_settings` | If the agent gets the [source code](21-source-code.md) of the project: on or off, the folder on the server, the folders that stay out, who changed it and when. No row: off |
 | `source_copies` | LUMINA's copies of the source code, each for one version of the code graph: status (`checking`, `ready`: waits for a person, `used`, `failed`), if it is the code of the graph (`fits`), what a look at the folder showed (`found`: files, lines, commit, statements on their line, the folders), and the reason when it is used although it doesn't fit. At most one of a version is `used`. The code itself is in a file next to the graph |
-| `app_settings` | Settings for the whole instance as key and value: LLM proxy (key encrypted), limits, sandbox, decision model, company sign-in (secret encrypted) and its last try, several versions of a code graph at the same time (`graph_choice`) |
+| `app_settings` | Settings for the whole instance as key and value: LLM proxy (key encrypted), limits, sandbox, decision model, company sign-in (secret encrypted) and its last try, project access on or off, several versions of a code graph at the same time (`graph_choice`) |
 | `logins` | The ID and the hashed password of a person: one row at most for each. `must_change`: a LUMINA Admin made the password, and it opens only the form for a new one. `shared`: carried over from the time of one password for everyone |
 | `admin_sessions`, `mcp_keys` | Sign-ins with an ID and a password (`person_id` says whose; empty for those from before 0.21, which open nothing), and MCP keys, both only as SHA-256. A key made while people sign in has its person (`person_id`) |
 | `audit_events` | Who changed what, with before and after |
 | `people` | Someone with a login or a company account: `issuer` and `subject` together, name, e-mail, blocked or not. Without a company account `issuer` is `lumina`. Everyone who only runs investigations is here only once [company sign-in](13-security-and-operations.md#company-sign-in-sso) is switched on. Never deleted |
 | `sign_ins` | One browser of a person that signed in with a company account: only the SHA-256 of its cookie, when it began, when it ends or was ended |
-| `person_roles` | What a person may do beyond everyone: one role for LUMINA as a whole (`project_id` empty: LUMINA Admin) and one per project (Project Admin or Graph Manager). A role that was taken away is deleted; the audit log keeps it |
+| `person_roles` | What a person may do beyond everyone: one role for LUMINA as a whole (`project_id` empty: LUMINA Admin) and one per project (Project Admin, Graph Manager or User). While [project access](13-security-and-operations.md#project-access) is on, a role in a project is what opens it. A role that was taken away is deleted; the audit log keeps it |
+| `access_requests` | Who asked for which project, with their words, and what became of it: `waiting`, `given`, `declined` or `taken_back`, by whom, when, the reason of a no, and when the person closed the note about it. One person has at most one waiting request per project |
 | `typed_names` | A name that was typed before, and the person a LUMINA Admin said it belongs to. No row of an investigation is rewritten |
 
 **Work**
@@ -121,6 +123,7 @@ The other names (who uploaded, who deleted the files) are only shown; for delete
 | Turn | `queued`, `running`, `waiting`, `done`, `failed`, `cancelled` |
 | Graph version | `receiving`, `checking`, `checked`, `live`, `retired`, `failed`, `deleted` |
 | Root cause | `confirmed`, `hypothesis` |
+| Request for access | `waiting`, `given`, `declined`, `taken_back` |
 
 ## Not in the database
 

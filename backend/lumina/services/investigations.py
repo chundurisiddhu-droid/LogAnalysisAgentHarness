@@ -161,6 +161,7 @@ def get_investigation(db: Session, investigation_id: Any) -> Investigation:
     inv = db.get(Investigation, investigation_id)
     if inv is None:
         raise NotFound("Investigation not found.")
+    people.check_open(db, inv.project_id)
     return inv
 
 
@@ -195,8 +196,12 @@ def files_deleted_text(inv: Investigation) -> str:
 WHOLE = func.coalesce(Investigation.run_group_id, Investigation.id)
 
 
-def _listed() -> tuple[ColumnElement[bool], ...]:
-    return Investigation.test_run.is_(False), Investigation.run_stands.is_(True)
+def _listed(db: Session) -> tuple[ColumnElement[bool], ...]:
+    return (
+        Investigation.test_run.is_(False),
+        Investigation.run_stands.is_(True),
+        people.opens(db, Investigation.project_id),
+    )
 
 
 def _any_run(condition: Callable[[Any], ColumnElement[bool]]) -> ColumnElement[bool]:
@@ -234,7 +239,7 @@ def list_investigations(
     statuses: tuple[str, ...] | None = None,
     limit: int = 50,
 ) -> list[Investigation]:
-    query = select(Investigation).where(*_listed()).order_by(_last_started().desc()).limit(limit)
+    query = select(Investigation).where(*_listed(db)).order_by(_last_started().desc()).limit(limit)
     if statuses:
         query = query.where(_any_run(lambda i: i.status.in_(statuses)))
     if project is not None:
@@ -537,7 +542,7 @@ def search(
 ) -> tuple[list[Investigation], int]:
     """The dashboard's filters and search, newest first, with the total count. Test runs
     of an agent setup are left out."""
-    query = select(Investigation).where(*_listed())
+    query = select(Investigation).where(*_listed(db))
     if f.project is not None:
         query = query.where(Investigation.project_id == f.project.id)
     if f.agent:
@@ -572,9 +577,9 @@ def search(
 
 
 def stats(db: Session) -> list[dict[str, Any]]:
-    """Per-project counts for the dashboard (live projects, with or without investigations). An
-    investigation with more runs counts once, with the root cause of the run that stands for it;
-    what its runs cost is added up."""
+    """Per-project counts for the dashboard (the live projects that the caller may open, with or
+    without investigations). An investigation with more runs counts once, with the root cause of
+    the run that stands for it; what its runs cost is added up."""
     inv = Investigation
     all_runs = (
         select(
@@ -602,9 +607,9 @@ def stats(db: Session) -> list[dict[str, Any]]:
             all_runs.c.last_at,
         )
         .select_from(Project)
-        .outerjoin(inv, and_(inv.project_id == Project.id, *_listed()))
+        .outerjoin(inv, and_(inv.project_id == Project.id, *_listed(db)))
         .outerjoin(all_runs, all_runs.c.project_id == Project.id)
-        .where(Project.deleted_at.is_(None))
+        .where(Project.deleted_at.is_(None), people.opens(db, Project.id))
         .group_by(Project.id, all_runs.c.cost, all_runs.c.last_at)
         .order_by(Project.name)
     )

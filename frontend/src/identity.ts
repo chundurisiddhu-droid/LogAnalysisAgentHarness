@@ -23,6 +23,8 @@ export interface Company {
   email: string;
   /** They have the role LUMINA Admin, so its pages open without a login. */
   admin: boolean;
+  /** Project access is on (F-56): they open only the projects they were given access to. */
+  limited: boolean;
   /** Where LUMINA is, for the company's sign-in page: people may have opened it under another name. */
   address: string;
   /** LUMINA's pages were open when the sign-in ended (or was switched on): they stay, below a dialog. */
@@ -37,6 +39,8 @@ export function getCompany(): Company | null | undefined {
 }
 
 export function setCompany(now: Company | null | undefined) {
+  // Asked again now and then: the pages hear of it only when something is different.
+  if (JSON.stringify(now) === JSON.stringify(company)) return;
   company = now;
   emit();
 }

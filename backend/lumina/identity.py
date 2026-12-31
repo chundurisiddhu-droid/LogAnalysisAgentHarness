@@ -17,7 +17,7 @@ day the company sign-in is down.
 
 import uuid
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Annotated
 from urllib.parse import unquote
@@ -75,7 +75,13 @@ def _signed_in_caller(request: Request, db: Session, authorization: str | None) 
     if here is not None:
         if request.method not in ("GET", "HEAD", "OPTIONS"):
             require_web(request)
-        return people.as_caller(db, here.person, here.expires_at)
+        who = people.as_caller(db, here.person, here.expires_at)
+        if who.only_projects is not None:
+            # They may use the login of a LUMINA Admin as well, which opens every project.
+            admin = logins.current(db, _bearer(authorization))
+            if admin is not None and admin.is_admin:
+                return replace(who, only_projects=None)
+        return who
     # The curl commands that an MCP assistant gets for one upload carry their own proof.
     upload = request.path_params.get("upload_id")
     if upload and uploads.link_fits(

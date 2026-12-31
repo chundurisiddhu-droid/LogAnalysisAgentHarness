@@ -121,6 +121,7 @@ Since 0.38.1 the line under the message box names the model while LUMINA works (
 Since 0.39.0 the agent follows what people write into *Additional request*, also "no report" ([below](#what-people-ask-between-phases-8-and-9)).
 Since 0.39.1 a code graph can be added without a software version (Siddhu, 30 Dec: "dont make Software version mandatory while updating or adding graphs").
 The code date stays mandatory. Graphs from the folder never needed one; now their check doesn't mention it either.
+Since 0.40.0 people can ask for access to a project, and its Project Admins decide. It is switched off, with a switch of its own beside company sign-in ([below](#project-access-switched-off-between-phases-8-and-9)).
 Since 0.41.0 several versions of a project's code graph can be live, and people choose one for an investigation; switched off for now ([below](#several-software-versions-between-phases-8-and-9)).
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
@@ -1056,6 +1057,26 @@ dont give the report just analyse it." Until then the request was a part of the 
 - Proposed here, not confirmed by Siddhu one by one: a request counts before the team's instructions and the skills; the agent must quote the person's words, else there is a report; no draft and no review without a report; *Stop and
   write report* still gives one; everyone can press *Write the report now*; the words "left out on request" in the report; the lists go on saying "No report yet".
 
+### Project access, switched off (between phases 8 and 9)
+
+**As built (30 Dec 2026, release 0.40.0, migration `0033`).** Siddhu, 30 Dec: after signing in with the company account, people have no access at first; they ask for it in LUMINA, and the Project Admin
+grants it. Asked what a yes opens: only that project. Shown as a clickable design, then: company sign-in first, project access some days later, both not soon, "so implement accordingly". How it works:
+[07](07-lumina-admin.md#project-access), what it protects: [13](13-security-and-operations.md#project-access).
+
+- **Two switches on one page.** Company sign-in is the first. Project access is the second and can't be switched on before it. In the days between, everybody who signs in opens everything, and the
+  LUMINA Admins see on that page who would decide for each project.
+- **For people:** a page to choose projects, a page for a link to a project they can't open, *Ask for another project*. **For Project Admins:** *Access requests* in the menu and the page `/people/<KEY>`.
+  **For LUMINA Admins:** the tab *Access requests* on *People*, the tab *People* of a project, two new points on Home.
+- Where it is: `services/access.py` (asking and answering), `services/people.py` (`check_open`, `opens`), `api/access.py`; `frontend/src/access.tsx`, `denied.ts`, `pages/AskForAccess.tsx`, `components/ProjectPeople.tsx`,
+  `pages/admin/ProjectAccess.tsx`. Tests: `backend/tests/test_access.py`, which walks through all routes and MCP tools with somebody who has no access; `frontend/src/access.test.tsx`.
+- **After the update** nothing changes for anyone: both switches keep their position, and project access is off.
+- **Going back to 0.39 works,** see `deploy/release/INSTALL.md`: the role *User* has to be taken away first.
+- **Tried:** the update of a 0.39.0 database with projects, investigations and company sign-in on, and back; everything in a browser with a made-up sign-in service: asking, yes, no, undo, removing while a page is
+  open, 35 projects, 40 requests, 60 people, windows of 1536 x 730 and 1280 x 580, both switches on and off again. **Not tried:** a company's real sign-in service, and an AI assistant with a key of a person who
+  has only some projects (only in the tests).
+- Proposed here, not confirmed by Siddhu one by one: the role *User*; a Project Admin gives and removes only this role; everyone who signed in sees the names of all projects and of their Project Admins; yes with one click, also for
+  all at once, with *Undo*; a no may have a reason and the person can ask again; requests don't expire; no mails, a number in the menu; LUMINA Admins decide where there is no Project Admin and see
+  what waits for more than 3 days; removing counts at once and what the person started stays; on the day it is switched on, everybody without a role asks once.
 ### Several software versions (between phases 8 and 9)
 
 **As built (31 Dec 2026, release 0.41.0, migration `0034`), switched off.** Siddhu, 30 Dec: "same project can have multiple graphs or sub component level graphs - still deciding on this". The first design had a graph for each part of

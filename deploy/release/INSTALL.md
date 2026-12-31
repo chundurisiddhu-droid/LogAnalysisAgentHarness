@@ -173,6 +173,9 @@ passwords you have go on working, with these IDs, and the sign-in pages name the
 Whoever was signed in signs in once more. Then give each person an ID of their own (LUMINA Admin, *People*, *Add a person*), sign in with
 yours, and remove the three kinds of *Shared* IDs.
 
+**To 0.40 or newer:** nothing changes for anyone. Project access is new and off (LUMINA Admin, *Company sign-in*, *Project access*). It can be switched on only
+once company sign-in is on. When and how: docs/17-setup-guide.md in the repository, step 16.
+
 **To 0.38 or newer:** nothing changes until you turn on the source code for a project (LUMINA Admin, *Projects*, the project, *Source code*). An HTML report template of your own
 doesn't show implementation gaps until you add them; what to add is in docs/19-report-template.md in the repository.
 
@@ -207,6 +210,15 @@ and would let nobody in.
 
 **From 0.17 or newer back to 0.16, with company sign-in on:** people keep signing in, but roles by name don't exist there, so the passwords of
 the LUMINA Admin and of the projects count again. Whoever you blocked can get in again if the backup below is older than that.
+
+**From 0.40 or newer back to 0.39:** it starts on the newer database with `LUMINA_ALLOW_NEWER_SCHEMA=true` in the config file. There, everyone opens every project again.
+If project access was ever on, take away the role *User* first, while LUMINA is stopped. 0.39 doesn't know it, and its page *People* fails:
+
+```bash
+sudo -u lumina psql lumina -c "DELETE FROM person_roles WHERE role = 'user'"
+```
+
+Those people have to get access again after the next upgrade. To keep it, copy the table first (`sudo -u lumina pg_dump -t person_roles lumina > person_roles.sql`).
 
 **From 0.38 or newer back to 0.37:** it starts on the newer database with `LUMINA_ALLOW_NEWER_SCHEMA=true` in the config file. The agent there reads only the code graph. Reports stay as they are.
 Don't continue an investigation there that cites source code: 0.37 refuses those citations. LUMINA's copies of the source code stay on the disk.

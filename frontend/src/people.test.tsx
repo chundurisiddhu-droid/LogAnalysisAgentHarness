@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  adminApi, graphApi, peopleApi, setupApi,
+  accessApi, adminApi, graphApi, peopleApi, setupApi,
   type AdminProject, type GraphPage as GraphPageData, type People, type Person, type SetupPage,
 } from "./api";
 import { setCompany } from "./identity";
@@ -31,9 +31,14 @@ beforeEach(() => {
     total: 3,
     typed_names: [{ name: "ravi", investigations: 4, mcp_keys: 1, last_at: null }],
     sign_in_on: true,
+    access_on: false,
   };
   vi.spyOn(peopleApi, "list").mockImplementation(() => Promise.resolve(people));
   vi.spyOn(adminApi, "projects").mockResolvedValue([suz, clu]);
+  vi.spyOn(accessApi, "people").mockResolvedValue({
+    on: false, project_key: "SUZ", project_name: "Suzuka", waiting: [], members: [],
+    access: { role: "lumina_admin", actor: "Meera Iyer", by_password: false },
+  });
 });
 
 afterEach(() => {
@@ -121,7 +126,7 @@ describe("the page People", () => {
 
 describe("a project with company sign-in on", () => {
   it("offers people with a company account", async () => {
-    setCompany({ name: "Meera Iyer", email: "", admin: true, address: "", ended: false });
+    setCompany({ name: "Meera Iyer", email: "", admin: true, limited: false, address: "", ended: false });
     const setRole = vi.spyOn(peopleApi, "setRole").mockResolvedValue(person("p0", "Meera Iyer"));
     show("/admin/projects/SUZ/people");
     expect(await screen.findByRole("button", { name: "Take the role of Asha Rao away" })).toBeTruthy();
@@ -134,7 +139,7 @@ describe("a project with company sign-in on", () => {
   });
 
   it("tells someone without a role who gives it, and asks for no password", async () => {
-    setCompany({ name: "Asha Rao", email: "", admin: false, address: "", ended: false });
+    setCompany({ name: "Asha Rao", email: "", admin: false, limited: false, address: "", ended: false });
     vi.spyOn(graphApi, "page").mockResolvedValue({
       project_key: "SUZ", project_name: "Suzuka", access: null, signed_in_as: null, shared_ids: [], versions: [], updates: null,
     } as GraphPageData);

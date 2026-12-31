@@ -1,14 +1,30 @@
 import { Link, useParams } from "react-router-dom";
+import { useAccess } from "../access";
 import { TRACKER_LABELS } from "../api";
 import { useShell } from "../components/AppShell";
 import { graphText } from "../components/GraphLine";
 import { InvestigationSearch } from "../components/InvestigationSearch";
+import { AskHere } from "./AskForAccess";
 
 export function ProjectPage() {
   const { key } = useParams();
   const { projects } = useShell();
+  const { state: access } = useAccess();
   const p = projects.data?.find((x) => x.key === key);
 
+  // There is one, and it isn't theirs.
+  const other = access?.projects.find((x) => x.key === key && !x.open);
+  if (other && access)
+    return (
+      <main className="page">
+        <div className="page-head">
+          <h1>{other.name}</h1>
+        </div>
+        <section className="ecard pa-in" aria-label="Access">
+          <AskHere state={access} project={other} it="the project" />
+        </section>
+      </main>
+    );
   if (!p) {
     return (
       <main className="page">

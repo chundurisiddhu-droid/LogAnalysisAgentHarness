@@ -226,7 +226,7 @@ describe("giving people their ID", () => {
       ],
       total: 4,
       typed_names: [{ name: "ravi", investigations: 4, mcp_keys: 1, last_at: null }],
-      sign_in_on: false,
+      sign_in_on: false, access_on: false,
     };
     vi.spyOn(peopleApi, "list").mockImplementation(() => Promise.resolve(people));
     vi.spyOn(adminApi, "projects").mockResolvedValue([suz, clu]);

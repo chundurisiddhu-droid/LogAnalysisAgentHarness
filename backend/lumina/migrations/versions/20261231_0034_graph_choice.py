@@ -7,7 +7,7 @@ can still run on it with LUMINA_ALLOW_NEWER_SCHEMA=true (see docs/14-roadmap.md)
 version, which is the default of the versions that people can choose.
 
 Revision ID: 0034
-Revises: 0032
+Revises: 0033
 Create Date: 2026-12-31
 """
 
@@ -18,7 +18,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "0034"
-down_revision: str | None = "0032"
+down_revision: str | None = "0033"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

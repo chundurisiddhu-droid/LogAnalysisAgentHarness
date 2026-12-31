@@ -4,6 +4,7 @@
 // an ID and a password.
 
 import { askCompany, signedInAgain, signInMissing } from "./companySignIn";
+import { noteNoAccess } from "./denied";
 import { getCompany, getLogin, getUserName, setLogin, type Login } from "./identity";
 
 export type TrackerType = "jira" | "rtc";
@@ -124,6 +125,8 @@ export interface AdminHome {
   /** What doesn't work or needs a look. health.ts has the words. */
   health: HealthPart[];
   needs: AdminNeed[];
+  /** Requests for access to a project that wait for an answer. Not there before release 0.40. */
+  asking?: number;
   projects: AdminProjectUse[];
   this_week: number;
   running: number;
@@ -1226,6 +1229,10 @@ async function send(
     else if (getCompany()?.admin) void askCompany(); // someone took the role away
   }
   const data = await res.json().catch(() => ({}));
+  if (data.no_access) {
+    noteNoAccess(data.no_access, path);
+    if (!getCompany()?.limited) void askCompany(); // project access was switched on a moment ago
+  }
   throw new ApiError(res.status, o.failed ?? detailText(data.detail));
 }
 
@@ -2793,10 +2800,12 @@ export const signInApi = {
 
 // --- People: their roles, and their logins or company accounts ------------------------------
 
-export type ProjectRoleName = "project_admin" | "graph_manager";
+/** A "user" opens the project while project access is on (F-56). The others look after it. */
+export type ProjectRoleName = "project_admin" | "graph_manager" | "user";
 export const ROLE_LABELS: Record<ProjectRoleName, string> = {
   project_admin: "Project Admin",
   graph_manager: "Graph Manager",
+  user: "User",
 };
 
 export interface ProjectRole {
@@ -2852,16 +2861,19 @@ export interface People {
   total: number;
   typed_names: TypedName[];
   sign_in_on: boolean;
+  /** People open only the projects they have a role in. */
+  access_on: boolean;
 }
 
 const person = (id: string) => `/admin/people/${id}`;
 
 /** LUMINA Admin's page People. */
 export const peopleApi = {
-  list: (params: { q?: string; project_id?: string; limit?: number } = {}) => {
+  list: (params: { q?: string; project_id?: string; no_role?: boolean; limit?: number } = {}) => {
     const q = new URLSearchParams();
     if (params.q) q.set("q", params.q);
     if (params.project_id) q.set("project_id", params.project_id);
+    if (params.no_role) q.set("no_role", "true");
     if (params.limit) q.set("limit", String(params.limit));
     return request<People>("GET", `/admin/people?${q}`, undefined, true);
   },
@@ -2888,6 +2900,126 @@ export const peopleApi = {
     request<Person>("POST", `${person(id)}/typed-names`, { name }, true),
   unlinkName: (id: string, name: string) =>
     request<Person>("DELETE", `${person(id)}/typed-names?name=${encodeURIComponent(name)}`, undefined, true),
+};
+
+// --- Project access: asking for a project, and answering (F-56) ------------------------------
+
+/** Someone who answers. Their e-mail address is only there for a project that was asked for. */
+export interface AccessAdmin {
+  name: string;
+  email: string;
+}
+
+/** What someone asked for that has no answer yet, or got a no. */
+export interface MyAccessRequest {
+  id: string;
+  status: "waiting" | "declined";
+  asked_at: string;
+  decided_at: string | null;
+  decided_by: string;
+  reason: string;
+}
+
+export interface AccessProject {
+  key: string;
+  name: string;
+  /** This person may open it. */
+  open: boolean;
+  /** Its Project Admins, who answer. Nobody: a LUMINA Admin does. */
+  admins: AccessAdmin[];
+  request: MyAccessRequest | null;
+}
+
+/** What someone who signed in may open, and what became of their requests. */
+export interface AccessState {
+  on: boolean;
+  /** They open every project; the lists are empty then. */
+  everything: boolean;
+  projects: AccessProject[];
+  lumina_admins: AccessAdmin[];
+  /** A yes whose note they haven't closed yet. */
+  news: { id: string; project_key: string; project_name: string; by: string }[];
+  /** The projects that they answer for, and how many wait there. */
+  decides: { key: string; name: string; waiting: number }[];
+}
+
+export interface AccessPerson {
+  id: string;
+  name: string;
+  email: string;
+}
+
+/** A request, for whoever answers. */
+export interface AccessRequest {
+  id: string;
+  person: AccessPerson;
+  project_key: string;
+  project_name: string;
+  text: string;
+  asked_at: string;
+  status: "waiting" | "given" | "declined";
+  decided_at: string | null;
+  decided_by: string;
+  reason: string;
+  /** The names of the projects that they may open already. */
+  has: string[];
+  admins: string[];
+  /** It waits for more than 3 days. */
+  late: boolean;
+}
+
+export interface AccessMember {
+  person: AccessPerson;
+  role: ProjectRoleName;
+  given_by: string;
+  given_at: string;
+  last_sign_in_at: string | null;
+}
+
+/** Who may open a project, and who asks to. */
+export interface ProjectPeople {
+  on: boolean;
+  project_key: string;
+  project_name: string;
+  access: Pick<GraphAccess, "role" | "actor" | "by_password">;
+  waiting: AccessRequest[];
+  members: AccessMember[];
+}
+
+export interface AccessAdminPage {
+  /** The position of the switch. It counts only while company sign-in is on. */
+  on: boolean;
+  sign_in_on: boolean;
+  projects: { key: string; name: string; admins: string[] }[];
+  waiting: AccessRequest[];
+  decided: AccessRequest[];
+  /** People who signed in once and have no project yet. */
+  without: number;
+}
+
+const people = (key: string) => `/projects/${key}/people`;
+
+export const accessApi = {
+  mine: () => request<AccessState>("GET", "/access"),
+  ask: (projects: string[], text: string) => request<AccessState>("POST", "/access/requests", { projects, text }),
+  takeBack: (id: string) => request<AccessState>("POST", `/access/requests/${id}/take-back`),
+  /** The person closed the note about the answer. */
+  seen: (id: string) => request<AccessState>("POST", `/access/requests/${id}/seen`),
+
+  people: (key: string) => request<ProjectPeople>("GET", people(key), undefined, true),
+  others: (key: string, q: string) =>
+    request<AccessPerson[]>("GET", `${people(key)}/others?q=${encodeURIComponent(q)}`, undefined, true),
+  give: (key: string, requests: string[]) =>
+    request<ProjectPeople>("POST", `${people(key)}/requests/give`, { requests }, true),
+  decline: (key: string, id: string, reason: string) =>
+    request<ProjectPeople>("POST", `${people(key)}/requests/${id}/decline`, { reason }, true),
+  undo: (key: string, id: string) => request<ProjectPeople>("POST", `${people(key)}/requests/${id}/undo`, undefined, true),
+  add: (key: string, personId: string) => request<ProjectPeople>("PUT", `${people(key)}/${personId}`, undefined, true),
+  remove: (key: string, personId: string) =>
+    request<ProjectPeople>("DELETE", `${people(key)}/${personId}`, undefined, true),
+
+  admin: () => request<AccessAdminPage>("GET", "/admin/project-access", undefined, true),
+  switch: (on: boolean) => request<AccessAdminPage>("PUT", "/admin/project-access", { on }, true),
 };
 
 // --- The skill builder, and the skills of projects (docs/20) --------------------------------

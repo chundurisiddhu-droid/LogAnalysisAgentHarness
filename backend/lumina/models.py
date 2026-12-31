@@ -19,6 +19,7 @@ Feedback (25 Dec 2026): what people say about a report's root cause once they kn
 Skill builder (27 Dec 2026): a chat that writes a skill for a project, what it reads for that, and
 the versions of the skill that an admin approves or rejects.
 Health (27 Dec 2026): how long each step takes, and a look at every part of LUMINA every 5 minutes.
+Project access (31 Dec 2026): people ask for a project, and its Project Admins say yes or no.
 """
 
 import uuid
@@ -88,6 +89,9 @@ class AdminRole(StrEnum):
     lumina_admin = "lumina_admin"
     graph_manager = "graph_manager"  # one project's graph page only (phase 5)
     project_admin = "project_admin"  # one project's agent setup and graph page (phase 6)
+    # Opens one project like everyone else. It counts only while project access is on
+    # (services/access.py), and it isn't a role that looks after something.
+    user = "user"
 
 
 def _now_col() -> Mapped[datetime]:
@@ -203,7 +207,10 @@ class PersonRole(Base):
     """What a person may do beyond everyone (F-37, F-40), given by a LUMINA Admin. At most one role
     for LUMINA as a whole (``project_id`` is empty, LUMINA Admin) and one for each project (Project
     Admin or Graph Manager). A project can have many people, and a person many projects. A role
-    that is taken away is deleted: the audit log keeps who had it."""
+    that is taken away is deleted: the audit log keeps who had it.
+
+    While project access is on (F-56), whoever has a role in a project may open it, and nobody
+    else. The role User is for that alone; Project Admins give it too."""
 
     __tablename__ = "person_roles"
     __table_args__ = (
@@ -225,6 +232,51 @@ class PersonRole(Base):
     role: Mapped[str] = mapped_column(String(32), nullable=False)  # AdminRole
     given_by: Mapped[str] = mapped_column(String(80), nullable=False)
     given_at: Mapped[datetime] = _now_col()
+
+
+class AccessStatus(StrEnum):
+    waiting = "waiting"
+    given = "given"
+    declined = "declined"
+    taken_back = "taken_back"  # by the one who asked
+
+
+class AccessRequest(Base):
+    """Someone asks to open a project (F-56, services/access.py). A yes gives them a role in it
+    (:class:`PersonRole`), and only that role counts: this is who asked, why, and who answered."""
+
+    __tablename__ = "access_requests"
+    __table_args__ = (
+        # One open request for each project, also when two tabs ask in the same moment.
+        Index(
+            "uq_access_requests_waiting",
+            "person_id",
+            "project_id",
+            unique=True,
+            postgresql_where=text("status = 'waiting'"),
+        ),
+        Index("ix_access_requests_project_status", "project_id", "status"),
+        Index("ix_access_requests_status_decided", "status", "decided_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    person_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("people.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    text: Mapped[str] = mapped_column(Text, nullable=False)  # what they need it for; can be empty
+    asked_at: Mapped[datetime] = _now_col()
+    status: Mapped[str] = mapped_column(String(16), nullable=False)  # AccessStatus
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decided_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")  # of a no
+    # When the person closed the note about the answer.
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    person: Mapped[Person] = relationship()
+    project: Mapped["Project"] = relationship()
 
 
 class TypedName(Base):

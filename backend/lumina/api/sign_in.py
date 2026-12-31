@@ -51,12 +51,14 @@ def session(request: Request, response: Response, db: OpenDb) -> SignInState:
     here = sign_in.current(db, request.cookies.get(sign_in.COOKIE))
     if here is None:
         return SignInState(company=True, address=cfg.address)
+    who = people.as_caller(db, here.person)
     return SignInState(
         company=True,
         address=cfg.address,
-        name=here.person.name,
+        name=who.name,
         email=here.person.email,
-        admin=people.is_admin(people.as_caller(db, here.person)),
+        admin=people.is_admin(who),
+        limited=who.only_projects is not None,
         ends_at=here.expires_at,
     )
 

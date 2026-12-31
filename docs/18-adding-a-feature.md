@@ -228,6 +228,12 @@ it is on, their company account has the role. So that a new feature works both w
   to anyone.
 - **"Is this mine?"** is `people.started(inv, who)` in `services/people.py`, and the field `mine` for the web app. Never
   compare names: two people can have the same one, and anyone can type one.
+- **"May they open this project?"** is another question, for everything that shows something of a project (F-56, [13](13-security-and-operations.md#project-access)). Project access is off at first and has its own switch.
+  A function that loads one thing calls `people.check_open(db, project_id)`; a query over several projects has `.where(people.opens(db, Model.project_id))`. Both know the caller from the session and let everyone through while it is
+  off. Work that runs without a caller, such as the agent, is not limited. `tests/test_access.py` walks through all routes and MCP tools with somebody who has no access and
+  fails for one that answers with the project's things. A new route with an id that the test doesn't know has to be added to its list.
+- **In the web app** a page doesn't have to do anything: `send()` notices the 403, and `App.tsx` shows the page to ask for the project instead. Hide buttons that lead to a project which isn't in
+  `useAccess()`; never build a list of projects from anything else than `/projects`.
 - **"May they?"** is `Admin`, `OptionalAdmin` or `OptionalSignIn` in the route (`identity.py`). They look at the
   roles of the company account first and then at those of the login, so don't read the token yourself. Roles are read at each
   request; never keep them. A project's role comes from `{key}` or `{scope}` in

@@ -1,12 +1,24 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ROLE_LABELS, peopleApi, type AdminProject, type ProjectRoleName } from "../../../api";
+import { ProjectPeople, useProjectPeople } from "../../../components/ProjectPeople";
 import { RoleOptions } from "../../../components/AddPerson";
 import { PersonSelect } from "../../../components/PersonSelect";
 import { useAsync } from "../../../useAsync";
+import { useAdminHome } from "../AdminLayout";
+
+/** The people of a project. While project access is on, everyone who may open it and who asks to
+ * (F-56), else only who looks after it. */
+export function People({ project }: { project: AdminProject }) {
+  const { page, setPage, error, load } = useProjectPeople(project.key);
+  const { reload } = useAdminHome();
+  if (!page) return error ? <div className="error">{error}</div> : null;
+  if (!page.on) return <LooksAfter project={project} />;
+  return <ProjectPeople page={page} setPage={setPage} load={load} onChanged={reload} projectId={project.id} />;
+}
 
 /** Who looks after a project: several people can have the same role (F-40). */
-export function People({ project }: { project: AdminProject }) {
+function LooksAfter({ project }: { project: AdminProject }) {
   const people = useAsync(() => peopleApi.list({ limit: 1000 }));
   const [personId, setPersonId] = useState("");
   const [role, setRole] = useState<ProjectRoleName>("graph_manager");
@@ -16,7 +28,7 @@ export function People({ project }: { project: AdminProject }) {
   // While company sign-in is on, roles count for company accounts, else for IDs with a password.
   const on = people.data?.sign_in_on ?? false;
   const all = (people.data?.people ?? []).filter((p) => (on ? p.company : p.login));
-  const here = all.flatMap((p) => p.roles.filter((r) => r.project_id === project.id).map((r) => ({ p, r })));
+  const here = all.flatMap((p) => p.roles.filter((r) => r.project_id === project.id && r.role !== "user").map((r) => ({ p, r })));
 
   async function set(id: string, to: ProjectRoleName | null) {
     setBusy(true);

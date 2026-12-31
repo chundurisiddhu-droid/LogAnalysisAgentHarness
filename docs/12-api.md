@@ -39,6 +39,22 @@ For the web app. `callback` is the address that the company's sign-in service se
 | GET | `/auth/callback` | Checks the answer, sets the cookie, goes on to that page |
 | POST | `/auth/sign-out` | Ends this browser's sign-in. `company_url` ends the company's own one too, for whoever wants that |
 
+## Project access
+
+Off at first ([13](13-security-and-operations.md#project-access)). While it is on, every route about a project without access answers 403 with
+`no_access: {key, name}` beside `detail`, and lists leave its things out. `people` is for Project Admins of the project and LUMINA Admins.
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/access` | Is it on for you (`everything` means no), all projects by name with who decides and your request, answers you haven't seen, and how many people wait for you |
+| POST | `/access/requests` | Ask: `{projects: [key], text}` |
+| POST | `/access/requests/{id}/take-back`, `/seen` | Take a request back; close the note about an answer |
+| GET | `/projects/{key}/people`, `/projects/{key}/people/others?q=` | Who may open it and who asks; people without access, to let one in |
+| POST | `/projects/{key}/people/requests/give` | Yes: `{requests: [id]}` |
+| POST | `/projects/{key}/people/requests/{id}/decline`, `/undo` | No, with `{reason}` or an empty one; take an answer back, so that the request waits again |
+| PUT, DELETE | `/projects/{key}/people/{person_id}` | Let someone in who didn't ask; remove someone |
+| GET, PUT | `/admin/project-access` | For LUMINA Admins: the switch `{on}`, who decides for each project, the requests of all projects and the last 100 answers |
+
 ## Tickets and uploads
 
 | Method | Path | Purpose |

@@ -15,7 +15,8 @@ workers) was dropped on 18 Dec 2026; why is in [14](14-roadmap.md#build-stack).
 | **Agent setup** | A project's `AGENTS.md`, skills, sub-agents, docs and scripts, in versions |
 | **Code graph** | What [Graphify](08-graphify.md) makes of the source code: functions, calls, and the log statements in them |
 | **Copy of the source code** | LUMINA's own copy of a project's source code, one for each version of the code graph, when an admin turned it on ([21](21-source-code.md)) |
-| **LUMINA Admin, Project Admin, Graph Manager** | The three roles. Any number of people can have each; they sign in with an ID and a password of their own, or with their company account when company sign-in is on ([07](07-lumina-admin.md#permissions)) |
+| **LUMINA Admin, Project Admin, Graph Manager** | The three roles of people who look after something. Any number of people can have each; they sign in with an ID and a password of their own, or with their company account when company sign-in is on ([07](07-lumina-admin.md#permissions)) |
+| **Project access, User** | With its switch on, people open only the projects they were given access to. **User** is the role of someone who may open a project and has no other role in it ([13](13-security-and-operations.md#project-access)) |
 | **LLM proxy** | The company's gateway to the models. LUMINA knows no other way to a model |
 | **Central folder** | `LUMINA_HOME`, where all data is |
 
@@ -132,4 +133,5 @@ from the last saved step.
 - **The agent's threads share the process with the web app.** A very big log being indexed makes the pages
   slower.
 - **No login unless [company sign-in](13-security-and-operations.md#company-sign-in-sso) is on.** It is off at first, and
-  whoever reaches the address can read everything.
+  whoever reaches the address can read everything. With it on, everyone who signs in can, until
+  [project access](13-security-and-operations.md#project-access) is switched on too.
