@@ -660,7 +660,7 @@ export function buildFeed(events: TraceEvent[]): Feed {
         items.push({
           type: "note",
           key: `n${e.id}`,
-          text: `${d.by} chose the report of this run: the lists and the dashboard show its root cause.`,
+          text: `${d.by} chose the report of this run: the lists show its root cause.`,
           at: e.created_at,
         });
         break;

@@ -280,7 +280,7 @@ const WORDS: Record<string, (p: HealthPart) => PartText> = {
       lead: `${count(f.count, "investigation waits", "investigations wait")}, the longest for ${count(Math.round(f.minutes), "minute")}. LUMINA works on ${f.places} at once.`,
       stops: "They start as soon as another one is done.",
       todo: "Stop one that nobody needs any more. If this happens often and the server and the LLM proxy have room, allow more at once: LUMINA_AGENT_WORKERS in the env file.",
-      fix: { text: "See what is running", to: "/active" },
+      fix: { text: "See what is running", to: "/investigations?status=active" },
       bad: "some waited long",
     };
   },

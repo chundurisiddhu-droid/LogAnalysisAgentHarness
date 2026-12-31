@@ -154,7 +154,7 @@ function open(path: string) {
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route element={<AppShell />}>
-          <Route path="/" element={<p>Home</p>} />
+          <Route path="/" element={<p>The first page</p>} />
           <Route path="/investigations/:id" element={<InvestigationPage />} />
         </Route>
       </Routes>
@@ -287,7 +287,7 @@ describe("the small card", () => {
     expect(cards()).toBeNull(); // not on the page of an investigation
     fireEvent.click(box.getByRole("button", { name: "Continue in the background" }));
     await later(100);
-    expect(screen.getByText("Home")).toBeTruthy();
+    expect(screen.getByText("The first page")).toBeTruthy();
     expect(isFresh("i1")).toBe(false); // it isn't played again
     expect(within(cards()!).getByRole("status").textContent).toBe("Indexing the logs");
     expect(within(cards()!).getByRole("link").getAttribute("href")).toBe("/investigations/i1");

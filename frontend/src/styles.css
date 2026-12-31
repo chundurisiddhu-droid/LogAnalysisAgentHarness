@@ -49,7 +49,6 @@ h2 { margin: 0; font-size: 15px; }
 .ps-link { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px; color: var(--ink); text-decoration: none; font-size: 14.5px; font-weight: 500; min-height: 36px; border-radius: 2px; }
 .ps-link:hover { background: #efefef; color: var(--ink); }
 .ps-link.active { background: #eaeaea; box-shadow: inset 3px 0 0 var(--red); }
-.ps-n { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
 .ps-h { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--red); padding: 12px 18px 4px; }
 .ps-h span { color: var(--muted); }
 .ps-projects { flex: 0 0 auto; display: flex; flex-direction: column; max-height: min(150px, 22vh); overflow-y: auto; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
@@ -110,7 +109,6 @@ h2 { margin: 0; font-size: 15px; }
 }
 .pc { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
 .page { width: 100%; max-width: 1376px; margin: 0 auto; padding: 16px 24px 18px; flex: 1 1 auto; min-height: 480px; display: flex; flex-direction: column; gap: 14px; }
-.page.dash { min-height: 640px; }
 .page-head { flex: 0 0 auto; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
 .page-head p { margin: 2px 0 0; color: var(--muted-2); font-size: 14px; }
 .linkish { border: 0; background: none; padding: 0; cursor: pointer; text-decoration: underline; }
@@ -119,14 +117,6 @@ h2 { margin: 0; font-size: 15px; }
 .btn-red:hover { background: var(--red-dark); color: #fff; }
 .btn-red[disabled] { background: #c9a3a9; cursor: not-allowed; }
 
-.grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-/* The dashboard's projects, a button each: three rows in a low window, more in a high one, the rest scrolls. */
-.proj-row { display: flex; flex-wrap: wrap; gap: 10px; max-height: max(150px, calc(100vh - 560px)); overflow-y: auto; }
-.proj-row .ebtn { max-width: min(100%, 360px); }
-.proj-row .ebtn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.proj-row .grid4 { flex: 1 1 100%; }
-.tile { background: #fff; border: 1px solid var(--line); border-radius: 3px; padding: 10px 14px; display: flex; flex-direction: column; gap: 4px; min-height: 96px; }
-.tile b { font-size: 15px; }
 .tile-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .tile-h b { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .tile-h .chip { flex: 0 0 auto; }
@@ -302,7 +292,6 @@ h2 { margin: 0; font-size: 15px; }
 
 /* A form: it keeps its full height, and the page scrolls when the window is lower. */
 .page.narrow { max-width: 1120px; flex: 1 0 auto; }
-.grow-sec { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-height: 0; }
 .hint { font-size: 12.5px; color: var(--muted-2); font-weight: 400; }
 .pad { padding: 12px 14px; font-size: 13.5px; }
 .ok { color: var(--ok); font-weight: 600; }
@@ -2622,11 +2611,6 @@ a.kb-name:hover { color: inherit; text-decoration: underline; }
 .pa-news > span { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .pa-news button { flex: 0 0 auto; width: 30px; height: 30px; display: grid; place-items: center; border: 0; background: none; color: inherit; cursor: pointer; }
 .pa-news .ebtn { flex: 0 0 auto; }
-.pa-tile { background: #fafafa; border-style: dashed; border-color: #bdbdbd; }
-.pa-tile p { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--muted-2); overflow-wrap: anywhere; }
-.pa-tile .pa-q { color: var(--ink); }
-.pa-plus { border-style: dashed; background: transparent; color: var(--red); font-weight: 600; }
-.pa-plus:hover { background: #fff; }
 .pa-more { border: 0; background: none; text-align: left; color: var(--red); font-weight: 500; cursor: pointer; }
 .pa-more:hover { color: var(--red-dark); }
 /* The same for whoever answers, in LUMINA Admin's look. */
@@ -2750,3 +2734,35 @@ th.vv-n { white-space: normal; }
 .gd-large h2 { font-size: 15px; font-weight: 600; }
 .gd-large-i { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .gd-large .dlg-actions { position: static; margin: 0; padding: 0; }
+
+/* ---------- Home ---------- */
+.hm { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 14px; }
+.hm .ecard { min-height: 0; padding: 16px 0 0; display: flex; flex-direction: column; gap: 10px; }
+.hm h2, .hm-h, .hm .ecard > p { margin: 0; padding: 0 20px; }
+.hm-h { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; }
+.hm-h h2 { padding: 0; }
+.hm-h a { color: var(--red); font-size: 14px; }
+.hm-side { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+.hm-side .ecard { flex: 0 0 auto; }
+.hm-list, .hm-guides { list-style: none; margin: 0; padding: 0; min-height: 0; overflow-y: auto; }
+.hm-side .hm-list { max-height: max(190px, 34vh); }
+.hm-list li { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 11px 20px; border-top: 1px solid #e4e4e4; }
+.hm-list .inv-link { min-width: 0; }
+.hm-list .inv-link small { font-size: 12.5px; color: var(--muted-2); }
+.hm-list .inv-link:hover span:nth-child(2) { text-decoration: underline; }
+.hm-list li > :last-child { flex: 0 0 auto; }
+.btn-red.sm { min-height: 34px; padding: 5px 14px; font-size: 14px; }
+.hm-list.hm-asked li { flex-direction: column; align-items: stretch; gap: 5px; }
+.hm-asked p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--muted-2); overflow-wrap: anywhere; }
+.hm-asked .pa-q { color: var(--ink); }
+.hm-guides a { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 20px; border-top: 1px solid #e4e4e4; color: var(--ink); text-decoration: none; font-size: 14.5px; }
+.hm-guides a:hover { background: #f7f7f7; }
+.hm-guides svg { flex: 0 0 auto; color: var(--red); }
+
+/* The example report of the user guide: as wide as a real one, and made smaller to fit. */
+.gd-rep { margin: 18px 0 0; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .08); }
+.gd-rep-h { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.gd-rep-b { height: 560px; overflow: hidden; }
+.gd-rep-b > div { transform-origin: 0 0; }
+.gd-rep-b iframe, .gd-rep-l iframe { display: block; width: 100%; height: 100%; border: 0; }
+.dlg.gd-rep-l { width: calc(100vw - 32px); height: calc(100vh - 32px); }

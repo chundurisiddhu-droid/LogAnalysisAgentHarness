@@ -129,6 +129,7 @@ Since 0.44.0 everyone can make their own key for an AI assistant once company si
 Since 0.45.0 the dashboard shows the projects as buttons with only their names, without numbers and states (Siddhu, 31 Dec: "in projects dont show numbers just give project names as buttons").
 The dashboard, *Investigations* and *Active runs* have no line under the title any more, and their lists no root cause, agent and inputs, and no filters for agent and root cause. A project's page still has them.
 *Contact* at the bottom of the sidebar shows whom to ask about LUMINA. LUMINA Admins enter the names and a text on the page *Contact* (F-60, no migration), because this repository is public. Until then the window says that there are no contacts yet.
+Since 0.46.0 the page *Home* takes the place of the dashboard, and *Active runs* is a status on the page *Investigations* ([below](#home-between-phases-8-and-9)).
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -1152,3 +1153,17 @@ plan and clickable screens, then their choice: "Build it now, hidden until sign-
   **Not tried:** a real model with the changed tools, which matters most: if it asks the person about the root cause instead of answering itself. VS Code, Cursor, the commands on Windows, the company's network and its sign-in service.
 - Proposed here, not confirmed by Siddhu one by one: several keys for a person, without a limit; nobody approves a key; 90 days as before; people can remove their keys also when only admins make them; keys instead of OAuth; what stays only
   in the web app: running again, posting to the ticket, deleting, the skill builder, everything of LUMINA Admin.
+
+### Home (between phases 8 and 9)
+
+**As built (31 Dec 2026, release 0.46.0, no migration).** Siddhu, 31 Dec: "why do we need same info in both dashboard and investigations? [...] can we remove dashboard and put something else?" After two drawings: "home page contains guides, new
+investigation button only, and some other details", "my investigations are good one" (F-61).
+
+- **Home** (`/`) has the button *New investigation*, *My investigations* (the newest 20, each with *Report*, *Answer* or its status), *Waiting for an answer* and *Guides*. *Waiting for an answer* is only there while the agent asked something in an
+  investigation of someone else. While project access is on, *Requested projects* shows what became of a request, and the news about access and roles is at the top, as it was on the dashboard.
+- **Investigations** is the only list of all. It begins with the filters in its address, `?status=active` or `?started_by=Name`. `/active` leads there. The menu has *Home*, *Investigations* and *Skill builder*.
+- **The user guide shows a report in the template that is live** (F-62): `GET /report-example` draws a made-up one, and the template's `data-guide` says what gets a numbered box ([19](19-report-template.md#boxes-in-the-user-guide)).
+- Where it is: `frontend/src/pages/Home.tsx`, `InvestigationsPage.tsx`, `guides/ExampleReport.tsx`, `guides/reportMarks.ts`; `services/report_layouts.py` (`example`), `mine` in `GET /investigations/search`. Tests: `home.test.tsx`,
+  `guide.test.tsx`, `access.test.tsx`; `test_reports.py`, `test_people.py`, `test_report_layouts.py`.
+- **Going back to an older release works:** nothing in the database changed. A template with `data-guide` works there too.
+- Proposed here, not confirmed by Siddhu one by one: an investigation stands only once on the page, so one's own that waits is in *My investigations* with *Answer*; the six parts of the guides; the newest 20, and *Show all* for more.

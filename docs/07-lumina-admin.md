@@ -1,6 +1,6 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.45.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.46.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages
@@ -137,7 +137,7 @@ account:
   list, so nobody can be given a role before that. The last LUMINA Admin with a company account can't lose the role.
 - **Roles from before company sign-in:** *People* shows on top who had a role with an ID and whose company account that seems to be, by the name. One click gives
   the role to the account, with *Undo*. LUMINA only proposes: when several accounts fit, you choose, and whoever hasn't signed in yet waits in the list. The person
-  reads on the dashboard who gave them which role.
+  reads on the page *Home* who gave them which role.
 - An ID and a password open only LUMINA for a LUMINA Admin, for the day the company sign-in is down. The IDs of Project Admins and Graph
   Managers open nothing; they count again when company sign-in is switched off. So *Add an ID for a LUMINA Admin* takes the place of *Add a person*, and the link
   *Admin login* is only on the pages that ask for the company account.
@@ -166,7 +166,7 @@ Managers open theirs anyway, and a LUMINA Admin opens all of them.
 |-----|---------------|
 | Someone without a project | One page, *Which project do you need?*: the names of all projects and who decides about each. They tick one or more, may write what they need it for, and send. LUMINA opens by itself after the first yes |
 | Someone who opens a link to a report of another project | Whose project it is, and a button to ask for it. After the yes the report opens at the same address |
-| Someone with some projects | Their projects, and *Ask for another project* on the dashboard |
+| Someone with some projects | Their projects, and *Ask for another project* below the projects on the left. What they asked for is on the page *Home* |
 | A Project Admin | *Access requests* in the menu, with the number that waits, and the page `/people/<KEY>`: *Give access* or *Decline*, one click each, and *Undo*. Everyone who may open the project, to remove them or to let in someone who didn't ask |
 | A LUMINA Admin | The same for all projects: *People*, tab *Access requests*, with the last 100 answers, and the tab *People* of each project |
 

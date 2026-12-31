@@ -1,12 +1,16 @@
+import { useSearchParams } from "react-router-dom";
 import { InvestigationSearch } from "../components/InvestigationSearch";
 
-export function InvestigationsPage({ active }: { active: boolean }) {
+/** Every investigation. The address can choose the filters it begins with, such as ?status=active. */
+export function InvestigationsPage() {
+  const [query] = useSearchParams();
+  const initial = { status: query.get("status") ?? "", started_by: query.get("started_by") ?? "" };
   return (
     <main className="page">
       <div className="page-head">
-        <h1>{active ? "Active runs" : "Investigations"}</h1>
+        <h1>Investigations</h1>
       </div>
-      <InvestigationSearch key={active ? "active" : "all"} initial={active ? { status: "active" } : {}} short />
+      <InvestigationSearch key={query.toString()} initial={initial} short />
     </main>
   );
 }

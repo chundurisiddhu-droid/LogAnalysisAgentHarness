@@ -1,5 +1,5 @@
 // Asking for access to projects (F-56): the form, and what became of a request. On the first page of
-// someone new, on a page of a project that isn't theirs, and on the dashboard.
+// someone new, on a page of a project that isn't theirs, and on the page Home.
 
 import { useState, type FormEvent, type ReactNode } from "react";
 import { accessApi, type AccessProject, type AccessState } from "../api";

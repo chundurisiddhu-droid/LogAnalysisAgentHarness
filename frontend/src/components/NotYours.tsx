@@ -38,7 +38,7 @@ export function NotYours({ project, admins = false }: { project?: { key: string;
         </Link>
       ) : mine.length === 0 ? (
         <Link className="btn-red btn-wide" to="/">
-          Go to the dashboard
+          Go to Home
         </Link>
       ) : (
         <div className="en-mine">

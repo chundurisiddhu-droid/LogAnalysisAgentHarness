@@ -1,6 +1,6 @@
 # 10 – Reports & sharing
 
-**As built, release 0.45.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
+**As built, release 0.46.0.** See the **[sample report](samples/sample-report.html)**: open it in a browser. It has LUMINA's own
 layout; your own HTML template can replace it ([19](19-report-template.md)).
 
 The agent fills a fixed set of sections with checked data; LUMINA makes the HTML from it. An investigation
@@ -26,7 +26,7 @@ events use the same labels, plus *no data* for events
 the logs can't show ([16](16-analysis-types.md#fta-in-detail)). Engineers can
 change a label in the report review, and "Send to agent" starts the next turn
 with that feedback. Nothing anywhere in LUMINA shows a confidence score: not
-the report, the banner about earlier investigations, the dashboard or MCP results.
+the report, the banner about earlier investigations, the lists or MCP results.
 
 ## Report sections
 
@@ -211,7 +211,7 @@ menu of the runs, puts two of them side by side, in one of two ways:
 - **On top** it says what the two runs had in common (ticket, agent, files, code graph, agent setup, chat messages) and what differs, so that a difference isn't put down to the
   model when it came from a file that was added.
 - The choice boxes offer every version of every run, so two versions of one run can be compared too.
-- **Use this report** makes that run the one that stands for the investigation in lists and on the dashboard. Everyone can, and it can be changed again.
+- **Use this report** makes that run the one that stands for the investigation in the lists. Everyone can, and it can be changed again.
 - It works when the log files are deleted, because it reads only the reports.
 
 The page's address names what is compared: `/investigations/<id>/compare?left=1.1&right=2.1` (run and version).

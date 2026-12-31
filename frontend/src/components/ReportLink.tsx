@@ -8,6 +8,7 @@ export function ReportLink({
   version,
   className,
   section,
+  label,
   children,
 }: {
   id: string;
@@ -15,6 +16,8 @@ export function ReportLink({
   className?: string;
   /** Opens at this section. */
   section?: string;
+  /** Its name for a screen reader, when the text alone doesn't say which report. */
+  label?: string;
   children: ReactNode;
 }) {
   return (
@@ -24,6 +27,7 @@ export function ReportLink({
       rel="noopener"
       className={className}
       title="Opens in a new tab"
+      aria-label={label}
     >
       {children}
     </a>

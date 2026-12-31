@@ -1276,6 +1276,12 @@ class ReportLayoutLiveIn(BaseModel):
     number: int | None = None
 
 
+class ReportExample(BaseModel):
+    html: str
+    scripts: bool
+    custom: bool  # in a template that a LUMINA Admin uploaded
+
+
 class ReportLayoutPreview(BaseModel):
     html: str
     scripts: bool

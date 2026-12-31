@@ -244,7 +244,7 @@ export interface InvestigationRun {
   status: InvestigationStatus;
   report_version: number | null;
   root_cause_label: RootLabel | null;
-  /** The lists and the dashboard show this one. */
+  /** The lists show this one. */
   stands: boolean;
   /** The software of its code graph, when the runs have different ones. */
   software?: string;
@@ -656,6 +656,8 @@ export interface SearchParams {
   status?: string;
   label?: "confirmed" | "hypothesis" | "none" | "";
   started_by?: string;
+  /** Only what this person started. */
+  mine?: boolean;
   days?: number | null;
   limit?: number;
   offset?: number;
@@ -1312,7 +1314,7 @@ export const api = {
       agent,
       graph_version_id: graphId,
     }),
-  /** The lists and the dashboard show this run from now on. */
+  /** The lists show this run from now on. */
   pickRun: (id: string) => request<Investigation>("POST", `/investigations/${id}/runs/use`),
   /** Two reports, named by run and version: "2.1". */
   compare: (id: string, left: string | null, right: string | null) => {
@@ -2212,6 +2214,16 @@ export const contactApi = {
   get: () => request<Contact>("GET", "/contact"),
   save: (contact: Contact) => request<Contact>("PUT", "/admin/contact", contact, true),
 };
+
+/** A made-up report in the template that new reports use. */
+export interface ReportExample {
+  html: string;
+  scripts: boolean;
+  /** In a template that a LUMINA Admin uploaded. */
+  custom: boolean;
+}
+
+export const reportExample = () => request<ReportExample>("GET", "/report-example");
 
 /** One of the person's own keys. */
 export interface OwnMcpKey {

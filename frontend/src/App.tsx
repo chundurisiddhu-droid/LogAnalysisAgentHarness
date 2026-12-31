@@ -14,7 +14,7 @@ import { SignedInPage, SignedOutPage, SignInPage } from "./pages/CompanySignIn";
 import { Opening } from "./opening/Opening";
 import { ComparePage } from "./pages/ComparePage";
 import { GoodRunPage } from "./pages/GoodRunPage";
-import { Dashboard } from "./pages/Dashboard";
+import { Home } from "./pages/Home";
 import { FeedbackPage } from "./pages/FeedbackPage";
 import { GraphPage } from "./pages/GraphPage";
 import { InvestigationPage } from "./pages/InvestigationPage";
@@ -145,12 +145,12 @@ function Pages() {
   return (
     <Routes>
       <Route element={none && !OF_A_PROJECT.test(pathname) && !FOR_EVERYONE.test(pathname) ? <AskPage state={state} /> : <AppShell />}>
-        <Route index element={<Dashboard />} />
+        <Route index element={<Home />} />
         <Route path="projects/:key" element={<ProjectPage />} />
         <Route path="new" element={<NewInvestigation />} />
-        <Route path="investigations" element={<InvestigationsPage active={false} />} />
+        <Route path="investigations" element={<InvestigationsPage />} />
         <Route path="investigations/:id" element={<InvestigationPage />} />
-        <Route path="active" element={<InvestigationsPage active />} />
+        <Route path="active" element={<Navigate to="/investigations?status=active" replace />} />
         <Route path="skill-builder" element={<SkillBuilder />} />
         <Route path="skill-builder/:key/:id" element={<SkillChatPage />} />
         <Route path="guide" element={<UserGuidePage />} />

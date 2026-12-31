@@ -1,6 +1,6 @@
 # 20 – Skill builder
 
-**As built, release 0.45.0** (migrations `0028` and `0030`, F-49 and F-51). A chat in which the people of a project build a skill for the agent, from the code
+**As built, release 0.46.0** (migrations `0028` and `0030`, F-49 and F-51). A chat in which the people of a project build a skill for the agent, from the code
 graph and their documents, such as the SWAD (the software architecture document). An admin approves each skill before the agent gets it. What a skill is, and the other ways to
 add one: [07](07-lumina-admin.md#skills-and-instructions).
 
@@ -84,7 +84,7 @@ answers*, a message with its first words) and per model. The LUMINA Admin sees t
 
 - They count every call of the skill builder, also the ones that read scanned pages, and also the ones of an answer that failed or was stopped.
 - The cost is what the LLM proxy reports. With a `*` it reported none for at least one call.
-- A chat that is thrown away keeps its numbers, because it has cost that money. They also count in the project's cost on the dashboard.
+- A chat that is thrown away keeps its numbers, because it has cost that money. They also count in the project's cost in `GET /stats`.
 - What a chat used before 0.36 is one step, *Before LUMINA counted each step*.
 
 **The model.** People choose it in the start box and below the chat, from the models that are turned on, and it counts from the next answer on. The chat says from where on it is another one. A new skill starts

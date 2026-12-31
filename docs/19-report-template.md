@@ -178,6 +178,17 @@ For example:
 {% endfor %}
 ```
 
+### Boxes in the user guide
+
+The user guide shows an example report in the template that is live for *Reports with logs*. Its content is made up. The template can say what the parts of the page are:
+
+```html
+<div class="tabs" data-guide="Changes between the report and the fault tree.">…</div>
+```
+
+Each element with `data-guide` gets a box with a number, from the top of the file to its end, and its text stands under the report beside that number. A few on the first screen are enough. The boxes are only in the guide: a real report
+looks the same with and without `data-guide`. Write formally there, as in the rest of the guide ([22](22-guides.md#how-a-text-is-written)). A template without `data-guide` is shown without boxes.
+
 ### Rules
 
 - **Nothing from the internet.** Reports open offline: scripts, styles, fonts and pictures go into the file (`data:`

@@ -129,7 +129,7 @@ describe("someone who has no project yet", () => {
     for (const path of ["/", "/new", "/investigations", "/projects/INF"]) {
       open(path);
       expect(await screen.findByRole("heading", { name: "Hello Dana. One more step." }), path).toBeTruthy();
-      expect(screen.queryByText("Dashboard"), path).toBeNull();
+      expect(screen.queryByText("Home"), path).toBeNull();
       cleanup();
     }
   });
@@ -176,7 +176,7 @@ describe("someone who has no project yet", () => {
     };
     await vi.advanceTimersByTimeAsync(15_100);
     expect(await screen.findByText("Omar Haddad gave you access to Infotainment.")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Your projects" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Home" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByText("Omar Haddad gave you access to Infotainment.")).toBeNull());
     expect(sent("/access/requests/r1/seen")).toHaveLength(1);
@@ -229,7 +229,7 @@ describe("someone with a project", () => {
     });
   });
 
-  it("asks for another one on the dashboard, and hides a no", async () => {
+  it("asks for another one from the menu, and hides a no on the page Home", async () => {
     open("/");
     expect(await screen.findByText(/“Only the test team”/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Hide" }));
@@ -256,25 +256,13 @@ describe("while project access is off", () => {
     server.limited = false;
     server.state = { ...server.state, on: false, everything: true, projects: [] };
     open("/");
-    expect(await screen.findByRole("heading", { name: "Projects" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Home" })).toBeTruthy();
     expect(sent("/access")).toHaveLength(0);
     expect(screen.queryByText("Ask for another project")).toBeNull();
     expect(screen.queryByText("Access requests")).toBeNull();
   });
 
-  it("shows the projects as buttons with only their names", async () => {
-    server.limited = false;
-    server.state = { ...server.state, on: false, everything: true, projects: [project("INF", "Infotainment", { open: true })] };
-    open("/");
-    const section = (await screen.findByRole("heading", { name: "Projects" })).parentElement!;
-    const button = await within(section).findByRole("link", { name: "Infotainment" });
-    expect(button.getAttribute("href")).toBe("/projects/INF");
-    expect(section.textContent).toBe("ProjectsInfotainment");
-    expect(screen.getByRole("heading", { name: "Dashboard" }).parentElement!.textContent).toBe("Dashboard+ New investigation");
-    expect(sent("/stats")).toHaveLength(0);
-  });
-
-  it.each([["/", false], ["/investigations", false], ["/active", false], ["/projects/INF", true]])("has the filters of its list on %s", async (path, all) => {
+  it.each([["/investigations", false], ["/active", false], ["/projects/INF", true]])("has the filters of its list on %s", async (path, all) => {
     server.limited = false;
     server.state = { ...server.state, on: false, everything: true, projects: [project("INF", "Infotainment", { open: true })] };
     open(path);
@@ -285,7 +273,7 @@ describe("while project access is off", () => {
   it("notices when a LUMINA Admin switches it on", async () => {
     server.limited = false;
     open("/");
-    await screen.findByRole("heading", { name: "Projects" });
+    await screen.findByRole("heading", { name: "Home" });
     server.limited = true;
     fireEvent(window, new Event("focus"));
     expect(await screen.findByRole("heading", { name: "Hello Dana. One more step." })).toBeTruthy();

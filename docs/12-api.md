@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.45.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.46.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -28,6 +28,7 @@ same as a page, but loads its viewer from the internet, so it stays empty on a c
 | GET | `/me`, `/projects`, `/projects/{key}`, `/models`, `/limits` | The name sent, projects, models to pick from, file limits. `graphs` of a project: the versions of its code graph that people can choose, the newest code first; empty when there is only one, or while choosing is switched off. `graph` is the default |
 | GET | `/stats` | Numbers per project, for scripts. The dashboard showed them before 0.45.0 |
 | GET | `/contact` | Whom to ask about LUMINA, as LUMINA Admins entered it: `{people: [{name, about, email, phone}], text}` |
+| GET | `/report-example` | A made-up report in the template that is live for *Reports with logs*, for the user guide: `{html, scripts, custom}`. `custom`: the template is an uploaded one |
 
 ## Your own MCP keys
 
@@ -85,7 +86,7 @@ Off at first ([13](13-security-and-operations.md#project-access)). While it is o
 |--------|------|---------|
 | POST | `/investigations` | Start one: `{project_key, ticket_id, description, additional_request, agent, model_id, comment_ids, files, graph_version_id}`. `graph_version_id` is one of the project's `graphs`; left out, it is the one of the ticket's software version, else the default. `agent` is `rca`, `rca_fta` or `fta`; `files` may be empty only for `fta`. A file is `{source, id, member, good_run}`; `good_run` marks a log of a run that worked ([06](06-ticket-sources.md#good-runs)) |
 | GET | `/investigations` | List: `project`, `ticket`, `active`, `limit` |
-| GET | `/investigations/search` | `q`, `project`, `agent`, `status`, `label`, `started_by`, `days`, `limit`, `offset` |
+| GET | `/investigations/search` | `q`, `project`, `agent`, `status`, `label`, `started_by`, `mine`, `days`, `limit`, `offset`. `mine=true`: what the caller started |
 | GET | `/investigations/{id}` | One, with its turns, reports and open question. A report has `gaps`: the implementation gaps in it, with `id`, `statement`, `label` and `refs`. `stages`: those of the one flow, each with `runs` and a `note` (empty for the older agents). `mine`, here and in the lists: the caller started it. A file in `files` that was added later has `turn_number`, `added_by`, `added_at`, `gap` (the missing item it is for) and `waiting` (the agent doesn't have it yet). `good_run` says if it is a good run. `missing` is what the latest report says is missing, each with the files that were added for it. `run_number`, and with several [runs](09-analysis-engine.md#run-again) `runs` (all of them; `stands`: the lists show it) and `run_from`. In the lists an investigation with several runs is one row with `run_group` |
 | POST | `/investigations/{id}/messages` | Continue: `{text, model_id, files}`. `files` are picks like at the start, `{source, id, member, gap, good_run}`, for files to add ([06](06-ticket-sources.md#adding-files-later)). `gap` is optional: the text of an item in `missing`. `text` may be empty when there are files |
 | GET | `/investigations/{id}/start` | How far the start is: step (`space`, `ticket`, `logs`, `index`, `graph`, `agent`, `done`), bytes done and in total, the file, the place in the queue. Small, for asking once a second. An investigation has the same in `start`; null before 0.18.0 and for test runs |
@@ -111,7 +112,7 @@ Off at first ([13](13-security-and-operations.md#project-access)). While it is o
 | GET | `/investigations/{id}/fault-tree` | The current fault tree |
 | GET | `/investigations/{id}/runs/plan` | The number of the next run, and `said`: what people wrote that it would get, and `graphs`, the versions of the code graph to choose from (empty when there is nothing to choose). Changes nothing |
 | POST | `/investigations/{id}/runs` | Run it again from the start, for everyone: `{model_id, with_chat, agent, graph_version_id}`. `graph_version_id` left out: the same graph. `agent` as at the start. Answers the new investigation |
-| POST | `/investigations/{id}/runs/use` | From now on the lists and the dashboard show this run. It needs a report |
+| POST | `/investigations/{id}/runs/use` | From now on the lists show this run. It needs a report |
 | GET | `/investigations/{id}/compare?left=&right=` | Two [reports side by side](10-reports-and-sharing.md#comparing-two-reports). `left` and `right` are run and version (`2.1`) or a run (`2`: its latest); without them the first run and this one |
 
 ## Reports

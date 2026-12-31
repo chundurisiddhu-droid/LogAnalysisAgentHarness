@@ -87,7 +87,7 @@ const open = (path: string) =>
         <Route path="start" element={<StartPage />} />
         <Route path="graphs/:key" element={<GraphPage />} />
         <Route path="manage/:key" element={<ManagePage />} />
-        <Route path="/" element={<h1>Dashboard</h1>} />
+        <Route path="/" element={<h1>Home</h1>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -170,7 +170,7 @@ describe("Admin login", () => {
     expect(screen.getByRole("heading", { name: "Suzuka" })).toBeTruthy(); // not Cluster, the first one
     expect(screen.getByRole("button", { name: "My password" })).toBeTruthy();
     press("Sign out");
-    expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Home" })).toBeTruthy();
     expect(getLogin()).toBeNull();
     cleanup();
     open("/admin/people");

@@ -361,6 +361,9 @@ def test_an_old_typed_name_gets_a_person(client, run_jobs, project, admin, signe
     # It is hers now, and nobody else's. The name on the page stays the one that was typed.
     mine = asha.get(page).json()
     assert (mine["mine"], mine["started_by"]) == (True, typed)
+    search = "/api/v1/investigations/search?mine=true"
+    assert [i["id"] for i in asha.get(search).json()["items"]] == [inv["id"]]
+    assert ravi.get(search).json() == {"items": [], "total": 0}
     assert ravi.get(page).json()["mine"] is False
     refused = ravi.post(f"{page}/cancel")
     assert refused.status_code == 409 and "who started this investigation" in refused.text

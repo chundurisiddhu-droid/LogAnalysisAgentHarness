@@ -1,6 +1,5 @@
 {
   "welcome": [1360, 850],
-  "dashboard": [1360, 850],
   "new-empty": [1360, 850],
   "ticket": [1360, 850],
   "ticket-files": [1360, 850],
@@ -13,10 +12,6 @@
   "redirect": [1112, 850],
   "tree-panel": [1112, 560],
   "finished": [1112, 850],
-  "report": [1360, 850],
-  "report-cause": [1032, 563],
-  "report-good-run": [1032, 747],
-  "report-tree": [1032, 590],
   "log-lines": [1360, 850],
   "follow-up": [1112, 850],
   "add-files": [700, 310],
@@ -58,5 +53,6 @@
   "all-files": [1112, 590],
   "feedback": [1360, 820],
   "feedback-answer": [1012, 469],
-  "admin-login": [540, 591]
+  "admin-login": [540, 591],
+  "home": [1360, 850]
 }

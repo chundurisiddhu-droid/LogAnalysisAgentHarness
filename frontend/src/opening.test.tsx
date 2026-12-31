@@ -101,7 +101,7 @@ describe("opening LUMINA", () => {
 
     fireEvent.change(box, { target: { value: "Sam Example" } });
     fireEvent.click(screen.getByRole("button", { name: "Continue to LUMINA" }));
-    expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Home" })).toBeTruthy();
     expect(overlay()).toBeNull();
   });
 

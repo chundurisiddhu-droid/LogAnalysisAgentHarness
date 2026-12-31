@@ -32,15 +32,19 @@ LUMINA asks for a name once, and the browser stores it. No password is required.
 2. Click **Continue to LUMINA**.
 3. Only for LUMINA Admins, Project Admins and Graph Managers. They have an ID, which contains the name.
 
-The dashboard then lists the investigations of all teams, newest first. All investigations and reports are visible to every user, unless a LUMINA Admin has restricted the access to projects.
+The page **Home** then opens. It shows the investigations of the person, and what to do next.
 
-![The dashboard with a button for each project, a search box and a list of investigations](dashboard)
-1. One button for each project. Click a button to show only the investigations of that project.
-2. Search by ticket, title, root cause or name, and filter by project, status or time. The page of a project also filters by root cause. A search before starting shows whether the problem has already been investigated.
-3. **+ New investigation** starts a new investigation. The button is available on every page.
-4. Changes the name, for example on a shared computer.
-5. **Admin login** is only for LUMINA Admins, Project Admins and Graph Managers.
+![The page Home with the own investigations, one that waits for an answer, and the guides](home)
+1. **+ New investigation** starts a new investigation. The button is available on every page.
+2. The investigations that were started under this name, newest first. **Report** opens the report, and **Answer** opens the question of the agent.
+3. Investigations of other persons in which the agent waits for an answer. Every user can answer. The box is only shown while there is one.
+4. The most important parts of the guides.
+5. The investigations of all teams, with a search by ticket, title, root cause or name, and filters by project, status and time. A search before starting shows whether the problem has already been investigated.
 6. **Contact** shows whom to ask about LUMINA.
+
+A project in the list on the left opens a page with only its investigations. At the top right, **change** changes the name, for example on a shared computer. **Admin login** is only for LUMINA Admins, Project Admins and Graph Managers.
+
+All investigations and reports are visible to every user, unless a LUMINA Admin has restricted the access to projects.
 
 <!-- Starting an investigation -->
 ## Start from a ticket {#ticket}
@@ -148,7 +152,7 @@ The field **Additional request** is optional. The agent follows the instructions
 <!-- During the investigation -->
 ## Progress of the investigation {#watch}
 
-Every step of the agent is shown as it happens. Continuous monitoring is not necessary: **Active runs** in the menu lists all investigations that are running or waiting for an answer.
+Every step of the agent is shown as it happens. Continuous monitoring is not necessary: **Home** shows the status of the own investigations, and **Investigations** with the status **Active** lists all that are running or waiting for an answer.
 
 ![An investigation that is running, with the comparison with the good run](working)
 1. The result of the comparison with the good run.
@@ -207,33 +211,26 @@ The fault tree in the side panel. The red frames mark the path to the root cause
 <!-- The report -->
 ## Reading the report {#report}
 
+The example below has the layout of the reports in this LUMINA. Its content is fictitious. It can be scrolled and clicked like a real report.
+
+[example report]
+
+### Opening the report
+
 When the agent has finished, it gives its answer in the investigation and adds a card with the report. The card also lists missing logs and what they would decide.
 
 ![A finished investigation with the answer and the card of the report](finished)
 A finished investigation. **Open report** opens the report in a new tab.
 
-![The first page of a report](report)
-The report. The label of the root cause is at the top right.
-1. Records whether the root cause was correct, once it is known.
-2. Posts the summary as a comment to the ticket.
-3. Downloads the report as one HTML file, which opens without LUMINA.
-4. Corrects the report. See [Correcting the report](#review).
-
 ### Main parts
-
-![The part Root cause with the evidence for it and how to confirm it](report-cause)
-**Root cause:** the cause, the evidence for and against it, and how to confirm it. Each item of evidence is linked to its log line or its code. Without a log of the failure, this part is called **Leading cause**.
-
-![The part Compared with the good run](report-good-run)
-**Compared with the good run:** the differences, in the order in which they occurred.
-
-![A fault tree with a confirmed path in red](report-tree)
-**Fault tree:** the problem is at the top, the possible causes are below it. Red: the path to the root cause. Crossed out: ruled out. Dashed: no data.
 
 | Part | Content |
 |---|---|
 | Summary | The course of events in three sentences. |
 | Failure point | Where and when the failure occurred. |
+| Root cause | The cause, the evidence for and against it, and how to confirm it. Each item of evidence is linked to its log line or its code. Without a log of the failure, this part is called **Leading cause**. |
+| Compared with the good run | The differences, in the order in which they occurred. |
+| Fault tree | The problem is at the top, the possible causes are below it. |
 | Implementation gap | Where the code does not do what it should. Only if the agent has the source code. |
 | Findings | Each finding with its label and its log lines. |
 | Timeline | The sequence of events across all logs. |
@@ -242,6 +239,15 @@ The report. The label of the root cause is at the top right.
 | Alternative hypotheses | Other causes that were checked, and why they are ruled out or still open. |
 | Recommended next steps, Verification plan | The proposed changes, and how to test them. |
 | Logs and data to collect | What LUMINA could not see, and what it would decide. |
+
+### Buttons at the bottom right
+
+| Button | Function |
+|---|---|
+| Was this right? | Records whether the root cause was correct, once it is known. |
+| Post to Jira | Posts the summary as a comment to the ticket. |
+| Download | Downloads the report as one HTML file, which opens without LUMINA. |
+| Review | Corrects the report. See [Correcting the report](#review). |
 
 ### Verifying a log line
 

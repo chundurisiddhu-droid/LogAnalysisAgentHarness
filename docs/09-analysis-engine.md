@@ -804,7 +804,7 @@ class Question(BaseModel):
 **In the UI:** the session shows a question card: each question with its
 reason, options as buttons or checkboxes, a text box, **Send** and **Skip (use
 your assumption)**. The session's status becomes **Waiting for answer** on the
-dashboard. Anyone who can see the session can answer (H-1), and their name is
+page *Home* and in the lists. Anyone who can see the session can answer (H-1), and their name is
 recorded. The answer resumes the turn with `Command(resume=answer)`. There is
 no timeout; the session waits. Since 0.23.0 files can come with the answer, or be the answer: they are put in place and indexed
 before the turn goes on, and the answer names them.
@@ -893,7 +893,7 @@ the note that the findings of the earlier investigation are left out on purpose.
   Not when the log files are deleted, not while the files are still being prepared, not in a locked project, and not from a test run.
 - **From which run:** the one whose page is open. Someone who added a file to run 1 and wants it in the new run starts from run 1.
 - **Which run stands for the investigation** (`run_stands`): the first one, until someone presses *Use this report* on another. Everyone can.
-  The lists have one row per investigation with "2 runs" and the root cause of that run; the dashboard counts the investigation once and adds up
+  The lists have one row per investigation with "2 runs" and the root cause of that run; `GET /stats` counts the investigation once and adds up
   the cost of all runs. While a run works, the row shows its status and opens it.
 - **In the trace:** `run_started` in the run that it was started from (`id`, `number`, `by`, `model`), and `run_used` in the one that was chosen.
 - **Deleting** one run or all: [13](13-security-and-operations.md#freeing-the-disk).

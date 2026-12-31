@@ -577,10 +577,15 @@ def search_investigations(
     ] = None,
     label: Annotated[str | None, Query(pattern="^(confirmed|hypothesis|none)$")] = None,
     started_by: str | None = None,
+    mine: bool = False,
     days: Annotated[int | None, Query(ge=1, le=3650)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> InvestigationList:
+    """``mine``: only what the caller started, also in one of its later runs."""
+    who = people.caller_of(db)
+    if mine and who is None:
+        return InvestigationList(items=[], total=0)
     proj = projects.get_live_project_by_key(db, project) if project else None
     rows, total = investigations.search(
         db,
@@ -591,6 +596,7 @@ def search_investigations(
             status=status,
             label=label,
             started_by=started_by,
+            mine=who if mine else None,
             days=days,
         ),
         limit=limit,
