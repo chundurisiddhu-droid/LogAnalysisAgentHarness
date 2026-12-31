@@ -127,7 +127,7 @@ Since 0.42.0 the guides for users, Graph Managers and Project Admins are inside 
 Since 0.43.0 there is one page *Admin login* for everybody who looks after something, and a button to one's own project, with and without company sign-in ([below](#admin-login-between-phases-8-and-9)).
 Since 0.44.0 everyone can make their own key for an AI assistant once company sign-in is on, and the MCP tools are tidied up ([below](#mcp-for-everyone-between-phases-8-and-9)).
 Since 0.44.1 the dashboard shows the projects as buttons with only their names, without numbers and states (Siddhu, 31 Dec: "in projects dont show numbers just give project names as buttons").
-The line under its title is gone, and its list has no root cause, agent and inputs any more. The page *Investigations* and a project's page still have them.
+The line under its title is gone, and its list has no root cause, agent and inputs any more, and no filters for agent and root cause. The page *Investigations* and a project's page still have them.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of

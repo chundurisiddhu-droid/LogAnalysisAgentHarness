@@ -271,6 +271,9 @@ describe("while project access is off", () => {
     expect(button.getAttribute("href")).toBe("/projects/INF");
     expect(section.textContent).toBe("ProjectsInfotainment");
     expect(screen.getByRole("heading", { name: "Dashboard" }).parentElement!.textContent).toBe("Dashboard+ New investigation");
+    expect(within(screen.getByRole("search")).getAllByRole("combobox").map((s) => s.getAttribute("aria-label"))).toEqual([
+      "Project", "Status", "Started",
+    ]);
     expect(sent("/stats")).toHaveLength(0);
   });
 

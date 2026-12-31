@@ -16,7 +16,7 @@ export function InvestigationSearch({
   initial?: SearchParams;
   showProject?: boolean;
   lockProject?: string;
-  /** The dashboard's list, with fewer columns. */
+  /** The dashboard's list, with fewer columns and without the filters for agent and root cause. */
   short?: boolean;
 }) {
   const { projects, investigations, reloadInvestigations } = useShell();
@@ -68,18 +68,20 @@ export function InvestigationSearch({
             ))}
           </select>
         )}
-        <select
-          aria-label="Agent"
-          value={f.agent ?? ""}
-          onChange={(e) => set({ agent: e.target.value as AgentType | "" })}
-        >
-          <option value="">Any agent</option>
-          {(Object.keys(AGENT_LABELS) as AgentType[]).map((a) => (
-            <option key={a} value={a}>
-              {AGENT_LABELS[a]}
-            </option>
-          ))}
-        </select>
+        {!short && (
+          <select
+            aria-label="Agent"
+            value={f.agent ?? ""}
+            onChange={(e) => set({ agent: e.target.value as AgentType | "" })}
+          >
+            <option value="">Any agent</option>
+            {(Object.keys(AGENT_LABELS) as AgentType[]).map((a) => (
+              <option key={a} value={a}>
+                {AGENT_LABELS[a]}
+              </option>
+            ))}
+          </select>
+        )}
         <select aria-label="Status" value={f.status ?? ""} onChange={(e) => set({ status: e.target.value })}>
           <option value="">Any status</option>
           <option value="active">Active</option>
@@ -89,16 +91,18 @@ export function InvestigationSearch({
             </option>
           ))}
         </select>
-        <select
-          aria-label="Root cause"
-          value={f.label ?? ""}
-          onChange={(e) => set({ label: e.target.value as SearchParams["label"] })}
-        >
-          <option value="">Any root cause</option>
-          <option value="confirmed">Confirmed</option>
-          <option value="hypothesis">Hypothesis</option>
-          <option value="none">No report yet</option>
-        </select>
+        {!short && (
+          <select
+            aria-label="Root cause"
+            value={f.label ?? ""}
+            onChange={(e) => set({ label: e.target.value as SearchParams["label"] })}
+          >
+            <option value="">Any root cause</option>
+            <option value="confirmed">Confirmed</option>
+            <option value="hypothesis">Hypothesis</option>
+            <option value="none">No report yet</option>
+          </select>
+        )}
         <select
           aria-label="Started"
           value={f.days ?? ""}
