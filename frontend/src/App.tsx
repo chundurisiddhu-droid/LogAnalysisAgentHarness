@@ -7,7 +7,8 @@ import { AppShell } from "./components/AppShell";
 import { FeedbackResults } from "./components/FeedbackResults";
 import { SignInAgain } from "./components/SignInAgain";
 import { noteNoAccess, useNoAccess } from "./denied";
-import { useCompany, useUserName } from "./identity";
+import { useCompany, useLogin, useUserName } from "./identity";
+import { AdminLogin, StartPage } from "./pages/AdminLogin";
 import { AskPage, NoAccessPage } from "./pages/AskForAccess";
 import { SignedInPage, SignedOutPage, SignInPage } from "./pages/CompanySignIn";
 import { Opening } from "./opening/Opening";
@@ -25,6 +26,7 @@ import { NewInvestigation } from "./pages/NewInvestigation";
 import { PeoplePage } from "./pages/PeoplePage";
 import { ProjectPage } from "./pages/ProjectPage";
 import { ReportPage } from "./pages/ReportPage";
+import { LOGIN_PAGE, loginUrl, START_PAGE } from "./roles";
 import { SkillBuilder } from "./pages/SkillBuilder";
 import { SkillChatPage } from "./pages/SkillChatPage";
 import { Welcome } from "./pages/Welcome";
@@ -59,22 +61,38 @@ export function App() {
   );
 }
 
+/** What someone needs a role for. */
+const OF_A_ROLE = /^\/(admin|manage|graphs|feedback|people)(\/|$)/;
+
 /** Who may come in. Normally there is no login: until this browser knows a name, every page asks for
- * it first. When company sign-in is on, the name comes from there. */
+ * it first. An ID brings a name. When company sign-in is on, the name comes from there. */
 function Entrance() {
   const company = useCompany();
   const name = useUserName();
-  const { pathname } = useLocation();
+  const login = useLogin();
+  const { pathname, search, hash } = useLocation();
   useEffect(() => {
     if (company === undefined) void askCompany();
   }, [company]);
+  // A LUMINA Admin can give someone a role, or take it away, while they are logged in.
+  const token = login?.token;
+  useEffect(() => {
+    if (!token) return;
+    const again = () => void askCompany();
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [token]);
 
   // Someone who typed a name before doesn't wait for the answer: it is nearly always the same.
   if (company === undefined && (!name || companyExpected())) return null;
+  if (pathname === LOGIN_PAGE) return <AdminLogin />;
+  if (pathname === START_PAGE) return <StartPage />;
   if (pathname === SIGNED_OUT) return <SignedOutPage />;
   if (company && pathname === SIGNED_IN) return <SignedInPage />;
-  // LUMINA Admin asks for an ID and a password itself, also when the company sign-in is down.
-  if (company && !name && !company.ended && !/^\/admin(\/|$)/.test(pathname)) return <SignInPage />;
+  // An ID opens LUMINA Admin also when the company sign-in is down.
+  const inAdmin = /^\/admin(\/|$)/.test(pathname);
+  if (company && !name && !company.ended && !(inAdmin && login?.admin)) return <SignInPage wait={inAdmin} />;
+  if (!company && !name && OF_A_ROLE.test(pathname)) return <Navigate to={loginUrl(pathname + search + hash)} replace />;
   return (
     <>
       {name || company ? (

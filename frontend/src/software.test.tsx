@@ -222,7 +222,7 @@ describe("Run again", () => {
 describe("the code graph page", () => {
   const show = (over: Partial<Page> = {}) => {
     const page: Page = {
-      project_key: "IVI", project_name: "Infotainment", signed_in_as: null, shared_ids: [], updates: null, several: true,
+      project_key: "IVI", project_name: "Infotainment", signed_in_as: null, updates: null, several: true,
       access: {
         role: "graph_manager", actor: "Ana", project_key: "IVI", expires_at: "", can_delete: true, can_override: true,
         by_password: true,

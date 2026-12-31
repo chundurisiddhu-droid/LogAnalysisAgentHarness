@@ -13,7 +13,8 @@ from sqlalchemy import select, update
 from test_mcp import call, rpc
 
 from lumina.api import investigations as investigations_api
-from lumina.models import AppSetting, AuditEvent, Investigation, Person, Project
+from lumina.models import AppSetting, AuditEvent, Investigation, Login, Person, Project
+from lumina.services import people_admin
 
 PEOPLE = "/api/v1/admin/people"
 KEYS = "/api/v1/admin/mcp-keys"
@@ -126,6 +127,95 @@ def test_only_a_lumina_admin_gives_roles(signed_in, admin, project):
     assert asha.get(PEOPLE).status_code == 401
     assert asha.put(f"{PEOPLE}/{me}/role", json={"role": "lumina_admin"}).status_code == 401
     assert someone(admin, "Asha Rao")["admin"] is False
+
+
+def test_the_browser_hears_who_looks_after_what(signed_in, admin, project, other, db):
+    asha = signed_in(ASHA)
+    assert asha.get(f"{AUTH}/session").json()["roles"] == []
+    give(admin, "Asha Rao", "graph_manager", project["id"])
+    give(admin, "Asha Rao", "user", other)  # opens the project, and looks after nothing
+    state = asha.get(f"{AUTH}/session").json()
+    [role] = state["roles"]
+    assert (role["project_key"], role["role"], role["given_by"]) == ("SUZ", "graph_manager", "Ana")
+    assert (state["login"], state["lumina_admins"]) == (None, ["Meera Iyer"])
+
+
+def test_roles_from_before_company_sign_in(
+    client, admin_headers, project, other, browser, admin, company, signed_in
+):
+    """Whoever had an ID gets the same with their company account, when a LUMINA Admin says so."""
+    before = add_person(
+        client,
+        admin_headers,
+        "Asha Rao",
+        "asha",
+        (project, "project_admin"),
+        ({"id": other}, "graph_manager"),
+    )
+    add_person(client, admin_headers, "Gustav Lind", "gustav.lind", (project, "graph_manager"))
+    assert admin.get(PEOPLE).json()["earlier"] == []  # company sign-in is off
+
+    signed_in(RAVI)
+    page = admin.get(PEOPLE).json()
+    waiting = [(e["name"], e["login_id"], e["accounts"]) for e in page["earlier"]]
+    assert waiting == [("Asha Rao", "asha", []), ("Gustav Lind", "gustav.lind", [])]
+    # The ID opens nothing now, so the person isn't in the list twice.
+    assert [p["name"] for p in page["people"]] == ["LUMINA Admin", "Meera Iyer", "Ravi K"]
+
+    signed_in({**ASHA, "name": "Rao, Asha (XY-1)"})
+    [asha, _] = admin.get(PEOPLE).json()["earlier"]
+    [account] = asha["accounts"]
+    assert (account["name"], account["email"]) == ("Rao, Asha (XY-1)", "asha@example.com")
+    give(admin, "Rao, Asha (XY-1)", "graph_manager", project["id"])  # this one stays
+    path = f"{PEOPLE}/{account['id']}/earlier-roles"
+    given = admin.post(path, json={"from_id": before["id"]}).json()
+    assert given == [{"project_id": other, "role": "graph_manager"}]
+    page = admin.get(PEOPLE).json()
+    assert [e["name"] for e in page["earlier"]] == ["Gustav Lind"]
+    account = next(p for p in page["people"] if p["name"].startswith("Rao"))
+    assert [(r["project_key"], r["role"]) for r in account["roles"]] == [
+        ("TOY", "graph_manager"),
+        ("SUZ", "graph_manager"),
+    ]
+    assert (
+        admin.post(
+            f"{PEOPLE}/{before['id']}/earlier-roles", json={"from_id": before["id"]}
+        ).status_code
+        == 422
+    )
+    # Switched off again, the ID opens the same as before.
+    admin.post(f"{SETTINGS}/mode", json={"mode": "off"})
+    page = client.get("/api/v1/agent-setup/SUZ", headers=before["headers"]).json()
+    assert page["access"]["role"] == "project_admin"
+
+
+@pytest.mark.parametrize(
+    ("login_id", "name", "account", "email", "same"),
+    [
+        ("meera.iyer", "Meera Iyer", "Iyer, Meera (XY/ABC-1)", "", True),
+        ("jose", "José Peña", "Jose Maria Pena", "", True),
+        ("x1", "M. Iyer", "Meera Iyer", "", False),
+        ("miyer", "M. Iyer", "Meera Iyer", "MIyer@example.com", True),
+        ("meera", "Meera", "Meera Iyer", "m@example.com", False),  # a first name says too little
+        ("ravi", "Ravi K", "Ravi N", "ravi.n@example.com", False),
+    ],
+)
+def test_who_looks_like_the_same_person(login_id, name, account, email, same):
+    person = Person(issuer="https://x", subject="1", name=account, email=email)
+    assert people_admin._same_person(Login(login_id=login_id), name, person) is same
+
+
+def test_while_people_sign_in_only_a_lumina_admin_gets_an_id(signed_in, admin, project):
+    signed_in(ASHA)
+    body = {
+        "name": "Lena",
+        "login_id": "lena",
+        "password": "a first password",
+        "roles": [{"project_id": project["id"], "role": "project_admin"}],
+    }
+    refused = admin.post(PEOPLE, json=body)
+    assert refused.status_code == 409 and "company account" in refused.json()["detail"]
+    assert admin.post(PEOPLE, json={**body, "roles": [], "admin": True}).status_code == 201
 
 
 def test_only_admins_logins_open_something_while_people_sign_in(

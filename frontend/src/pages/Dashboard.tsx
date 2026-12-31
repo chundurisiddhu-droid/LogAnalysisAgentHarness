@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import { accessApi, api, TRACKER_LABELS, type AccessProject, type AccessState, type Project, type ProjectStats } from "../api";
+import { accessApi, api, ROLE_LABELS, TRACKER_LABELS, type AccessProject, type AccessState, type Project, type ProjectStats } from "../api";
 import { useAccess } from "../access";
 import { useShell } from "../components/AppShell";
 import { RequestActions, RequestChip, RequestText, useSend } from "../components/AskAccess";
@@ -7,6 +8,8 @@ import { Icon } from "../components/Icon";
 import { InvestigationSearch } from "../components/InvestigationSearch";
 import { money } from "../components/RunPanels";
 import { fmtWhen } from "../format";
+import { useCompany, type Role } from "../identity";
+import { pageOf, whatTheyAre } from "../roles";
 import { useAsync } from "../useAsync";
 
 export function ProjectTile({ p, s }: { p: Project; s?: ProjectStats }) {
@@ -57,6 +60,40 @@ function AccessNews({ news }: { news: AccessState["news"][number] }) {
         {news.by} gave you access to {news.project_name}.
       </span>
       <button type="button" aria-label="Close" disabled={busy} onClick={() => void send(() => accessApi.seen(news.id))}>
+        <Icon name="x" size={15} />
+      </button>
+    </div>
+  );
+}
+
+const SEEN_KEY = "lumina.rolesSeen";
+const roleId = (r: Role) => `${r.project_key} ${r.role} ${r.given_at}`;
+
+/** "Kim Tanaka made you Project Admin of Gateway.", until the person closes it. With a company account
+ * nobody gets a link, so a new role would come without a word. */
+function RoleNews() {
+  const company = useCompany();
+  const [seen, setSeen] = useState(() => (localStorage.getItem(SEEN_KEY) ?? "").split("\n"));
+  const fresh = company?.name && !company.admin ? company.roles.filter((r) => !seen.includes(roleId(r))) : [];
+  if (!company || fresh.length === 0) return null;
+  const close = () => {
+    const now = company.roles.map(roleId);
+    localStorage.setItem(SEEN_KEY, now.join("\n"));
+    setSeen(now);
+  };
+  const [first] = fresh;
+  return (
+    <div className="pa-news" role="status">
+      <Icon name="check" size={17} />
+      <span>
+        {fresh.length === 1
+          ? `${first.given_by} made you ${ROLE_LABELS[first.role]} of ${first.project_name}.`
+          : `You are ${whatTheyAre({ admin: false, roles: fresh })} now.`}
+      </span>
+      <Link className="ebtn sm" to={pageOf(first.project_key, first.role)} onClick={close}>
+        {company.roles.length === 1 ? "Manage my project" : "Manage my projects"}
+      </Link>
+      <button type="button" aria-label="Close" onClick={close}>
         <Icon name="x" size={15} />
       </button>
     </div>
@@ -114,6 +151,7 @@ export function Dashboard() {
 
       {projects.error && <div className="notice">Couldn't load projects: {projects.error}</div>}
 
+      <RoleNews />
       {access?.news.map((n) => <AccessNews key={n.id} news={n} />)}
 
       <section aria-labelledby="proj-h" style={{ display: "flex", flexDirection: "column", gap: 8 }}>

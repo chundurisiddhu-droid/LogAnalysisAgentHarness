@@ -17,13 +17,13 @@ afterEach(() => {
 });
 
 /** Answers every request of the three pages, signed in with this role (or not at all). */
-function server(role: Role | null) {
-  const access = role && { role, actor: "Bench tester", project_key: "SUZ", expires_at: "", can_approve: false };
+function server(role: Role) {
+  const access = { role, actor: "Bench tester", project_key: "SUZ", expires_at: "", can_approve: false };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
     const u = String(url);
     let body: unknown = {};
     if (u.endsWith("/admin/session")) body = { actor: "Bench tester" };
-    else if (u.endsWith("/admin/status")) body = { has_login: true, shared_ids: [] };
+    else if (u.endsWith("/admin/status")) body = { has_login: true };
     else if (u.endsWith("/admin/home")) body = { health: [], needs: [], projects: [], this_week: 0, running: 0 };
     else if (u.endsWith("/agent-setup/SUZ") || u.endsWith("/projects/SUZ/graphs"))
       body = {
@@ -32,7 +32,6 @@ function server(role: Role | null) {
         project_name: "Suzuka",
         access,
         signed_in_as: null,
-        shared_ids: [],
         versions: [],
         test_runs: [],
         tools: [],
@@ -65,13 +64,6 @@ function open(path: string) {
 const logoLink = () => document.querySelector("a.adm-brand")?.getAttribute("href");
 
 describe("the logo in LUMINA Admin", () => {
-  it("stays in Admin on the sign-in page", async () => {
-    server(null);
-    open("/admin/models");
-    expect(await screen.findByLabelText("Password")).toBeTruthy();
-    expect(logoLink()).toBe("/admin");
-  });
-
   it("stays in Admin once signed in", async () => {
     setLogin(aLogin());
     server("lumina_admin");

@@ -3,8 +3,9 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, type Investigation } from "./api";
 import { AppShell } from "./components/AppShell";
-import { setUserName } from "./identity";
+import { getLogin, setLogin, setUserName } from "./identity";
 import { InvestigationPage } from "./pages/InvestigationPage";
+import { aLogin } from "./testing";
 
 beforeEach(() => {
   setUserName("Asha Rao");
@@ -65,11 +66,21 @@ describe("The investigation page's header", () => {
 
   it("keeps the account links behind the name", async () => {
     await open();
-    expect(screen.queryByRole("link", { name: "LUMINA Admin" })).toBeNull();
-    fireEvent.click(button("Signed in as Asha Rao"));
-    expect(screen.getByRole("link", { name: "LUMINA Admin" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Admin login" })).toBeNull();
+    fireEvent.click(button("Your name: Asha Rao"));
+    expect(screen.getByRole("link", { name: "Admin login" }).getAttribute("href")).toBe("/login");
+    expect(screen.queryByRole("link", { name: "LUMINA Admin" })).toBeNull(); // not for everybody
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByRole("link", { name: "LUMINA Admin" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Admin login" })).toBeNull();
+    // With an ID of one's own: what they look after.
+    cleanup();
+    setLogin(aLogin({ admin: false, roles: [{ project_key: "BRK", project_name: "Brakes", role: "project_admin", given_by: "", given_at: "" }] }));
+    await open();
+    fireEvent.click(button("Signed in as Bench tester"));
+    expect(screen.getByRole("link", { name: /^Manage Brakes/ }).getAttribute("href")).toBe("/manage/BRK");
+    expect(screen.queryByRole("link", { name: "Admin login" })).toBeNull();
+    fireEvent.click(button("Sign out"));
+    await waitFor(() => expect(getLogin()).toBeNull());
   });
 
   it("asks before it deletes, from the menu, and says who may", async () => {

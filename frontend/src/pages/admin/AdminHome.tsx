@@ -8,6 +8,7 @@ import { UploadDialog } from "../../components/setup/UploadDialog";
 import { placeOf } from "../../components/setup/words";
 import { count, inText } from "../../format";
 import { partPage, partText } from "../../health";
+import { useCompany } from "../../identity";
 import { useAsync } from "../../useAsync";
 import { useAdminHome } from "./AdminLayout";
 
@@ -18,6 +19,7 @@ const CHANGES =
 /** /admin: what needs someone, the usual jobs, how much each project is used, and what changed. */
 export function AdminHome() {
   const { home, error } = useAdminHome();
+  const company = useCompany();
   const last = useAsync(() => adminApi.audit({ entity: CHANGES, limit: 12 }));
   const [dialog, setDialog] = useState<"skill" | "graph" | null>(null);
   const navigate = useNavigate();
@@ -90,10 +92,10 @@ export function AdminHome() {
               </span>
               <Icon name="right" />
             </Link>
-            <Link className="job" to="/admin/people?add=1">
+            <Link className="job" to={company ? "/admin/people" : "/admin/people?add=1"}>
               <span>
-                <b>Add a person</b>
-                <small>An ID and a password for who looks after a project</small>
+                <b>{company ? "Give someone a role" : "Add a person"}</b>
+                <small>{company ? "In a project, or for LUMINA" : "Who looks after a project, or LUMINA"}</small>
               </span>
               <Icon name="right" />
             </Link>

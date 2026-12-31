@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   api,
@@ -194,7 +194,7 @@ const RESULTS: Results = {
 };
 const page = (over: Partial<Page> = {}): Page => ({
   project_key: null, project_name: null, access: { role: "lumina_admin", actor: "Sam", by_password: true },
-  signed_in_as: null, shared_ids: [], results: RESULTS, ...over,
+  signed_in_as: null, results: RESULTS, ...over,
 });
 const item = (n: number, over: Partial<FeedbackItem> = {}): FeedbackItem => ({
   investigation_id: `i${n}`, ticket_key: `GW-${n}`, title: "Uplink drops", project_key: "GW", project_name: "Gateway",
@@ -304,6 +304,8 @@ describe("In LUMINA Admin", () => {
   });
 });
 
+const LoginRoute = () => <p>Admin login, then {new URLSearchParams(useLocation().search).get("to")}</p>;
+
 describe("A project's own page", () => {
   const show = (p: Page) => {
     vi.spyOn(feedbackApi, "results").mockResolvedValue(p);
@@ -312,6 +314,7 @@ describe("A project's own page", () => {
       <MemoryRouter initialEntries={["/feedback/GW"]}>
         <Routes>
           <Route path="feedback/:key" element={<FeedbackPage />} />
+          <Route path="login" element={<LoginRoute />} />
           <Route path="admin/projects/:key/feedback" element={<p>The tab in LUMINA Admin</p>} />
         </Routes>
       </MemoryRouter>,
@@ -335,10 +338,10 @@ describe("A project's own page", () => {
     await screen.findByText("The tab in LUMINA Admin");
   });
 
-  it("asks everyone else to sign in", async () => {
+  it("sends everyone else to the page Admin login", async () => {
     setLogin(aLogin());
-    show(page({ project_key: "GW", project_name: "Gateway", access: null, results: null, shared_ids: ["gw-admin"] }));
-    await screen.findByRole("button", { name: "Open the feedback" });
+    show(page({ project_key: "GW", project_name: "Gateway", access: null, results: null }));
+    await screen.findByText("Admin login, then /feedback/GW");
     expect(screen.queryByText(/were right/)).toBeNull();
     expect(getLogin()).toBeNull(); // the server doesn't know it any more
   });

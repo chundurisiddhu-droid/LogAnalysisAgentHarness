@@ -1,7 +1,9 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { loginApi } from "../api";
+import { inText } from "../format";
 import { useLogin } from "../identity";
+import { Icon } from "./Icon";
 import { Logo } from "./Logo";
 import { Release } from "./Release";
 
@@ -28,6 +30,23 @@ export function MenuLink({
         </span>
       )}
     </NavLink>
+  );
+}
+
+/** Right after logging in: how long it lasts, and that it isn't only for this tab. */
+function LoggedIn() {
+  const { state, pathname, search } = useLocation();
+  const navigate = useNavigate();
+  const until = (state as { until?: string } | null)?.until;
+  if (!until || !(Date.parse(until) > Date.now())) return null;
+  return (
+    <div className="sv-said" role="status">
+      <Icon name="check" size={16} />
+      <span>You are signed in until {inText(until)}, in every tab of this browser.</span>
+      <button className="en-x" aria-label="Close" onClick={() => navigate(pathname + search, { replace: true })}>
+        <Icon name="x" size={15} />
+      </button>
+    </div>
   );
 }
 
@@ -62,6 +81,7 @@ export function AdminShell({
 }) {
   const login = useLogin();
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const lines = useRef<HTMLDivElement>(null);
 
   // In a low window the menu scrolls: the page that is open stays in sight.
@@ -88,7 +108,13 @@ export function AdminShell({
               {who}
             </strong>
             {byPassword && (
-              <button className="lk" onClick={() => void loginApi.signOut()}>
+              <button
+                className="lk"
+                onClick={() => {
+                  navigate("/"); // else this page asks for a login at once
+                  void loginApi.signOut();
+                }}
+              >
                 Sign out
               </button>
             )}
@@ -104,7 +130,10 @@ export function AdminShell({
         </div>
       </nav>
       <main className="adm-main">
-        <div className="adm-page">{children}</div>
+        <div className="adm-page">
+          <LoggedIn />
+          {children}
+        </div>
       </main>
     </div>
   );

@@ -2,14 +2,15 @@
 
 import threading
 import time
+import uuid
 from collections import deque
 
 from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from lumina import audit
 from lumina.identity import PASSWORD_ONLY, AppSettings, Db, LoginCaller, LoginHere, OpenDb
-from lumina.models import AdminRole, Login, Project
+from lumina.models import AdminRole, Login
 from lumina.schemas import LoginIn, LoginOut, LoginRole, PasswordChange
 from lumina.services import logins, people
 
@@ -68,29 +69,36 @@ def _not_too_often(login_id: str) -> None:
         )
 
 
-def _out(db: Db, login: Login) -> LoginOut:
-    roles = people.roles_of(db, login.person_id)
-    projects = db.scalars(
-        select(Project)
-        .where(Project.id.in_([p for p in roles if p]), Project.deleted_at.is_(None))
-        .order_by(Project.name)
-    )
+def roles_out(db: Session, person_id: uuid.UUID) -> list[LoginRole]:
+    return [
+        LoginRole(
+            project_key=project.key,
+            project_name=project.name,
+            role=role.role,
+            given_by=role.given_by,
+            given_at=role.given_at,
+        )
+        for role, project in people.looks_after(db, person_id)
+    ]
+
+
+def login_out(db: Session, login: Login) -> LoginOut:
+    """Whose login it is, and what it opens. Without a token."""
     return LoginOut(
         must_change=login.must_change,
         name=login.person.name,
         login_id=login.login_id,
         shared=login.shared,
-        admin=roles.get(None) == AdminRole.lumina_admin,
-        roles=[
-            LoginRole(project_key=p.key, project_name=p.name, role=roles[p.id]) for p in projects
-        ],
+        admin=people.roles_of(db, login.person_id).get(None) == AdminRole.lumina_admin,
+        roles=roles_out(db, login.person_id),
     )
 
 
 @open_router.post("/login", response_model=LoginOut)
 def sign_in(body: LoginIn, who: LoginCaller, db: OpenDb, settings: AppSettings) -> LoginOut:
-    """One sign-in for everything that the person's roles allow. With a first password that a LUMINA
-    Admin made, the answer says ``must_change`` and has no token: send ``new_password`` too."""
+    """One login for everything that the person's roles allow. With a first password that a LUMINA
+    Admin made, the answer says ``must_change`` and has no token: send ``new_password`` too. For a
+    login that several people use, it says ``name_needed`` until the request has a name."""
     people.set_caller(db, who)
     asked = body.login_id.strip().lower()
     _not_too_often(asked)
@@ -114,22 +122,20 @@ def sign_in(body: LoginIn, who: LoginCaller, db: OpenDb, settings: AppSettings) 
     throttle.passed(asked)
     if login.shared:
         if who is None:
-            raise HTTPException(
-                status.HTTP_401_UNAUTHORIZED,
-                "Several people use this login. Tell LUMINA your name first (header "
-                "X-Lumina-User, 1 to 80 characters).",
-            )
+            out = login_out(db, login)
+            out.name_needed = True
+            return out
         actor = who.name
     else:
         actor = login.person.name
         people.set_login(db, login.person_id)
     if login.must_change:
         if not body.new_password:
-            return _out(db, login)
+            return login_out(db, login)
         logins.choose_password(db, login, body.password, body.new_password, actor=actor)
     token, session = logins.sign_in(db, login, actor=actor, hours=settings.admin_session_hours)
     db.commit()
-    out = _out(db, login)
+    out = login_out(db, login)
     out.token, out.expires_at = token, session.expires_at
     return out
 

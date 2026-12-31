@@ -315,11 +315,7 @@ def test_the_shared_passwords_are_logins_after_the_upgrade(settings, restore_sch
     migrate.upgrade(TEST_DB, home=settings.home)
 
     with TestClient(create_app(settings)) as c:
-        assert c.get("/api/v1/admin/status").json() == {"has_login": True, "shared_ids": ["admin"]}
-        page = c.get("/api/v1/projects/SUZ/graphs").json()
-        assert page["shared_ids"] == ["suz-admin", "suz-graph"]
-        assert c.get("/api/v1/agent-setup/SUZ").json()["shared_ids"] == ["suz-admin"]
-        assert c.get("/api/v1/projects/TOY/graphs").json()["shared_ids"] == ["toy-graph"]
+        assert c.get("/api/v1/admin/status").json() == {"has_login": True}
 
         admin = sign_in(c, "admin", "the admin password")
         here = c.get("/api/v1/admin/session", headers=admin).json()

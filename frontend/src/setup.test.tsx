@@ -20,7 +20,6 @@ const page = (over: Partial<SetupPage> = {}): SetupPage => ({
   project_name: "Suzuka",
   access: { role: "project_admin", actor: "Bench tester", project_key: "SUZ", expires_at: "", can_approve: false, by_password: true },
   signed_in_as: null,
-  shared_ids: [],
   live_number: 1,
   has_draft: true,
   draft_base: 1,

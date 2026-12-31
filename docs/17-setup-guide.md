@@ -4,7 +4,7 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.41.0** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.43.0** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
@@ -145,7 +145,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.41.0                                   # the version in the zip's name
+V=0.43.0                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -408,7 +408,7 @@ api() { curl -sS -H @headers -H 'Content-Type: application/json' "$@"; echo; }
 api $B/admin/session                                       # who you are, and until when
 ```
 
-In the browser, sign in with the ID `admin` and that password. The sign-in lasts 12 hours. After 10 wrong passwords
+In the browser, click *Admin login* and log in with the ID `admin` and that password. LUMINA asks for your name as well when this browser has none, because several people can use this ID. The login lasts 12 hours. After 10 wrong passwords
 the ID is blocked for 15 minutes. `admin` is only for the setup: people get IDs of their own in step 13.
 
 **Take the first password out of the env file now.** It is stored (hashed) in the database, and
@@ -746,8 +746,8 @@ Then in LUMINA Admin, *Python scripts*, *Where scripts run*: engine **Podman**, 
 ## 13. Let people and their AI assistants in
 
 - **People** open the address and type their name. Nothing to set up.
-- **LUMINA Admins:** LUMINA Admin, *People*, *Add a person*, for each of them; two are better than one. LUMINA shows the text
-  to send them once. They choose their own password when they first sign in, so do that together. The ID
+- **LUMINA Admins:** LUMINA Admin, *People*, *Add a person*, for each of them; two are better than one. LUMINA shows a text
+  with a link that works once. With it they choose their own password, so do that together. Later they click *Admin login*. The ID
   `admin`, marked *Shared*, goes in step 15.
 - **AI assistants:** in LUMINA Admin, *MCP keys*, one key per person. The page shows the command
   for Claude Code. Each key is shown once; give it to its person, not to a group. Send them the guide
@@ -756,6 +756,7 @@ Then in LUMINA Admin, *Python scripts*, *Where scripts run*: engine **Podman**, 
   HTML file; upload it, look at the preview, make it live ([19](19-report-template.md)). Without it,
   reports have LUMINA's own layout.
 - **Project Admins and Graph Managers** (optional): added on the page *People* too, as many for each project as it needs. The
+  link in the text opens their project, and so does *Manage my project* at the top of LUMINA later. The
   Project Admin writes the project's instructions (`AGENTS.md`), skills and scripts at
   `/manage/<KEY>`; you have the same on the project's tab *Skills and instructions*. Good instructions help the agent more than anything else here; see the
   [sample](samples/project-config/AGENTS.md).
@@ -844,7 +845,7 @@ which shows that `secret.key` fits. *`Peer authentication failed`:* the local ru
 2. **Remove the setup check:** in LUMINA Admin, delete its investigations under *Storage*,
    the project `TRY`, the connection *Demo tickets* and the demo model, or keep the demo model switched off. Revoke the key:
    `api -X POST $B/admin/mcp-keys/$MCP_KEY_ID/revoke`.
-3. **Hand over LUMINA Admin.** The person signs in with their own ID (step 13) and removes the ID `admin` on the page
+3. **Hand over LUMINA Admin.** The person logs in with their own ID (step 13) and removes the ID `admin` on the page
    *People*. That also ends your own sign-in. Until that is done, whoever knows its password can change everything.
 4. **Delete the secrets of the setup:** after the person confirms they have what they need,
    `cd / && rm -rf /root/lumina-setup`. The database password stays in `lumina.env`.
@@ -898,8 +899,8 @@ LUMINA works without. It needs HTTPS (step 7), and what it does is in
    everyone who will be LUMINA Admin; two are better than one. They are all on the page *People*. One of them keeps an ID
    and a password too, for the day the company sign-in is down.
 6. **Tell people, then set *On*.** Whoever is working is asked to sign in and keeps what they typed.
-7. **In the days after,** on the page *People*: people are listed once they have signed in. Give the Project Admins and Graph
-   Managers their role again, for their company account, because their IDs open nothing any more. Under *Names that were typed*, say whose each
+7. **In the days after,** on the page *People*: people are listed once they have signed in. *Roles from before company sign-in* on top has the Project Admins and Graph
+   Managers, whose IDs open nothing any more: compare the name and give the role to the company account with one click. Under *Names that were typed*, say whose each
    name is; do it within 90 days for names with an MCP key, or make those people a new key.
 
 **Check:** a private browser window goes to the company's sign-in page and comes back with the person's full name on top.
@@ -912,7 +913,7 @@ key still works.
 - *The try fails:* the page says why. *"calls itself …":* enter that as the issuer.
 - *Nobody can get in:* `sudo -u lumina LUMINA_HOME=/srv/lumina /opt/lumina/current/venv/bin/lumina sign-in off`, at once and
   without a restart.
-- *Nobody is LUMINA Admin any more:* open `/admin`, *Use an ID and a password*, then *People*.
+- *Nobody is LUMINA Admin any more:* open `/login`, log in with the ID of a LUMINA Admin, then *People*.
 - **Write down** in the handover note who to ask at IT, and when the secret or certificate **expires**.
 
 ### Project access, some days later

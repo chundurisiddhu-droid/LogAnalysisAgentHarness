@@ -29,17 +29,7 @@ export function FeedbackPage() {
   }, [load, login]);
 
   if (page?.access?.role === "lumina_admin") return <Navigate to={`/admin/projects/${key}/feedback`} replace />;
-  if (page && !page.access) {
-    return (
-      <ProjectGate
-        page={page}
-        title={`Root cause feedback for ${page.project_name}`}
-        about="How often the agent's root cause was right, and what it really was."
-        go="Open the feedback"
-        roles="the project's Project Admins"
-      />
-    );
-  }
+  if (page && !page.access) return <ProjectGate page={page} />;
   return (
     <ProjectFrame projectKey={key} name={page?.project_name ?? undefined} access={page?.access ?? null} error={error}>
       {page && <FeedbackResults key={key} project={key} />}

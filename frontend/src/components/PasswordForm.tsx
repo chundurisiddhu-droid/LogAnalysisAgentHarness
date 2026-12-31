@@ -1,6 +1,46 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { loginApi } from "../api";
 import { MIN_PASSWORD } from "../passwords";
+
+/** A password that can be shown while it is typed, so once is enough. */
+export function PasswordInput({
+  label,
+  value,
+  onChange,
+  autoComplete,
+  autoFocus = false,
+  hint,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  autoComplete: "current-password" | "new-password";
+  autoFocus?: boolean;
+  hint?: ReactNode;
+}) {
+  const id = useId();
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <span className="en-pw">
+        <input
+          id={id}
+          type={shown ? "text" : "password"}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          autoComplete={autoComplete}
+          autoFocus={autoFocus}
+          spellCheck={false}
+        />
+        <button type="button" aria-label={shown ? "Hide the password" : "Show the password"} onClick={() => setShown(!shown)}>
+          {shown ? "Hide" : "Show"}
+        </button>
+      </span>
+      {hint}
+    </div>
+  );
+}
 
 /** A new password, typed twice. ``onChange`` gets it once it can be used, else null. */
 export function NewPassword({ onChange }: { onChange: (password: string | null) => void }) {

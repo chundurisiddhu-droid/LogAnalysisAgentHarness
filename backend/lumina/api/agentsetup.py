@@ -64,7 +64,7 @@ from lumina.schemas import (
     SetupTestRunOut,
     SetupVersionOut,
 )
-from lumina.services import investigations, logins, projects
+from lumina.services import investigations, projects
 
 router = APIRouter(prefix="/api/v1", tags=["agent setup"])
 
@@ -249,8 +249,6 @@ def _page(db: Db, project: Project | None, ctx: AdminContext | None) -> SetupPag
     )
     if not _allowed(ctx, project):
         base.signed_in_as = ctx.actor if ctx else None
-        if project is not None:
-            base.shared_ids = logins.shared_ids(db, project.id, (AdminRole.project_admin,))
         return base
     assert ctx is not None
     cfg = setup.get_config(db, project)

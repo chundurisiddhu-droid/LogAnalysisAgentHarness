@@ -30,6 +30,7 @@ beforeEach(() => {
     ],
     total: 3,
     typed_names: [{ name: "ravi", investigations: 4, mcp_keys: 1, last_at: null }],
+    earlier: [],
     sign_in_on: true,
     access_on: false,
   };
@@ -77,6 +78,8 @@ describe("the page People", () => {
     await waitFor(() => expect(setRole).toHaveBeenLastCalledWith("p1", "x1", null));
     expect(dialog.queryByRole("option", { name: "Suzuka (SUZ)" })).toBeNull(); // she has one there
     fireEvent.change(dialog.getByLabelText("Project"), { target: { value: "x2" } });
+    expect(dialog.getByRole("button", { name: "Give" })).toHaveProperty("disabled", true); // no role chosen
+    fireEvent.change(dialog.getByLabelText("Role"), { target: { value: "graph_manager" } });
     await waitFor(() => expect(dialog.getByRole("button", { name: "Give" })).toHaveProperty("disabled", false));
     fireEvent.click(dialog.getByRole("button", { name: "Give" }));
     await waitFor(() => expect(setRole).toHaveBeenLastCalledWith("p1", "x2", "graph_manager"));
@@ -124,9 +127,68 @@ describe("the page People", () => {
   });
 });
 
+describe("roles from before company sign-in", () => {
+  const roles = [{ ...role, role: "project_admin" as const }];
+  const account = (id: string, name: string) => ({ id, name, email: `${id}@example.com` });
+
+  beforeEach(() => {
+    people.earlier = [
+      { id: "e1", name: "Asha Rao", login_id: "asha", admin: false, roles, accounts: [account("p1", "Asha Rao")] },
+      { id: "e2", name: "Noah Berg", login_id: "noah", admin: false, roles, accounts: [account("p3", "Berg, Noah"), account("p4", "Berg, Noah (X)")] },
+      { id: "e3", name: "Lena Vogt", login_id: "lena", admin: false, roles, accounts: [] },
+    ];
+  });
+
+  it("gives them to the company account with one click, and takes them back with Undo", async () => {
+    const give = vi.spyOn(peopleApi, "giveEarlier").mockResolvedValue([{ project_id: "x1", role: "project_admin" }]);
+    const setRole = vi.spyOn(peopleApi, "setRole").mockResolvedValue(person("p1", "Asha Rao"));
+    show("/admin/people");
+    fireEvent.click(await screen.findByRole("button", { name: "Give the role to Asha Rao" }));
+    expect(await screen.findByText("Asha Rao is now Project Admin of Suzuka.")).toBeTruthy();
+    expect(give).toHaveBeenCalledWith("p1", "e1");
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(setRole).toHaveBeenCalledWith("p1", "x1", null));
+  });
+
+  it("asks which account it is when several fit, and waits for who hasn't signed in", async () => {
+    const give = vi.spyOn(peopleApi, "giveEarlier").mockResolvedValue([]);
+    show("/admin/people");
+    const button = await screen.findByRole("button", { name: "Give the role to Noah Berg" });
+    expect(button).toHaveProperty("disabled", true);
+    fireEvent.change(screen.getByLabelText("Company account of Noah Berg"), { target: { value: "p4" } });
+    fireEvent.click(button);
+    await waitFor(() => expect(give).toHaveBeenCalledWith("p4", "e2"));
+    expect(screen.getByText("Waits for the first sign-in")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Give the role to Lena Vogt" })).toBeNull();
+  });
+
+  it("removes an ID that nobody needs any more, after asking", async () => {
+    const remove = vi.spyOn(peopleApi, "removeLogin").mockResolvedValue();
+    show("/admin/people");
+    fireEvent.click(await screen.findByRole("button", { name: "Remove the ID of Lena Vogt" }));
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Remove lena" }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("e3"));
+  });
+
+  it("makes new IDs only for LUMINA Admins", async () => {
+    const add = vi.spyOn(peopleApi, "add").mockResolvedValue(
+      person("p9", "Kim Tanaka", { admin: true, company: false, login: { login_id: "kim", shared: false, must_change: true, created_by: "", created_at: "" } }),
+    );
+    show("/admin/people");
+    fireEvent.click(await screen.findByRole("button", { name: "Add an ID for a LUMINA Admin" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.queryByLabelText("Project")).toBeNull();
+    fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "Kim" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Add and get the link" }));
+    expect((await screen.findByText(/you are LUMINA Admin in LUMINA/)).textContent).toContain("/login when the company sign-in doesn't answer");
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ login_id: "kim", admin: true, roles: [] }));
+  });
+});
+
 describe("a project with company sign-in on", () => {
   it("offers people with a company account", async () => {
-    setCompany({ name: "Meera Iyer", email: "", admin: true, limited: false, address: "", ended: false });
+    setCompany({ name: "Meera Iyer", email: "", admin: true, limited: false, roles: [], address: "", ended: false });
     const setRole = vi.spyOn(peopleApi, "setRole").mockResolvedValue(person("p0", "Meera Iyer"));
     show("/admin/projects/SUZ/people");
     expect(await screen.findByRole("button", { name: "Take the role of Asha Rao away" })).toBeTruthy();
@@ -134,21 +196,26 @@ describe("a project with company sign-in on", () => {
     const pick = screen.getByLabelText("Person");
     expect(within(pick).queryByRole("option", { name: /Asha Rao/ })).toBeNull();
     fireEvent.change(pick, { target: { value: "p0" } });
-    fireEvent.click(screen.getByRole("button", { name: "Give the role" }));
+    const give = screen.getByRole("button", { name: "Give the role" });
+    expect(give).toHaveProperty("disabled", true); // no role chosen
+    fireEvent.change(screen.getByLabelText("Role"), { target: { value: "graph_manager" } });
+    fireEvent.click(give);
     await waitFor(() => expect(setRole).toHaveBeenCalledWith("p0", "x1", "graph_manager"));
   });
 
   it("tells someone without a role who gives it, and asks for no password", async () => {
-    setCompany({ name: "Asha Rao", email: "", admin: false, limited: false, address: "", ended: false });
+    setCompany({ name: "Asha Rao", email: "", admin: false, limited: false, roles: [], address: "", ended: false });
     vi.spyOn(graphApi, "page").mockResolvedValue({
-      project_key: "SUZ", project_name: "Suzuka", access: null, signed_in_as: null, shared_ids: [], versions: [], updates: null,
+      project_key: "SUZ", project_name: "Suzuka", access: null, signed_in_as: null, versions: [], updates: null,
     } as GraphPageData);
     vi.spyOn(setupApi, "page").mockResolvedValue({
-      project_key: "SUZ", project_name: "Suzuka", access: null, signed_in_as: null, shared_ids: [],
+      project_key: "SUZ", project_name: "Suzuka", access: null, signed_in_as: null,
     } as unknown as SetupPage);
     for (const path of ["/graphs/SUZ", "/manage/SUZ"]) {
       show(path);
-      expect(await screen.findByText(/A LUMINA Admin gives you the role/), path).toBeTruthy();
+      expect(await screen.findByText(/Ask a LUMINA Admin, who gives you the role/), path).toBeTruthy();
+      expect(screen.getByRole("heading", { name: "You don't look after Suzuka" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /another ID/ })).toBeNull();
       expect(screen.getByText("Asha Rao")).toBeTruthy();
       expect(screen.queryByLabelText(/password/i)).toBeNull();
       cleanup();

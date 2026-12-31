@@ -123,6 +123,7 @@ Since 0.39.1 a code graph can be added without a software version (Siddhu, 30 De
 The code date stays mandatory. Graphs from the folder never needed one; now their check doesn't mention it either.
 Since 0.40.0 people can ask for access to a project, and its Project Admins decide. It is switched off, with a switch of its own beside company sign-in ([below](#project-access-switched-off-between-phases-8-and-9)).
 Since 0.41.0 several versions of a project's code graph can be live, and people choose one for an investigation; switched off for now ([below](#several-software-versions-between-phases-8-and-9)).
+Since 0.43.0 there is one page *Admin login* for everybody who looks after something, and a button to one's own project, with and without company sign-in ([below](#admin-login-between-phases-8-and-9)).
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -676,6 +677,7 @@ was sent uncompressed: 0.9 MB for 300 tool calls, 5.9 MB for 2,000. LUMINA itsel
 several people per project and several admins (F-40). Before, there was one password for all LUMINA Admins and two for each project. How it
 works: [07](07-lumina-admin.md#people); how it is protected: [13](13-security-and-operations.md#who-can-do-what).
 
+- *Changed in 0.43.0:* one page *Admin login*, a link that works once, and no page names the shared IDs any more ([below](#admin-login-between-phases-8-and-9)).
 - **Page *People*:** a LUMINA Admin adds someone with an ID, a first password and what they look after. The same roles are on the
   page of each project. **One sign-in** opens everything that the person's roles allow, in all their projects.
 - **People who only run investigations** still type a name and need no ID.
@@ -686,7 +688,7 @@ works: [07](07-lumina-admin.md#people); how it is protected: [13](13-security-an
 - **The API changed:** `/auth/login`, `/auth/logout` and `/auth/password` take the place of the three sign-in routes and
   their passwords ([12](12-api.md#signing-in-with-an-id-and-a-password)).
 - Where it is: `services/logins.py`, `api/logins.py`, table `logins`, `admin_sessions.person_id`, `services/people_admin.py`;
-  `frontend/src/components/LoginForm.tsx`, `AddPerson.tsx`, `ProjectAccess.tsx`. Tests: `backend/tests/test_logins.py`, `test_people.py`,
+  `frontend/src/components/LoginForm.tsx` (gone since 0.43.0), `AddPerson.tsx`, `ProjectAccess.tsx`. Tests: `backend/tests/test_logins.py`, `test_people.py`,
   `test_releases.py` (the update), `frontend/src/login.test.tsx`.
 - **Tried:** an update from 0.20.1 with five projects and their passwords, then the whole way in a browser: the shared ID, IDs for
   ten people, their first sign-in, removing the shared one. Going back to 0.20.1 afterwards, where the passwords from before count.
@@ -1095,3 +1097,20 @@ the software. Siddhu: "it's not like that. What I mean here is that user can sta
   **Not tried:** the version field of a real Jira or RTC, which may not be the one the team uses; a real code graph; a real model with the code of another version. Look at the first one before switching it on.
 - Proposed here, not confirmed by Siddhu one by one: each software version once; a new one becomes the default, but not a newer graph of software that was live before; versions stay until someone takes them out;
   people must choose when the ticket's version has no graph, while MCP goes on with the default and says so; one switch for all projects; Graph Managers may take a version out.
+
+### Admin login (between phases 8 and 9)
+
+**As built (31 Dec 2026, release 0.43.0, no migration).** Siddhu, 31 Dec, as a Project Admin on the server: "I just logged in as a project admin, logging in very difficult and confusing, check the flow once". The first design had a list
+of the shared IDs: "this is not a good idea". Then: "it should work with and with out sso", "dont say sign in, say admin login" and "make a central admin login page, based on role it will login". How it works: [07](07-lumina-admin.md#people).
+
+- **Without company sign-in:** *Admin login* at the top of every page leads to `/login`, for LUMINA Admins, Project Admins and Graph Managers. The role decides what opens. The login counts in all tabs for 12 hours, and
+  the name comes from the ID. Someone new gets a link that works once and chooses a password there, in place of a first password that was typed and then replaced.
+- **With company sign-in:** nobody but a LUMINA Admin needs an ID, and only while the company's page doesn't answer. *People* lists the roles from before, and gives each to the company account with one click. The person reads who gave it.
+- **Both:** *Manage my project* at the top of every page, only for people with a role; *LUMINA Admin* only for LUMINA Admins; *Manage project* on the project's page in place of *Code graph*; a page for another role says whose it is, leads
+  to one's own and names whom to ask.
+- Where it is: `frontend/src/pages/AdminLogin.tsx`, `roles.ts`, `identity.ts`, `components/ShellHeader.tsx`, `NotYours.tsx`, `EarlierRoles.tsx`, `AddPerson.tsx`; `api/sign_in.py`, `api/logins.py`, `services/people_admin.py` (`earlier`,
+  `give_earlier`). Tests: `login.test.tsx`, `companySignIn.test.tsx`, `people.test.tsx`; `backend/tests/test_logins.py`, `test_people.py`, `test_identity.py`.
+- **After the update** everybody with an ID logs in once more. Whoever uses a shared ID has to know it.
+- **Tried:** in a browser with made-up people and projects, without company sign-in and with a made-up session of it, in four window sizes. **Not tried:** the company's own sign-in service, the server, people who use it for the first time.
+- Proposed here, not confirmed by Siddhu one by one: the login is kept in the browser for all tabs until its 12 hours are over; the ID's name replaces the typed one, and what was started under the typed one stays theirs; LUMINA proposes
+  company accounts by comparing names, and a LUMINA Admin decides; the names of the LUMINA Admins are shown to people who are signed in; while company sign-in is on, new IDs are only for LUMINA Admins.

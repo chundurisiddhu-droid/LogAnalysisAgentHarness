@@ -1,13 +1,14 @@
 """Company sign-in (SSO): signing in and out, and its page in LUMINA Admin."""
 
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Request, Response, status
+from fastapi import APIRouter, Header, Request, Response, status
 from fastapi.responses import RedirectResponse
 
 from lumina import oidc
+from lumina.api.logins import login_out, roles_out
 from lumina.errors import Conflict, LuminaError
-from lumina.identity import Admin, AppSettings, Db, OpenDb, require_web
+from lumina.identity import Admin, AppSettings, Db, OpenDb, bearer, require_web
 from lumina.schemas import (
     SignedOut,
     SignInModeIn,
@@ -16,7 +17,7 @@ from lumina.schemas import (
     SignInState,
     SignInTry,
 )
-from lumina.services import people, sign_in
+from lumina.services import logins, people, sign_in
 
 router = APIRouter(prefix="/api/v1/admin/company-sign-in", tags=["admin"])
 # Not behind identity.caller: this is how people get in.
@@ -42,25 +43,33 @@ def _go(url: str) -> RedirectResponse:
 
 
 @open_router.get("/session", response_model=SignInState)
-def session(request: Request, response: Response, db: OpenDb) -> SignInState:
-    """Is company sign-in on, and who is signed in in this browser?"""
+def session(
+    request: Request,
+    response: Response,
+    db: OpenDb,
+    authorization: Annotated[str | None, Header()] = None,
+) -> SignInState:
+    """Is company sign-in on, who is signed in in this browser, and what do they look after?"""
     response.headers["Cache-Control"] = "no-store"
     cfg = sign_in.get_config(db)
-    if cfg.mode != "on":
-        return SignInState(company=False)
-    here = sign_in.current(db, request.cookies.get(sign_in.COOKIE))
-    if here is None:
-        return SignInState(company=True, address=cfg.address)
-    who = people.as_caller(db, here.person)
-    return SignInState(
-        company=True,
-        address=cfg.address,
-        name=who.name,
-        email=here.person.email,
-        admin=people.is_admin(who),
-        limited=who.only_projects is not None,
-        ends_at=here.expires_at,
-    )
+    state = SignInState(company=cfg.mode == "on")
+    by_id = logins.current(db, bearer(authorization))
+    if by_id is not None:
+        state.login = login_out(db, by_id.login)
+        state.login.expires_at = by_id.session.expires_at
+    if state.company:
+        state.address = cfg.address
+        here = sign_in.current(db, request.cookies.get(sign_in.COOKIE))
+        if here is not None:
+            who = people.as_caller(db, here.person)
+            state.name, state.email = who.name, here.person.email
+            state.admin = people.is_admin(who)
+            state.limited = who.only_projects is not None
+            state.roles = roles_out(db, here.person.id)
+            state.ends_at = here.expires_at
+    if state.login is not None or state.name is not None:
+        state.lumina_admins = logins.admin_names(db)
+    return state
 
 
 @open_router.get("/sign-in", status_code=status.HTTP_302_FOUND)

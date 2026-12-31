@@ -9,17 +9,7 @@ export function GraphPage() {
   const { page, error, load } = useGraphPage(key);
 
   if (page?.access?.role === "lumina_admin") return <Navigate to={`/admin/projects/${key}/graph`} replace />;
-  if (page && !page.access) {
-    return (
-      <ProjectGate
-        page={page}
-        title={`Code graph of ${page.project_name}`}
-        about="Upload this project's Graphify graph, check it and make it live."
-        go="Open the code graph"
-        roles="the project's Graph Managers and Project Admins"
-      />
-    );
-  }
+  if (page && !page.access) return <ProjectGate page={page} />;
   return (
     <ProjectFrame projectKey={key} name={page?.project_name} access={page?.access ?? null} error={error}>
       {page && <CodeGraph page={page} reload={load} />}
