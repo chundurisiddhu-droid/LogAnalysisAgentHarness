@@ -256,7 +256,7 @@ the job puts the graph into the project's folder, and LUMINA does the rest. Uplo
 
 **What the job does.** The folder is `new-graphs/<KEY>` in the central folder (or in `LUMINA_NEW_GRAPHS_DIR`):
 
-1. Write `graph-info.json`: `{ "commit": "4f1c9ab", "code_date": "2026-12-24", "software_version": "1.9.0" }`.
+1. Write `graph-info.json`: `{ "commit": "4f1c9ab", "code_date": "2026-12-24", "software_version": "1.9.0" }`. `software_version` is optional (since 0.39.1).
 2. Copy `graphify-out.zip` next to it under the name `graphify-out.zip.part`, readable for LUMINA.
 3. Rename it to `graphify-out.zip` when it is complete. `graph.json` on its own works too.
 
@@ -269,7 +269,7 @@ the job puts the graph into the project's folder, and LUMINA does the rest. Uplo
   oldest first. If LUMINA stops in the middle, it goes on at the next look.
 - **Checks** it like every upload, and two things more: the commit in `graph-info.json` must be the one in `graph.json`, and the
   code must not be older than the live graph's. Both give a warning. A missing or wrong `graph-info.json` doesn't stop the graph:
-  then the code date is the day of the file and no software version is shown.
+  then the code date is the day of the file and no software version is shown. A file without `software_version` is fine.
 - **Skips the same code.** When no node, link, log statement or file differs from the newest version, the graph isn't kept. The
   list *What came in* still shows that it came. It is kept when it is for another software version, or passes checks that the
   earlier one didn't pass, or when the project's [source code](21-source-code.md#with-every-new-code-graph) is not the same any more.
@@ -306,7 +306,7 @@ picks the one that fits.
   asked, because the older one stays in the list anyway.
 - **A version stays in the list** until a Graph Manager, Project Admin or LUMINA Admin takes it out. The default can't be taken out; make another one the default
   first. One that is in the list can't be deleted. Investigations keep their version in any case.
-- **A graph without a software version** is named by its code date, and all of them count as one software.
+- **A graph without a software version** (it is optional since 0.39.1) is named by its code date. All of them count as one software, so only one is in the list. The pages say so.
 
 **In an investigation**
 

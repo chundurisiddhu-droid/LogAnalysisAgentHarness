@@ -290,6 +290,19 @@ describe("the code graph page", () => {
     expect(within(dialog).queryByRole("radio")).toBeNull();
   });
 
+  it("says that only one graph without a software version can be in the list", async () => {
+    show({ versions: [G4, graph(6, "", "2026-12-30", { status: "checked", live_at: null }), graph(5, "", "2026-12-12", { offered: true })] });
+    await rows();
+    fireEvent.click(screen.getByRole("button", { name: "Upload new graph" }));
+    expect(screen.getByText("People choose by it. Only one graph without a version can be in the list")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    pick("Not given"); // the newer one
+    fireEvent.click(screen.getByRole("button", { name: "Make live…" }));
+    expect((await screen.findByRole("dialog")).textContent).toContain(
+      "Graph v5 in the list doesn't say its software version either, so graph v6 takes its place.",
+    );
+  });
+
   it("is as before while it is switched off", async () => {
     show({ several: false, versions: [G4, G3] });
     expect(await screen.findByText(/^Agents use/)).toBeTruthy();

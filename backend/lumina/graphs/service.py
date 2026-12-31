@@ -149,9 +149,6 @@ def create(
     if size > settings.max_graph_upload_bytes:
         gb = settings.max_graph_upload_bytes / 1024**3
         raise Invalid(f"Graph uploads can be up to {gb:.0f} GB.")
-    software_version = software_version.strip()
-    if not software_version and role != arrivals.ROLE:
-        raise Invalid("Give the software version the graph was built from.")
     # Lock the project row so two uploads don't take the same number.
     db.execute(select(Project.id).where(Project.id == project.id).with_for_update())
     number = (
@@ -167,7 +164,7 @@ def create(
         filename=name,
         upload_size=size,
         code_date=code_date,
-        software_version=software_version[:80],
+        software_version=software_version.strip()[:80],
         notes=notes.strip(),
         make_live_if_pass=make_live_if_pass,
         uploaded_by=actor,

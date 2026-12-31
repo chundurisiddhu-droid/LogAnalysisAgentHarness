@@ -59,7 +59,7 @@ def read_info(folder: Path) -> Info:
     info = Info()
     info.commit = _commit(data.get("commit"), info.notes)
     info.code_date = _code_date(data.get("code_date"), info.notes)
-    info.software_version = _software(data.get("software_version"), info.notes)
+    info.software_version = _software(data.get("software_version"))
     return info
 
 
@@ -99,10 +99,9 @@ def _code_date(value: Any, notes: list[str]) -> str:
     return day.isoformat()
 
 
-def _software(value: Any, notes: list[str]) -> str:
+def _software(value: Any) -> str:
+    # Optional, as in the upload form: nothing is said when it is missing.
     text = " ".join(str(value).split()) if isinstance(value, str | int | float) else ""
-    if not text:
-        notes.append(f"{INFO} has no software_version.")
     return text[:80]
 
 
@@ -126,7 +125,10 @@ def add_checks(
             detail += " The code date is the day of the file."
         results.add("File", INFO, "info", detail)
     else:
-        results.add("File", INFO, "pass", "It has the commit's date and the software version.")
+        has = "the commit's date"
+        if info.get("software_version"):
+            has += " and the software version"
+        results.add("File", INFO, "pass", f"It has {has}.")
     said = info.get("commit") or ""
     if said and built_at_commit and not _same_commit(said, built_at_commit):
         results.add(
