@@ -76,7 +76,7 @@ open_router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 
 @open_router.get("/status", response_model=AdminStatus)
 def admin_status(db: OpenDb) -> AdminStatus:
-    return AdminStatus(has_login=logins.an_admin_exists(db), shared_ids=logins.shared_ids(db))
+    return AdminStatus(has_login=logins.an_admin_exists(db))
 
 
 @router.get("/session", response_model=AdminSessionOut)

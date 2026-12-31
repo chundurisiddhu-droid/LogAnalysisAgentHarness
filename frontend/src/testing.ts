@@ -10,6 +10,7 @@ export const aLogin = (over: Partial<Login> = {}): Login => ({
   shared: false,
   admin: true,
   roles: [],
+  expires_at: "",
   ...over,
 });
 

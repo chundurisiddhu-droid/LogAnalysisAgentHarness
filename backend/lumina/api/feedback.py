@@ -26,7 +26,7 @@ from lumina.schemas import (
     FeedbackSaid,
     VerdictText,
 )
-from lumina.services import feedback, investigations, logins, projects
+from lumina.services import feedback, investigations, projects
 
 router = APIRouter(prefix="/api/v1", tags=["feedback"])
 
@@ -136,7 +136,6 @@ def results(scope: str, db: Db, ctx: OptionalSignIn, days: Days = None) -> Feedb
     )
     if ctx is None or not _allowed(ctx, project):
         page.signed_in_as = ctx.actor if ctx else None
-        page.shared_ids = logins.shared_ids(db, project.id, (AdminRole.project_admin,))
         return page
     page.access = FeedbackAccess(role=ctx.role, actor=ctx.actor, by_password=ctx.by_password)
     found = feedback.results(db, feedback.Filters(project.id if project else None, days))

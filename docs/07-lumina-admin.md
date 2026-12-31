@@ -101,8 +101,8 @@ start them by itself.
 | **Settings** | Name, description, the agent and model that investigations start with; lock and delete |
 
 A project's own people have three of these parts at `/manage/<KEY>` (skills and instructions), `/graphs/<KEY>` (code graph) and
-`/feedback/<KEY>` (root cause feedback, not for Graph Managers), with a menu of their projects. They sign in there with the same ID and password as everywhere; one sign-in opens the pages of all their projects. A LUMINA
-Admin who opens one of these addresses lands on the project's page.
+`/feedback/<KEY>` (root cause feedback, not for Graph Managers), with a menu of their projects. *Manage my project* at the top of every page of LUMINA leads there; only people who look after a project see it, and with several projects it is a list.
+The project's page has the same button. A LUMINA Admin who opens one of these addresses lands on the project's page in LUMINA Admin.
 
 ## People
 
@@ -110,29 +110,36 @@ Each LUMINA Admin, Project Admin and Graph Manager has an ID and a password of t
 the same role**, also in one project, and one person can look after several projects. Whoever only runs investigations types a
 name and needs no ID.
 
-- **Add a person:** name, ID, what they look after, and a first password that LUMINA makes up. LUMINA shows the text to send
-  them once; it sends nothing itself. With the first password they must choose their own before anything opens, so nobody else
-  knows it. Only a LUMINA Admin adds people.
+- **Admin login:** one page for all three roles, `/login`. Its button is at the top of every page and beside the question for the name. What the person looks after
+  decides what opens: LUMINA Admin, or their (first) project. Somebody who opened a page that needs a role gets back to it. The page names no IDs.
+- **How long:** 12 hours, in all tabs of the browser, until *sign out*. The name comes from the ID, so nobody types one as well.
+- **Add a person:** name, ID, and what they look after; no role is chosen beforehand. LUMINA shows a text with a **link that works once**. Send it yourself: LUMINA
+  sends nothing. On that page the person chooses a password, which nobody else knows, and is logged in. Only a LUMINA Admin adds people.
 - **Roles:** LUMINA Admin, and in each project Project Admin or Graph Manager. A change counts at the next click of that
   person. A project's page has the same for that project, on the tab *People*.
-- **Forgot the password:** *Change*, then *New password…*. They choose their own again.
+- **Forgot the password:** *Change*, then *New link…*. They choose a new one with it, and the old one stops working.
+- **Not your page:** somebody without the role reads whose page it is, gets to what they do look after, and is told which LUMINA Admins to ask.
 - **Remove the ID:** it opens nothing any more, at once, and can be given to someone else. What the person did stays.
 - **Block:** the person is signed out at once and can't sign in again; their roles stay for the day you let them in. Everyone
-  who is signed in with a *shared* ID has to sign in again, because that doesn't say who it is.
+  who is logged in with a *shared* ID has to log in again, because that doesn't say who it is.
 - **Nobody is locked out:** the last ID that opens LUMINA Admin can't be removed, blocked or lose its role, and you can't
   block yourself.
 
 **Shared IDs.** Before 0.21 there was one password for all LUMINA Admins and two per project. The update made an ID for each:
-`admin`, `<key>-admin` (Project Admin) and `<key>-graph` (Graph Manager), with the password they had. The sign-in pages name them.
-What is done with one is recorded under the typed name. Give everyone their own ID, then remove the shared ones.
+`admin`, `<key>-admin` (Project Admin) and `<key>-graph` (Graph Manager), with the password they had. No page of the web app names them (Siddhu, 31 Dec): whoever still uses one has to know it. What is done with one is recorded under
+the typed name, so *Admin login* asks for a name when the browser has none. Give everyone their own ID, then remove the shared ones.
 
 **With [company sign-in](13-security-and-operations.md#company-sign-in-sso) on,** people have these roles with their company
 account:
 
 - Whoever signed in once is listed, or tried the sign-in on the page *Company sign-in*. LUMINA doesn't ask the company for a
   list, so nobody can be given a role before that. The last LUMINA Admin with a company account can't lose the role.
+- **Roles from before company sign-in:** *People* shows on top who had a role with an ID and whose company account that seems to be, by the name. One click gives
+  the role to the account, with *Undo*. LUMINA only proposes: when several accounts fit, you choose, and whoever hasn't signed in yet waits in the list. The person
+  reads on the dashboard who gave them which role.
 - An ID and a password open only LUMINA for a LUMINA Admin, for the day the company sign-in is down. The IDs of Project Admins and Graph
-  Managers open nothing; they count again when company sign-in is switched off.
+  Managers open nothing; they count again when company sign-in is switched off. So *Add an ID for a LUMINA Admin* takes the place of *Add a person*, and the link
+  *Admin login* is only on the pages that ask for the company account.
 - Blocking someone also stops their MCP keys.
 - **Names that were typed** before the company sign-in, with their investigations and MCP keys. Say whose a name is, and
   that person can cancel and delete what was started under it, and goes on with the key. Investigations keep showing the typed name. It can be

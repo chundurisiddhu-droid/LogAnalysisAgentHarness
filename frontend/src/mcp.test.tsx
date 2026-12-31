@@ -34,7 +34,7 @@ const key = (over: Partial<McpKey> = {}): McpKey => ({
   ...over,
 });
 
-const meera = { name: "Meera Iyer", email: "", admin: true, limited: false, address: "", ended: false };
+const meera = { name: "Meera Iyer", email: "", admin: true, limited: false, roles: [], address: "", ended: false };
 
 describe("MCP keys (LUMINA Admin)", () => {
   it("makes a key, shows it once with the client setup, and revokes after a second click", async () => {
@@ -83,6 +83,7 @@ describe("MCP keys with company sign-in on", () => {
       people: [person("p1", "Asha Rao"), person("p2", "Ravi K", { blocked_at: "2026-12-24T10:00:00Z" })],
       total: 2,
       typed_names: [],
+      earlier: [],
       sign_in_on: true, access_on: false,
     });
     vi.spyOn(mcpKeysApi, "list").mockResolvedValue([
@@ -116,7 +117,7 @@ describe("MCP keys with company sign-in on", () => {
     vi.spyOn(mcpKeysApi, "makers").mockImplementation(async () => ({ makers }));
     const set = vi.spyOn(mcpKeysApi, "setMakers").mockImplementation(async (who) => ({ makers: (makers = who) }));
     vi.spyOn(mcpKeysApi, "list").mockResolvedValue([]);
-    vi.spyOn(peopleApi, "list").mockResolvedValue({ people: [], total: 0, typed_names: [], sign_in_on: true, access_on: false });
+    vi.spyOn(peopleApi, "list").mockResolvedValue({ people: [], total: 0, typed_names: [], earlier: [], sign_in_on: true, access_on: false });
     render(
       <MemoryRouter>
         <AdminMcpKeys />

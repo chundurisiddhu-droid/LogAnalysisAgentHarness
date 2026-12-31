@@ -21,7 +21,7 @@ export function People({ project }: { project: AdminProject }) {
 function LooksAfter({ project }: { project: AdminProject }) {
   const people = useAsync(() => peopleApi.list({ limit: 1000 }));
   const [personId, setPersonId] = useState("");
-  const [role, setRole] = useState<ProjectRoleName>("graph_manager");
+  const [role, setRole] = useState<ProjectRoleName | "">("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -36,6 +36,7 @@ function LooksAfter({ project }: { project: AdminProject }) {
     try {
       await peopleApi.setRole(id, project.id, to);
       setPersonId("");
+      setRole("");
       people.reload();
     } catch (e) {
       setError((e as Error).message);
@@ -78,7 +79,7 @@ function LooksAfter({ project }: { project: AdminProject }) {
         className="roles-add"
         onSubmit={(e) => {
           e.preventDefault();
-          void set(personId, role);
+          if (role) void set(personId, role);
         }}
       >
         <label className="field">
@@ -91,11 +92,11 @@ function LooksAfter({ project }: { project: AdminProject }) {
         </label>
         <label className="field">
           Role
-          <select value={role} onChange={(e) => setRole(e.target.value as ProjectRoleName)}>
-            <RoleOptions />
+          <select value={role} onChange={(e) => setRole(e.target.value as ProjectRoleName | "")}>
+            <RoleOptions ask />
           </select>
         </label>
-        <button type="submit" className="btn pri" disabled={busy || !personId}>
+        <button type="submit" className="btn pri" disabled={busy || !personId || !role}>
           Give the role
         </button>
         <p className="muted">
@@ -105,8 +106,8 @@ function LooksAfter({ project }: { project: AdminProject }) {
             </>
           ) : (
             <>
-              Not in the list? <Link to={`/admin/people?add=1&project=${project.id}`}>Add a person</Link> with an ID
-              and a password.
+              Not in the list? <Link to={`/admin/people?add=1&project=${project.id}`}>Add a person</Link>. They get
+              an ID.
             </>
           )}
         </p>

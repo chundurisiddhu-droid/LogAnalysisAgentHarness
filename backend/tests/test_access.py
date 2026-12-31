@@ -18,7 +18,16 @@ from test_mcp import call, call_error, rpc
 from test_people import KEYS, PEOPLE, give, other, signed_in, someone  # noqa: F401
 
 from lumina.api import investigations as investigations_api
-from lumina.models import AccessRequest, AuditEvent, Person, PersonRole, Ticket, TicketAttachment
+from lumina.models import (
+    AccessRequest,
+    AuditEvent,
+    Login,
+    Person,
+    PersonRole,
+    Ticket,
+    TicketAttachment,
+)
+from lumina.services import logins
 
 API = "/api/v1"
 SWITCH = f"{API}/admin/project-access"
@@ -41,17 +50,16 @@ def switched(signed_in, admin, other):  # noqa: F811
     return on
 
 
-def with_password(admin, project, role: str) -> dict:
-    """Someone with an ID and a password, and no company account."""
-    body = {
-        "name": "Pia",
-        "login_id": "pia",
-        "password": "a first password",
-        "roles": [{"project_id": project["id"], "role": role}],
-    }
-    r = admin.post(PEOPLE, json=body)
-    assert r.status_code == 201, r.text
-    return r.json()
+def with_password(db, project, role: str) -> uuid.UUID:
+    """Someone with an ID and a password from before company sign-in, and no company account."""
+    pia = logins.new_person("Pia")
+    login = Login(person=pia, login_id="pia", password_hash="-", must_change=True, created_by="Ana")
+    db.add(login)
+    db.flush()
+    where = uuid.UUID(project["id"])
+    db.add(PersonRole(person_id=pia.id, project_id=where, role=role, given_by="Ana"))
+    db.commit()
+    return pia.id
 
 
 def ask(b, *keys: str, text: str = "") -> dict:
@@ -576,7 +584,7 @@ def test_several_at_once_and_taking_back(switched, omar, project):
     assert late.status_code == 409 and keys_of(asha) == []
 
 
-def test_giving_without_a_request_and_removing(switched, omar, project, admin):
+def test_giving_without_a_request_and_removing(switched, omar, project, admin, db):
     asha = switched(project=None)
     others = f"{API}/projects/SUZ/people/others"
     assert [p["name"] for p in omar.get(others).json()] == ["Asha Rao"]  # no LUMINA Admins
@@ -601,8 +609,8 @@ def test_giving_without_a_request_and_removing(switched, omar, project, admin):
         r = b.delete(f"{API}/projects/SUZ/people/{ravi}")
         assert r.status_code == 409 and "LUMINA Admin takes that role away" in r.json()["detail"]
     # Someone with only an ID and a password can't sign in.
-    pia = with_password(admin, project, "project_admin")
-    assert omar.put(f"{API}/projects/SUZ/people/{pia['id']}").status_code == 404
+    pia = with_password(db, project, "project_admin")
+    assert omar.put(f"{API}/projects/SUZ/people/{pia}").status_code == 404
 
 
 def test_a_project_admin_answers_only_for_their_project(omar, switched, admin, other):  # noqa: F811
@@ -635,7 +643,7 @@ def test_blocked_people_and_deleted_projects_wait_for_nobody(switched, omar, adm
 # --- LUMINA Admin --------------------------------------------------------------------------------
 
 
-def test_the_page_people_knows_users(signed_in, admin, project, other):  # noqa: F811
+def test_the_page_people_knows_users(signed_in, admin, project, other, db):  # noqa: F811
     signed_in(ASHA)
     who = give(admin, "Asha Rao", "user", project["id"]).json()
     assert [(r["project_key"], r["role"]) for r in who["roles"]] == [("SUZ", "user")]
@@ -643,8 +651,8 @@ def test_the_page_people_knows_users(signed_in, admin, project, other):  # noqa:
     signed_in(TOM)
     listed = admin.get(PEOPLE, params={"no_role": True}).json()
     assert [p["name"] for p in listed["people"]] == ["Tom Brandt"] and listed["total"] == 1
-    pia = with_password(admin, project, "graph_manager")
-    r = admin.put(f"{PEOPLE}/{pia['id']}/role", json={"project_id": other, "role": "user"})
+    pia = with_password(db, project, "graph_manager")
+    r = admin.put(f"{PEOPLE}/{pia}/role", json={"project_id": other, "role": "user"})
     assert r.status_code == 422 and "no company account" in r.json()["detail"]
 
 

@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   accessApi,
+  ApiError,
   peopleApi,
   ROLE_LABELS,
   type AccessMember,
@@ -234,14 +235,19 @@ function RemoveDialog({ page, m, onRemove, onClose }: { page: Page; m: AccessMem
 export function useProjectPeople(key: string) {
   const [page, setPage] = useState<Page | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [refused, setRefused] = useState(false);
   const load = useCallback(
     () =>
       accessApi.people(key).then(
         (p) => {
           setPage(p);
           setError(null);
+          setRefused(false);
         },
-        (e: Error) => setError(e.message),
+        (e: Error) => {
+          setError(e.message);
+          setRefused(e instanceof ApiError && (e.status === 401 || e.status === 403));
+        },
       ),
     [key],
   );
@@ -250,7 +256,7 @@ export function useProjectPeople(key: string) {
     const timer = window.setInterval(() => void load(), EVERY);
     return () => window.clearInterval(timer);
   }, [load]);
-  return { page, setPage, error, load };
+  return { page, setPage, error, refused, load };
 }
 
 /** ``projectId``: for a LUMINA Admin, who gives the other roles here as well. */

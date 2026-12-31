@@ -14,7 +14,7 @@ export function AdminPassword() {
             {!login ? (
               <>
                 You are signed in with your company account, so you have no password in LUMINA. For the day that
-                sign-in is down, someone needs an ID and a password: a LUMINA Admin adds them on the page{" "}
+                sign-in is down, someone needs an ID and a password: a LUMINA Admin makes one on the page{" "}
                 <Link to="/admin/people">People</Link>.
               </>
             ) : login.shared ? (
@@ -25,7 +25,7 @@ export function AdminPassword() {
             ) : (
               <>
                 For your ID, <strong>{login.login_id}</strong>. Whoever else used your password is signed out. If
-                someone forgot theirs, you give them a new one on the page <Link to="/admin/people">People</Link>.
+                someone forgot theirs, you get a new link for them on the page <Link to="/admin/people">People</Link>.
               </>
             )}
           </p>

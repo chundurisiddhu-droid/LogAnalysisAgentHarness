@@ -1,10 +1,14 @@
 import { useState, type FormEvent } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { Logo } from "../components/Logo";
 import { Release } from "../components/Release";
 import { cleanName, setUserName } from "../identity";
+import { loginUrl } from "../roles";
 
-/** Name entry. There's no login (F-21): the name is remembered by this browser. */
+/** Name entry. There's no login (F-21): the name is remembered by this browser. Whoever has an ID types
+ * none: it brings theirs. */
 export function Welcome() {
+  const { pathname, search, hash } = useLocation();
   const [name, setName] = useState("");
   const clean = cleanName(name);
   const tooLong = clean.length > 80;
@@ -61,35 +65,42 @@ export function Welcome() {
         </ol>
       </section>
       <section className="welcome-r">
-        <form className="card-form" onSubmit={submit}>
-          <div>
-            <h2>What's your name?</h2>
-            <p>
-              You don't need a login. Your name is shown on the investigations you start and the messages
-              you send. This browser remembers it.
-            </p>
-          </div>
-          <label className="field">
-            Your name
-            <input
-              autoFocus
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              autoComplete="name"
-              placeholder="First and last name"
-              maxLength={120}
-            />
-            {tooLong && <span className="error">Use at most 80 characters.</span>}
-          </label>
-          <button className="btn-red btn-wide" type="submit" disabled={!clean || tooLong}>
-            Continue to LUMINA
-          </button>
-          <p style={{ margin: 0, fontSize: 13 }}>
-            You can change your name any time from the header. Only people who look after LUMINA or
-            a project sign in, with an ID and a password.
-          </p>
-          <Release />
-        </form>
+        <div className="en-two">
+          <form className="card-form" onSubmit={submit}>
+            <div>
+              <h2>What's your name?</h2>
+              <p>
+                Your name is shown on the investigations you start and the messages you send. This browser
+                remembers it, and you can change it at the top of every page.
+              </p>
+            </div>
+            <label className="field">
+              Your name
+              <input
+                autoFocus
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                autoComplete="name"
+                placeholder="First and last name"
+                maxLength={120}
+              />
+              {tooLong && <span className="error">Use at most 80 characters.</span>}
+            </label>
+            <button className="btn-red btn-wide" type="submit" disabled={!clean || tooLong}>
+              Continue to LUMINA
+            </button>
+            <Release />
+          </form>
+          <section className="en-door" aria-label="For people with an ID">
+            <div>
+              <b>LUMINA Admin, Project Admin or Graph Manager?</b>
+              <p>Log in with your ID. It brings your name.</p>
+            </div>
+            <Link className="ebtn" to={loginUrl(pathname + search + hash)}>
+              Admin login
+            </Link>
+          </section>
+        </div>
       </section>
     </div>
   );

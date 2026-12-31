@@ -64,13 +64,13 @@ async function serve(url: string, init: RequestInit = {}): Promise<Response> {
     return answer(server.people);
   }
   if (path === "/admin/session") return answer({ role: "lumina_admin", actor: server.name, expires_at: "", by_password: false, login_id: null, shared: false });
-  if (path === "/admin/status") return answer({ has_login: true, shared_ids: [] });
+  if (path === "/admin/status") return answer({ has_login: true });
   if (path === "/admin/home") return answer({ health: [], needs: [], asking: 2, projects: [], this_week: 0, running: 0 });
   if (path === "/admin/project-access") {
     if (method === "PUT") server.page = { ...server.page, on: body!.on as boolean };
     return answer(server.page);
   }
-  if (path.startsWith("/admin/people")) return answer({ people: [], total: 0, typed_names: [], sign_in_on: true, access_on: server.page.on });
+  if (path.startsWith("/admin/people")) return answer({ people: [], total: 0, typed_names: [], earlier: [], sign_in_on: true, access_on: server.page.on });
   if (path === "/admin/company-sign-in")
     return answer({ mode: server.page.sign_in_on ? "on" : "off", missing: { off: [], test: [], on: [] }, credential_kind: "", hours: 12, signed_in: 3, test: null });
   if (path.startsWith("/investigations/i1")) {

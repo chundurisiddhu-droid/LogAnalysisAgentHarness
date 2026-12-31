@@ -7,7 +7,7 @@ company account. :func:`caller` is the one place that decides who is calling; ``
 it in front of every API route except the few that must answer before anyone has signed in.
 
 LUMINA Admins, Project Admins and Graph Managers have an ID and a password as well (F-40,
-services/logins.py). Signing in gives a bearer token, and their roles say what it opens: LUMINA
+services/logins.py). Logging in gives a bearer token, and their roles say what it opens: LUMINA
 Admin, or the code graph and agent setup of their projects.
 
 With company sign-in on, people have these roles with their company account instead
@@ -32,6 +32,9 @@ from lumina.services import logins, people, sign_in, uploads
 from lumina.services.people import Caller
 
 USER_HEADER = "X-Lumina-User"
+# The name that was typed in this browser before someone logged in with an ID of their own, which
+# brings a name. What was started under the typed one stays theirs.
+EARLIER_HEADER = "X-Lumina-Earlier"
 # The web app sends this with every request. A page of another site can make a browser send
 # LUMINA's cookie, but not this header, so it can't change anything in someone's name.
 WEB_HEADER = "X-Lumina-Web"
@@ -55,6 +58,7 @@ def caller(
     request: Request,
     x_lumina_user: Annotated[str | None, Header(alias=USER_HEADER)] = None,
     authorization: Annotated[str | None, Header()] = None,
+    x_lumina_earlier: Annotated[str | None, Header(alias=EARLIER_HEADER)] = None,
 ) -> Caller | None:
     """Who is calling, or None for a request without a name, which may read but not change
     anything. With company sign-in on, everyone must have signed in, and the typed name counts
@@ -66,8 +70,10 @@ def caller(
     with get_sessionmaker()() as db:
         if people.sign_in_required(db):
             return _signed_in_caller(request, db, authorization)
-    name = clean_name(x_lumina_user)
-    return Caller(name) if name else None
+    name, earlier = clean_name(x_lumina_user), clean_name(x_lumina_earlier)
+    if name is None:
+        return None
+    return Caller(name, names=frozenset({people.name_key(earlier)}) if earlier else frozenset())
 
 
 def _signed_in_caller(request: Request, db: Session, authorization: str | None) -> Caller | None:
@@ -78,7 +84,7 @@ def _signed_in_caller(request: Request, db: Session, authorization: str | None) 
         who = people.as_caller(db, here.person, here.expires_at)
         if who.only_projects is not None:
             # They may use the login of a LUMINA Admin as well, which opens every project.
-            admin = logins.current(db, _bearer(authorization))
+            admin = logins.current(db, bearer(authorization))
             if admin is not None and admin.is_admin:
                 return replace(who, only_projects=None)
         return who
@@ -89,7 +95,7 @@ def _signed_in_caller(request: Request, db: Session, authorization: str | None) 
     ):
         return None
     # The login of a LUMINA Admin still opens LUMINA when the company sign-in is down.
-    here = logins.current(db, _bearer(authorization))
+    here = logins.current(db, bearer(authorization))
     if here is not None and here.is_admin:
         return Caller(here.session.actor_name)
     raise HTTPException(
@@ -161,7 +167,7 @@ class AdminContext:
         return self.here is not None
 
 
-def _bearer(authorization: str | None) -> str | None:
+def bearer(authorization: str | None) -> str | None:
     if not authorization or not authorization.lower().startswith("bearer "):
         return None
     return authorization.split(" ", 1)[1].strip()
@@ -197,7 +203,7 @@ def require_admin(
     admin = optional_admin(db, authorization)
     if admin is not None:
         return admin
-    token = _bearer(authorization)
+    token = bearer(authorization)
     if not token:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to LUMINA Admin first.")
     if logins.current(db, token) is None:
@@ -213,7 +219,7 @@ def optional_admin(
     who = people.caller_of(db)
     if who is not None and people.is_admin(who):
         return _by_name(who, AdminRole.lumina_admin)
-    here = logins.current(db, _bearer(authorization))
+    here = logins.current(db, bearer(authorization))
     return _by_login(db, here, AdminRole.lumina_admin) if here and here.is_admin else None
 
 
@@ -232,7 +238,7 @@ def optional_sign_in(
     if who is not None and who.person_id is not None:
         found = people.role_in(db, who.roles, key)
         return _by_name(who, found[1], found[0]) if found else None
-    here = logins.current(db, _bearer(authorization))
+    here = logins.current(db, bearer(authorization))
     if here is None:
         return None
     project_id, role = people.role_in(db, here.roles, key) or (None, "")
@@ -244,7 +250,7 @@ def login_here(
     authorization: Annotated[str | None, Header()] = None,
 ) -> logins.Here:
     """Whoever signed in with an ID and a password, whatever their role."""
-    here = logins.current(db, _bearer(authorization))
+    here = logins.current(db, bearer(authorization))
     if here is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Your sign-in has ended. Sign in again.")
     people.set_login(db, None if here.login.shared else here.login.person_id)

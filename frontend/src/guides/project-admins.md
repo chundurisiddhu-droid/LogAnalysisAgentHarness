@@ -15,21 +15,29 @@ The Project Admin maintains the project knowledge of the agent. The agent can re
 | Write and change skills, instructions, documents and sub-agents | Change the content that applies to **all** projects |
 | Approve or reject skills from the skill builder | Switch the skill builder on and off |
 | Add Python scripts | Approve scripts for use by the agent |
-| Try changes on past investigations, and return to earlier versions | Add persons, and assign roles and passwords |
+| Try changes on past investigations, and return to earlier versions | Add persons, assign roles, and send links to choose a password |
 | Upload code graphs, make them live, and return to earlier ones | Delete a graph, or use a graph that failed a check |
 | View the root cause feedback | Change the project settings, Jira or RTC, file rules, models, and the tag on tickets |
 
-## Sign-in {#signin}
+## Admin login {#signin}
 
-A LUMINA Admin issues an ID and a first password.
+A LUMINA Admin sends a link that works once. It opens a page on which a password is chosen. The password must have at least 10 characters, and nobody else knows it.
 
-![The page of a project with the button Code graph](open-code-graph)
-The page of a project in LUMINA. The project key is shown below the name, in this example `TCU`.
-1. Click **Code graph** and sign in. The tab **Skills and instructions** is next to it.
+After that, **Admin login** at the top of every page of LUMINA opens the login page. It is the same page for LUMINA Admins, Project Admins and Graph Managers. The role decides which page opens.
 
-The page can also be opened directly: its address ends with `/manage/` and the project key, for example `/manage/TCU`. A bookmark is recommended.
+![The page Admin login with an ID and a password](admin-login)
+1. The ID from the message of the LUMINA Admin.
+2. The chosen password. **Show** makes it visible.
+3. Click **Log in**. The skills and instructions of the project open. The tab **Code graph** is next to them.
+4. Shows what to do if the ID or the password is forgotten.
 
-A personal password has to be set at the first sign-in. It must have at least 10 characters. If it is forgotten, a LUMINA Admin issues a new first password. If company sign-in is switched on, the company account is used instead.
+The login is valid for 12 hours, in all tabs of the browser. On a shared computer, click **Sign out** at the end of the work.
+
+**Manage my project** at the top of every page leads back to the project. For several projects, it is a list. The page also has an address of its own, which ends with `/manage/` and the project key, for example `/manage/TCU`.
+
+The password can be changed with **My password** at the bottom of the menu. If it is forgotten, a LUMINA Admin sends a new link.
+
+> If company sign-in is switched on, the company account is sufficient: no ID and no password are required. **Manage my project** appears as soon as a LUMINA Admin has assigned the role to the company account.
 
 ## The project page {#page}
 
@@ -260,7 +268,8 @@ A Project Admin can give access to the project only. The roles Project Admin and
 
 | Problem | Solution |
 |---|---|
-| The sign-in fails | Check the ID. After 10 failed attempts, the ID is locked for 15 minutes. A LUMINA Admin can issue a new password. |
+| The login fails | Check the ID. After 10 failed attempts, the ID is locked for 15 minutes. A LUMINA Admin can send a new link. |
+| The link from the LUMINA Admin does not work | It works only once. If the password has been chosen already, use **Admin login**. If not, ask the LUMINA Admin for a new link. |
 | The agent does not use a skill | Check the line **The agent uses it when**. It should contain the terms that appear in the ticket or in the log. Also check that the skill is **Live**. |
 | The agent does not follow a rule in a document | Documents are read only when required. Move the rule to the instructions. |
 | A change has no effect | Check that it is live. Investigations that had already started keep the previous version. Start a new investigation. |

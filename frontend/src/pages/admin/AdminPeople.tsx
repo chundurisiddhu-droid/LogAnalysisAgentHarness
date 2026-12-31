@@ -11,6 +11,7 @@ import {
 } from "../../api";
 import { AddPerson, FirstPassword, HandOver, RoleOptions } from "../../components/AddPerson";
 import { Dialog } from "../../components/Dialog";
+import { EarlierRolesCard } from "../../components/EarlierRoles";
 import { PersonSelect } from "../../components/PersonSelect";
 import { count, fmtWhen } from "../../format";
 import { useLogin } from "../../identity";
@@ -53,28 +54,26 @@ export function AdminPeople() {
           <p>
             {data?.access_on
               ? "Who may open which project, and who looks after them."
-              : "Who looks after LUMINA and its projects. Several people can have the same role. Whoever only runs investigations needs no ID."}
+              : data?.sign_in_on
+                ? "Everybody who signed in with their company account. Give a role to those who look after a project, or LUMINA."
+                : "Who looks after LUMINA and its projects. Several people can have the same role. Whoever only runs investigations needs no ID."}
           </p>
         </div>
-        <button className="btn pri" onClick={() => setAsked({ add: "1" })}>
-          Add a person
-        </button>
+        {data && (
+          <button className={data.sign_in_on ? "btn" : "btn pri"} onClick={() => setAsked({ add: "1" })}>
+            {data.sign_in_on ? "Add an ID for a LUMINA Admin" : "Add a person"}
+          </button>
+        )}
       </div>
       {data?.access_on && <PeopleTabs />}
       <div className="adm-scroll">
-        {data?.access_on ? null : data?.sign_in_on ? (
+        {company && !data?.sign_in_on && (
           <p className="ppl-off">
-            <Link to="/admin/sign-in">Company sign-in</Link> is on, so roles count for company accounts. An ID
-            and a password only open LUMINA for a LUMINA Admin, for the day the company sign-in is down.
+            <Link to="/admin/sign-in">Company sign-in</Link> is not on. Until it is, the roles of company
+            accounts open nothing: people need an ID and a password.
           </p>
-        ) : (
-          company && (
-            <p className="ppl-off">
-              <Link to="/admin/sign-in">Company sign-in</Link> is not on. Until it is, the roles of company
-              accounts open nothing: people need an ID and a password.
-            </p>
-          )
         )}
+        {data && all && <EarlierRolesCard earlier={data.earlier} onDone={found.reload} />}
         <div className="ppl-find">
           <label className="field">
             Search
@@ -122,7 +121,6 @@ export function AdminPeople() {
                   <Row
                     key={p.id}
                     p={p}
-                    on={data.sign_in_on}
                     limited={data.access_on}
                     company={company}
                     onOpen={() => setOpenId(p.id)}
@@ -152,16 +150,17 @@ export function AdminPeople() {
         <PersonDialog
           p={open}
           projects={projects.data ?? []}
-          users={open.company && Boolean(data?.sign_in_on)}
+          on={Boolean(data?.sign_in_on)}
           limited={Boolean(data?.access_on)}
           onDone={found.reload}
           onClose={() => setOpenId(null)}
         />
       )}
-      {asked.has("add") && projects.data && (
+      {asked.has("add") && data && projects.data && (
         <AddPerson
           projects={projects.data}
           projectId={asked.get("project") ?? undefined}
+          company={Boolean(data?.sign_in_on)}
           onDone={found.reload}
           onClose={() => setAsked({}, { replace: true })}
         />
@@ -172,13 +171,11 @@ export function AdminPeople() {
 
 function Row({
   p,
-  on,
   limited,
   company,
   onOpen,
 }: {
   p: Person;
-  on: boolean;
   /** Without a role, nobody opens a project. */
   limited: boolean;
   company: boolean;
@@ -214,7 +211,6 @@ function Row({
         {!p.admin &&
           p.roles.length === 0 &&
           (limited && p.company ? <span className="tag old">No project yet</span> : <span className="muted">None</span>)}
-        {on && !p.company && !p.admin && <div className="muted ppl-sub">opens nothing now</div>}
       </td>
       <td>
         {p.last_sign_in_at ? (
@@ -225,7 +221,7 @@ function Row({
         {p.signed_in ? (
           <div className="muted ppl-sub">still signed in</div>
         ) : (
-          p.login?.must_change && p.last_sign_in_at && <div className="muted ppl-sub">has a new password</div>
+          p.login?.must_change && p.last_sign_in_at && <div className="muted ppl-sub">has a new link</div>
         )}
       </td>
       {company && <td className="num">{p.mcp_keys}</td>}
@@ -238,8 +234,8 @@ function Row({
   );
 }
 
-/** Someone's ID and password: a new first password when they forgot theirs, or none any more. */
-function LoginPart({ p, onDone, onGone }: { p: Person; onDone: () => void; onGone: () => void }) {
+/** Someone's ID and password: a new link when they forgot theirs, or none any more. */
+function LoginPart({ p, on, onDone, onGone }: { p: Person; on: boolean; onDone: () => void; onGone: () => void }) {
   const mine = useLogin()?.login_id === p.login?.login_id;
   const [step, setStep] = useState<"password" | "sent" | "remove" | null>(null);
   const [password, setPassword] = useState("");
@@ -279,7 +275,7 @@ function LoginPart({ p, onDone, onGone }: { p: Person; onDone: () => void; onGon
                   setStep("password");
                 }}
               >
-                New password…
+                {shared ? "New password…" : "New link…"}
               </button>
               <button className="lk red" onClick={() => setStep("remove")}>
                 Remove…
@@ -304,21 +300,23 @@ function LoginPart({ p, onDone, onGone }: { p: Person; onDone: () => void; onGon
             );
           }}
         >
-          <FirstPassword value={password} onChange={setPassword} />
+          {shared && <FirstPassword value={password} onChange={setPassword} />}
           <p className="muted ppl-sub">
-            The old password stops working and {shared ? "whoever uses it" : p.name} is signed out.
+            {shared
+              ? "The old password stops working and whoever uses it is signed out."
+              : `With the new link ${p.name} chooses a new password. The old one stops working, and they are signed out.`}
           </p>
           <div className="dlg-actions">
             <button type="button" className="btn" onClick={() => setStep(null)}>
               Cancel
             </button>
             <button type="submit" className="btn pri" disabled={busy || password.length < MIN_PASSWORD}>
-              Set this password
+              {shared ? "Set this password" : "Get the link"}
             </button>
           </div>
         </form>
       )}
-      {step === "sent" && <HandOver p={p} password={password} />}
+      {step === "sent" && <HandOver p={p} password={password} company={on} again={!p.login.must_change || Boolean(p.last_sign_in_at)} />}
       {step === "remove" && (
         <div className="ppl-block">
           <p>
@@ -344,15 +342,15 @@ function LoginPart({ p, onDone, onGone }: { p: Person; onDone: () => void; onGon
 function PersonDialog({
   p,
   projects,
-  users,
+  on,
   limited,
   onDone,
   onClose,
 }: {
   p: Person;
   projects: AdminProject[];
-  /** They can be a User: that role is for company accounts. */
-  users: boolean;
+  /** Company sign-in is on. */
+  on: boolean;
   /** Without a role, nobody opens a project. */
   limited: boolean;
   onDone: () => void;
@@ -362,7 +360,8 @@ function PersonDialog({
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   const [projectId, setProjectId] = useState("");
-  const [role, setRole] = useState<ProjectRoleName>(users && limited ? "user" : "graph_manager");
+  const [role, setRole] = useState<ProjectRoleName | "">("");
+  const users = p.company && on; // only a company account can be a User
 
   async function run(change: () => Promise<unknown>) {
     setBusy(true);
@@ -388,7 +387,7 @@ function PersonDialog({
           {p.last_sign_in_at ? `Last signed in: ${fmtWhen(p.last_sign_in_at)}` : "Never signed in"}
           {p.login?.created_by && ` · Added by ${p.login.created_by}`}
         </p>
-        <LoginPart p={p} onDone={onDone} onGone={onClose} />
+        <LoginPart p={p} on={on} onDone={onDone} onGone={onClose} />
         <label className={p.admin ? "choice on" : "choice"}>
           <input
             type="checkbox"
@@ -445,15 +444,17 @@ function PersonDialog({
               <select
                 aria-label="Role"
                 value={role}
-                onChange={(e) => setRole(e.target.value as ProjectRoleName)}
+                onChange={(e) => setRole(e.target.value as ProjectRoleName | "")}
               >
-                <RoleOptions user={users} />
+                <RoleOptions user={users} ask />
               </select>
               <button
                 className="btn"
-                disabled={busy || !projectId}
+                disabled={busy || !projectId || !role}
                 onClick={async () => {
-                  if (await run(() => peopleApi.setRole(p.id, projectId, role))) setProjectId("");
+                  if (!role || !(await run(() => peopleApi.setRole(p.id, projectId, role)))) return;
+                  setProjectId("");
+                  setRole("");
                 }}
               >
                 Give

@@ -196,8 +196,7 @@ class ProjectLock(BaseModel):
 
 
 class AdminStatus(BaseModel):
-    has_login: bool  # someone can sign in to LUMINA Admin
-    shared_ids: list[str]  # logins with a password from before 0.21, or set on the server
+    has_login: bool  # someone can log in to LUMINA Admin
 
 
 class AdminSessionOut(BaseModel):
@@ -217,15 +216,21 @@ class LoginIn(BaseModel):
 
 
 class LoginRole(BaseModel):
+    """A project that someone looks after."""
+
     project_key: str
     project_name: str
     role: Literal["project_admin", "graph_manager"]
+    given_by: str
+    given_at: datetime
 
 
 class LoginOut(BaseModel):
     # True: the ID and password are right, but the person has to choose their own password.
     # Send the same again with new_password. There is no token yet.
     must_change: bool
+    # True: several people use this login, so LUMINA needs a name (header X-Lumina-User). No token.
+    name_needed: bool = False
     token: str | None = None
     expires_at: datetime | None = None
     name: str
@@ -1614,7 +1619,6 @@ class FeedbackPage(BaseModel):
     project_name: str | None = None
     access: FeedbackAccess | None = None
     signed_in_as: str | None = None  # someone without this role in this project
-    shared_ids: list[str] = []
     results: FeedbackResults | None = None
 
 
@@ -1832,7 +1836,6 @@ class GraphPage(BaseModel):
     project_name: str
     access: GraphAccessOut | None
     signed_in_as: str | None = None  # someone without a role in this project
-    shared_ids: list[str] = []  # that open this page with a password from before 0.21
     versions: list[GraphVersionOut]
     updates: GraphUpdatesOut | None = None  # None: switched off, or not signed in
     source_on: bool = False  # the agent gets the source code of this project
@@ -2064,7 +2067,6 @@ class SetupPage(BaseModel):
     project_name: str | None = None
     access: SetupAccess | None = None
     signed_in_as: str | None = None  # someone without this role in this project
-    shared_ids: list[str] = []  # that open this page with a password from before 0.21
     live_number: int | None = None
     has_draft: bool = False
     draft_base: int | None = None
@@ -2240,6 +2242,12 @@ class SignInState(BaseModel):
     admin: bool = False  # has the role LUMINA Admin
     # Project access is on, and this person opens only the projects they were given access to.
     limited: bool = False
+    roles: list[LoginRole] = []  # the projects that this person looks after
+    # Who logged in with an ID and a password, as things are now: roles come and go. None for a
+    # token that opens nothing any more.
+    login: LoginOut | None = None
+    # Who gives roles, by name. Only for someone who signed in, one way or the other.
+    lumina_admins: list[str] = []
     ends_at: datetime | None = None
     address: str = ""  # where the sign-in starts and ends; people may use another name for LUMINA
 
@@ -2355,10 +2363,39 @@ class PersonOut(BaseModel):
     mcp_keys: int
 
 
+class AccountOut(BaseModel):
+    """A company account that may belong to someone who had an ID."""
+
+    id: uuid.UUID
+    name: str
+    email: str
+
+
+class EarlierRolesOut(BaseModel):
+    """What someone looked after with their ID, and their company account doesn't have yet."""
+
+    id: uuid.UUID
+    name: str
+    login_id: str
+    admin: bool
+    roles: list[ProjectRoleOut]
+    accounts: list[AccountOut]  # with the same name; empty until they signed in once
+
+
+class EarlierRolesIn(BaseModel):
+    from_id: uuid.UUID  # the person with the ID
+
+
+class GivenRole(BaseModel):
+    project_id: uuid.UUID | None  # None: LUMINA Admin
+    role: Literal["lumina_admin", "project_admin", "graph_manager"]
+
+
 class PeopleOut(BaseModel):
     people: list[PersonOut]
     total: int  # that fit the search; ``people`` holds the first of them
     typed_names: list[TypedNameOut]  # that belong to nobody yet
+    earlier: list[EarlierRolesOut]  # only while company sign-in is on
     sign_in_on: bool
     access_on: bool  # people open only the projects they have a role in
 

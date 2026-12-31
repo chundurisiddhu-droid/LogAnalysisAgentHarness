@@ -51,7 +51,7 @@ LUMINA_HOME=../lumina-home lumina serve     # API on :8000, migrates on start
 cd frontend && npm install && npm run dev                      # UI on :5173, forwards /api to :8000
 ```
 
-Make the first LUMINA Admin login with `LUMINA_HOME=../lumina-home lumina set-admin-password` (in `backend/`), then sign in at `/admin` with the ID `admin`. Without Jira or RTC, add a
+Make the first LUMINA Admin login with `LUMINA_HOME=../lumina-home lumina set-admin-password` (in `backend/`), then click *Admin login* in the web app and log in with the ID `admin`. Without Jira or RTC, add a
 **Demo** connection in LUMINA Admin, *Jira and RTC*, and choose it when you add a project. Without an LLM, add a model with the provider **Demo**: it shows the agent's steps,
 questions, notes, cost and report, with no LLM behind it. With the deployment name `demo-slow` it takes 4 seconds for each step, so that there is time to
 write to it or to stop it while it works.

@@ -39,7 +39,7 @@ class Caller:
 
     name: str
     person_id: uuid.UUID | None = None
-    # Names they typed before, as name_key gives them.
+    # Other names they typed, as name_key gives them.
     names: frozenset[str] = frozenset()
     # Project -> role in it. None stands for LUMINA as a whole.
     roles: Mapping[uuid.UUID | None, str] = field(default_factory=dict)
@@ -130,7 +130,7 @@ def same(recorded: Caller, who: Caller | None) -> bool:
         return recorded.person_id == who.person_id
     if who.person_id is not None:
         return name_key(recorded.name) in who.names
-    return name_key(recorded.name) == name_key(who.name)
+    return name_key(recorded.name) in {name_key(who.name), *who.names}
 
 
 def started(inv: Investigation, who: Caller | None) -> bool:
@@ -143,7 +143,7 @@ def started_by(who: Caller) -> ColumnElement[bool]:
     typed = Investigation.started_by_id.is_(None)
     name = func.lower(Investigation.started_by)
     if who.person_id is None:
-        return and_(typed, name == who.name.lower())
+        return and_(typed, name.in_([who.name.lower(), *who.names]))
     return or_(Investigation.started_by_id == who.person_id, and_(typed, name.in_(list(who.names))))
 
 
@@ -152,6 +152,21 @@ def starter(inv: Investigation) -> Caller:
 
 
 # --- What may they do? ----------------------------------------------------------------------------
+
+
+def looks_after(db: Session, person_id: uuid.UUID) -> list[tuple[PersonRole, Project]]:
+    """The projects that someone is Project Admin or Graph Manager of, by name."""
+    rows = db.execute(
+        select(PersonRole, Project)
+        .join(Project, Project.id == PersonRole.project_id)
+        .where(
+            PersonRole.person_id == person_id,
+            PersonRole.role != AdminRole.user,
+            Project.deleted_at.is_(None),
+        )
+        .order_by(func.lower(Project.name))
+    )
+    return [(role, project) for role, project in rows]
 
 
 def is_admin(who: Caller | None) -> bool:

@@ -243,8 +243,11 @@ it is on, their company account has the role. So that a new feature works both w
   request; never keep them. A project's role comes from `{key}` or `{scope}` in
   the path: a new route for a Project Admin needs one of these names. Say no with `not_allowed()`, which doesn't ask people for an
   ID that opens nothing. In the web app it is `useIsAdmin()`, never "is there a login?".
+- **What people look after** is `useMyProjects()` in the web app, both ways. `roles.ts` knows which page opens for a role (`pageOf`, `firstPage`) and how to say it. A page for a role
+  shows `ProjectGate` to somebody without it, which leads to *Admin login* or says whose page it is; never build another form for an ID.
 - **Someone with a login is a person too:** `AdminContext.actor` is their name, or the typed name for a shared ID. Don't build
-  anything that only works with a shared ID; they go away.
+  anything that only works with a shared ID; they go away, and no page names them.
+- **What was typed before** goes in the header `X-Lumina-Earlier` once somebody logs in with their own ID, so that their investigations stay theirs. It counts only while company sign-in is off.
 - **Something that stays open for long** holds one of the six connections that a browser keeps to LUMINA for all its tabs. Close
   it while `document.hidden`, as `useTrace.ts` does, or a few open tabs stop everything. It also has to ask again whether the person may still see it, as the live steps do
   (`still_allowed` in `api/investigations.py`).

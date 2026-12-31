@@ -1,9 +1,9 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { api, type SignInSettings } from "./api";
 import { askCompany } from "./companySignIn";
-import { getUserName, setCompany, setLogin, setUserName } from "./identity";
+import { getUserName, setCompany, setLogin, setUserName, type Role } from "./identity";
 import { aLogin } from "./testing";
 
 const ADDRESS = "https://lumina.example.com";
@@ -16,7 +16,7 @@ const settings: SignInSettings = {
 };
 
 /** A small LUMINA server: ``server.name`` is who the cookie belongs to. */
-const server = { company: true, name: null as string | null, admin: false, settings };
+const server = { company: true, name: null as string | null, admin: false, roles: [] as Role[], settings };
 let calls: { method: string; path: string; headers: Record<string, string>; body?: string }[] = [];
 const gone = vi.fn<(url: string) => void>();
 
@@ -28,10 +28,10 @@ async function serve(url: string, init: RequestInit = {}): Promise<Response> {
   const headers = (init.headers ?? {}) as Record<string, string>;
   calls.push({ method: init.method ?? "GET", path, headers, body: init.body as string | undefined });
   if (path === "/auth/session") {
-    return answer(server.company ? { company: true, name: server.name, email: "", admin: server.admin, address: ADDRESS } : { company: false });
+    return answer(server.company ? { company: true, name: server.name, email: "", admin: server.admin, roles: server.roles, lumina_admins: ["Kim Tanaka"], address: ADDRESS } : { company: false });
   }
   if (path === "/auth/sign-out") return answer({ company_url: "https://sign-in.example.com/logout" });
-  if (path === "/admin/status") return answer({ has_login: true, shared_ids: [] });
+  if (path === "/admin/status") return answer({ has_login: true });
   if (path === "/health") return answer({ status: "ok", database: "ok", version: "1" });
   if (server.company && !server.name && headers.Authorization !== "Bearer by-password") {
     return answer({ detail: "Sign in with your company account first." }, 401, { "X-Lumina-Sign-In": "required" });
@@ -46,7 +46,7 @@ async function serve(url: string, init: RequestInit = {}): Promise<Response> {
   if (path === "/admin/home") return answer({ health: [], needs: [], projects: [], this_week: 0, running: 0 });
   if (path.startsWith("/admin/people")) {
     if (path.endsWith("/role")) server.settings = { ...server.settings, test: { ...server.settings.test!, is_admin: true } };
-    return answer({ people: [], total: 0, typed_names: [], sign_in_on: server.company });
+    return answer({ people: [], total: 0, typed_names: [], earlier: [], sign_in_on: server.company });
   }
   if (path.startsWith("/admin/company-sign-in")) return answer(server.settings);
   if (path === "/admin/project-access") {
@@ -63,7 +63,7 @@ function open(path: string) {
 
 beforeEach(() => {
   calls = [];
-  Object.assign(server, { company: true, name: null, admin: false, settings });
+  Object.assign(server, { company: true, name: null, admin: false, roles: [], settings });
   localStorage.clear();
   sessionStorage.clear();
   setLogin(null);
@@ -186,14 +186,55 @@ describe("company sign-in on", () => {
 
   it("opens LUMINA Admin with an ID and a password alone", async () => {
     open("/admin/sign-in");
-    fireEvent.click(await screen.findByRole("button", { name: "Use an ID and a password" }));
-    expect(await screen.findByLabelText("Password")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("link", { name: "Admin login" }));
+    expect(await screen.findByText(/while the company sign-in doesn't answer/)).toBeTruthy();
+    expect(screen.getByLabelText("Password")).toBeTruthy();
     expect(gone).not.toHaveBeenCalled();
     act(() => setLogin(aLogin({ token: "by-password" })));
     expect(await screen.findByRole("heading", { name: "Company sign-in" })).toBeTruthy();
     calls = [];
     await api.models(); // not an admin route, but pages of LUMINA Admin use it
     expect(calls[0].headers.Authorization).toBe("Bearer by-password");
+  });
+});
+
+describe("someone who looks after projects, with company sign-in on", () => {
+  const role = (key: string, name: string, what: Role["role"] = "project_admin"): Role => ({
+    project_key: key, project_name: name, role: what, given_by: "Kim Tanaka", given_at: "2026-12-30T09:00:00Z",
+  });
+
+  it("finds the way to their project on every page, and hears once who gave the role", async () => {
+    server.name = "Meera Iyer";
+    server.roles = [role("SUZ", "Suzuka")];
+    open("/");
+    const news = await screen.findByText("Kim Tanaka made you Project Admin of Suzuka.");
+    const [link] = screen.getAllByRole("link", { name: "Manage my project" });
+    expect(link.getAttribute("href")).toBe("/manage/SUZ");
+    const header = within(screen.getByRole("banner"));
+    for (const name of ["LUMINA Admin", "Admin login"]) expect(header.queryByRole("link", { name })).toBeNull();
+    fireEvent.click(within(news.closest("div")!).getByRole("button", { name: "Close" }));
+    expect(screen.queryByText(/made you/)).toBeNull();
+
+    // One more role, a day later.
+    cleanup();
+    server.roles = [role("SUZ", "Suzuka"), role("CLU", "Cluster", "graph_manager")];
+    setCompany(undefined);
+    open("/active");
+    fireEvent.click(await screen.findByRole("button", { name: /^Manage my projects/ }));
+    expect(screen.getByRole("link", { name: /^Suzuka/ }).getAttribute("href")).toBe("/manage/SUZ");
+    expect(screen.getByRole("link", { name: /^Cluster/ }).getAttribute("href")).toBe("/graphs/CLU");
+    cleanup();
+    open("/");
+    expect(await screen.findByText("Kim Tanaka made you Graph Manager of Cluster.")).toBeTruthy();
+  });
+
+  it("offers nothing to look after to everyone else", async () => {
+    server.name = "Asha Rao";
+    open("/");
+    await screen.findByText("Asha Rao");
+    const header = within(screen.getByRole("banner"));
+    for (const name of [/^Manage/, "LUMINA Admin", "Admin login"]) expect(header.queryByRole("link", { name })).toBeNull();
+    expect(screen.queryByText(/made you/)).toBeNull();
   });
 });
 
@@ -209,7 +250,7 @@ describe("LUMINA Admin by name", () => {
 
     server.admin = false; // another LUMINA Admin took the role away
     fireEvent.click(screen.getByRole("link", { name: "Audit log" }));
-    expect(await screen.findByText(/who isn't a LUMINA Admin/)).toBeTruthy();
+    expect(await screen.findByText("This page is for LUMINA Admins")).toBeTruthy();
   });
 
   it("offers the company sign-in first to someone who isn't signed in", async () => {

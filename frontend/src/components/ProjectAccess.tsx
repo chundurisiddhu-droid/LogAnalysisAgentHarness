@@ -1,68 +1,30 @@
 // What the pages for whoever looks after a project have in common: who may open them, and their menu.
 
 import { useState, type ReactNode } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { useAccess } from "../access";
-import { loginApi, ROLE_LABELS, type GraphAccess } from "../api";
+import { ROLE_LABELS, type GraphAccess } from "../api";
 import { ROLE_GUIDES } from "../guides/roles";
-import { useCompany, useLogin } from "../identity";
+import { useCompany, useLogin, useMyProjects } from "../identity";
+import { loginUrl, pageOf } from "../roles";
 import { AdminShell, MenuLink } from "./AdminShell";
 import { Dialog } from "./Dialog";
-import { Gate, YourPages } from "./Gate";
-import { LoginForm } from "./LoginForm";
+import { NotYours } from "./NotYours";
 import { PasswordForm } from "./PasswordForm";
 import { Tabs } from "./Tabs";
 
-/** The page for someone who may not open it, or hasn't signed in yet. */
+/** In place of a page that this person may not open: the page Admin login, or whose page it is. */
 export function ProjectGate({
   page,
-  title,
-  about,
-  go,
-  roles,
 }: {
-  page: { project_key: string | null; signed_in_as: string | null; shared_ids: string[] };
-  title: string;
-  about: string;
-  /** The button that signs in. */
-  go: string;
-  /** Who gets in, e.g. "the project's Project Admins". */
-  roles: string;
+  page: { project_key: string | null; project_name: string | null; signed_in_as: string | null };
 }) {
   const company = useCompany();
-  const login = useLogin();
-  const as = company?.name ?? page.signed_in_as;
-  return (
-    <Gate title={title} about={about} back={{ to: `/projects/${page.project_key}`, text: "Back to the project" }}>
-      {as ? (
-        <>
-          <p>
-            You are signed in as <strong>{as}</strong>. This page is for {roles}, and for a LUMINA Admin.
-          </p>
-          {login && <YourPages login={login} />}
-          <p className="note">
-            Do you need it? A LUMINA Admin gives you the role on the page{" "}
-            <Link to="/admin/people">People</Link>. Then open this page again.
-          </p>
-          {login && (
-            <button className="btn gate-other" onClick={() => void loginApi.signOut()}>
-              Sign in with another ID
-            </button>
-          )}
-        </>
-      ) : (
-        <LoginForm go={go} sharedIds={page.shared_ids}>
-          <p className="note">
-            This page is for {roles}, and for a LUMINA Admin. No ID, or forgot your password? A LUMINA Admin gives
-            you one.
-          </p>
-        </LoginForm>
-      )}
-    </Gate>
-  );
+  const { pathname, search, hash } = useLocation();
+  if (!company?.name && !page.signed_in_as) return <Navigate to={loginUrl(pathname + search + hash)} replace />;
+  const key = page.project_key ?? "";
+  return <NotYours project={{ key, name: page.project_name ?? key }} />;
 }
-
-const pageOf = (key: string, role: GraphAccess["role"]) => `/${role === "graph_manager" ? "graphs" : "manage"}/${key}`;
 
 /** The pages of whoever looks after a project, in LUMINA Admin's look: the menu has their projects. */
 export function ProjectFrame({
@@ -84,17 +46,19 @@ export function ProjectFrame({
 }) {
   const { state } = useAccess();
   const login = useLogin();
+  const mine = useMyProjects();
   const { pathname } = useLocation();
   const [changing, setChanging] = useState(false);
   if (!access) return error ? <p className="error adm-err">{error}</p> : null;
 
-  // Someone with a company account can have other projects too. LUMINA tells about them only while
-  // project access is on, and then only about those whose requests they answer (F-56).
+  // Those whose requests for access they answer (F-56).
   const decides = state?.decides ?? [];
   const waiting = (key: string) => decides.find((d) => d.key === key)?.waiting ?? 0;
-  const projects = [
-    ...(login?.roles ?? []),
-    ...decides.map((d) => ({ project_key: d.key, project_name: d.name, role: "project_admin" as const })),
+  const projects: { project_key: string; project_name: string; role: GraphAccess["role"] }[] = [
+    ...mine,
+    ...decides
+      .filter((d) => !mine.some((r) => r.project_key === d.key))
+      .map((d) => ({ project_key: d.key, project_name: d.name, role: "project_admin" as const })),
   ];
   if (!projects.some((p) => p.project_key === projectKey) && access.role !== "lumina_admin")
     projects.push({ project_key: projectKey, project_name: name ?? projectKey, role: access.role });

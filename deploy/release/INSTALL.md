@@ -162,7 +162,7 @@ sleep 15; curl http://127.0.0.1:8000/api/v1/health    # shows the new version
 ```
 
 **To 0.21 or newer from 0.20 or older:** everyone who looks after LUMINA or a project now signs in with an ID *and* a password. The
-passwords you have go on working, with these IDs, and the sign-in pages name them:
+passwords you have go on working, with these IDs. Since 0.43 no page names them, so tell the people who use them:
 
 | Password until now | ID |
 |--------------------|----|
@@ -176,6 +176,10 @@ yours, and remove the three kinds of *Shared* IDs.
 **To 0.44 or newer:** nothing to do, and the keys for AI assistants go on working. While company sign-in is off, LUMINA Admins make them as before; with it on, everyone who signed in can make
 their own on the page *MCP guide*. If only LUMINA Admins should: LUMINA Admin, *MCP keys*, *Who makes the keys*. Assistants see new tools after a restart: `rate_root_cause` is new, `add_fta` is
 gone, and `start_investigation` always runs the one flow.
+
+**To 0.43 or newer:** LUMINA Admins, Project Admins and Graph Managers log in once more, now on one page: the button *Admin login* at the top of LUMINA. The
+role decides what opens. A login counts in all tabs for 12 hours. IDs and passwords stay the same. The page no longer names the *Shared* IDs (`admin`, `abc-admin`, `abc-graph` for
+the project `ABC`): give everyone who still uses one an ID of their own first, or tell them the ID.
 
 **To 0.40 or newer:** nothing changes for anyone. Project access is new and off (LUMINA Admin, *Company sign-in*, *Project access*). It can be switched on only
 once company sign-in is on. When and how: docs/17-setup-guide.md in the repository, step 16.
