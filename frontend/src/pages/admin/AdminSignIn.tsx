@@ -116,9 +116,9 @@ function Position({ now, onChange }: { now: SignInSettings; onChange: (s: SignIn
             <p className="csi-p">
               From now on LUMINA opens only for people who sign in with their company account. Whoever is
               working in LUMINA is asked to sign in and keeps what they have typed. Roles then count for company
-              accounts, as on the page <Link to="/admin/people">People</Link>. An ID and a password open nothing
-              any more, except for a LUMINA Admin.
-              Investigations started before keep the typed name: until you say whose it is, only a LUMINA
+              accounts, and an ID opens nothing any more, except for a LUMINA Admin. On the page{" "}
+              <Link to="/admin/people">People</Link> you give each earlier role to the person's company account, once
+              they have signed in. Investigations started before keep the typed name: until you say whose it is, only a LUMINA
               Admin can cancel or delete those.
             </p>
           ) : (

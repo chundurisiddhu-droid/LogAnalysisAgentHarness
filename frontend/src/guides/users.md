@@ -30,6 +30,7 @@ LUMINA asks for a name once, and the browser stores it. No password is required.
 ![The welcome page with a box for the name](welcome)
 1. Enter the name.
 2. Click **Continue to LUMINA**.
+3. Only for LUMINA Admins, Project Admins and Graph Managers. They have an ID, which contains the name.
 
 The dashboard then lists the investigations of all teams, newest first. All investigations and reports are visible to every user, unless a LUMINA Admin has restricted the access to projects.
 
@@ -38,6 +39,7 @@ The dashboard then lists the investigations of all teams, newest first. All inve
 2. Search by ticket, title, root cause or name, and filter by status, root cause or time. A search before starting shows whether the problem has already been investigated.
 3. **+ New investigation** starts a new investigation. The button is available on every page.
 4. Changes the name, for example on a shared computer.
+5. **Admin login** is only for LUMINA Admins, Project Admins and Graph Managers.
 
 <!-- Starting an investigation -->
 ## Start from a ticket {#ticket}

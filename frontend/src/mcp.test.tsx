@@ -69,7 +69,7 @@ describe("MCP keys (LUMINA Admin)", () => {
 
 describe("MCP keys with company sign-in on", () => {
   it("makes a key for a person who signed in, and says which keys don't work", async () => {
-    setCompany({ name: "Meera Iyer", email: "", admin: true, limited: false, address: "", ended: false });
+    setCompany({ name: "Meera Iyer", email: "", admin: true, limited: false, roles: [], address: "", ended: false });
     const person = (id: string, name: string, over: Partial<Person> = {}): Person => ({
       id, name, email: `${id}@example.com`, created_at: "", last_sign_in_at: null, signed_in: false,
       blocked_at: null, blocked_by: "", company: true, login: null, admin: false, roles: [], typed_names: [], mcp_keys: 0, ...over,
@@ -78,6 +78,7 @@ describe("MCP keys with company sign-in on", () => {
       people: [person("p1", "Asha Rao"), person("p2", "Ravi K", { blocked_at: "2026-12-24T10:00:00Z" })],
       total: 2,
       typed_names: [],
+      earlier: [],
       sign_in_on: true, access_on: false,
     });
     vi.spyOn(mcpKeysApi, "list").mockResolvedValue([

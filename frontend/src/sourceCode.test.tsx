@@ -223,7 +223,7 @@ describe("the code graph page", () => {
     checks: [{ area: "Source code", name: "Same code as the graph", result: "warn", detail: "Only 6 of the 9" }],
   });
   const graphs = (role: "lumina_admin" | "graph_manager", on = true): GraphPage => ({
-    project_key: "IVI", project_name: "Infotainment", signed_in_as: null, shared_ids: [], source_on: on, updates: null,
+    project_key: "IVI", project_name: "Infotainment", signed_in_as: null, source_on: on, updates: null,
     access: { role, actor: "Ana", project_key: "IVI", expires_at: "", can_delete: true, can_override: true, by_password: true },
     versions: [v13, version(12, { status: "live", source_state: "yes" })],
   });

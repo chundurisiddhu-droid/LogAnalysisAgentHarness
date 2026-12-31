@@ -62,7 +62,7 @@ def test_password_hash_round_trip():
 
 def test_status_says_when_nobody_can_sign_in(client):
     status = client.get("/api/v1/admin/status").json()
-    assert status == {"has_login": False, "shared_ids": []}
+    assert status == {"has_login": False}
     assert try_in(client, "admin", "anything").status_code == 401
 
 
@@ -70,7 +70,7 @@ def test_the_password_from_the_settings_makes_the_first_login_once(client, db):
     assert logins.ensure_first(db, "first password here")
     assert not logins.ensure_first(db, "second password here")
     status = client.get("/api/v1/admin/status").json()
-    assert status == {"has_login": True, "shared_ids": ["admin"]}
+    assert status == {"has_login": True}
     assert client.get(SESSION, headers=sign_in(client, "admin", "first password here")).json()[
         "shared"
     ]
@@ -176,9 +176,33 @@ def test_what_they_do_is_recorded_under_their_own_name(client, admin_headers, pr
 def test_a_shared_login_needs_a_name_and_a_personal_one_does_not(client, admin_headers):
     lena = add_person(client, admin_headers, "Lena", "lena", admin=True)
     shared = client.post(LOGIN, json={"login_id": "admin", "password": ADMIN_PASSWORD})
-    assert shared.status_code == 401 and "your name first" in shared.json()["detail"]
+    assert (shared.json()["name_needed"], shared.json()["token"]) == (True, None)
     own = client.post(LOGIN, json={"login_id": "lena", "password": lena["password"]})
     assert own.status_code == 200 and own.json()["token"]
+
+
+def test_the_browser_hears_what_a_login_opens_now(client, admin_headers, project, other):
+    """Roles come and go while someone is logged in, and nobody else hears who the admins are."""
+    session = "/api/v1/auth/session"
+    lena = add_person(client, admin_headers, "Lena", "lena", admin=True)
+    pia = add_person(client, admin_headers, "Pia", "pia", (project, "project_admin"))
+    state = client.get(session, headers=pia["headers"]).json()
+    assert (state["company"], state["name"]) == (False, None)
+    login = state["login"]
+    assert (login["name"], login["admin"], login["token"]) == ("Pia", False, None)
+    assert [(r["project_key"], r["role"]) for r in login["roles"]] == [("SUZ", "project_admin")]
+    assert login["roles"][0]["given_by"] == "Test User" and login["expires_at"]
+    assert state["lumina_admins"] == ["Lena"]  # not the login that several people use
+
+    role = f"{PEOPLE}/{pia['id']}/role"
+    give = {"project_id": other["id"], "role": "graph_manager"}
+    assert client.put(role, json=give, headers=lena["headers"]).status_code == 200
+    login = client.get(session, headers=pia["headers"]).json()["login"]
+    assert [r["project_key"] for r in login["roles"]] == ["SUZ", "TOY"]
+
+    for headers in (USER, {"Authorization": "Bearer nothing"}):
+        state = client.get(session, headers=headers).json()
+        assert (state["login"], state["lumina_admins"]) == (None, [])
 
 
 def test_one_sign_in_opens_all_their_projects(client, admin_headers, project, other):
@@ -385,7 +409,7 @@ def test_someone_can_always_open_lumina_admin(client, admin_headers, project):
         client.delete(f"{PEOPLE}/{admin['id']}/login", headers=lena["headers"]).status_code == 204
     )
     assert client.get(SESSION, headers=admin_headers).status_code == 401
-    assert client.get("/api/v1/admin/status").json() == {"has_login": True, "shared_ids": []}
+    assert client.get("/api/v1/admin/status").json() == {"has_login": True}
 
     role = f"{PEOPLE}/{lena['id']}/role"
     last = client.put(role, json={"role": None}, headers=lena["headers"])

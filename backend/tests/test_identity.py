@@ -122,6 +122,19 @@ def test_health_answers_without_the_database(client, monkeypatch):
     assert r.status_code == 200 and r.json()["database"] == "unreachable"
 
 
+def test_an_id_brings_a_name_and_keeps_what_was_typed_before(client, project, run_jobs, db):
+    """Someone who typed "Test User" logs in with an ID and is Meera Iyer from now on."""
+    path = f"/api/v1/investigations/{start(client, run_jobs)['id']}"
+    named = {"X-Lumina-User": "Meera%20Iyer", "X-Lumina-Earlier": "test%20USER"}
+    seen = [USER, named, {"X-Lumina-User": "Meera%20Iyer"}]
+    assert [client.get(path, headers=h).json()["mine"] for h in seen] == [True, True, False]
+    who = Caller("Meera Iyer", names=frozenset({"test user"}))
+    assert db.scalars(select(Investigation).where(people.started_by(who))).all()
+    # It proves nothing, so it counts for nothing once company sign-in is on.
+    switch_on(db)
+    assert client.get(path, headers=named).status_code == 401
+
+
 # --- "Is this mine?" -----------------------------------------------------------------------------
 
 

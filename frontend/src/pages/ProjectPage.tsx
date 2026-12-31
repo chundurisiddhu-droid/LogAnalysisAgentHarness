@@ -1,6 +1,8 @@
 import { Link, useParams } from "react-router-dom";
 import { useAccess } from "../access";
 import { TRACKER_LABELS } from "../api";
+import { useIsAdmin, useMyProjects } from "../identity";
+import { pageOf } from "../roles";
 import { useShell } from "../components/AppShell";
 import { graphText } from "../components/GraphLine";
 import { InvestigationSearch } from "../components/InvestigationSearch";
@@ -11,6 +13,8 @@ export function ProjectPage() {
   const { projects } = useShell();
   const { state: access } = useAccess();
   const p = projects.data?.find((x) => x.key === key);
+  const admin = useIsAdmin();
+  const role = useMyProjects().find((r) => r.project_key === key)?.role;
 
   // There is one, and it isn't theirs.
   const other = access?.projects.find((x) => x.key === key && !x.open);
@@ -53,9 +57,11 @@ export function ProjectPage() {
           </p>
         </div>
         <div className="inv-actions">
-          <Link className="ebtn" to={`/graphs/${p.key}`} title="For the project's Graph Manager">
-            Code graph
-          </Link>
+          {(admin || role) && (
+            <Link className="ebtn" to={pageOf(p.key, admin ? "lumina_admin" : role!)}>
+              Manage project
+            </Link>
+          )}
           {p.status !== "locked" && (
             <Link className="btn-red" to={`/new?project=${p.key}`}>
               + New investigation

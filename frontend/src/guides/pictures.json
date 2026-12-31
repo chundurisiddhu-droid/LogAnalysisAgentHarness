@@ -31,7 +31,6 @@
   "skill-chat": [1440, 850],
   "skill-line": [1192, 850],
   "code-involved": [1032, 516],
-  "open-code-graph": [1360, 330],
   "graph": [1360, 900],
   "graph-upload": [592, 584],
   "graph-warnings": [1360, 900],
@@ -58,5 +57,6 @@
   "versions": [1360, 820],
   "all-files": [1112, 590],
   "feedback": [1360, 820],
-  "feedback-answer": [1012, 469]
+  "feedback-answer": [1012, 469],
+  "admin-login": [540, 591]
 }

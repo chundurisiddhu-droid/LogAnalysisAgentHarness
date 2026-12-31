@@ -1,96 +1,28 @@
 import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   adminApi,
   ApiError,
-  loginApi,
   signInApi,
   type AdminHome,
   type AdminProjectUse,
   type AdminSession,
 } from "../../api";
 import { badge, find, MENU } from "../../adminPages";
-import { askCompany, goSignIn } from "../../companySignIn";
 import { AdminShell, MenuLink } from "../../components/AdminShell";
-import { Gate, YourPages } from "../../components/Gate";
 import { Icon } from "../../components/Icon";
-import { LoginForm } from "../../components/LoginForm";
+import { NotYours } from "../../components/NotYours";
 import { count } from "../../format";
 import { getLogin, setLogin, useCompany, useIsAdmin, useLogin } from "../../identity";
+import { loginUrl } from "../../roles";
 import { useAsync } from "../../useAsync";
-
-/** For whoever isn't a LUMINA Admin, or hasn't signed in yet. With company sign-in on, people have
- * the role with their company account, and an ID is there for the day that sign-in is down (F-40). */
-function Locked() {
-  const status = useAsync(adminApi.status);
-  const company = useCompany();
-  const login = useLogin();
-  const { pathname } = useLocation();
-  const [byId, setById] = useState(false);
-
-  // Someone may have been given the role since this tab was opened.
-  useEffect(() => void askCompany(), []);
-
-  return (
-    <Gate
-      title="LUMINA Admin"
-      about="Projects, skills, models, people, and everything else that LUMINA needs"
-      home="/admin"
-      back={{ to: "/", text: "Back to the dashboard" }}
-    >
-      {login ? (
-        <>
-          <p>
-            You are signed in as <strong>{login.name}</strong>, who isn't a LUMINA Admin. Someone who is can give
-            you that role, on the page People.
-          </p>
-          <YourPages login={login} />
-          <button className="btn gate-other" onClick={() => void loginApi.signOut()}>
-            Sign in with another ID
-          </button>
-        </>
-      ) : company && !byId ? (
-        <>
-          {company.name ? (
-            <p>
-              You are signed in as <strong>{company.name}</strong>, who isn't a LUMINA Admin. Someone who is can
-              give you that role, on the page People.
-            </p>
-          ) : (
-            <button className="go" onClick={() => goSignIn(pathname)}>
-              Sign in with your company account
-            </button>
-          )}
-          <p className="note">
-            Is the company sign-in down, or is nobody left who is a LUMINA Admin?{" "}
-            <button className="lk" onClick={() => setById(true)}>
-              Use an ID and a password
-            </button>
-          </p>
-        </>
-      ) : status.data && !status.data.has_login ? (
-        <p className="note">
-          Nobody can sign in here yet. On the server, run <code>lumina set-admin-password</code>, or start LUMINA
-          once with <code>LUMINA_ADMIN_PASSWORD</code> set.
-        </p>
-      ) : (
-        <LoginForm go="Open LUMINA Admin" sharedIds={status.data?.shared_ids ?? []}>
-          <p className="note">
-            Forgot your password? Another LUMINA Admin gives you a new one. If there is none, run{" "}
-            <code>lumina set-admin-password</code> on the server.
-          </p>
-        </LoginForm>
-      )}
-    </Gate>
-  );
-}
 
 /** On every page, for whoever still uses the login from the time of one password for everyone. */
 function SharedLogin({ loginId }: { loginId: string }) {
   return (
     <div className="banner-old" role="status">
       You use the login <strong>{loginId}</strong>, which has no person's name. On the page{" "}
-      <Link to="/admin/people">People</Link>, give each LUMINA Admin an ID of their own, you too. Then sign in with
+      <Link to="/admin/people">People</Link>, give each LUMINA Admin an ID of their own, you too. Then log in with
       yours and remove this one.
     </div>
   );
@@ -188,7 +120,9 @@ function Search({ projects }: { projects: AdminProjectUse[] }) {
 
 export function AdminLayout() {
   const login = useLogin();
+  const company = useCompany();
   const admin = useIsAdmin();
+  const { pathname, search, hash } = useLocation();
   const [session, setSession] = useState<AdminSession | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -206,7 +140,7 @@ export function AdminLayout() {
     });
   }, [admin, login]);
 
-  if (!admin) return <Locked />;
+  if (!admin) return login || company?.name ? <NotYours admins /> : <Navigate to={loginUrl(pathname + search + hash)} replace />;
   if (!session) return error ? <p className="error adm-err">{error}</p> : null;
   return <Frame session={session} />;
 }

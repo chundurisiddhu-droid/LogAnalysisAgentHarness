@@ -38,7 +38,7 @@ from lumina.schemas import (
     GraphUpdatesSwitch,
     GraphVersionOut,
 )
-from lumina.services import graph_updates, logins, projects, source_code
+from lumina.services import graph_updates, projects, source_code
 
 router = APIRouter(prefix="/api/v1", tags=["graphs"])
 
@@ -136,7 +136,6 @@ def graph_page(key: str, db: Db, settings: AppSettings, ctx: OptionalSignIn) -> 
         project_name=project.name,
         access=_access_out(project, allowed) if allowed else None,
         signed_in_as=ctx.actor if ctx and not allowed else None,
-        shared_ids=[] if allowed else logins.shared_ids(db, project.id, MANAGERS),
         versions=[version_out(db, v, states) for v in graphs.versions(db, project)]
         if allowed
         else [],

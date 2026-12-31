@@ -8,8 +8,8 @@ never moves data.
 /opt/lumina/
   releases/
     lumina-0.10.0/       one folder per release (code + its own venv)
-    lumina-0.42.0/
-  current -> releases/lumina-0.42.0    the release that runs (a symlink)
+    lumina-0.43.0/
+  current -> releases/lumina-0.43.0    the release that runs (a symlink)
 
 /srv/lumina/             the central folder (LUMINA_HOME)
   config/lumina.env      database address and settings, kept across releases
@@ -81,7 +81,7 @@ before. It is for RHEL 9.4 or newer on x86_64; run it as root (`sudo -i`).
 3. **Unpack and install the release** (`V` is the version in the name of the zip):
 
    ```bash
-   V=0.42.0
+   V=0.43.0
    install -d /opt/lumina/releases
    unzip lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
    /opt/lumina/releases/lumina-$V/install.sh
@@ -149,7 +149,7 @@ Read the notes of the new release first. LUMINA is down for a minute or two; inv
 running continue afterwards from their last step.
 
 ```bash
-NEW=0.42.0                                      # the version of the new zip
+NEW=0.43.0                                      # the version of the new zip
 unzip lumina-$NEW-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$NEW/install.sh
 restorecon -R /opt/lumina
@@ -162,7 +162,7 @@ sleep 15; curl http://127.0.0.1:8000/api/v1/health    # shows the new version
 ```
 
 **To 0.21 or newer from 0.20 or older:** everyone who looks after LUMINA or a project now signs in with an ID *and* a password. The
-passwords you have go on working, with these IDs, and the sign-in pages name them:
+passwords you have go on working, with these IDs. Since 0.43 no page names them, so tell the people who use them:
 
 | Password until now | ID |
 |--------------------|----|
@@ -172,6 +172,10 @@ passwords you have go on working, with these IDs, and the sign-in pages name the
 
 Whoever was signed in signs in once more. Then give each person an ID of their own (LUMINA Admin, *People*, *Add a person*), sign in with
 yours, and remove the three kinds of *Shared* IDs.
+
+**To 0.43 or newer:** LUMINA Admins, Project Admins and Graph Managers log in once more, now on one page: the button *Admin login* at the top of LUMINA. The
+role decides what opens. A login counts in all tabs for 12 hours. IDs and passwords stay the same. The page no longer names the *Shared* IDs (`admin`, `abc-admin`, `abc-graph` for
+the project `ABC`): give everyone who still uses one an ID of their own first, or tell them the ID.
 
 **To 0.40 or newer:** nothing changes for anyone. Project access is new and off (LUMINA Admin, *Company sign-in*, *Project access*). It can be switched on only
 once company sign-in is on. When and how: docs/17-setup-guide.md in the repository, step 16.

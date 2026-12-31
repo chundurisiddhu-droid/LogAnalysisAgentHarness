@@ -5,14 +5,14 @@ The Graph Manager maintains the code graph of a project. The code graph is the a
 ## Responsibilities {#start}
 
 1. Build the graph with Graphify from the code of the release, **with log extraction enabled**.
-2. Open the project in LUMINA, click **Code graph** and sign in.
+2. Click **Admin login** at the top of LUMINA and log in. The code graph of the project opens.
 3. Click **Upload new graph**. Provide the file and the code date.
 4. Review the checks.
 5. Click **Make live**. Investigations started from then on use the new graph.
 
 | Graph Managers | LUMINA Admins only |
 |---|---|
-| Upload graphs and review their checks | Issue IDs and new passwords |
+| Upload graphs and review their checks | Issue IDs, and links to choose a new password |
 | Make a graph live, including a graph with warnings | Make a graph live that has **failed** a check |
 | Return to an earlier graph | Delete a graph |
 | Write notes for the agent | Switch on the automatic transfer of new graphs |
@@ -24,15 +24,25 @@ Project Admins have the same rights in their project.
 ![The part Code involved of a report, with functions, files and lines](code-involved)
 With a code graph, a report names the functions behind the log lines. Without one, the agent has only the logs.
 
-## Sign-in {#signin}
+## Admin login {#signin}
 
-A LUMINA Admin issues an ID and a first password. One ID gives access to all assigned projects.
+A LUMINA Admin sends a link that works once. It opens a page on which a password is chosen. The password must have at least 10 characters, and nobody else knows it.
 
-![The page of a project with the button Code graph](open-code-graph)
-The page of a project in LUMINA.
-1. Click **Code graph** and sign in.
+After that, **Admin login** at the top of every page of LUMINA opens the login page. It is the same page for LUMINA Admins, Project Admins and Graph Managers. The role decides which page opens.
 
-A personal password has to be set at the first sign-in. It must have at least 10 characters. It can be changed later with **My password** at the bottom of the menu. If it is forgotten, a LUMINA Admin issues a new first password. If company sign-in is switched on, the company account is used instead.
+![The page Admin login with an ID and a password](admin-login)
+1. The ID from the message of the LUMINA Admin.
+2. The chosen password. **Show** makes it visible.
+3. Click **Log in**. The code graph of the project opens.
+4. Shows what to do if the ID or the password is forgotten.
+
+The login is valid for 12 hours, in all tabs of the browser. On a shared computer, click **Sign out** at the end of the work.
+
+**Manage my project** at the top of every page leads back to the project. For several projects, it is a list.
+
+The password can be changed with **My password** at the bottom of the menu. If it is forgotten, a LUMINA Admin sends a new link.
+
+> If company sign-in is switched on, the company account is sufficient: no ID and no password are required. **Manage my project** appears as soon as a LUMINA Admin has assigned the role to the company account.
 
 ## The page Code graph {#page}
 
@@ -228,7 +238,8 @@ LUMINA then stores a copy of the source code with each graph, and the agent can 
 
 | Problem | Solution |
 |---|---|
-| The sign-in fails | Check the ID. After 10 failed attempts, the ID is locked for 15 minutes. A LUMINA Admin can issue a new password. |
+| The login fails | Check the ID. After 10 failed attempts, the ID is locked for 15 minutes. A LUMINA Admin can send a new link. |
+| The link from the LUMINA Admin does not work | It works only once. If the password has been chosen already, use **Admin login**. If not, ask the LUMINA Admin for a new link. |
 | The project is not in the menu | No role has been assigned for it. Contact a LUMINA Admin. |
 | The upload was interrupted | Open the version, click **Continue the upload** and select the same file. |
 | There are no log statements | Build the graph with `--enable-logging`. List project-specific logging macros in `logging_config.yaml`. |

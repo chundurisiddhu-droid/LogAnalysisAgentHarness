@@ -29,9 +29,9 @@ beforeEach(() => {
     const what = `${init?.method ?? "GET"} ${new URL(String(url), "http://lumina.test").pathname.replace("/api/v1", "")}`;
     const said =
       what === "GET /projects/SUZ/graphs"
-        ? { project_key: "SUZ", project_name: "Suzuka", signed_in_as: null, shared_ids: [], access: access(), versions: [], updates: null }
+        ? { project_key: "SUZ", project_name: "Suzuka", signed_in_as: null, access: access(), versions: [], updates: null }
         : what === "GET /agent-setup/SUZ"
-          ? { project_key: "SUZ", project_name: "Suzuka", signed_in_as: null, shared_ids: [], access: role === "graph_manager" ? null : access() }
+          ? { project_key: "SUZ", project_name: "Suzuka", signed_in_as: null, access: role === "graph_manager" ? null : access() }
           : server[what];
     return new Response(JSON.stringify(said ?? { detail: `Not in the test: ${what}` }), { status: said ? 200 : 404 });
   });
@@ -114,7 +114,7 @@ describe("the user guide", () => {
 describe("the guides of a project", () => {
   it("a Graph Manager has one tab with their guide", async () => {
     role = "graph_manager";
-    setLogin(aLogin({ admin: false, roles: [{ project_key: "SUZ", project_name: "Suzuka", role: "graph_manager" }] }));
+    setLogin(aLogin({ admin: false, roles: [{ project_key: "SUZ", project_name: "Suzuka", role: "graph_manager", given_by: "", given_at: "" }] }));
     open("/graphs/SUZ");
     const tabs = within(await screen.findByRole("navigation", { name: "Parts of the project" }));
     fireEvent.click(tabs.getByRole("link", { name: "Guide" }));
@@ -128,7 +128,7 @@ describe("the guides of a project", () => {
 
   it("a Project Admin has both", async () => {
     role = "project_admin";
-    setLogin(aLogin({ admin: false, roles: [{ project_key: "SUZ", project_name: "Suzuka", role: "project_admin" }] }));
+    setLogin(aLogin({ admin: false, roles: [{ project_key: "SUZ", project_name: "Suzuka", role: "project_admin", given_by: "", given_at: "" }] }));
     open("/manage/SUZ/guide");
     await title("Guide for Project Admins");
     fireEvent.click(within(screen.getByRole("navigation", { name: "Guides" })).getByRole("link", { name: "For Graph Managers" }));

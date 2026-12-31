@@ -13,7 +13,7 @@ their own.
 - **LUMINA MCP**: the same capabilities as tools for AI assistants (Claude, IDE agents).
 - **LUMINA Admin**: setup (LLM proxy and models, Jira and RTC connections, projects, agent files and skills, Graphify graphs, MCP keys).
 
-> **Status:** release 0.42.0. Everything up to the MCP server (phases 1 to 8) is built: ticket intake, the
+> **Status:** release 0.43.0. Everything up to the MCP server (phases 1 to 8) is built: ticket intake, the
 > agent, reports, the Graphify code graph, agent setup, one flow with a fault tree, with or without logs, adding files to an investigation, comparing a log with one of a run that worked, running an investigation again with another model and comparing the reports, asking people if the root cause was right, a tag on tickets whose analysis is done, building skills in a chat from the code graph and the SWAD, giving the agent the source code of a project, a Health page for admins (what works, what failed, how long everything takes), guides with pictures for users, Graph Managers and Project Admins, deleting old investigations, and five things that are switched off: company sign-in (SSO), asking for access to a project, taking new code graphs from a folder, several versions of a code graph to choose from, and posting a report's summary to its Jira or RTC ticket. **Next:**
 > setting it up on the company server. Not tried for real yet: the company's LLM proxy, Jira, attachments from RTC, a real code
 > graph, and the RHEL install itself. Then phase 9 (known bugs to measure with, go-live).
@@ -51,7 +51,7 @@ LUMINA_HOME=../lumina-home lumina serve     # API on :8000, migrates on start
 cd frontend && npm install && npm run dev                      # UI on :5173, forwards /api to :8000
 ```
 
-Make the first LUMINA Admin login with `LUMINA_HOME=../lumina-home lumina set-admin-password` (in `backend/`), then sign in at `/admin` with the ID `admin`. Without Jira or RTC, add a
+Make the first LUMINA Admin login with `LUMINA_HOME=../lumina-home lumina set-admin-password` (in `backend/`), then click *Admin login* in the web app and log in with the ID `admin`. Without Jira or RTC, add a
 **Demo** connection in LUMINA Admin, *Jira and RTC*, and choose it when you add a project. Without an LLM, add a model with the provider **Demo**: it shows the agent's steps,
 questions, notes, cost and report, with no LLM behind it. With the deployment name `demo-slow` it takes 4 seconds for each step, so that there is time to
 write to it or to stop it while it works.

@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.42.0. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.43.0. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -15,10 +15,13 @@ How LUMINA protects data and how to run it, as built in release 0.42.0. Setting 
   setup, code graph) and Graph Managers (code graph). Each person has their own ([07](07-lumina-admin.md#people)), so the audit
   log says who it was. What each may do: [07](07-lumina-admin.md#permissions). With company sign-in on, people have these roles
   with their company account.
-- **How the passwords are protected:** stored hashed (scrypt), 10 characters or more. A LUMINA Admin only makes a first one,
-  which opens nothing but the form for the person's own. A sign-in lasts 12 hours and ends when the tab closes. 10 wrong
+- **How the passwords are protected:** stored hashed (scrypt), 10 characters or more. For someone new LUMINA makes a link that works once and opens nothing but the
+  form for the person's own password. What is secret in it stands behind the `#`, which browsers send to no server, so it is in no log. Whoever gets
+  the link before the person does can choose the password: send it to nobody else. 10 wrong
   passwords block an ID for 15 minutes, 100 block all of them; the answer doesn't say whether the ID or the password was wrong. A
   role that is taken away, a new password and blocking count at once.
+- **Where a login is kept:** in the browser (`localStorage`), so that it counts in all tabs, until *sign out* or for 12 hours, also when the browser is closed in between. On
+  a computer that several people use, sign out. Reports can't read it: they run in a frame without access to LUMINA's pages.
 - **What people say about a root cause** ([07](07-lumina-admin.md#root-cause-feedback)) is the one thing that not everyone can read:
   only LUMINA Admins, the Project Admins of that project, and each person their own answer.
 - **Documents for the [skill builder](20-skill-builder.md)**, such as a SWAD, stay on the server. Everyone can read what a skill cites and look at the cited pictures. The
@@ -66,6 +69,10 @@ the company knows them already and they see nothing of it. Their full name comes
 change it in LUMINA. A sign-in lasts 12 hours (a setting). When it ends on an open page, LUMINA asks to sign in again in a new
 tab and keeps the page with what was typed. *Sign out* ends it in this browser; the page after it has a link that also ends
 the company's own sign-in.
+
+**What people with a role see.** *Manage my project* or *LUMINA Admin* at the top of every page, by the role of their company account. Nobody needs an ID and a password.
+Only when the company sign-in doesn't answer, a LUMINA Admin opens `/login` (*Admin login* below the sign-in button). How roles from before get to the company accounts:
+[07](07-lumina-admin.md#people).
 
 **How it is protected**
 

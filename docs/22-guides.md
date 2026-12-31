@@ -1,6 +1,6 @@
 # 22 – The guides
 
-**As built, release 0.42.0.** Three guides with pictures, inside LUMINA, for the people who use it. They say how to do things, step by step. How LUMINA works
+**As built, release 0.42.0; the login part changed in 0.43.0.** Three guides with pictures, inside LUMINA, for the people who use it. They say how to do things, step by step. How LUMINA works
 inside is in these docs instead.
 
 | Guide | For | Where people find it |
@@ -11,7 +11,7 @@ inside is in these docs instead.
 
 A **LUMINA Admin** finds both guides for a project under *Guides* in the menu (`/admin/guides`), and in the search. A link to the guide of a project takes them there too.
 
-The user guide is open to everyone who can open LUMINA. The two others need the same sign-in as the pages they are about.
+The user guide is open to everyone who can open LUMINA. The two others need the same login as the pages they are about.
 
 ## Where it is
 

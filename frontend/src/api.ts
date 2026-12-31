@@ -5,7 +5,7 @@
 
 import { askCompany, signedInAgain, signInMissing } from "./companySignIn";
 import { noteNoAccess } from "./denied";
-import { getCompany, getLogin, getUserName, setLogin, type Login } from "./identity";
+import { getCompany, getEarlierName, getLogin, getUserName, keepLogin, setLogin, type Login } from "./identity";
 
 export type TrackerType = "jira" | "rtc";
 /** "flow" is the one flow: LUMINA picks its stages. The others are the agents of earlier releases. */
@@ -1084,8 +1084,6 @@ export interface GraphPage {
   access: GraphAccess | null;
   /** Someone signed in whose roles don't open this page. */
   signed_in_as: string | null;
-  /** The shared logins that open it, as long as there are any. */
-  shared_ids: string[];
   versions: GraphVersion[];
   /** Null while the LUMINA Admin hasn't switched it on. */
   updates: GraphUpdates | null;
@@ -1219,14 +1217,17 @@ async function send(
   if (o.type) headers["Content-Type"] = o.type;
   const name = getUserName();
   if (name) headers["X-Lumina-User"] = encodeURIComponent(name);
+  const earlier = getEarlierName();
+  if (earlier) headers["X-Lumina-Earlier"] = encodeURIComponent(earlier);
   const token = loginToken(o.auth ?? false);
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(`/api/v1${path}`, { method, headers, body: o.body });
   if (res.ok) return res;
   if (res.status === 401) {
     if (res.headers.get("X-Lumina-Sign-In") && (await signInMissing())) return send(method, path, o);
-    if (token) setLogin(null);
-    else if (getCompany()?.admin) void askCompany(); // someone took the role away
+    if (token) {
+      if (getLogin()?.token === token) setLogin(null); // else they logged in again in another tab
+    } else if (getCompany()?.admin) void askCompany(); // someone took the role away
   }
   const data = await res.json().catch(() => ({}));
   if (data.no_access) {
@@ -1614,17 +1615,25 @@ export const trackersApi = {
     request<{ ok: boolean; message: string }>("POST", `/admin/trackers/${id}/test`, undefined, true),
 };
 
-/** Signing in with an ID and a password: one sign-in for everything that the person's roles open. */
+/** What the server says to an ID and a password. Without a token, something is still missing. */
+export type LoginAnswer = Omit<Login, "token"> & {
+  token: string | null;
+  /** This is a first password: ask again with one of their own. */
+  must_change: boolean;
+  /** Several people use this ID, and nobody has typed a name here. */
+  name_needed: boolean;
+};
+
+/** Logging in with an ID and a password: one login for everything that the person's roles open. */
 export const loginApi = {
-  /** Keeps the sign-in for this tab. False: they have to choose a password of their own first, so
-   * ask again with ``new_password``. */
-  signIn: async (login_id: string, password: string, new_password?: string): Promise<boolean> => {
-    const { must_change, token, ...who } = await request<
-      Omit<Login, "token"> & { must_change: boolean; token: string | null }
-    >("POST", "/auth/login", { login_id, password, new_password });
-    if (must_change || !token) return false;
-    setLogin({ ...who, token });
-    return true;
+  /** Keeps the login for this browser once the answer has a token. */
+  signIn: async (login_id: string, password: string, new_password?: string): Promise<LoginAnswer> => {
+    const said = await request<LoginAnswer>("POST", "/auth/login", { login_id, password, new_password });
+    if (said.token) {
+      keepLogin(said, said.token);
+      void askCompany(); // who the LUMINA Admins are
+    }
+    return said;
   },
   signOut: async () => {
     await request<void>("POST", "/auth/logout", undefined, true).catch(() => undefined);
@@ -1636,8 +1645,8 @@ export const loginApi = {
 };
 
 export const adminApi = {
-  /** Is there a LUMINA Admin's login, and which of them are shared? */
-  status: () => request<{ has_login: boolean; shared_ids: string[] }>("GET", "/admin/status"),
+  /** Is there an ID that opens LUMINA Admin? */
+  status: () => request<{ has_login: boolean }>("GET", "/admin/status"),
   session: () => request<AdminSession>("GET", "/admin/session", undefined, true),
 
   projects: (includeDeleted = false) =>
@@ -1975,8 +1984,6 @@ export interface SetupPage {
   access: SetupAccess | null;
   /** Someone signed in whose roles don't open this page. */
   signed_in_as: string | null;
-  /** The shared logins that open it, as long as there are any. */
-  shared_ids: string[];
   live_number: number | null;
   has_draft: boolean;
   draft_base: number | null;
@@ -2624,7 +2631,6 @@ export interface FeedbackPage {
   project_name: string | null;
   access: Pick<GraphAccess, "role" | "actor" | "by_password"> | null;
   signed_in_as: string | null;
-  shared_ids: string[];
   results: FeedbackResults | null;
 }
 
@@ -2855,11 +2861,24 @@ export interface TypedName {
   last_at: string | null;
 }
 
+/** What someone looked after with their ID, and their company account doesn't have yet. */
+export interface EarlierRoles {
+  id: string;
+  name: string;
+  login_id: string;
+  admin: boolean;
+  roles: ProjectRole[];
+  /** Company accounts that look like theirs. None: they haven't signed in yet. */
+  accounts: { id: string; name: string; email: string }[];
+}
+
 export interface People {
   people: Person[];
   /** How many fit the search; ``people`` holds the first of them. */
   total: number;
   typed_names: TypedName[];
+  /** From before company sign-in was on. Empty while it is off. */
+  earlier: EarlierRoles[];
   sign_in_on: boolean;
   /** People open only the projects they have a role in. */
   access_on: boolean;
@@ -2894,6 +2913,14 @@ export const peopleApi = {
     request<Person>("PUT", `${person(id)}/role`, { role: admin ? "lumina_admin" : null }, true),
   setRole: (id: string, project_id: string, role: ProjectRoleName | null) =>
     request<Person>("PUT", `${person(id)}/role`, { project_id, role }, true),
+  /** Give a company account what someone looked after with their ID. Says what is new. */
+  giveEarlier: (id: string, from_id: string) =>
+    request<{ project_id: string | null; role: "lumina_admin" | ProjectRoleName }[]>(
+      "POST",
+      `${person(id)}/earlier-roles`,
+      { from_id },
+      true,
+    ),
   block: (id: string) => request<Person>("POST", `${person(id)}/block`, undefined, true),
   unblock: (id: string) => request<Person>("POST", `${person(id)}/unblock`, undefined, true),
   linkName: (id: string, name: string) =>

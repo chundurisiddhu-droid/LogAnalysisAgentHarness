@@ -1,7 +1,16 @@
 // Company sign-in (SSO, F-37) in the browser. The sign-in itself is a cookie that no script can read;
 // this asks the server who it belongs to, and holds requests back while someone signs in again.
 
-import { getCompany, setCompany } from "./identity";
+import {
+  getCompany,
+  getLogin,
+  keepLogin,
+  setCompany,
+  setLogin,
+  setLuminaAdmins,
+  type Login,
+  type Role,
+} from "./identity";
 
 const KNOWN_KEY = "lumina.companySignIn"; // it was on the last time this browser asked
 const TRIED_KEY = "lumina.signInTried"; // when this tab last went to the company's page
@@ -17,7 +26,8 @@ export function companyExpected(): boolean {
 
 let asking: Promise<boolean> | null = null;
 
-/** Ask the server whether company sign-in is on, and who is signed in here. False: no answer. */
+/** Ask the server whether company sign-in is on, who is signed in here, and what they look after now:
+ * roles come and go. False: no answer. */
 export function askCompany(): Promise<boolean> {
   asking ??= ask().finally(() => {
     asking = null;
@@ -34,15 +44,26 @@ async function ask(): Promise<boolean> {
     admin?: boolean;
     limited?: boolean;
     address?: string;
+    roles?: Role[];
+    login?: Omit<Login, "token"> | null;
+    lumina_admins?: string[];
   };
+  const token = getLogin()?.token;
   try {
-    const res = await fetch("/api/v1/auth/session", { headers: { Accept: "application/json" } });
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch("/api/v1/auth/session", { headers });
     if (!res.ok) throw new Error();
     now = await res.json();
   } catch {
     if (before === undefined) setCompany(null); // the pages say what is wrong
     return false;
   }
+  if (token && now.login !== undefined && getLogin()?.token === token) {
+    if (now.login) keepLogin(now.login, token);
+    else setLogin(null);
+  }
+  setLuminaAdmins(now.lumina_admins ?? []);
   if (now.company !== true) {
     localStorage.removeItem(KNOWN_KEY);
     setCompany(null);
@@ -58,6 +79,7 @@ async function ask(): Promise<boolean> {
     email: now.email ?? "",
     admin: now.admin === true,
     limited: now.limited === true,
+    roles: now.roles ?? [],
     address: now.address ?? "",
     ended,
   });

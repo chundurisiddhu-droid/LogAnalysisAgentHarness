@@ -9,6 +9,8 @@ While company sign-in is off, roles count for whoever has a login. While it is o
 company accounts, and of the logins only those of LUMINA Admins open something (identity.py).
 """
 
+import re
+import unicodedata
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -56,6 +58,14 @@ class Shown:
 
 
 @dataclass
+class Earlier:
+    """What someone looked after with their ID, and their company account doesn't have yet."""
+
+    shown: Shown
+    accounts: list[Person]  # company accounts with the same name
+
+
+@dataclass
 class OldName:
     """A typed name that belongs to nobody yet."""
 
@@ -76,10 +86,14 @@ def find(
     no_role: bool = False,
 ) -> tuple[list[Shown], int]:
     """People by name, those who may do something first. With a project: who has a role in it.
-    ``no_role``: who has none at all."""
-    query = select(Person).where(
-        or_(Person.issuer != logins.ISSUER, Person.id.in_(select(Login.person_id)))
-    )
+    ``no_role``: who has none at all. While company sign-in is on, an ID that opens nothing now
+    isn't listed next to the person's company account: :func:`earlier` has it."""
+    with_id = select(Login.person_id)
+    if people.sign_in_required(db):
+        with_id = with_id.join(PersonRole, PersonRole.person_id == Login.person_id).where(
+            PersonRole.role == AdminRole.lumina_admin
+        )
+    query = select(Person).where(or_(Person.issuer != logins.ISSUER, Person.id.in_(with_id)))
     if q.strip():
         like = f"%{q.strip().replace('%', r'\%').replace('_', r'\_')}%"
         typed = select(TypedName.person_id).where(TypedName.name.ilike(like))
@@ -147,6 +161,77 @@ def _show(db: Session, rows: list[Person]) -> list[Shown]:
     for person_id in db.scalars(company.union(login_too)):
         shown[person_id].signed_in = True
     return list(shown.values())
+
+
+_IN_BRACKETS = re.compile(r"\(.*?\)|\[.*?\]")
+
+
+def _words(name: str) -> frozenset[str]:
+    """The words of a name, without accents, order or what stands in brackets: a company account can
+    say "Iyer, Meera (XY)" where someone typed "Meera Iyer"."""
+    plain = "".join(
+        c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c)
+    ).casefold()
+    return frozenset(re.findall(r"\w+", _IN_BRACKETS.sub(" ", plain)))
+
+
+def _same_person(login: Login, name: str, account: Person) -> bool:
+    """Do an ID and a company account look like the same person? Only a proposal: a LUMINA Admin
+    decides."""
+    email = account.email.casefold()
+    if login.login_id in (email, email.partition("@")[0]):
+        return True
+    mine, theirs = _words(name), _words(account.name)
+    return mine == theirs or (len(mine) > 1 and mine <= theirs)
+
+
+def earlier(db: Session) -> list[Earlier]:
+    """The roles that people had with an ID of their own, from before company sign-in was on, as
+    long as no company account with their name has them. Nobody gets one by itself."""
+    if not people.sign_in_required(db):
+        return []
+    rows = db.scalars(
+        select(Person)
+        .join(Login, Login.person_id == Person.id)
+        .where(
+            Login.shared.is_(False),
+            Person.issuer == logins.ISSUER,
+            Person.blocked_at.is_(None),
+            Person.id.in_(select(PersonRole.person_id)),
+        )
+        .order_by(func.lower(Person.name))
+    )
+    before = [s for s in _show(db, list(rows)) if s.login and (s.admin or s.roles)]
+    if not before:
+        return []
+    accounts = list(
+        db.scalars(
+            select(Person)
+            .where(Person.issuer != logins.ISSUER, Person.blocked_at.is_(None))
+            .order_by(func.lower(Person.name), Person.email)
+        )
+    )
+    held: dict[uuid.UUID, dict[uuid.UUID | None, str]] = {}
+    for person_id, project_id, role in db.execute(
+        select(PersonRole.person_id, PersonRole.project_id, PersonRole.role).where(
+            PersonRole.role != AdminRole.user
+        )
+    ):
+        held.setdefault(person_id, {})[project_id] = role
+
+    found = []
+    for s in before:
+        assert s.login is not None
+        fits = [a for a in accounts if _same_person(s.login, s.person.name, a)]
+        wanted = {project.id for _, project in s.roles} | ({None} if s.admin else set())
+
+        def has_all(account: Person, wanted: set[uuid.UUID | None] = wanted) -> bool:
+            roles = held.get(account.id, {})
+            return None in roles or wanted <= roles.keys()
+
+        if not any(has_all(a) for a in fits):
+            found.append(Earlier(s, fits))
+    return found
 
 
 def names_without_person(db: Session) -> list[OldName]:
@@ -257,6 +342,11 @@ def add(
         raise Invalid("Choose what the person looks after.")
     if len({project_id for project_id, _ in roles}) != len(roles):
         raise Invalid("Choose one role for each project.")
+    if people.sign_in_required(db) and (None, AdminRole.lumina_admin) not in roles:
+        raise Conflict(
+            "Company sign-in is on, so this ID would open nothing. Give the role to the person's "
+            "company account: it is here once they have signed in."
+        )
     if logins.find(db, login_id) is not None:
         raise Conflict(f"The ID {login_id} is taken. Choose another one.")
     person = logins.new_person(name)
@@ -393,6 +483,26 @@ def set_role(
     )
     db.flush()
     return person
+
+
+def give_earlier(
+    db: Session, person_id: uuid.UUID, from_id: uuid.UUID, admin: AdminContext
+) -> list[tuple[uuid.UUID | None, str]]:
+    """Give a company account what the same person looked after with their ID. A role that it has in
+    one of these projects stays as it is. Returns what is new."""
+    account, before = get(db, person_id), get(db, from_id)
+    if account.issuer == logins.ISSUER:
+        raise Invalid(f"{account.name} has no company account.")
+    has = people.roles_of(db, account.id)
+    given = []
+    for project_id, role in people.roles_of(db, before.id).items():
+        project = db.get(Project, project_id) if project_id else None
+        if project is not None and project.deleted_at is not None:
+            continue
+        if has.get(project_id, AdminRole.user) == AdminRole.user:
+            set_role(db, account.id, project_id, role, admin)
+            given.append((project_id, role))
+    return given
 
 
 def block(db: Session, person_id: uuid.UUID, admin: AdminContext) -> Person:

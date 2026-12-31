@@ -122,30 +122,24 @@ def an_admin_exists(db: Session) -> bool:
     )
 
 
-def shared_ids(
-    db: Session, project_id: uuid.UUID | None = None, roles: tuple[str, ...] = ()
-) -> list[str]:
-    """The shared logins for LUMINA Admin, or for a role in this project. The sign-in page names
-    them, for people who know the password from before and never had an ID."""
-    if project_id is not None and people.sign_in_required(db):
-        return []
-    here = (
-        PersonRole.project_id.is_(None)
-        if project_id is None
-        else PersonRole.project_id == project_id
+def admin_names(db: Session) -> list[str]:
+    """The LUMINA Admins that someone can ask for a role: people, not a login that several use."""
+    ones = (
+        Person.issuer != ISSUER
+        if people.sign_in_required(db)
+        else Person.id.in_(select(Login.person_id).where(Login.shared.is_(False)))
     )
     return list(
         db.scalars(
-            select(Login.login_id)
-            .join(Person, Person.id == Login.person_id)
-            .join(PersonRole, PersonRole.person_id == Login.person_id)
+            select(Person.name)
+            .join(PersonRole, PersonRole.person_id == Person.id)
             .where(
-                Login.shared.is_(True),
+                PersonRole.project_id.is_(None),
+                PersonRole.role == AdminRole.lumina_admin,
                 Person.blocked_at.is_(None),
-                here,
-                PersonRole.role.in_(roles or (AdminRole.lumina_admin,)),
+                ones,
             )
-            .order_by(Login.login_id)
+            .order_by(func.lower(Person.name))
         )
     )
 

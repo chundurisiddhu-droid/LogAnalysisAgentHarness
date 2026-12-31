@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.42.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.43.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -34,7 +34,7 @@ For the web app. `callback` is the address that the company's sign-in service se
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/auth/session` | Is company sign-in on, who is signed in in this browser, until when, and whether they are LUMINA Admin |
+| GET | `/auth/session` | Is company sign-in on, who is signed in in this browser, until when, whether they are LUMINA Admin, and what they look after (`roles`, with who gave each). With a login in the `Authorization` header also `login`: its name and roles now, or null when it has ended. `lumina_admins`: whom to ask for a role, only for people who are signed in |
 | GET | `/auth/sign-in?to=` | To the company's sign-in page, then back to the page `to` |
 | GET | `/auth/callback` | Checks the answer, sets the cookie, goes on to that page |
 | POST | `/auth/sign-out` | Ends this browser's sign-in. `company_url` ends the company's own one too, for whoever wants that |
@@ -153,7 +153,7 @@ files) or `all` (everything).
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| POST | `/auth/login` | `{login_id, password}` gives a token, the name and the roles. After a first password the answer is `must_change: true` without a token: send `new_password` as well. A shared ID needs `X-Lumina-User`. 401 for a wrong ID or password, 429 after 10 wrong ones in 15 minutes for one ID |
+| POST | `/auth/login` | `{login_id, password}` gives a token, the name and the roles. After a first password the answer is `must_change: true` without a token: send `new_password` as well. A shared ID needs `X-Lumina-User`; without it the answer is `name_needed: true` and no token. 401 for a wrong ID or password, 429 after 10 wrong ones in 15 minutes for one ID |
 | POST | `/auth/logout` | End this sign-in |
 | POST | `/auth/password` | `{current_password, new_password}`: one's own. This sign-in goes on, the others end |
 
@@ -244,7 +244,7 @@ For the LUMINA Admin, and the Project Admin of that project:
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/admin/status` | Can a LUMINA Admin sign in with an ID, and which of those IDs are shared |
+| GET | `/admin/status` | Is there an ID that opens LUMINA Admin (`has_login`) |
 | GET | `/admin/session` | Whose token, until when |
 | GET | `/admin/home` | What needs a LUMINA Admin: the parts of *Health* that don't work or need a look (`health`), then everything else (`needs`, the most urgent first), and per project what it has and how many investigations it had in 30 days |
 | GET | `/admin/health` | The [Health page](07-lumina-admin.md#health): `parts` (state `ok`, `warn`, `fail` or `off`, since when, `facts`, and the last 24 hours), what is `running`, how many wait, the last two days, and what failed and can be tried `again`. `POST …/check` looks at everything first. Not `/health` above, which everyone may ask and which only says that LUMINA is up |
@@ -275,9 +275,10 @@ For the LUMINA Admin, and the Project Admin of that project:
 | GET | `/admin/report-layouts/preview?agent=&number=&small=` | A made-up report in a template |
 | GET, DELETE | `/admin/report-layouts/{n}/file`, `/admin/report-layouts/{n}` | Download; delete one that isn't live |
 | GET, POST | `/admin/mcp-keys`, `/admin/mcp-keys/{id}/revoke` | MCP keys; a new key `{person_id, note}` is shown once (`user_name` instead of `person_id` while company sign-in is off). `state`: `active`, `asleep`, `blocked`, `revoked`; `works_until` |
-| GET | `/admin/people?q=&project_id=&limit=` | People with their roles, and their `login` (ID) or `company` account; typed names that belong to nobody |
-| POST | `/admin/people` | Someone new: `{name, login_id, password, admin, roles: [{project_id, role}]}`, with a first password |
+| GET | `/admin/people?q=&project_id=&limit=` | People with their roles, and their `login` (ID) or `company` account; typed names that belong to nobody; with company sign-in on, `earlier`: roles of people with an ID, and the `accounts` that look like theirs |
+| POST | `/admin/people` | Someone new: `{name, login_id, password, admin, roles: [{project_id, role}]}`, with a first password. While company sign-in is on, only with `admin: true` |
 | PUT, DELETE | `/admin/people/{id}/password`, `/admin/people/{id}/login` | A new first password `{password}`; the ID opens nothing any more |
+| POST | `/admin/people/{id}/earlier-roles` | `{from_id}`: give this company account the roles that a person had with an ID. The answer has those that are new |
 | PUT | `/admin/people/{id}/role` | `{project_id, role}`: `project_admin`, `graph_manager` or null; without a project `lumina_admin` or null |
 | POST | `/admin/people/{id}/block`, `/unblock` | Sign them out and keep them out; let them in again |
 | POST, DELETE | `/admin/people/{id}/typed-names` | `{name}` belongs to this person; `DELETE ?name=` undoes it |
