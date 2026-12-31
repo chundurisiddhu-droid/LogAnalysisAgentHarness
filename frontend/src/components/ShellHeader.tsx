@@ -49,6 +49,9 @@ export function ShellHeader({
           <button type="button" className="mn-i" onClick={leave}>
             {company ? "Sign out" : "Change name"}
           </button>
+          <Link className="mn-i" to="/guide">
+            User guide
+          </Link>
           <Link className="mn-i" to="/guide/mcp">
             MCP guide
           </Link>
@@ -68,6 +71,7 @@ export function ShellHeader({
               {company ? "sign out" : "change"}
             </button>
           </span>
+          <Link to="/guide">User guide</Link>
           <Link to="/guide/mcp">MCP guide</Link>
           <a href={DOCS}>Documentation</a>
           <Link to="/admin">LUMINA Admin</Link>

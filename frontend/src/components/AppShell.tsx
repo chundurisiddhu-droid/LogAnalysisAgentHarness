@@ -39,6 +39,7 @@ const TITLES: Record<string, string> = {
   "/active": "Active runs",
   "/new": "New investigation",
   "/skill-builder": "Skill builder",
+  "/guide": "User guide",
   "/guide/mcp": "MCP guide",
 };
 
