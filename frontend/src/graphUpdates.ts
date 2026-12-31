@@ -84,7 +84,7 @@ export function teamText(folders: TeamFolder[], testedBuilds: string[]): string 
 
 LUMINA takes new code graphs from a folder on its server. Could the job of each project please do this at its end?
 
-1. Write a small file graph-info.json into the project's folder (the list is below). It says from which commit the graph was built, the day of that commit, and the release the code belongs to.
+1. Write a small file graph-info.json into the project's folder (the list is below). It says from which commit the graph was built, the day of that commit, and the release the code belongs to (software_version, which you can leave out).
 
 2. Copy graphify-out.zip next to it, first under the name graphify-out.zip.part, readable for everyone.
 
