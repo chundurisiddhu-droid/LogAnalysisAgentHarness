@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from lumina import audit, jobs
 from lumina.config import Settings
 from lumina.errors import Conflict, Invalid
-from lumina.graphs import arrivals
+from lumina.graphs import arrivals, choice
 from lumina.graphs import service as graphs
 from lumina.models import (
     AppSetting,
@@ -487,6 +487,28 @@ class Standing:
     problem: str
 
 
+def _not_live(db: Session, project: Project, live: GraphVersion | None) -> GraphVersion | None:
+    """The newest graph that came in by itself and didn't go live. Not one that is older than the
+    live one, or, when several can be live, than the one whose place it would take."""
+    several = choice.is_on(db)
+    found = db.scalars(
+        select(GraphVersion)
+        .where(
+            GraphVersion.project_id == project.id,
+            GraphVersion.uploaded_role == arrivals.ROLE,
+            GraphVersion.number > (live.number if live and not several else 0),
+            GraphVersion.status.in_([GraphStatus.checked, GraphStatus.failed]),
+        )
+        .order_by(GraphVersion.number.desc())
+        .limit(arrivals.MOST_LOOKED_AT if several else 1)
+    )
+    for version in found:
+        now = choice.compared_with(db, version, live) if several else None
+        if now is None or now.number < version.number:
+            return version
+    return None
+
+
 def standing(
     db: Session,
     settings: Settings,
@@ -515,17 +537,7 @@ def standing(
         stage = "take"
     elif folder.files:
         stage = "wait"
-    newest = db.scalar(
-        select(GraphVersion)
-        .where(
-            GraphVersion.project_id == project.id,
-            GraphVersion.uploaded_role == arrivals.ROLE,
-            GraphVersion.number > (live.number if live else 0),
-            GraphVersion.status.in_([GraphStatus.checked, GraphStatus.failed]),
-        )
-        .order_by(GraphVersion.number.desc())
-        .limit(1)
-    )
+    newest = _not_live(db, project, live)
     problem = folder.problem or inbox.problem
     if project.status != ProjectStatus.active:
         state = "locked"

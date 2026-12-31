@@ -18,6 +18,7 @@ from xml.etree import ElementTree
 import httpx
 
 from lumina.trackers.base import (
+    VERSION_FIELD,
     AttachmentData,
     CommentData,
     CommentUnsure,
@@ -31,6 +32,7 @@ from lumina.trackers.base import (
     comment_failed,
     explain_http,
     http_client,
+    names_of,
     parse_time,
     says,
     stream_to,
@@ -50,6 +52,7 @@ DEFAULT_PROPERTIES = {
     "comments": "rtc_cm:comments",
     "attachments": ATTACHMENT_LINK,
 }
+FOUND_IN = "rtc_cm:foundIn"  # "Found In": a release of the project area
 AUTH_REQUIRED = "x-com-ibm-team-repository-web-auth-msg"
 CONTENT_PATH = "/resource/content/"
 REASON_BYTES = 64 * 1024
@@ -120,6 +123,11 @@ def _title(value: Any) -> str:
         resource = value.get("rdf:resource") or ""
         return str(resource).rstrip("/").rsplit("/", 1)[-1]
     return str(value or "")
+
+
+def _named(value: Any) -> bool:
+    """An address says nothing to a person: "_kT8x0" is no software version."""
+    return bool(value.get("dcterms:title")) if isinstance(value, dict) else True
 
 
 def _list(value: Any) -> list[Any]:
@@ -326,6 +334,18 @@ class RtcAdapter:
             comments=comments,
             attachments=attachments,
         )
+
+    def fetch_versions(self, key: str) -> list[str]:
+        # A server that doesn't know a property may refuse the whole request, so this is one of its
+        # own. The link to the release comes with its title, or only as an address.
+        field = str(self.config.extra.get(VERSION_FIELD) or "").strip() or FOUND_IN
+        what = f"the version of work item {key}"
+        response = self._get(
+            f"/oslc/workitems/{key}", what, params={"oslc.properties": f"{field}{{dcterms:title}}"}
+        )
+        found = [v for v in _list(self._json(response, what).get(field)) if v]
+        titles = [v["dcterms:title"] if isinstance(v, dict) else v for v in found if _named(v)]
+        return names_of([html_to_text(t) for t in titles])
 
     def _work_item_url(self, key: str) -> str:
         base = self.config.base_url.rstrip("/")

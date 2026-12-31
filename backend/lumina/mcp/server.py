@@ -33,6 +33,7 @@ from lumina.errors import Invalid, LuminaError
 from lumina.files.archives import SEPARATOR
 from lumina.files.rules import Classifier, FileRules, attachment_hint
 from lumina.fta import service as fta_service
+from lumina.graphs import choice
 from lumina.graphs import service as graphs
 from lumina.harness import redirects, trace, turns
 from lumina.mcp import details, keys
@@ -40,6 +41,7 @@ from lumina.models import (
     AgentType,
     DownloadStatus,
     Event,
+    GraphVersion,
     InventoryStatus,
     Investigation,
     InvestigationFile,
@@ -223,6 +225,53 @@ def _brief(base: str, inv: Investigation) -> dict[str, Any]:
         **_files_deleted(inv),
         **_links(base, inv),
     }
+
+
+def _software_versions(
+    versions: list[GraphVersion] | None, default: GraphVersion | None
+) -> dict[str, Any]:
+    """Only for a project in which people can choose the software version (graphs/choice.py)."""
+    if not versions:
+        return {}
+    return {
+        "software_versions": [
+            {
+                "software_version": v.software_version or _unnamed(v),
+                "code_graph": graphs.label(v),
+                "default": default is not None and v.id == default.id,
+            }
+            for v in versions
+        ]
+    }
+
+
+def _unnamed(version: GraphVersion) -> str:
+    """How a graph without a software version is named to choose it."""
+    return f"v{version.number}"
+
+
+def _graph_of(db: Session, project: Project, software: str | None) -> uuid.UUID | None:
+    """The graph of the software version that was named. None: LUMINA picks it."""
+    if not software or not software.strip() or not choice.is_on(db):
+        return None
+    versions = choice.offered(db, project.id)
+    found = choice.find([software], versions) or next(
+        (v for v in versions if _unnamed(v) == choice.key(software)), None
+    )
+    if found is None:
+        names = ", ".join(v.software_version or _unnamed(v) for v in versions) or "none"
+        raise ToolError(f"LUMINA has no code graph of {software!r}. It has: {names}.")
+    return found.id
+
+
+def _code_of(db: Session, inv: Investigation) -> dict[str, Any]:
+    """Which code the agent works with, when people can choose it."""
+    version = db.get(GraphVersion, inv.graph_version_id) if inv.graph_version_id else None
+    if version is None or inv.logs_versions is None:
+        return {}
+    other = choice.other_software(inv.logs_versions, version)
+    note = f"The logs are from {other}, and LUMINA has no code of it, or another one was chosen."
+    return {"code_graph": graphs.label(version), **({"code_graph_note": note} if other else {})}
 
 
 def _stages(inv: Investigation) -> dict[str, Any]:
@@ -723,6 +772,7 @@ def build(settings: Settings) -> MCPServer:
         with _session(ctx) as (db, user):
             items = projects.list_projects(db)
             live = graphs.live_by_project(db, [p.id for p in items])
+            several = choice.by_project(db, live)
             models = db.scalars(
                 select(LlmModel.name).where(LlmModel.enabled.is_(True)).order_by(LlmModel.name)
             ).all()
@@ -738,6 +788,7 @@ def build(settings: Settings) -> MCPServer:
                         if p.default_model and p.default_model.enabled
                         else None,
                         "code_graph": graphs.label(live[p.id]) if p.id in live else None,
+                        **_software_versions(several.get(p.id), live.get(p.id)),
                         "locked": p.status == ProjectStatus.locked,
                         "locked_reason": p.locked_reason or "",
                     }
@@ -775,6 +826,7 @@ def build(settings: Settings) -> MCPServer:
                 "priority": t.priority,
                 "component": t.component,
                 "reporter": t.reporter,
+                **({"software_versions": t.versions} if t.versions and choice.is_on(db) else {}),
                 "comments": [
                     {
                         "id": str(c.get("id")),
@@ -939,6 +991,14 @@ def build(settings: Settings) -> MCPServer:
         model: Annotated[
             str | None, Field(description="Model name; default: the project's")
         ] = None,
+        software_version: Annotated[
+            str | None,
+            Field(
+                description="The software the logs are from. Only for a project with "
+                "software_versions in list_projects: one of those. Leave it out to take the "
+                "ticket's, or the default if LUMINA has no code of it"
+            ),
+        ] = None,
         mode: Annotated[
             Literal["ask", "new"],
             Field(
@@ -1021,6 +1081,7 @@ def build(settings: Settings) -> MCPServer:
                     comment_ids=comment_ids,
                     files=picks,
                     started_via=CHANNEL,
+                    graph_version_id=_graph_of(db, proj, software_version),
                 )
                 db.commit()
                 jobs.wake()
@@ -1032,6 +1093,7 @@ def build(settings: Settings) -> MCPServer:
                 return {
                     "outcome": "started",
                     **_brief(base, inv),
+                    **_code_of(db, inv),
                     "files": list(files_used),
                     "next": "Follow it with get_status(investigation_id, wait_seconds=60).",
                 }

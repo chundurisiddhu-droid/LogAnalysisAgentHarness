@@ -99,6 +99,7 @@ const PAGES: Findable[] = [
   { name: "Jira and RTC logins", where: "Connections", to: "/admin/trackers", words: "tracker password login connection token server ticket" },
   { name: "Post summaries to tickets", where: "Jira and RTC, Edit", to: "/admin/trackers", words: "post report summary comment write ticket jira rtc" },
   { name: "New code graphs by themselves", where: "Connections", to: "/admin/graph-updates", words: "jenkins graphify folder automatic update" },
+  { name: "Several versions of a code graph", where: "New code graphs", to: "/admin/graph-updates", words: "software version choose dropdown list release live at the same time turn on off" },
   { name: "Models", where: "Connections", to: "/admin/models", words: "llm model context window limits" },
   { name: "LLM proxy and its key", where: "Models", to: "/admin/models/proxy", words: "proxy api key address timeout certificate cost" },
   { name: "Long investigations", where: "Models", to: "/admin/models/limits", words: "limits compaction tokens tool results preview harness" },

@@ -9,8 +9,8 @@ from fastapi.responses import PlainTextResponse
 from sqlalchemy import func, select
 
 from lumina import jobs
-from lumina.api.public import graph_brief
-from lumina.graphs import checks
+from lumina.api.public import graph_brief, graph_briefs
+from lumina.graphs import checks, choice
 from lumina.graphs import service as graphs
 from lumina.identity import (
     Admin,
@@ -24,6 +24,8 @@ from lumina.models import AdminRole, GraphVersion, Investigation, Project
 from lumina.schemas import (
     GraphAccessOut,
     GraphArrivalOut,
+    GraphChoiceAdmin,
+    GraphChoiceProject,
     GraphComing,
     GraphCreate,
     GraphLiveIn,
@@ -117,6 +119,7 @@ def version_out(
         deleted_by=version.deleted_by,
         investigations=int(used or 0),
         source_state=states.get(version.id, ""),
+        offered=version.offered and choice.is_on(db),
     )
 
 
@@ -139,6 +142,7 @@ def graph_page(key: str, db: Db, settings: AppSettings, ctx: OptionalSignIn) -> 
         else [],
         updates=_updates(db, settings, project) if allowed and graph_updates.is_on(db) else None,
         source_on=bool(allowed and source_code.settings_of(db, project.id).is_on),
+        several=bool(allowed and choice.is_on(db)),
     )
 
 
@@ -310,9 +314,22 @@ def make_live(
         confirm_warnings=body.confirm_warnings,
         override_reason=body.override_reason,
         source=body.source,
+        default=body.default,
     )
     if body.hold is not None:
         graph_updates.change(db, project, actor=who.actor, role=who.role, hold=body.hold)
+    db.commit()
+    return version_out(db, version)
+
+
+@router.post("/projects/{key}/graphs/{version_id}/take-out", response_model=GraphVersionOut)
+def take_out(key: str, version_id: uuid.UUID, db: Db, ctx: OptionalSignIn) -> GraphVersionOut:
+    """People can't choose this version for new investigations any more."""
+    project = _project(db, key)
+    who = access(db, project, ctx)
+    version = graphs.take_out(
+        db, graphs.get(db, project, version_id), actor=who.actor, role=who.role
+    )
     db.commit()
     return version_out(db, version)
 
@@ -363,3 +380,32 @@ def put_graph_updates(
     graph_updates.switch(db, settings, body.on, actor=admin.actor, role=admin.role)
     db.commit()
     return get_graph_updates(db, settings, admin)
+
+
+# -- several versions at the same time (LUMINA Admin) ---------------------------------------
+@router.get("/admin/graph-choice", response_model=GraphChoiceAdmin)
+def get_graph_choice(db: Db, _: Admin) -> GraphChoiceAdmin:
+    """The switch, and the projects in which people have a choice now."""
+    items = projects.list_projects(db)
+    live = graphs.live_by_project(db, [p.id for p in items])
+    several = choice.by_project(db, live)
+    return GraphChoiceAdmin(
+        on=choice.is_on(db),
+        projects=[
+            GraphChoiceProject(
+                key=p.key,
+                name=p.name,
+                versions=graph_briefs(db, several[p.id]),
+                default=live[p.id].id,
+            )
+            for p in items
+            if p.id in several
+        ],
+    )
+
+
+@router.put("/admin/graph-choice", response_model=GraphChoiceAdmin)
+def put_graph_choice(body: GraphUpdatesSwitch, db: Db, admin: Admin) -> GraphChoiceAdmin:
+    choice.switch(db, body.on, actor=admin.actor, role=admin.role)
+    db.commit()
+    return get_graph_choice(db, admin)

@@ -55,7 +55,22 @@ class TrackerAdapter(Protocol):
 | Reporter, assignee, dates | yes | yes |
 | Attachments | `attachment` field (id, filename, size, mimeType, content URL) | attachment links on the work item |
 | Comments | `comment` field (paged) | `rtc_cm:comments` |
-| Custom fields (e.g. *Steps to reproduce*, *Expected result*, *SW version*) | configurable per project (Q T-3) | configurable per project |
+| Software version, [when people can choose the graph](#the-software-version) | `versions`, or another field | `rtc_cm:foundIn`, or another one |
+| Custom fields (e.g. *Steps to reproduce*, *Expected result*) | configurable per project (Q T-3) | configurable per project |
+
+### The software version
+
+*Since 0.41.0, and only while [several versions of the code graph](08-graphify.md#several-versions-at-the-same-time) can be live.* LUMINA then also reads which
+software a ticket is about, to choose the code graph that fits. It is one more request per ticket (`fetch_versions` of the adapter). When it fails, the ticket comes in as
+always, `lumina.log` says why, and the person chooses.
+
+| | Jira | RTC |
+|---|---|---|
+| Field, if nothing else is set | *Affects versions* (`versions`) | *Found In* (`rtc_cm:foundIn`): the title of the release |
+| Another field | LUMINA Admin, *Jira and RTC*, *Edit*, *Field with the software version*: its ID, such as `customfield_10042` | the same, with the property's name, such as `rtc_cm:com.example.version` |
+
+A field may have several versions or be plain text. `1.2.3` in the ticket fits the graph of `v1.2.3` or `IVI_1.2.3`, as long as only one graph has that number. LUMINA doesn't look for
+versions in the description or in the logs. **[Not tried]** with a real Jira or RTC, and it isn't known which field the team uses.
 
 ## Jira
 

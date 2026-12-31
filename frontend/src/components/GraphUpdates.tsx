@@ -84,9 +84,13 @@ function Steps({ stage }: { stage: string }) {
 }
 
 /** One or two sentences: how it stands. */
-function Words({ u, v, live }: { u: Updates; v?: GraphVersion; live?: GraphVersion }) {
+function Words({ u, v, live, several }: { u: Updates; v?: GraphVersion; live?: GraphVersion; several: boolean }) {
   const last = u.arrivals[0];
-  const stays = live ? `v${live.number} stays live.` : "No graph is live yet.";
+  const stays = !live
+    ? "No graph is live yet."
+    : several
+      ? "What people can choose stays as it is."
+      : `v${live.number} stays live.`;
   const came = last && v ? ` came ${when(v.created_at)}` : "";
   const flagged = (r: string) => v?.checks.filter((c) => c.result === r).length ?? 0;
   switch (u.state) {
@@ -110,8 +114,9 @@ function Words({ u, v, live }: { u: Updates; v?: GraphVersion; live?: GraphVersi
         );
       return (
         <>
-          v{v?.number} is being checked. {live ? `v${live.number} stays live` : "No graph is live"} until
-          every check has passed.
+          v{v?.number} is being checked.{" "}
+          {!live ? "No graph is live" : several ? "What people can choose stays as it is" : `v${live.number} stays live`}{" "}
+          until every check has passed.
         </>
       );
     case "waiting":
@@ -190,7 +195,8 @@ export function UpdatesCard({
   const [error, setError] = useState<string | null>(null);
   const [looked, setLooked] = useState(false);
   const v = page.versions.find((x) => x.id === u.version_id);
-  const tag = stateTag(u.state, live?.number);
+  const several = !!page.several;
+  const tag = stateTag(u.state, several ? undefined : live?.number);
   const blocked = v?.result === "fail" && !page.access?.can_override;
 
   async function run(what: () => Promise<unknown>) {
@@ -225,7 +231,7 @@ export function UpdatesCard({
   if (v && (u.state === "waiting" || u.state === "stopped"))
     acts.push(
       <button key="keep" className="btn" disabled={busy} onClick={() => change({ settled_number: v.number })}>
-        {live ? `Keep v${live.number}` : "Leave it for now"}
+        {live && !several ? `Keep v${live.number}` : "Leave it for now"}
       </button>,
     );
   if (v && u.state === "waiting" && !blocked)
@@ -246,7 +252,7 @@ export function UpdatesCard({
       <div className="gu-top">
         <span className={`tag ${tag.tag}`}>{tag.text}</span>
         <p className="gu-say" role="status">
-          <Words u={u} v={v} live={live} />
+          <Words u={u} v={v} live={live} several={several} />
         </p>
         {acts.length > 0 && <div className="gu-acts">{acts}</div>}
       </div>

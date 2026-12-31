@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.40.0**. Where this page and the code differ, the code is right: fix the
+It describes release **0.41.0**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -129,6 +129,7 @@ backend/lumina/
                   The agent's graph_explore: graphs/explore.py finds and follows, harness/codelines.py counts log lines
                   Graphs that come in by themselves: services/graph_updates.py (the folder, the switch),
                   graphs/arrivals.py (what differs after the checks)
+                  Several live versions, one chosen per investigation: graphs/choice.py (the rules, the switch)
   source/         the source code of a project (docs/21): reads the folder, makes and searches LUMINA's copy.
                   services/source_code.py has the rules, harness/code_tools.py the agent's two tools, reports/source.py the gaps
                   Another run of an investigation, and which one stands for it: services/runs.py. Two reports side by side:
@@ -369,6 +370,7 @@ change, or old measurements count for the new ones.
 | **Someone asked for no report** (`no_report.asked_for`) | The turn is done without one, and nothing reminds the agent. Don't assume that a finished investigation has a report: it may have only the agent's reply. The report can still come (`write_now`) |
 | **A turn that waits for an answer** | Holds no thread, and can wait for days, over a restart and an upgrade |
 | **With and without source code** | Off is the normal state. `source_code.for_turn` says what a turn has, or why it has none, and `gate` is asked at each step, because an admin can turn it off, or take a folder out, while the agent works. A copy belongs to one version of the code graph. Whatever cites `code:<path>:<line>` must work when the copy is gone: the report carries the lines. Code alone never confirms a cause or rules one out when it isn't the graph's code (`fits`) |
+| **One live graph, or several** | Off is the normal state: one version is live. Several: `graphs/choice.py` says which ones people can choose (`offered`). `graphs.live(project)` is then the default, so for an investigation always use its own `graph_version_id`, never the live graph. The logs can be from other software than the code (`choice.other_software`): then the code rules nothing out |
 | **No code graph, no sandbox, no decision model** | The normal state of a new install. The agent still has the graph tools (they say that there is no graph); it isn't told about a decision model that isn't there |
 
 ## Versions to raise

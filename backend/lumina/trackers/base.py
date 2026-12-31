@@ -96,11 +96,34 @@ class ConnectionConfig:
     extra: dict[str, Any] = field(default_factory=dict)
 
 
+# In ``ConnectionConfig.extra``: the field of a ticket that has the software version, when it isn't
+# the tracker's own one ("Affects versions" in Jira, "Found In" in RTC).
+VERSION_FIELD = "version_field"
+VERSION_CHARS = 120
+MOST_VERSIONS = 20
+
+
+def names_of(value: Any) -> list[str]:
+    """The names in a field with one or several versions, whatever kind of field it is."""
+    found = []
+    for item in value if isinstance(value, list) else [value]:
+        if isinstance(item, dict):
+            item = next((item[k] for k in ("name", "value", "dcterms:title") if item.get(k)), "")
+        if isinstance(item, str | int | float) and not isinstance(item, bool):
+            found.append(" ".join(str(item).split())[:VERSION_CHARS])
+    return list(dict.fromkeys(n for n in found if n))[:MOST_VERSIONS]
+
+
 Progress = Callable[[int], None]
 
 
 class TrackerAdapter(Protocol):
     def fetch_ticket(self, key: str) -> TicketData: ...
+
+    def fetch_versions(self, key: str) -> list[str]:
+        """The software versions that the ticket is about, as the tracker names them. A request of
+        its own, so that a server without this field still gives the ticket."""
+        ...
 
     def download(self, attachment: AttachmentData, out: IO[bytes], progress: Progress) -> int: ...
 

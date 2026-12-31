@@ -122,6 +122,7 @@ Since 0.39.0 the agent follows what people write into *Additional request*, also
 Since 0.39.1 a code graph can be added without a software version (Siddhu, 30 Dec: "dont make Software version mandatory while updating or adding graphs").
 The code date stays mandatory. Graphs from the folder never needed one; now their check doesn't mention it either.
 Since 0.40.0 people can ask for access to a project, and its Project Admins decide. It is switched off, with a switch of its own beside company sign-in ([below](#project-access-switched-off-between-phases-8-and-9)).
+Since 0.41.0 several versions of a project's code graph can be live, and people choose one for an investigation; switched off for now ([below](#several-software-versions-between-phases-8-and-9)).
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -1076,3 +1077,21 @@ grants it. Asked what a yes opens: only that project. Shown as a clickable desig
 - Proposed here, not confirmed by Siddhu one by one: the role *User*; a Project Admin gives and removes only this role; everyone who signed in sees the names of all projects and of their Project Admins; yes with one click, also for
   all at once, with *Undo*; a no may have a reason and the person can ask again; requests don't expire; no mails, a number in the menu; LUMINA Admins decide where there is no Project Admin and see
   what waits for more than 3 days; removing counts at once and what the person started stays; on the day it is switched on, everybody without a role asks once.
+### Several software versions (between phases 8 and 9)
+
+**As built (31 Dec 2026, release 0.41.0, migration `0034`), switched off.** Siddhu, 30 Dec: "same project can have multiple graphs or sub component level graphs - still deciding on this". The first design had a graph for each part of
+the software. Siddhu: "it's not like that. What I mean here is that user can start any version of graph for an analysis, like 1.2.2 can be available and 1.2.3 will be available, and user will select which version". After new screens:
+"implement it, turn it off for now. this feature will be used next month." How it works: [08](08-graphify.md#several-versions-at-the-same-time).
+
+- **For people:** a field *Software version* when they start an investigation or run it again, with the ticket's version chosen already. The investigation, the report and the comparison of two runs name the version.
+- **For Graph Managers and Project Admins:** which versions are in the list, which one is the default, *Take out*, and what making a graph live replaces.
+- **For LUMINA Admins:** the switch, on the page *New code graphs*, and the ticket's field with the version, in *Jira and RTC*.
+- **For the agent:** when the problem was seen in other software than that of its code, what follows from that. MCP and API can name the version.
+- Where it is: `graphs/choice.py` (all rules), `graphs/service.py` (`make_live`, `take_out`), `services/tickets.py` and `trackers/` (`fetch_versions`), `harness/prompt.py` (`OTHER_SOFTWARE`); `frontend/src/software.ts`,
+  `components/SoftwarePicker.tsx`, `components/CodeGraph.tsx`, `pages/admin/AdminGraphUpdates.tsx`. Tests: `backend/tests/test_graph_choice.py`, `frontend/src/software.test.tsx`.
+- **After the update** nothing has to be set, and nothing changes: one version is live, the page looks as before, and Jira and RTC get no other request. **To use it:** switch it on, then make the second version live
+  on the project's *Code graph*.
+- **Tried:** in a browser with the demo tracker, the demo model and made-up graphs, switched off and on; an update of a 0.39.0 database that had projects, graphs and an investigation.
+  **Not tried:** the version field of a real Jira or RTC, which may not be the one the team uses; a real code graph; a real model with the code of another version. Look at the first one before switching it on.
+- Proposed here, not confirmed by Siddhu one by one: each software version once; a new one becomes the default, but not a newer graph of software that was live before; versions stay until someone takes them out;
+  people must choose when the ticket's version has no graph, while MCP goes on with the default and says so; one switch for all projects; Graph Managers may take a version out.

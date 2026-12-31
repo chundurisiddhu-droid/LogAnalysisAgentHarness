@@ -1,6 +1,6 @@
 # 21 – Source code for the agent
 
-**As built, release 0.40.0** (migration `0032`, F-54). A LUMINA Admin decides for each project if the agent gets only the code graph, or the source code too. With the source
+**As built, release 0.41.0** (migration `0032`, F-54). A LUMINA Admin decides for each project if the agent gets only the code graph, or the source code too. With the source
 code it can say what a function does inside, and where the code doesn't do what it should: an **implementation gap**. Off at first.
 
 The code graph knows the names of functions, who calls whom, and the log statements. Time limits, conditions and errors that nobody logs are only in the source code.

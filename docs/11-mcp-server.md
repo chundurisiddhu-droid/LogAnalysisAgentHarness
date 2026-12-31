@@ -81,12 +81,12 @@ Behind a reverse proxy, pass `/mcp` through without buffering, keep the
 
 | Tool | Input | Output |
 |------|-------|--------|
-| `list_projects` | — | the projects (key, tracker, default model, code graph, locked; `older_agents` where people may pick one), the models, and who you are |
-| `fetch_ticket` | project, ticket (key or link), refresh | summary, description, status, comments, attachments (with LUMINA's suggestion), earlier investigations of the ticket |
+| `list_projects` | — | the projects (key, tracker, default model, code graph, locked; `older_agents` where people may pick one; `software_versions` where people can [choose the software version](#the-software-version)), the models, and who you are |
+| `fetch_ticket` | project, ticket (key or link), refresh | summary, description, status, comments, attachments (with LUMINA's suggestion), earlier investigations of the ticket; `software_versions` that the ticket names, while people can choose one |
 | `list_files` | project, ticket, attachments (ids or names; default the suggested ones), uploads, filter, wait_seconds | downloads what is missing, then every file inside the attachments and uploads, archives opened, each with a `pick`, size, suggested, why |
 | `upload_text` | project, filename, text (up to 2 MB) | upload id |
 | `create_upload` | project, filename, size | upload id and the two `curl` commands that send the file (any size, resumable). With company sign-in on, they carry a key that works for 24 hours and only for this upload |
-| `start_investigation` | project, ticket, description, attachments, uploads, files (picks; default the suggested files), good_runs, comments (`none`, `all` or ids), request, agent (no longer needed: it has no effect, except in a project with `older_agents`), model, mode (`ask` / `new`), wait_seconds. Without files: `attachments=[]` | `started` with the id, the link and the `stages` that LUMINA picked, with the reason for one that is left out, or `already_investigated` with the earlier ones, or `files_not_ready` |
+| `start_investigation` | project, ticket, description, attachments, uploads, files (picks; default the suggested files), good_runs, comments (`none`, `all` or ids), request, agent (no longer needed: it has no effect, except in a project with `older_agents`), software_version (only in a project with [`software_versions`](#the-software-version)), model, mode (`ask` / `new`), wait_seconds. Without files: `attachments=[]` | `started` with the id, the link and the `stages` that LUMINA picked, with the reason for one that is left out, or `already_investigated` with the earlier ones, or `files_not_ready` |
 | `get_status` | investigation id, after, wait_seconds (up to 60) | status, turns (with who and via), the agent's messages, plan, reports, compactions and errors since `after`, the last reply when done, the next call to make |
 | `get_report` | investigation id, version (0 = latest), full | root cause and label, summary, next steps, what is missing (`gaps`), the items a review can relabel, the fault tree's size and JSON link, the report link; `full` adds the whole content |
 | `send_message` | investigation id, text, uploads, attachments, files (picks; default the suggested files), good_runs, gap, model, now, wait_seconds | the new turn; the agent works on it and updates the report. With files: which ones were added, or `files_not_ready` ([below](#adding-files-to-an-investigation)). With `now` the working agent reads it after its current step ([below](#redirecting-the-working-agent)) |
@@ -204,6 +204,19 @@ in `uploads`, `attachments` or `files` too. `send_message` also takes the `/inpu
 
 `get_status` says what the comparison showed, or why there was none. `get_report` and `get_investigation` have it as `good_run`. A mark is taken
 away in the web app only.
+
+### The software version
+
+*Added in release 0.41.0, and only while [several versions of the code graph](08-graphify.md#several-versions-at-the-same-time) can be live.* Until a LUMINA Admin
+switches that on, no answer has the fields below.
+
+- `list_projects` has `software_versions` for a project with more than one: `software_version`, `code_graph`, and which one is the `default`. A graph without a software version
+  is named by its number, such as `v7`.
+- `start_investigation` takes one of them as `software_version`. For another one it refuses and lists those it has. Left out, LUMINA takes the one that the ticket names,
+  else the default.
+- `started` then says which `code_graph` the agent works with, and in `code_graph_note` when the logs are from other software. The web app makes the person choose in that case;
+  an assistant goes on, and should pass the note on.
+- Running an investigation again with another version is only in the web app.
 
 ### Long runs
 

@@ -3,10 +3,12 @@ import { Link, useNavigate } from "react-router-dom";
 import { AGENT_LABELS, api, type AgentType, type Investigation } from "../api";
 import { count, fmtWhen, shorten } from "../format";
 import { comparePage, isAtWork, list, reported, runName, runState } from "../runs";
+import { named, softwareOf, standsFor } from "../software";
 import { startedHere } from "../starting/watch";
 import { useAsync } from "../useAsync";
 import { useShell } from "./AppShell";
 import { Dialog } from "./Dialog";
+import { Icon } from "./Icon";
 import { STATUS_LABELS } from "./InvestigationsTable";
 import { Menu } from "./Menu";
 
@@ -64,6 +66,7 @@ export function RunMenu({ inv, again }: { inv: Investigation; again: () => void 
             <span className="ra-run-h">
               <b title={r.model_name}>
                 Run {r.number} · {r.model_name}
+                {r.software && ` · ${r.software}`}
               </b>
               {r.stands && <Used />}
             </span>
@@ -102,6 +105,7 @@ export function RunAgainDialog({ inv, onClose }: { inv: Investigation; onClose: 
   const usedIn = (name: string) => runs.filter((r) => r.model_name === name).map((r) => String(r.number));
   const [picked, setPicked] = useState<string | null>(null);
   const [agent, setAgent] = useState<AgentType>("flow");
+  const [graphId, setGraphId] = useState<string | null>(null);
   const [chat, setChat] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -111,6 +115,12 @@ export function RunAgainDialog({ inv, onClose }: { inv: Investigation; onClose: 
   const project = projects.data?.find((p) => p.key === inv.project_key);
   const usual = project?.default_model?.id;
   const model = picked ?? (fresh.find((m) => m.id === usual) ?? fresh[0] ?? all[0])?.id ?? "";
+  // The code: the same as before, or another version of it when there are several.
+  const versions = plan.data?.graphs ?? [];
+  const code = versions.find((g) => g.id === (graphId ?? inv.graph?.id ?? project?.graph?.id)) ?? versions[0];
+  const same = !code || code.id === inv.graph?.id;
+  const logs = inv.logs_versions?.length ? inv.logs_versions : inv.graph?.software_version ? [inv.graph.software_version] : [];
+  const other = same ? !!inv.other_software : logs.length > 0 && !!code.software_version && !standsFor(logs, code.software_version);
   const said = plan.data?.said ?? [];
   const from = [...new Set(said.map((s) => String(s.run)))];
   const files = inv.files.length;
@@ -121,7 +131,13 @@ export function RunAgainDialog({ inv, onClose }: { inv: Investigation; onClose: 
     setBusy(true);
     setError(null);
     try {
-      const run = await api.runAgain(inv.id, model || null, chat, agent === "flow" ? undefined : agent);
+      const run = await api.runAgain(
+        inv.id,
+        model || null,
+        chat,
+        agent === "flow" ? undefined : agent,
+        ...(same ? [] : [code.id]),
+      );
       startedHere(run.id);
       reloadInvestigations();
       onClose();
@@ -133,7 +149,7 @@ export function RunAgainDialog({ inv, onClose }: { inv: Investigation; onClose: 
   }
 
   return (
-    <Dialog title="Run again with another model" className="ra-dlg" onClose={() => !busy && onClose()}>
+    <Dialog title={versions.length ? "Run again" : "Run again with another model"} className="ra-dlg" onClose={() => !busy && onClose()}>
       <p>
         LUMINA investigates the same problem again, from the start. The new run doesn't know what the earlier run found,
         so you get an independent second answer.
@@ -165,6 +181,28 @@ export function RunAgainDialog({ inv, onClose }: { inv: Investigation; onClose: 
           </select>
         </label>
       )}
+      {code && (
+        <label className="ra-models">
+          Software version
+          <select value={code.id} disabled={busy} onChange={(e) => setGraphId(e.target.value)}>
+            {versions.map((g) => (
+              <option key={g.id} value={g.id}>
+                {named(g)}
+                {g.id === inv.graph?.id ? ` (used in run ${inv.run_number ?? 1})` : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {code && other && (
+        <p className="src-note">
+          <Icon name="warn" size={17} />
+          <span>
+            {files ? "The logs were written by" : "The problem was seen in"} {list(logs)}. Some lines can be missing or different in the code of{" "}
+            {softwareOf(code)}, and the agent is told so.
+          </span>
+        </p>
+      )}
       <div className="ra-gets">
         <h3>The new run gets</h3>
         <ul>
@@ -178,7 +216,12 @@ export function RunAgainDialog({ inv, onClose }: { inv: Investigation; onClose: 
                 ? "The same stages for the same inputs"
                 : `The same agent (${AGENT_LABELS[agent]})`
               : `${AGENT_LABELS[agent]} instead of ${AGENT_LABELS[inv.agent]}`}
-            {inv.graph ? ", and the same code graph" : ""}.
+            {versions.length && !same
+              ? `, and the code of ${softwareOf(code)}`
+              : inv.graph
+                ? `, and the same code graph${versions.length ? ` (${softwareOf(inv.graph)})` : ""}`
+                : ""}
+            .
           </li>
         </ul>
         {said.length > 0 && (
@@ -247,16 +290,20 @@ export function RunNote({ inv, item }: { inv: Investigation; item: { id: string;
 export function SameAs({ inv }: { inv: Investigation }) {
   const from = inv.run_from;
   if (!from) return null;
+  // Both are said when they differ. A run that was deleted since says nothing.
+  const software = (n: number) => inv.runs?.find((r) => r.number === n)?.software ?? "";
+  const other = software(inv.run_number ?? 0) !== software(from.number);
   const same = [
     inv.ticket_key ? "ticket" : "description",
     ...(inv.comment_ids.length ? ["comments"] : []),
     ...(inv.files.some((f) => f.turn_number === null) ? ["files"] : []),
     ...(from.said ? ["chat messages"] : []),
-    ...(inv.graph ? ["code graph"] : []),
+    ...(inv.graph && !other ? ["code graph"] : []),
   ];
   return (
     <p className="ra-same">
-      Same {list(same)} as run {from.number}. This run doesn't know what run {from.number} found.
+      Same {list(same)} as run {from.number}
+      {other && inv.graph && `, with the code of ${softwareOf(inv.graph)}`}. This run doesn't know what run {from.number} found.
     </p>
   );
 }

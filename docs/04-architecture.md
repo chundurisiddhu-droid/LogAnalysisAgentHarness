@@ -86,7 +86,7 @@ Code is never in the central folder, and data never in a release folder. See
 
 1. **Intake.** The ticket is fetched and saved. Attachments are downloaded by jobs, which also look inside
    archives. LUMINA suggests which files are logs. The page says if the ticket was investigated before.
-2. **Start.** A row in `investigations`, status `preparing`. It keeps the code graph that is live now.
+2. **Start.** A row in `investigations`, status `preparing`. It keeps the code graph that is live now, or the one that the person chose ([08](08-graphify.md#several-versions-at-the-same-time)).
 3. **Prepare** (job): the picked files are unpacked or linked into `inputs/`, the ticket text becomes
    `inputs/ticket.md`, and the first turn is queued: status `queued`.
    Steps 2 to 4, until the agent's first call, are the *start*. Each of its steps is written to

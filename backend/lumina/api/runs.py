@@ -6,6 +6,7 @@ import uuid
 from fastapi import APIRouter
 
 from lumina.api.intake import investigation_out
+from lumina.api.public import graph_briefs
 from lumina.identity import AppSettings, Db, User
 from lumina.schemas import (
     CompareChoiceOut,
@@ -27,7 +28,11 @@ router = APIRouter(prefix="/api/v1/investigations", tags=["runs"])
 def plan_run(investigation_id: uuid.UUID, db: Db) -> RunPlanOut:
     """The number of the next run, and what people wrote that it would get. Changes nothing."""
     plan = runs.plan(db, investigations.get_investigation(db, investigation_id))
-    return RunPlanOut(number=plan.number, said=[SaidOut.model_validate(s) for s in plan.said])
+    return RunPlanOut(
+        number=plan.number,
+        said=[SaidOut.model_validate(s) for s in plan.said],
+        graphs=graph_briefs(db, plan.graphs),
+    )
 
 
 @router.post("/{investigation_id}/runs", response_model=InvestigationOut, status_code=201)
@@ -36,7 +41,16 @@ def start_run(
 ) -> InvestigationOut:
     """Investigate the same problem again, from the start."""
     source = investigations.get_investigation(db, investigation_id)
-    inv = runs.start(db, settings, source, user, body.model_id, body.with_chat, body.agent)
+    inv = runs.start(
+        db,
+        settings,
+        source,
+        user,
+        body.model_id,
+        body.with_chat,
+        body.agent,
+        body.graph_version_id,
+    )
     return investigation_out(db, settings, inv)
 
 

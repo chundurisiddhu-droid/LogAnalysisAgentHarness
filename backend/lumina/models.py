@@ -628,6 +628,8 @@ class Ticket(Base):
     created: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # [{id, author, created, body}], oldest first
     comments: Mapped[Any] = mapped_column(JsonType, nullable=False, default=list)
+    # The software versions it names. Empty: not asked for (graphs/choice.py is switched off).
+    versions: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
     fetched_at: Mapped[datetime] = _now_col()
     fetched_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
 
@@ -757,10 +759,14 @@ class Investigation(Base):
     report_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     root_cause_label: Mapped[str | None] = mapped_column(String(16), nullable=True)
     root_cause: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # The code graph version its turns use: the live one when it started (phase 5).
+    # The code graph version its turns use: the live one when it started (phase 5), or the one that
+    # was chosen (graphs/choice.py).
     graph_version_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("graph_versions.id", ondelete="SET NULL"), nullable=True
     )
+    # The software versions that its logs are from, as far as LUMINA knows: those in the ticket,
+    # else that of the chosen graph. Empty when people had nothing to choose from.
+    logs_versions: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
     # A test run of an agent setup (phase 6): a copy of another investigation's inputs, run
     # with a draft or an older version. Left out of lists, the dashboard and stats.
     test_run: Mapped[bool] = mapped_column(
@@ -1355,6 +1361,10 @@ class GraphVersion(Base):
     live_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     live_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
     retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # People can choose it too, besides the live one, which is the default (graphs/choice.py).
+    offered: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     deleted_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
 

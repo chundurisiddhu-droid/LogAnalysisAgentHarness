@@ -2610,3 +2610,36 @@ a.kb-name:hover { color: inherit; text-decoration: underline; }
 .pa-found p { margin: 0; padding: 14px 12px; font-size: 13.5px; color: #566074; }
 .pa-ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 1.5; }
 .csi-pos.pa-sw { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* --- Several versions of a code graph: people choose the software version (F-57) ------------- */
+.vp { position: relative; }
+.vp-b { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; cursor: pointer; min-height: 42px; }
+.vp-b > span { min-width: 0; display: flex; align-items: baseline; gap: 10px; }
+.vp-b b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vp-d { flex: 0 1 auto; min-width: 0; color: var(--muted-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vp-b.ask { border-color: #b26a00; background: #fffaf0; }
+.vp-l { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); max-height: min(360px, 50vh); overflow-y: auto; background: #fff; border: 1px solid #bdbdbd; border-radius: 3px; box-shadow: 0 12px 30px rgba(0, 0, 0, .18); padding: 6px; display: flex; flex-direction: column; }
+.vp-o { border: 0; border-radius: 2px; background: none; text-align: left; padding: 8px 10px; cursor: pointer; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; column-gap: 8px; align-items: center; font: 14px/1.4 "IBM Plex Sans", sans-serif; color: var(--ink); flex: 0 0 auto; }
+.vp-o:hover { background: #f0f0f0; }
+.vp-o.on { background: #f4f4f4; }
+.vp-o b { font-weight: 600; font-size: 14.5px; overflow-wrap: anywhere; }
+.vp-o small { grid-column: 2 / 4; font-size: 12.5px; color: var(--muted-2); }
+.vp-c { display: inline-flex; }
+.vp-t { display: inline-block; border: 1px solid #bdbdbd; border-radius: 999px; padding: 0 9px; font: 600 11.5px/1.7 "IBM Plex Sans", sans-serif; background: #fff; white-space: nowrap; margin-left: 6px; }
+.vp-t.tk { border-color: #1f3f77; color: #1f3f77; background: #eaf1fc; }
+.vp-side { align-self: end; min-height: 42px; justify-content: center; }
+.vp-h { font-size: 13px; line-height: 1.45; color: var(--muted-2); overflow-wrap: anywhere; }
+.vp-h.tk { color: #1f3f77; }
+.vp-h.warn { color: #7d3d00; }
+.vp-h button { border: 0; background: none; padding: 0; font: 600 13px "IBM Plex Sans", sans-serif; color: inherit; text-decoration: underline; cursor: pointer; }
+.vv-s { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+th.vv-n { white-space: normal; }
+.vv-n .gm-pick { white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.tag.def { background: #e4e9ff; color: #29409f; }
+.vv-old td, .vv-old th, .vv-old .gm-pick { color: #566074; }
+.vv-see { flex: 1 1 auto; min-width: 0; border: 1px solid var(--a-line); border-radius: 10px; background: #fff; padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
+.vv-see h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--a-muted); }
+.vv-see ol { margin: 0; padding: 0; list-style: none; display: flex; gap: 8px; flex-wrap: wrap; }
+.vv-see li { border: 1px solid #c9ceda; border-radius: 8px; padding: 5px 12px; font-weight: 600; overflow-wrap: anywhere; }
+.vv-see li.d { border-color: var(--indigo); background: #f3f5ff; }
+.vv-see li small { font-weight: 400; color: #465064; margin-left: 6px; }
+.gc-head { display: flex; align-items: center; gap: 10px; }

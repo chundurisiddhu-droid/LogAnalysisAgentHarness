@@ -4,6 +4,7 @@ from fastapi import APIRouter
 from sqlalchemy import text
 
 from lumina import __version__
+from lumina.graphs import choice
 from lumina.graphs import service as graphs
 from lumina.identity import Db, OpenDb, OptionalCaller
 from lumina.models import GraphVersion, Project
@@ -19,6 +20,12 @@ def graph_brief(version: GraphVersion | None, source: bool = False) -> GraphBrie
     """``source``: whether the agent gets the source code with it."""
     info = graphs.describe(version)
     return GraphBrief.model_validate({**info, "source": source}) if info else None
+
+
+def graph_briefs(db: Db, versions: list[GraphVersion]) -> list[GraphBrief]:
+    source = source_code.has_copy(db, [v.id for v in versions])
+    briefs = [graph_brief(v, v.id in source) for v in versions]
+    return [b for b in briefs if b is not None]
 
 
 def _public(project: Project, live: GraphVersion | None = None, source: bool = False) -> ProjectOut:
@@ -52,14 +59,21 @@ def list_projects(db: Db) -> list[ProjectOut]:
     items = projects.list_projects(db)
     live = graphs.live_by_project(db, [p.id for p in items])
     source = source_code.has_copy(db, [v.id for v in live.values()])
-    return [_public(p, (v := live.get(p.id)), v is not None and v.id in source) for p in items]
+    several = choice.by_project(db, live)
+    out = [_public(p, (v := live.get(p.id)), v is not None and v.id in source) for p in items]
+    for p in out:
+        p.graphs = graph_briefs(db, several.get(p.id, []))
+    return out
 
 
 @router.get("/projects/{key}", response_model=ProjectOut)
 def get_project(key: str, db: Db) -> ProjectOut:
     project = projects.get_live_project_by_key(db, key)
     live = graphs.live(db, project.id)
-    return _public(project, live, live is not None and bool(source_code.has_copy(db, [live.id])))
+    out = _public(project, live, live is not None and bool(source_code.has_copy(db, [live.id])))
+    several = choice.by_project(db, {project.id: live} if live else {})
+    out.graphs = graph_briefs(db, several.get(project.id, []))
+    return out
 
 
 @router.get("/models", response_model=list[ModelRef])

@@ -5,8 +5,9 @@ everything that works for an investigation works for it. The runs of one problem
 is the id of the first run, and an investigation with one run has none.
 
 A new run starts from zero. It gets what the earlier one had: the ticket's text, the files, the code
-graph and, unless someone doesn't want it, what people wrote in the chat. It doesn't get what the
-earlier run found, so that it is a second answer and not an echo.
+graph (or another version of it, when people can choose one) and, unless someone doesn't want it,
+what people wrote in the chat. It doesn't get what the earlier run found, so that it is a second
+answer and not an echo.
 
 Of the runs of a group exactly one stands for all of them (``run_stands``): the lists show it, and
 the dashboard counts it. That is the first run until someone chooses another.
@@ -25,9 +26,11 @@ from lumina import jobs
 from lumina.config import Settings
 from lumina.errors import Conflict, Invalid
 from lumina.fta.service import ADD_FTA_MESSAGE
+from lumina.graphs import choice
 from lumina.harness import trace, turns
 from lumina.models import (
     AgentType,
+    GraphVersion,
     Investigation,
     InvestigationFile,
     Question,
@@ -148,10 +151,15 @@ class Plan:
 
     number: int
     said: list[Said]
+    graphs: list[GraphVersion]  # to choose from; empty when there is nothing to choose
 
 
 def plan(db: Session, inv: Investigation) -> Plan:
-    return Plan(number=of(db, inv)[-1].run_number + 1, said=said(db, inv))
+    return Plan(
+        number=of(db, inv)[-1].run_number + 1,
+        said=said(db, inv),
+        graphs=choice.for_next_run(db, inv),
+    )
 
 
 def start(
@@ -162,6 +170,7 @@ def start(
     model_id: uuid.UUID | None,
     with_chat: bool = True,
     agent: str | None = None,
+    graph_version_id: uuid.UUID | None = None,
 ) -> Investigation:
     """Investigate the problem of ``source`` again, from the start. Commits. The files are linked
     from where that run has them (``investigations._prepare``), so nothing is fetched again. It is
@@ -179,6 +188,7 @@ def start(
     if not source.files and agent not in (AgentType.flow, AgentType.fta):
         raise Invalid("There are no log files. RCA and RCA + FTA can't work without them.")
     good_runs.check(source.files, agent)
+    graph_id, logs_versions = choice.for_run(db, source, graph_version_id)
     source.run_group_id = group
     db.flush()
     number = of(db, source)[-1].run_number + 1
@@ -196,7 +206,8 @@ def start(
         comment_ids=list(source.comment_ids or []),
         started_by=by.name,
         started_by_id=by.person_id,
-        graph_version_id=source.graph_version_id,
+        graph_version_id=graph_id,
+        logs_versions=logs_versions,
         run_group_id=group,
         run_number=number,
         run_stands=False,

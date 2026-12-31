@@ -6,6 +6,10 @@ only the LUMINA Admin can make a version live when a check failed (with a reason
 
 A graph can also come in by itself (docs/08, F-41): the same version, uploaded by "LUMINA" with
 the role "system". What differs is in :mod:`lumina.graphs.arrivals`.
+
+Several versions can be live at the same time, for people to choose from, when a LUMINA Admin has
+switched that on: :mod:`lumina.graphs.choice`. The version with the status ``live`` is then the
+default.
 """
 
 import json
@@ -25,7 +29,7 @@ from sqlalchemy.orm import Session
 from lumina import audit, jobs
 from lumina.config import Settings
 from lumina.errors import Conflict, Forbidden, Invalid, NotFound
-from lumina.graphs import arrivals, checks, graphmd, reader
+from lumina.graphs import arrivals, checks, choice, graphmd, reader
 from lumina.graphs.index import Builder
 from lumina.graphs.query import GraphIndex
 from lumina.models import (
@@ -294,7 +298,8 @@ def _finish_check(
         )
         go = version.make_live_if_pass and results.result == "pass"
         if came is not None:
-            go = go and arrivals.may_go_live(db, version, live(db, version.project_id))
+            now = choice.compared_with(db, version, live(db, version.project_id))
+            go = go and arrivals.may_go_live(db, version, now)
             waits = {"fail": "stopped", "warn": "waiting"}.get(results.result, "kept")
             came.outcome = "live" if go else waits
             look_again(db, version)
@@ -349,7 +354,7 @@ def run_check(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
         project = db.get(Project, version.project_id)
         assert project is not None
         base = folder(settings, version)
-        current = live(db, version.project_id)
+        current = choice.compared_with(db, version, live(db, version.project_id))
         live_index = index_path(settings, current) if current else None
         live_number = current.number if current else None
         came = arrivals.of_version(db, version)
@@ -562,9 +567,15 @@ def make_live(
     override_reason: str = "",
     source: str | None = None,
     automatic: bool = False,
+    default: bool | None = None,
 ) -> GraphVersion:
     """``source``: what the agent gets when the source code doesn't fit this version, ``with`` or
-    ``without`` it (services/source_code.py)."""
+    ``without`` it (services/source_code.py).
+
+    ``default``, when several versions can be live (graphs/choice.py): whether this one is chosen at
+    first. False leaves the default as it is. Left out, a new software version becomes the default,
+    and a graph that takes the place of another one becomes what that one was. The default itself
+    can only be replaced: False for a newer graph of the same software changes nothing."""
     from lumina.services import source_code  # noqa: PLC0415
 
     if version.status == GraphStatus.live:
@@ -574,17 +585,35 @@ def make_live(
     if not index_path(settings, version).is_file():
         raise Conflict("This version's index is missing; upload the graph again.")
     reason = override_reason.strip()
-    if version.result == "fail":
+    # Somebody has read the checks already when people can choose it now.
+    known = version.offered and choice.is_on(db)
+    if version.result == "fail" and not known:
         if role != AdminRole.lumina_admin:
             raise Forbidden("A check failed, so only the LUMINA Admin can make this version live.")
         if not reason:
             raise Invalid("A check failed: give the reason for making it live anyway.")
-    if version.result == "warn" and not (confirm_warnings or reason):
+    if version.result == "warn" and not (confirm_warnings or reason or known):
         raise Conflict("Some checks warn: confirm that you have read them.")
     code = source_code.at_live(db, settings, version, source, actor=actor, role=role)
     project = db.get(Project, version.project_id)
+    # One at a time: which version gives way depends on those that are live now.
+    db.execute(select(Project.id).where(Project.id == version.project_id).with_for_update())
+    if choice.is_on(db):
+        _join(db, version, default, actor=actor, role=role, reason=reason, code=code)
+        return version
+    if default is False:
+        raise Conflict("Only one version can be live: a LUMINA Admin switched the choice off.")
     previous = live(db, version.project_id)
     now = datetime.now(UTC)
+    # Those that people could choose before it was switched off: each software is there once.
+    software = choice.key(version.software_version)
+    for v in db.scalars(
+        select(GraphVersion).where(
+            GraphVersion.project_id == version.project_id, GraphVersion.offered
+        )
+    ):
+        if v.id == version.id or choice.key(v.software_version) == software:
+            v.offered = False
     if previous is not None:
         previous.status = GraphStatus.retired
         previous.retired_at = now
@@ -618,12 +647,91 @@ def make_live(
     return version
 
 
+def _join(
+    db: Session,
+    version: GraphVersion,
+    default: bool | None,
+    *,
+    actor: str,
+    role: str,
+    reason: str,
+    code: str,
+) -> None:
+    """The version is one of those that people can choose from now on (graphs/choice.py)."""
+    current = live(db, version.project_id)
+    was = [v.number for v in choice.offered(db, version.project_id)]
+    old = choice.same_software(db, version)
+    if default is None:
+        default = old is None and not choice.was_live(db, version)
+    first = current is None or old is current or default
+    now = datetime.now(UTC)
+    if first and current is not None:
+        current.status, current.retired_at = GraphStatus.retired, now
+        current.offered = True
+        db.flush()
+    if old is not None:
+        old.offered, old.retired_at = False, now
+    version.status = GraphStatus.live if first else GraphStatus.retired
+    version.offered = not first
+    version.live_at, version.live_by = now, actor
+    if reason:
+        version.override_reason = reason
+    db.flush()
+    project = db.get(Project, version.project_id)
+    name = project.key if project else "?"
+    software = version.software_version or f"the code of {version.code_date.isoformat()}"
+    after = [v.number for v in choice.offered(db, version.project_id)]
+    audit.record(
+        db,
+        actor=actor,
+        actor_role=role,
+        action="graph.live",
+        entity="graph_version",
+        entity_id=str(version.id),
+        summary=f"Graph v{version.number} of {name} is live for {software}"
+        + (f", in place of v{old.number}" if old else "")
+        + (", and the default" if first else "")
+        + code
+        + (f"; checks failed, reason: {reason}" if version.result == "fail" else ""),
+        before={"live": was, "default": current.number if current else None},
+        after={"live": after, "default": version.number if first else current and current.number},
+    )
+
+
+def take_out(db: Session, version: GraphVersion, *, actor: str, role: str) -> GraphVersion:
+    """People can't choose this version any more. What has started with it goes on with it."""
+    db.execute(select(Project.id).where(Project.id == version.project_id).with_for_update())
+    db.refresh(version)
+    if not choice.is_on(db):
+        raise Conflict("Only one version can be live: a LUMINA Admin switched the choice off.")
+    if version.status == GraphStatus.live:
+        raise Conflict("This is the default. Make another version the default first.")
+    if not version.offered:
+        return version
+    version.offered, version.retired_at = False, datetime.now(UTC)
+    project = db.get(Project, version.project_id)
+    audit.record(
+        db,
+        actor=actor,
+        actor_role=role,
+        action="graph.taken_out",
+        entity="graph_version",
+        entity_id=str(version.id),
+        summary=f"Graph v{version.number} of {project.key if project else '?'} "
+        f"({version.software_version or 'no software version'}) taken out: people can't choose it "
+        "any more",
+    )
+    return version
+
+
 def delete(
     db: Session, settings: Settings, version: GraphVersion, *, actor: str, role: str
 ) -> None:
     require_role(role, AdminRole.lumina_admin)
     if version.status == GraphStatus.live:
         raise Conflict("Make another version live before deleting the live one.")
+    if version.offered and choice.is_on(db):
+        raise Conflict("People can choose this version. Take it out first.")
     if version.status == GraphStatus.checking:
         raise Conflict("Wait until the check has finished.")
     if version.status == GraphStatus.deleted:
@@ -632,7 +740,7 @@ def delete(
 
     source_code.forget(db, version)
     shutil.rmtree(folder(settings, version), ignore_errors=True)
-    version.status = GraphStatus.deleted
+    version.status, version.offered = GraphStatus.deleted, False
     version.deleted_at = datetime.now(UTC)
     version.deleted_by = actor
     version.progress = {}
@@ -654,8 +762,8 @@ def for_turn(
 ) -> tuple[GraphVersion | None, str]:
     """The graph version a turn uses, and a note when it changed.
 
-    An investigation keeps the version that was live when it started. If that version
-    was deleted (or it started before the project had a graph), the turn uses the live
+    An investigation keeps the version that was live when it started, or that was chosen. If that
+    version was deleted (or it started before the project had a graph), the turn uses the live
     one, and the note says so.
     """
     current = db.get(GraphVersion, inv.graph_version_id) if inv.graph_version_id else None
@@ -666,7 +774,8 @@ def for_turn(
         and index_path(settings, current).is_file()
     )
     if not usable:
-        replacement = live(db, inv.project_id)
+        replacement = choice.same_software(db, current) if current is not None else None
+        replacement = replacement or live(db, inv.project_id)
         if replacement is not None and not index_path(settings, replacement).is_file():
             replacement = None
         if current is not None and current.status == GraphStatus.deleted:

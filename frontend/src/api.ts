@@ -32,8 +32,10 @@ export interface Project {
   default_model: ModelRef | null;
   status: ProjectStatus;
   locked_reason: string;
-  /** The live code graph, if there is one. */
+  /** The live code graph, if there is one. When people can choose, the default. */
   graph: GraphBrief | null;
+  /** The versions that people can choose, the newest code first. Empty: nothing to choose. */
+  graphs?: GraphBrief[];
 }
 
 export interface AdminProject extends Project {
@@ -244,6 +246,8 @@ export interface InvestigationRun {
   root_cause_label: RootLabel | null;
   /** The lists and the dashboard show this one. */
   stands: boolean;
+  /** The software of its code graph, when the runs have different ones. */
+  software?: string;
 }
 
 /** What another run would get. */
@@ -251,6 +255,8 @@ export interface RunPlan {
   number: number;
   /** What people wrote; `question`: of the agent, that it answers. */
   said: { run: number; author: string; at: string; text: string; question: string }[];
+  /** The code graphs to choose from. Empty: nothing to choose. */
+  graphs?: GraphBrief[];
 }
 
 export interface InvestigationFile {
@@ -306,8 +312,12 @@ export interface Investigation extends InvestigationBrief {
   runs?: InvestigationRun[];
   /** What a later run was started from, and how many messages from there it got. */
   run_from?: { id: string; number: number; said: number } | null;
-  /** The code graph its turns use (the one that was live when it started). */
+  /** The code graph its turns use (the one that was live when it started, or was chosen). */
   graph: GraphBrief | null;
+  /** The software versions that its logs are from. Empty: nobody could choose when it started. */
+  logs_versions?: string[];
+  /** Those versions, when the graph is of another one. */
+  other_software?: string;
   /** A test run of an agent setup: the investigation it copies, and what it tests. */
   test_of_id?: string | null;
   test_of_title?: string | null;
@@ -795,6 +805,9 @@ export interface Ticket {
   comments: Comment[];
   attachments: Attachment[];
   investigations: InvestigationBrief[];
+  /** The software versions that it names, and the graph of `Project.graphs` that fits. */
+  versions?: string[];
+  graph_version_id?: string | null;
 }
 
 export type Why = "name" | "log" | "excl" | "none" | "later" | "";
@@ -860,6 +873,8 @@ export interface Tracker {
   timeout_seconds: number;
   /** People can post a report's summary to the ticket. */
   post_summaries: boolean;
+  /** What only some servers need, such as `version_field`. */
+  extra?: Record<string, unknown>;
   updated_by: string;
   updated_at: string;
   projects: { id: string; key: string; name: string }[];
@@ -933,6 +948,8 @@ export interface GraphDiff {
   log_statements: DiffCount;
   files: DiffCount;
   changed_files: { path: string; change: "added" | "removed" | "changed" }[];
+  /** The number of the version that it was compared with. */
+  compared_to?: number | null;
 }
 
 export interface GraphStats {
@@ -977,6 +994,8 @@ export interface GraphVersion extends GraphBrief {
   /** Its source code. other: used, although it doesn't fit. waits: it doesn't fit, and nobody has
    * decided yet. Empty: none. */
   source_state?: "yes" | "other" | "waits" | "checking" | "";
+  /** People can choose it too, besides the live one, which is the default. */
+  offered?: boolean;
 }
 
 export interface GraphAccess {
@@ -1052,6 +1071,13 @@ export interface GraphUpdatesAdmin {
   projects: GraphUpdatesProject[];
 }
 
+/** Several versions of a code graph at the same time: the switch, and where people have a choice. */
+export interface GraphChoiceAdmin {
+  on: boolean;
+  /** Empty while it is off. `default`: the id of the version that is chosen at first. */
+  projects: { key: string; name: string; versions: GraphBrief[]; default: string }[];
+}
+
 export interface GraphPage {
   project_key: string;
   project_name: string;
@@ -1065,6 +1091,8 @@ export interface GraphPage {
   updates: GraphUpdates | null;
   /** The agent gets the source code of this project (docs/21). */
   source_on?: boolean;
+  /** Several versions can be live, and people choose one. */
+  several?: boolean;
 }
 
 /** Why a file always stays out of LUMINA's copy. */
@@ -1278,6 +1306,8 @@ export const api = {
     model_id: string | null;
     comment_ids: string[];
     files: FilePick[];
+    /** One of `Project.graphs`, when there is a choice. */
+    graph_version_id?: string;
   }) => request<Investigation>("POST", "/investigations", body),
   investigations: (params: { project?: string; ticket?: string; active?: boolean; limit?: number }) => {
     const q = new URLSearchParams();
@@ -1289,8 +1319,13 @@ export const api = {
   },
   investigation: (id: string) => request<Investigation>("GET", `/investigations/${id}`),
   runPlan: (id: string) => request<RunPlan>("GET", `/investigations/${id}/runs/plan`),
-  runAgain: (id: string, modelId: string | null, withChat: boolean, agent?: AgentType) =>
-    request<Investigation>("POST", `/investigations/${id}/runs`, { model_id: modelId, with_chat: withChat, agent }),
+  runAgain: (id: string, modelId: string | null, withChat: boolean, agent?: AgentType, graphId?: string) =>
+    request<Investigation>("POST", `/investigations/${id}/runs`, {
+      model_id: modelId,
+      with_chat: withChat,
+      agent,
+      graph_version_id: graphId,
+    }),
   /** The lists and the dashboard show this run from now on. */
   pickRun: (id: string) => request<Investigation>("POST", `/investigations/${id}/runs/use`),
   /** Two reports, named by run and version: "2.1". */
@@ -1740,6 +1775,8 @@ export const graphApi = {
     hold?: boolean,
     /** What the agent gets when the source code doesn't fit this version. */
     source?: "with" | "without",
+    /** When several can be live: chosen at first, or not. */
+    first?: boolean,
   ) =>
     request<GraphVersion>(
       "POST",
@@ -1749,9 +1786,16 @@ export const graphApi = {
         override_reason: overrideReason,
         hold: hold ?? null,
         source: source ?? null,
+        default: first ?? null,
       },
       true,
     ),
+  /** People can't choose this version for new investigations any more. */
+  takeOut: (key: string, id: string) =>
+    request<GraphVersion>("POST", `${g(key)}/${id}/take-out`, undefined, true),
+  /** LUMINA Admin: may several versions be live at the same time? */
+  choice: () => request<GraphChoiceAdmin>("GET", "/admin/graph-choice", undefined, true),
+  switchChoice: (on: boolean) => request<GraphChoiceAdmin>("PUT", "/admin/graph-choice", { on }, true),
   /** The folder has the source code of this version now: read it again. */
   takeSource: (key: string, id: string) =>
     request<GraphVersion>("POST", `${g(key)}/${id}/source`, undefined, true),

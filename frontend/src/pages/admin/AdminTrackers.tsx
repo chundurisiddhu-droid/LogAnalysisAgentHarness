@@ -1,6 +1,6 @@
 import { Fragment, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { TRACKER_LABELS, trackersApi, type Tracker, type TrackerType } from "../../api";
+import { TRACKER_LABELS, graphApi, trackersApi, type Tracker, type TrackerType } from "../../api";
 import { Dialog } from "../../components/Dialog";
 import { fmtWhen, inText } from "../../format";
 import { useAsync } from "../../useAsync";
@@ -15,6 +15,10 @@ const AUTH_TYPES: Record<TrackerType, string[]> = {
   jira: ["basic", "bearer"],
   rtc: ["form", "basic", "bearer"],
 };
+
+/** In a connection's `extra`: the field of a ticket with the software version (F-57). */
+const VERSION_FIELD = "version_field";
+const versionField = (t?: Tracker) => String(t?.extra?.[VERSION_FIELD] ?? "");
 
 function TrackerForm({
   tracker,
@@ -38,6 +42,9 @@ function TrackerForm({
   const [caBundle, setCaBundle] = useState(tracker?.ca_bundle ?? "");
   const [timeout, setTimeoutS] = useState(tracker?.timeout_seconds ?? 60);
   const [post, setPost] = useState(tracker?.post_summaries ?? false);
+  // Only when people can choose the software version: LUMINA reads it from the ticket then.
+  const several = useAsync(graphApi.choice).data?.on ?? false;
+  const [field, setField] = useState(versionField(tracker));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const jira = type === "jira";
@@ -64,6 +71,7 @@ function TrackerForm({
       ca_bundle: caBundle,
       timeout_seconds: timeout,
       post_summaries: post,
+      ...(field.trim() !== versionField(tracker) && { extra: { ...tracker?.extra, [VERSION_FIELD]: field.trim() } }),
     };
     try {
       onDone(
@@ -203,6 +211,22 @@ function TrackerForm({
                 />
               </label>
             </div>
+            {several && (
+              <label className="field">
+                Field with the software version
+                <input
+                  value={field}
+                  onChange={(e) => setField(e.target.value)}
+                  placeholder={jira ? "versions" : "rtc_cm:foundIn"}
+                  maxLength={200}
+                />
+                <span className="hint">
+                  {jira
+                    ? 'Optional. Empty: "Affects versions". For another field, its id, such as customfield_10042.'
+                    : 'Optional. Empty: "Found In". For another one, its property, such as rtc_cm:com.example.version.'}
+                </span>
+              </label>
+            )}
             <label className="toggle">
               <input type="checkbox" checked={verifyTls} onChange={(e) => setVerifyTls(e.target.checked)} />
               Check the server's certificate (keep this on)

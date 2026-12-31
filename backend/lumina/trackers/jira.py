@@ -11,6 +11,7 @@ from typing import IO, Any
 import httpx
 
 from lumina.trackers.base import (
+    VERSION_FIELD,
     AttachmentData,
     CommentData,
     CommentUnsure,
@@ -25,6 +26,7 @@ from lumina.trackers.base import (
     comment_failed,
     explain_http,
     http_client,
+    names_of,
     parse_time,
     says,
     stream_to,
@@ -186,6 +188,11 @@ class JiraAdapter:
             comments=comments,
             attachments=attachments,
         )
+
+    def fetch_versions(self, key: str) -> list[str]:
+        field = str(self.config.extra.get(VERSION_FIELD) or "").strip() or "versions"
+        data = self._get(f"/issue/{key}", key, fields=field)
+        return names_of((data.get("fields") or {}).get(field))
 
     def _comments(self, key: str, block: dict[str, Any]) -> list[CommentData]:
         raw = list(block.get("comments") or [])

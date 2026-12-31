@@ -39,6 +39,7 @@ from lumina.agentsetup import service as agentsetup
 from lumina.config import Settings
 from lumina.fta.report import attach_fault_tree
 from lumina.fta.service import ADD_FTA_MESSAGE
+from lumina.graphs import choice
 from lumina.graphs import service as graphs
 from lumina.graphs.query import GraphIndex
 from lumina.harness import (
@@ -520,6 +521,13 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         graph_label = graphs.label(graph_version) if graph_version else ""
         graph_index_path = graphs.index_path(settings, graph_version) if graph_version else None
         graph_map = graphs.graph_md(settings, graph_version) if graph_version else ""
+        # The software of the logs and that of the code, when a person chose another one.
+        other = choice.other_software(inv.logs_versions, graph_version)
+        two_versions = (other, graph_version.software_version) if other and graph_version else None
+        # What the report says it is made with.
+        report_graph = graph_label + (
+            f" (the problem was seen in software {other})" if other else ""
+        )
         # The source code that belongs to this version of the graph, if the agent may read it.
         given, no_source = source_code.for_turn(db, settings, graph_version)
         source_before = trace.last_source(db, inv.id)
@@ -727,6 +735,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             failure=failure,
             good_run=has_good_run,
             source=source,
+            versions=two_versions,
         )
         # A report with a fault tree needs a review from this turn first, when the reviewer
         # can hand one in.
@@ -739,7 +748,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             root,
             lambda checked: (
                 reports.make_version(
-                    sessions, root, inv_id, turn_id, checked, graph_id, graph_label
+                    sessions, root, inv_id, turn_id, checked, graph_id, report_graph
                 ).version
             ),
             reader,
@@ -794,6 +803,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
                 failure=failure,
                 source=source,
                 no_source=no_source,
+                versions=two_versions,
             ),
             middleware=[
                 # Replaces Deep Agents' summarisation in the main agent (same name).

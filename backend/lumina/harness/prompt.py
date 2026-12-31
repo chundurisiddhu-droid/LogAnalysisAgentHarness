@@ -391,6 +391,16 @@ GRAPH_RULES = """\
 - The graph's code date and software version may differ from the software in the ticket;
   say so when it matters."""
 
+OTHER_SOFTWARE = """
+# The code is of another software version
+The bug was seen in software {logs}, but the code graph{and_source} of {code}. So functions, lines
+and log texts can be missing, new or different:
+- A log line that the code doesn't have can come from the code of {logs}. That is no finding.
+- What the code of {code} does or doesn't do rules nothing out for {logs}. A cause that rests on
+  this code stays Hypothesis, unless a line of the log shows it.
+- Say in the summary of the report that you worked with the code of {code}, and name what someone
+  has to check in the code of {logs}."""
+
 GRAPH_RULES_NO_LOGS = """\
 - The graph shows what the code can do and what it would log, not what happened.
 - Several functions can print the same text or have similar names: check each candidate
@@ -452,6 +462,15 @@ def source_changes(before: str, now: str, why: str) -> str:
     if not now:
         return SOURCE_GONE.replace("{why}", why)
     return SOURCE_OTHER if before else SOURCE_NEW
+
+
+def _other_software(versions: tuple[str, str], source: bool) -> str:
+    logs, code = versions
+    return (
+        OTHER_SOFTWARE.replace("{and_source}", " and the source code are" if source else " is")
+        .replace("{logs}", logs)
+        .replace("{code}", code)
+    )
 
 
 def _source(graph: str, source: dict[str, Any]) -> str:
@@ -610,12 +629,15 @@ def system_prompt(
     failure: bool = True,
     source: dict[str, Any] | None = None,
     no_source: str = "",
+    versions: tuple[str, str] | None = None,
 ) -> str:
     """``checks``: what the agent is told about the decision model (harness/decision.py).
     ``logs``: whether the investigation has log files (only FTA and the one flow can do without).
     ``good_run``: whether one of them is from a run that worked. ``failure``: whether one of them
     is from the run with the problem (only the one flow can do without). ``source``: the source
-    code the agent can read (``services.source_code.Given.record``), or ``no_source``, why not."""
+    code the agent can read (``services.source_code.Given.record``), or ``no_source``, why not.
+    ``versions``: the software that the logs are from and that of the code, when these are not the
+    same."""
     failure = failure and logs
     has = flow.Inputs(graph=bool(graph), good_run=good_run, failure=failure)
     # The one flow without a log of the failure writes the same kind of report as FTA.
@@ -645,6 +667,8 @@ def system_prompt(
         parts.append(GRAPH_RULES if failure else GRAPH_RULES_NO_LOGS)
         if source:
             parts.append(_source(graph, source))
+        if versions:
+            parts.append(_other_software(versions, bool(source)))
     else:
         parts.append(_no("graph", agent, NO_GRAPH if logs else NO_GRAPH_NO_LOGS))
     if good_run and failure:
@@ -730,6 +754,7 @@ def subagent_prompt(
     failure: bool = True,
     good_run: bool = False,
     source: dict[str, Any] | None = None,
+    versions: tuple[str, str] | None = None,
 ) -> str:
     failure = failure and logs
     tool_text = (
@@ -755,6 +780,11 @@ def subagent_prompt(
             tool_text += " " + (SUBAGENT_SOURCE if source else SUBAGENT_NO_SOURCE)
             if source and not source["fits"]:
                 tool_text += " It is of another commit than the graph, so it rules nothing out."
+        if versions:
+            tool_text += (
+                f" The bug was seen in software {versions[0]}, and this code is of {versions[1]}: "
+                "lines and functions can be missing or different, so it rules nothing out."
+            )
     parts = [
         SUBAGENT_BASE.replace("{name}", name)
         .replace("{inputs}", SUBAGENT_INPUTS if logs else SUBAGENT_NO_LOG_INPUTS)
