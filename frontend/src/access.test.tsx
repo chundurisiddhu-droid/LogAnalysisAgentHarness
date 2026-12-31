@@ -262,6 +262,17 @@ describe("while project access is off", () => {
     expect(screen.queryByText("Access requests")).toBeNull();
   });
 
+  it("shows the projects as buttons with only their names", async () => {
+    server.limited = false;
+    server.state = { ...server.state, on: false, everything: true, projects: [project("INF", "Infotainment", { open: true })] };
+    open("/");
+    const section = (await screen.findByRole("heading", { name: "Projects" })).parentElement!;
+    const button = await within(section).findByRole("link", { name: "Infotainment" });
+    expect(button.getAttribute("href")).toBe("/projects/INF");
+    expect(section.textContent).toBe("ProjectsInfotainment");
+    expect(sent("/stats")).toHaveLength(0);
+  });
+
   it("notices when a LUMINA Admin switches it on", async () => {
     server.limited = false;
     open("/");

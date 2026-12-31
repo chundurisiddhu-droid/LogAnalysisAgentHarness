@@ -34,8 +34,8 @@ LUMINA asks for a name once, and the browser stores it. No password is required.
 
 The dashboard then lists the investigations of all teams, newest first. All investigations and reports are visible to every user, unless a LUMINA Admin has restricted the access to projects.
 
-![The dashboard with project tiles, a search box and a list of investigations](dashboard)
-1. One tile for each project. Click a tile to show only that project.
+![The dashboard with a button for each project, a search box and a list of investigations](dashboard)
+1. One button for each project. Click a button to show only the investigations of that project.
 2. Search by ticket, title, root cause or name, and filter by status, root cause or time. A search before starting shows whether the problem has already been investigated.
 3. **+ New investigation** starts a new investigation. The button is available on every page.
 4. Changes the name, for example on a shared computer.

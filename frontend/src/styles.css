@@ -120,14 +120,16 @@ h2 { margin: 0; font-size: 15px; }
 .btn-red[disabled] { background: #c9a3a9; cursor: not-allowed; }
 
 .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-/* The dashboard's project tiles: about a row in a low window, more in a high one, the rest scrolls. */
-.tiles-row { grid-auto-rows: max-content; max-height: max(150px, calc(100vh - 560px)); overflow-y: auto; }
+/* The dashboard's projects, a button each: three rows in a low window, more in a high one, the rest scrolls. */
+.proj-row { display: flex; flex-wrap: wrap; gap: 10px; max-height: max(150px, calc(100vh - 560px)); overflow-y: auto; }
+.proj-row .ebtn { max-width: min(100%, 360px); }
+.proj-row .ebtn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.proj-row .grid4 { flex: 1 1 100%; }
 .tile { background: #fff; border: 1px solid var(--line); border-radius: 3px; padding: 10px 14px; display: flex; flex-direction: column; gap: 4px; min-height: 96px; }
 .tile b { font-size: 15px; }
 .tile-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .tile-h b { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .tile-h .chip { flex: 0 0 auto; }
-.tile .sub { font-size: 12.5px; color: var(--muted-2); }
 .tag-ag { display: inline-block; font: 500 12px var(--mono); border: 1px solid #cfcfcf; border-radius: 2px; padding: 1px 6px; white-space: nowrap; color: var(--ink); background: #fff; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .chip.ok { background: var(--ok-bg); color: var(--ok); }
@@ -767,7 +769,7 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .rcard-rc { display: flex; gap: 10px; align-items: baseline; font-size: 14px; font-weight: 500; }
 .rcard-sum .md { font-size: 13.5px; color: var(--muted-2); }
 
-/* lists: root cause column, filters, paging, project tiles */
+/* lists: root cause column, filters, paging */
 .rc-cell { max-width: clamp(170px, 15vw, 240px); white-space: nowrap; }
 .et .inv-link { min-width: 190px; }
 /* A narrower window (a laptop, or a 1920 x 1080 screen at 150 %): the list of investigations gets the room. */
@@ -796,9 +798,6 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
   .fwho { width: 110px; }
 }
 .pager { flex: 0 0 auto; display: flex; gap: 8px; align-items: center; justify-content: flex-end; font-size: 13px; }
-.tile-n { font-size: 13.5px; }
-.tile-rc { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 12px; }
-.tile-rc .lchip { font-size: 11.5px; padding: 1px 7px; }
 .before-rc { font-weight: 500; }
 
 /* ---------- Phase 5: code graph page (Graph Manager and LUMINA Admin, admin look) ---------- */
@@ -2607,7 +2606,7 @@ a.kb-name:hover { color: inherit; text-decoration: underline; }
 .pa-tile { background: #fafafa; border-style: dashed; border-color: #bdbdbd; }
 .pa-tile p { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--muted-2); overflow-wrap: anywhere; }
 .pa-tile .pa-q { color: var(--ink); }
-.pa-plus { flex-direction: row; align-items: center; justify-content: center; gap: 8px; border-style: dashed; border-color: #bdbdbd; background: transparent; color: var(--red); font-weight: 600; font-size: 14px; cursor: pointer; }
+.pa-plus { border-style: dashed; background: transparent; color: var(--red); font-weight: 600; }
 .pa-plus:hover { background: #fff; }
 .pa-more { border: 0; background: none; text-align: left; color: var(--red); font-weight: 500; cursor: pointer; }
 .pa-more:hover { color: var(--red-dark); }

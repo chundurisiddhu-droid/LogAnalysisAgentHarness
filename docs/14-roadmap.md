@@ -126,6 +126,7 @@ Since 0.41.0 several versions of a project's code graph can be live, and people 
 Since 0.42.0 the guides for users, Graph Managers and Project Admins are inside LUMINA ([below](#the-guides-between-phases-8-and-9)).
 Since 0.43.0 there is one page *Admin login* for everybody who looks after something, and a button to one's own project, with and without company sign-in ([below](#admin-login-between-phases-8-and-9)).
 Since 0.44.0 everyone can make their own key for an AI assistant once company sign-in is on, and the MCP tools are tidied up ([below](#mcp-for-everyone-between-phases-8-and-9)).
+Since 0.44.1 the dashboard shows the projects as buttons with only their names, without numbers and states (Siddhu, 31 Dec: "in projects dont show numbers just give project names as buttons").
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -223,7 +224,7 @@ until the proxy sample arrives (F-26).
 | 4.4 | **Versions.** Each turn that submits makes the next version (v1, v2…); submitting again in the same turn replaces that turn's version. LUMINA copies the cited log lines and tool output into the report when it is made, so a report never changes afterwards |
 | 4.5 | **HTML report.** One self-contained file in LUMINA's own style: no scripts, no outside links, everything escaped, citations jump to the copied evidence, and an appendix lists the input files with their SHA-256 |
 | 4.6 | **Report page** `/investigations/<id>/report/<n>`: version picker, copy link, download, and the list of who viewed or downloaded it (by the typed name, as there is no login yet). **Review:** the engineer changes labels (with a reason) and adds a comment; "Send to agent" starts the next turn, which makes the next version |
-| 4.7 | **Dashboard.** Per-project tiles (running, investigations, Confirmed and Hypothesis root causes, no report yet, cost, last activity) and one search for the Dashboard, Investigations and project pages: ticket, title or root cause text, project, agent, status (including Active), root cause label, period, started by. The "Investigated before" banner shows the last root cause with its report |
+| 4.7 | **Dashboard.** Per-project tiles (running, investigations, Confirmed and Hypothesis root causes, no report yet, cost, last activity; since 0.44.1 a button with the name only) and one search for the Dashboard, Investigations and project pages: ticket, title or root cause text, project, agent, status (including Active), root cause label, period, started by. The "Investigated before" banner shows the last root cause with its report |
 
 The link is the report page in LUMINA, not a separate `/r/<token>` address: with
 no login yet (F-33), anyone who can open LUMINA can open the report, and the link

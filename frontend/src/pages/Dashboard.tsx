@@ -1,54 +1,13 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { accessApi, api, ROLE_LABELS, TRACKER_LABELS, type AccessProject, type AccessState, type Project, type ProjectStats } from "../api";
+import { accessApi, ROLE_LABELS, type AccessProject, type AccessState } from "../api";
 import { useAccess } from "../access";
 import { useShell } from "../components/AppShell";
 import { RequestActions, RequestChip, RequestText, useSend } from "../components/AskAccess";
 import { Icon } from "../components/Icon";
 import { InvestigationSearch } from "../components/InvestigationSearch";
-import { money } from "../components/RunPanels";
-import { fmtWhen } from "../format";
 import { useCompany, type Role } from "../identity";
 import { pageOf, whatTheyAre } from "../roles";
-import { useAsync } from "../useAsync";
-
-export function ProjectTile({ p, s }: { p: Project; s?: ProjectStats }) {
-  return (
-    <Link to={`/projects/${p.key}`} className="tile" style={{ color: "inherit", textDecoration: "none" }}>
-      <div className="tile-h">
-        <b title={p.name}>{p.name}</b>
-        {p.status === "locked" ? (
-          <span className="chip old">Locked</span>
-        ) : s?.active ? (
-          <span className="chip ok">{s.active} active</span>
-        ) : (
-          <span className="chip old">Idle</span>
-        )}
-      </div>
-      <span className="sub mono">
-        {p.key} · {TRACKER_LABELS[p.tracker_type]}
-      </span>
-      {s && s.total > 0 ? (
-        <>
-          <span className="tile-n">
-            <strong>{s.total}</strong> {s.total === 1 ? "investigation" : "investigations"}
-            {s.failed > 0 && <span className="muted"> · {s.failed} failed</span>}
-          </span>
-          <span className="tile-rc" aria-label="Root causes">
-            <span className="lchip confirmed">{s.confirmed} Confirmed</span>
-            <span className="lchip hypothesis">{s.hypothesis} Hypothesis</span>
-            <span className="muted">{s.no_report} without report</span>
-          </span>
-          <span className="sub">
-            Cost {money(s.cost)} · last {fmtWhen(s.last_at)}
-          </span>
-        </>
-      ) : (
-        <span className="sub">No investigations yet</span>
-      )}
-    </Link>
-  );
-}
 
 /** "Asha Rao gave you access to Gateway.", until the person closes it. */
 function AccessNews({ news }: { news: AccessState["news"][number] }) {
@@ -123,11 +82,10 @@ function AskedTile({ p, state }: { p: AccessProject; state: AccessState }) {
 }
 
 export function Dashboard() {
-  const { projects, investigations, askForMore } = useShell();
+  const { projects, askForMore } = useShell();
   const { state: access } = useAccess();
   const list = projects.data ?? [];
-  const stats = useAsync(api.stats, [investigations.data]);
-  const byKey = new Map((stats.data ?? []).map((s) => [s.key, s]));
+  const asked = access?.projects.filter((p) => p.request) ?? [];
 
   return (
     <main className="page dash">
@@ -157,16 +115,24 @@ export function Dashboard() {
       <section aria-labelledby="proj-h" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <h2 id="proj-h">{access ? "Your projects" : "Projects"}</h2>
         {list.length ? (
-          <div className="grid4 tiles-row">
+          <div className="proj-row">
             {list.map((p) => (
-              <ProjectTile key={p.id} p={p} s={byKey.get(p.key)} />
+              <Link key={p.id} to={`/projects/${p.key}`} className="ebtn" title={p.name}>
+                <span>{p.name}</span>
+              </Link>
             ))}
-            {access?.projects.filter((p) => p.request).map((p) => <AskedTile key={p.key} p={p} state={access} />)}
             {askForMore && (
-              <button type="button" className="tile pa-plus" onClick={askForMore}>
+              <button type="button" className="ebtn pa-plus" onClick={askForMore}>
                 <Icon name="plus" size={18} />
                 Ask for another project
               </button>
+            )}
+            {access && asked.length > 0 && (
+              <div className="grid4">
+                {asked.map((p) => (
+                  <AskedTile key={p.key} p={p} state={access} />
+                ))}
+              </div>
             )}
           </div>
         ) : (

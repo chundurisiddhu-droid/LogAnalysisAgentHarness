@@ -661,21 +661,6 @@ export interface SearchParams {
   offset?: number;
 }
 
-export interface ProjectStats {
-  key: string;
-  name: string;
-  status: string;
-  total: number;
-  active: number;
-  completed: number;
-  failed: number;
-  confirmed: number;
-  hypothesis: number;
-  no_report: number;
-  cost: number;
-  last_at: string | null;
-}
-
 // --- Phase 3: turns, trace, questions, usage, workspace -------------------------------------
 
 export type TurnStatus = "queued" | "running" | "waiting" | "done" | "failed" | "cancelled";
@@ -1347,7 +1332,6 @@ export const api = {
       `/investigations/search?${q}`,
     );
   },
-  stats: () => request<ProjectStats[]>("GET", "/stats"),
 
   reports: (id: string) => request<ReportBrief[]>("GET", `/investigations/${id}/reports`),
   report: (id: string, version: number) =>

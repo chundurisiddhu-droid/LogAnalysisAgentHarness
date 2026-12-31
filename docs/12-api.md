@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.44.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.44.1.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -26,7 +26,7 @@ same as a page, but loads its viewer from the internet, so it stays empty on a c
 |--------|------|---------|
 | GET | `/health` | Is LUMINA up, its release and database. No name needed |
 | GET | `/me`, `/projects`, `/projects/{key}`, `/models`, `/limits` | The name sent, projects, models to pick from, file limits. `graphs` of a project: the versions of its code graph that people can choose, the newest code first; empty when there is only one, or while choosing is switched off. `graph` is the default |
-| GET | `/stats` | Numbers for the dashboard |
+| GET | `/stats` | Numbers per project, for scripts. The dashboard showed them until 0.44.1 |
 
 ## Your own MCP keys
 
