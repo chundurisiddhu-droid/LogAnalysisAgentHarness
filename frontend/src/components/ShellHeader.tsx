@@ -106,6 +106,9 @@ export function ShellHeader({
               Admin login
             </Link>
           )}
+          <Link className="mn-i" to="/guide">
+            User guide
+          </Link>
           <Link className="mn-i" to="/guide/mcp">
             MCP guide
           </Link>
@@ -116,6 +119,7 @@ export function ShellHeader({
         </Menu>
       ) : (
         <div className="ph-r">
+          <Link to="/guide">User guide</Link>
           <Link to="/guide/mcp">MCP guide</Link>
           <a href={DOCS}>Documentation</a>
           <span className="ph-you">

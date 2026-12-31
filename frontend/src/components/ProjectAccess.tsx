@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { useAccess } from "../access";
 import { ROLE_LABELS, type GraphAccess } from "../api";
+import { ROLE_GUIDES } from "../guides/roles";
 import { useCompany, useLogin, useMyProjects } from "../identity";
 import { loginUrl, pageOf } from "../roles";
 import { AdminShell, MenuLink } from "./AdminShell";
@@ -46,6 +47,7 @@ export function ProjectFrame({
   const { state } = useAccess();
   const login = useLogin();
   const mine = useMyProjects();
+  const { pathname } = useLocation();
   const [changing, setChanging] = useState(false);
   if (!access) return error ? <p className="error adm-err">{error}</p> : null;
 
@@ -103,11 +105,19 @@ export function ProjectFrame({
         label="Parts of the project"
         tabs={[
           ...(access.role === "graph_manager" ? [] : [{ to: `/manage/${projectKey}`, name: "Skills and instructions" }]),
-          { to: `/graphs/${projectKey}`, name: "Code graph" },
+          { to: `/graphs/${projectKey}`, name: "Code graph", end: true },
           ...(access.role === "graph_manager" ? [] : [{ to: `/feedback/${projectKey}`, name: "Root cause feedback" }]),
           ...(decides.some((d) => d.key === projectKey)
             ? [{ to: `/people/${projectKey}`, name: "People", count: waiting(projectKey) }]
             : []),
+          // A Project Admin can read both guides: the tab stays with the one that is open.
+          {
+            to:
+              access.role === "graph_manager" || pathname === ROLE_GUIDES.graph.at(projectKey)
+                ? ROLE_GUIDES.graph.at(projectKey)
+                : ROLE_GUIDES.project.at(projectKey),
+            name: "Guide",
+          },
         ]}
       />
       {error && <div className="error">{error}</div>}

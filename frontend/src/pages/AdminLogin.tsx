@@ -69,7 +69,7 @@ export function AdminLogin() {
       <p>
         {company
           ? "For LUMINA Admins, while the company sign-in doesn't answer."
-          : "For LUMINA Admins, Project Admins and Graph Managers. You get to what you look after."}
+          : "For LUMINA Admins, Project Admins and Graph Managers. The role decides which page opens."}
       </p>
       <form className="en-form" onSubmit={(e) => void submit(e)} aria-label="Admin login">
         <label className="field">

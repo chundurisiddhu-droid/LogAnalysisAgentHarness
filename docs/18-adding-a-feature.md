@@ -100,6 +100,7 @@ Ask each question of the change. Most features touch four to eight of these.
 | **Is it a step people should see?** | [Trace event](#a-new-trace-event) in the web app and in MCP |
 | **Does it change the report?** | [Report](#a-change-to-the-report); old versions must still open |
 | **Is there a button for it?** | Route, `api.ts`, page; should an assistant be able to do it too ([MCP](#a-new-api-route-or-mcp-tool))? |
+| **Do people see it?** | The [guides](22-guides.md) for users, Graph Managers and Project Admins: their texts, and a picture if the old one would confuse people |
 | **Who may do it?** | Everyone, who started the investigation, Project Admin, Graph Manager, LUMINA Admin. Check it in the service, not only by hiding the button |
 | **Is it an admin change?** | An audit line with before and after, without secrets |
 | **What about a locked project, a deleted one, an investigation without its files, a test run?** | Decide each. The rules are in [special cases](#special-cases) |
@@ -160,6 +161,7 @@ frontend/src/
   health.ts   the words of the Health page; components/health/ has its tabs, pages/admin/AdminHealthWork.tsx the timeline
   components/Feedback.tsx   the question before a new investigation, and the button in a report. FeedbackResults.tsx is for admins
   pages/SkillBuilder.tsx, SkillChatPage.tsx, components/skills/   the skill builder, and All skills for admins
+  guides/         the guides for users, Graph Managers and Project Admins: the texts (.md) and what shows them (docs/22)
   mcpTools.ts, mcpClients.ts   the MCP guide's tools and connection steps (pages/McpGuide.tsx)
   opening/        the animation on the first visit, over any page; when.ts says when it plays
   starting/       the start screen of an investigation and its small card; flow.ts says what they show

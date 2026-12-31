@@ -93,8 +93,8 @@ export function Welcome() {
           </form>
           <section className="en-door" aria-label="For people with an ID">
             <div>
-              <b>Do you look after a project, or LUMINA?</b>
-              <p>Then you have an ID. You don't need to type a name.</p>
+              <b>LUMINA Admin, Project Admin or Graph Manager?</b>
+              <p>Log in with your ID. It brings your name.</p>
             </div>
             <Link className="ebtn" to={loginUrl(pathname + search + hash)}>
               Admin login
