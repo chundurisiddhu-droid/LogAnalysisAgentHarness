@@ -25,13 +25,16 @@ import { NewInvestigation } from "./pages/NewInvestigation";
 import { PeoplePage } from "./pages/PeoplePage";
 import { ProjectPage } from "./pages/ProjectPage";
 import { ReportPage } from "./pages/ReportPage";
+import { GraphGuidePage, ProjectGuidePage } from "./pages/RoleGuidePage";
 import { SkillBuilder } from "./pages/SkillBuilder";
 import { SkillChatPage } from "./pages/SkillChatPage";
+import { UserGuidePage } from "./pages/UserGuidePage";
 import { Welcome } from "./pages/Welcome";
 import { AdminAccessRequests } from "./pages/admin/AdminAccessRequests";
 import { AdminAllSkills, AdminSkillCost } from "./pages/admin/AdminAllSkills";
 import { AdminAudit } from "./pages/admin/AdminAudit";
 import { AdminGraphUpdates } from "./pages/admin/AdminGraphUpdates";
+import { AdminGuides } from "./pages/admin/AdminGuides";
 import { AdminHealth } from "./pages/admin/AdminHealth";
 import { AdminHealthWork } from "./pages/admin/AdminHealthWork";
 import { AdminHome } from "./pages/admin/AdminHome";
@@ -131,6 +134,7 @@ function Pages() {
         <Route path="active" element={<InvestigationsPage active />} />
         <Route path="skill-builder" element={<SkillBuilder />} />
         <Route path="skill-builder/:key/:id" element={<SkillChatPage />} />
+        <Route path="guide" element={<UserGuidePage />} />
         <Route path="guide/mcp" element={<McpGuide />} />
       </Route>
       {/* A report, a log and a comparison fill their tab: no menu. */}
@@ -140,7 +144,9 @@ function Pages() {
       <Route path="investigations/:id/compare" element={<ComparePage />} />
       <Route path="investigations/:id/good-run" element={<GoodRunPage />} />
       <Route path="graphs/:key" element={<GraphPage />} />
+      <Route path="graphs/:key/guide" element={<GraphGuidePage />} />
       <Route path="manage/:key" element={<ManagePage />} />
+      <Route path="manage/:key/guide" element={<ProjectGuidePage />} />
       <Route path="manage/:key/all-skills" element={<ManageSkillsPage />} />
       <Route path="manage/:key/all-skills/:name" element={<ManageSkillsPage />} />
       <Route path="feedback/:key" element={<FeedbackPage />} />
@@ -172,6 +178,8 @@ function Pages() {
         <Route path="storage" element={<AdminStorage />} />
         <Route path="audit" element={<AdminAudit />} />
         <Route path="sign-in" element={<AdminSignIn />} />
+        <Route path="guides" element={<AdminGuides />} />
+        <Route path="guides/:which" element={<AdminGuides />} />
         <Route path="password" element={<AdminPassword />} />
         {/* The addresses that these pages had before release 0.26. */}
         <Route path="agent-setup" element={<Navigate to="/admin/skills" replace />} />

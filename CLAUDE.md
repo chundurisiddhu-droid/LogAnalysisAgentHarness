@@ -16,6 +16,7 @@ next.
 | Prepare an HTML template for the reports | `docs/19-report-template.md` |
 | Change the skill builder, or what reads Word and PDF files | `docs/20-skill-builder.md` |
 | Change the source code for the agent: the copies, `code_read`, `code_search`, implementation gaps | `docs/21-source-code.md` |
+| Change a text or a picture of the guides for users, Graph Managers and Project Admins | `docs/22-guides.md` |
 | Find out why something failed | `docs/13-security-and-operations.md`, "Finding out what went wrong" |
 | Know why something is the way it is | `docs/15-open-questions.md` (Siddhu's answers), `docs/14-roadmap.md` (what was built) |
 
@@ -42,6 +43,7 @@ the code differ, the code is right: fix the doc. Words used everywhere are expla
 - All data under `LUMINA_HOME`, none in the release folder. No new service, no Redis.
 - Business rules live in `backend/lumina/services/`; routes and MCP tools only call them.
 - In the web app, say "investigation". Desktop only.
+- A change that people see also changes the guides (`frontend/src/guides/*.md`, `docs/22-guides.md`).
 - Ask Siddhu before going against an answer in `docs/15-open-questions.md`.
 
 ## Commands

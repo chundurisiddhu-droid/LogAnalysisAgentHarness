@@ -2674,3 +2674,44 @@ th.vv-n { white-space: normal; }
 .vv-see li.d { border-color: var(--indigo); background: #f3f5ff; }
 .vv-see li small { font-weight: 400; color: #465064; margin-left: 6px; }
 .gc-head { display: flex; align-items: center; gap: 10px; }
+
+/* ---------- the guides for users, Graph Managers and Project Admins, with pictures (docs/22) ---------- */
+.page.gd-page { max-width: 1320px; flex: 1 0 auto; }
+.adm .gd, .adm .gd-toc { --red: var(--indigo); --line: var(--a-line); --muted-2: var(--a-muted); --mono: "IBM Plex Mono", ui-monospace, monospace; }
+.guide.wide { display: grid; grid-template-columns: 196px minmax(0, 1fr); align-items: start; gap: 24px; }
+.guide.wide .gd-toc { max-height: calc(100vh - 92px); overflow-y: auto; gap: 14px; font-size: 13px; }
+.adm .guide.wide .gd-toc { top: 0; max-height: calc(100vh - 40px); }
+.adm .gd-toc b { font: 600 12px Inter, sans-serif; letter-spacing: 0; text-transform: none; color: var(--a-muted); }
+.guide.wide .gd-toc div { display: flex; flex-direction: column; }
+.guide.wide .gd-toc b { padding: 0 10px 5px; }
+.guide.wide .gd-toc a { padding: 5px 10px; line-height: 1.35; }
+.adm .gd-toc a { color: var(--a-ink); }
+.gd-toc a[aria-current] { border-left-color: var(--red); color: var(--red); font-weight: 600; }
+.adm .ecard.gd { border-radius: 12px; }
+.guide.wide .gd h1 { font-size: 24px; }
+.guide.wide .gd h2 { font-size: 20px; }
+.guide.wide .gd h3 { margin-top: 26px; font-size: 16px; }
+.guide.wide .gd section { margin-top: 34px; padding-top: 28px; scroll-margin-top: 0; }
+.gd .gd-lead { font-size: 16px; }
+.gd kbd { font: 12.5px var(--mono); border: 1px solid #cfcfcf; border-bottom-width: 2px; border-radius: 3px; padding: 0 5px; background: #fff; }
+.gd pre { margin: 12px 0 0; padding: 10px 12px; max-width: 760px; overflow-x: auto; border: 1px solid var(--line); border-radius: 3px; background: var(--panel); }
+.gd pre code { background: none; padding: 0; overflow-wrap: normal; }
+.gd-which { display: inline-flex; gap: 4px; margin-bottom: 14px; padding: 3px; border-radius: 9px; background: #e9ecf3; }
+.gd-which a { padding: 6px 12px; border-radius: 7px; font-size: 13.5px; font-weight: 600; text-decoration: none; color: var(--a-muted); }
+.gd-which a.active { background: #fff; color: var(--a-ink); box-shadow: 0 1px 2px rgba(16, 22, 36, .12); }
+.gd-pic { margin: 18px 0 0; }
+.gd-pic > button { display: block; width: fit-content; max-width: 100%; padding: 0; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: #fff; cursor: zoom-in; box-shadow: 0 1px 3px rgba(0, 0, 0, .08); }
+.gd-pic > button:hover, .gd-pic > button:focus-visible { border-color: var(--red); }
+.gd-pic img, .gd-large img { display: block; max-width: 100%; height: auto; }
+.gd .gd-pic figcaption { margin-top: 8px; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+.gd .gd-pic figcaption p { margin: 0; }
+.gd .gd-marks { list-style: none; counter-reset: mark; margin: 8px 0 0; padding: 0; max-width: 860px; color: var(--ink); }
+.gd .gd-marks li { counter-increment: mark; position: relative; margin: 0; padding: 3px 0 3px 30px; }
+.gd-marks li::before { content: counter(mark); position: absolute; left: 0; top: 4px; width: 19px; height: 19px; border-radius: 50%; background: #c8460a; color: #fff; font: 700 11.5px/19px "IBM Plex Sans", sans-serif; text-align: center; }
+.gd-steps { counter-reset: step; }
+.gd-t .lchip, .gd-t .tag { vertical-align: baseline; }
+.guide.wide .gd-t tbody th { font-weight: 500; }
+.dlg.gd-large { width: min(1408px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 16px 20px; gap: 12px; }
+.gd-large h2 { font-size: 15px; font-weight: 600; }
+.gd-large-i { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.gd-large .dlg-actions { position: static; margin: 0; padding: 0; }
