@@ -2,8 +2,8 @@
 
 It is served at ``/mcp`` (Streamable HTTP, official MCP Python SDK) by the same process as
 the web app and calls the same services. Every request needs a person's MCP key
-(``Authorization: Bearer lmn_…``), made by the LUMINA Admin; what the assistant does is
-recorded under that person's name. There are no admin tools (M-2), and the agent never asks
+(``Authorization: Bearer lmn_…``, mcp/keys.py); what the assistant does is recorded under that
+person's name. There are no admin tools (M-2), and the agent never asks
 questions on MCP turns: nobody may be there to answer (docs/09).
 """
 
@@ -29,15 +29,15 @@ from starlette.types import Receive, Scope, Send
 from lumina import __version__, jobs, links, logs
 from lumina import db as dbmod
 from lumina.config import Settings
-from lumina.errors import Invalid, LuminaError
+from lumina.errors import Invalid, LuminaError, NoAccess
 from lumina.files.archives import SEPARATOR
 from lumina.files.rules import Classifier, FileRules, attachment_hint
-from lumina.fta import service as fta_service
 from lumina.graphs import choice
 from lumina.graphs import service as graphs
 from lumina.harness import redirects, trace, turns
 from lumina.mcp import details, keys
 from lumina.models import (
+    AccessStatus,
     AgentType,
     DownloadStatus,
     Event,
@@ -57,7 +57,9 @@ from lumina.models import (
 from lumina.reports import good_run
 from lumina.reports import service as reports
 from lumina.services import (
+    access,
     added_files,
+    feedback,
     flow,
     investigations,
     no_report,
@@ -89,65 +91,63 @@ GoodRuns = Annotated[
         "uploads, attachments or files too"
     ),
 ]
-# Of earlier releases. A project whose admin lets people pick one shows them, to compare.
-OLDER_AGENTS = {"rca": "RCA", "rca_fta": "RCA + FTA", "fta": "FTA (can start without logs)"}
+# Clients read these when they decide whether to ask the person before a tool runs. Without a hint
+# they must assume that it may destroy something.
+READS = {"readOnlyHint": True}
+ADDS = {"readOnlyHint": False, "destructiveHint": False}
+FETCHES = {**ADDS, "idempotentHint": True}
 
+# Claude Code cuts this text, and that of each tool, after 2 KB (docs/11): what must not be missed
+# comes first, and tests/test_mcp.py counts.
 INSTRUCTIONS = """\
-LUMINA investigates bugs from their logs: it reads a ticket's log files (Jira or RTC), or \
-files you upload, with the project's code graph, and writes one report with the cause and a \
-fault tree. There is one flow and no method to choose. LUMINA picks its stages from what there \
-is: the expected path and possible causes always, a check of the path with a good run, the check \
-of the logs and the search for the place where it went wrong with a log of the failure. Without \
-logs it works from the ticket and the code graph; logs can follow later, in the same \
-investigation. An investigation runs for minutes; you start it and follow it.
+LUMINA investigates bugs from their logs: it reads a ticket's files (Jira or RTC), or files you \
+upload, with the project's code graph, and writes one report with the cause and a fault tree. It \
+runs for minutes: you start it and follow it.
 
-The usual flow:
-1. list_projects, then fetch_ticket(project, ticket). If the ticket was investigated \
-before, show the earlier investigations to the person and ask whether to start a new one or \
-continue one (send_message) before you start.
-2. Optional: list_files to see and pick files inside the attachments; upload local files \
-with upload_text (small text) or create_upload (any file, with curl).
-3. start_investigation. Then call get_status with wait_seconds until it is completed, \
-failed or cancelled, passing the last event number as `after`.
-4. get_report for the result. Follow-ups go through send_message, corrections of labels \
-through review_report; each makes a new report version. Its `gaps` say which logs are missing: \
-if the person has one, upload it and pass it to send_message, so the same investigation goes on.
+Always:
+- Findings are labelled Confirmed, Hypothesis or Ruled out (in fault trees also No data). Keep the \
+labels and never add confidence scores. A cause isn't proven unless it says Confirmed.
+- Give the person the link to the report.
+- For what LUMINA already found, use get_investigation and search_investigations (mine=true: the \
+person's own). They start nothing.
 
-A log of the same steps from a run that worked helps a lot: ask the person if there is one, and \
-name it in good_runs. LUMINA then looks for the first place where the log with the problem differs.
+To investigate:
+1. list_projects, then fetch_ticket. If the ticket was investigated before, show that and ask: \
+start a new one, or continue one (send_message)?
+2. Optional: list_files to pick files; upload_text or create_upload for local ones. A log of the \
+same steps from a run that worked helps a lot: ask if there is one, and name it in good_runs.
+3. start_investigation, also without logs. LUMINA picks the stages itself. Then get_status with \
+wait_seconds=60 and the last `after`, until it is done.
+4. get_report. Its `gaps` say which logs are missing: add them with send_message, and the same \
+investigation goes on. review_report corrects labels.
 
-While it works, the person who started it can change its direction: send_message with now=true \
-reaches the agent after its current step, and stop_and_report makes it write the report with \
-what it has. cancel_investigation ends it without a report.
-
-The agent follows what the person asks in `request` of start_investigation and in send_message: \
-another way to check, what not to use, or no report. Without a report the result is last_reply of \
+While it works, the person who started it can redirect it (send_message with now=true), have the \
+report written at once (stop_and_report) or end it without one (cancel_investigation). Another way \
+to check, or no report: say it in `request`. Without a report the result is last_reply of \
 get_status.
 
-For what LUMINA already found, on a ticket or in an earlier investigation, use \
-get_investigation: it starts nothing. search_investigations finds investigations by words.
-
-Findings are labelled Confirmed, Hypothesis or Ruled out (fault-tree events also No data). \
-LUMINA never gives confidence scores; don't add any. A report made without a log of the \
-failure names the leading cause, the one to check first: it isn't proven unless it says Confirmed. \
-Always give the person the link to the report."""
+If an answer has `ask_the_person`, ask them, and pass on what they say with rate_root_cause. Never \
+answer it yourself."""
 
 
 # --- Who is calling ------------------------------------------------------------------------
 
 
 @contextmanager
-def _session(ctx: Context) -> Iterator[tuple[Session, Caller]]:
+def _session(settings: Settings, ctx: Context) -> Iterator[tuple[Session, Caller]]:
     """A database session and the key's person; LUMINA's own errors become tool errors."""
     sessions = dbmod.get_sessionmaker()
     with sessions() as db:
         try:
             who = keys.check(db, (ctx.headers or {}).get("authorization"))
         except keys.KeyRefused as exc:
-            raise ToolError(str(exc)) from None
+            raise ToolError(_refusal(exc, _base_url(settings, ctx))) from None
         people.set_caller(db, who)
         try:
             yield db, who
+        except NoAccess as exc:
+            db.rollback()
+            raise ToolError(_no_access(exc, who, _base_url(settings, ctx))) from None
         except LuminaError as exc:
             db.rollback()
             raise ToolError(exc.message) from None
@@ -160,6 +160,47 @@ def _session(ctx: Context) -> Iterator[tuple[Session, Caller]]:
 
 def _base_url(settings: Settings, ctx: Context) -> str:
     return links.base_url(settings, ctx.headers or {})
+
+
+def _refusal(exc: keys.KeyRefused, base: str) -> str:
+    return f"{exc} {base}{exc.page}" if exc.page else str(exc)
+
+
+def _nobodys(base: str) -> str:
+    """With project access on, a key that was made for a typed name opens nothing."""
+    return _refusal(keys.KeyRefused(keys.NOBODYS), base)
+
+
+def _no_access(exc: NoAccess, who: Caller, base: str) -> str:
+    """The person can't click in an assistant, so it says where to ask for the project."""
+    if who.person_id is None:
+        return _nobodys(base)
+    project = exc.project
+    return (
+        f"You don't have access to {project['name']} yet. Ask for it here: "
+        f"{base}/projects/{project['key']} Once you have it, this works with the same MCP key."
+    )
+
+
+def _which_projects(db: Session, who: Caller, shown: int, base: str) -> dict[str, str]:
+    """With project access on: why the list is short or empty, and where to ask for more."""
+    if who.only_projects is None:
+        return {}
+    if who.person_id is None:
+        return {"note": _nobodys(base)}
+    if shown:
+        return {"note": f"The projects that you have access to. Ask for others here: {base}"}
+    waits = [
+        c.project.name
+        for c in access.mine(db, who).choices
+        if c.request is not None and c.request.status == AccessStatus.waiting
+    ]
+    if waits:
+        return {
+            "note": "You have no project in LUMINA yet. You asked for "
+            f"{', '.join(waits)}, and nobody has answered so far. See {base}"
+        }
+    return {"note": f"You have no project in LUMINA yet. Choose yours and ask for them: {base}"}
 
 
 def _uuid(value: str, what: str) -> uuid.UUID:
@@ -759,17 +800,18 @@ def build(settings: Settings) -> MCPServer:
     mcp = MCPServer(
         "LUMINA",
         title="LUMINA",
-        description="Bug investigations from logs and code: RCA, RCA + FTA and FTA reports.",
+        description="Investigates bugs from their logs and the code, and writes one report with "
+        "the cause and a fault tree.",
         instructions=INSTRUCTIONS,
         version=__version__,
         log_level=None,  # LUMINA's own logging stays as it is
     )
 
-    @mcp.tool(annotations={"readOnlyHint": True})
+    @mcp.tool(title="List the projects", annotations=READS)
     def list_projects(ctx: Context) -> dict[str, Any]:
         """The projects you can investigate in, with their model and code graph.
         Start here: every other tool needs a project key."""
-        with _session(ctx) as (db, user):
+        with _session(settings, ctx) as (db, user):
             items = projects.list_projects(db)
             live = graphs.live_by_project(db, [p.id for p in items])
             several = choice.by_project(db, live)
@@ -783,7 +825,6 @@ def build(settings: Settings) -> MCPServer:
                         "key": p.key,
                         "name": p.name,
                         "tracker": p.tracker_type,
-                        **({"older_agents": OLDER_AGENTS} if p.agent_choice else {}),
                         "default_model": p.default_model.name
                         if p.default_model and p.default_model.enabled
                         else None,
@@ -795,9 +836,10 @@ def build(settings: Settings) -> MCPServer:
                     for p in items
                 ],
                 "models": list(models),
+                **_which_projects(db, user, len(items), _base_url(settings, ctx)),
             }
 
-    @mcp.tool()
+    @mcp.tool(title="Fetch a ticket", annotations=FETCHES)
     def fetch_ticket(
         ctx: Context,
         project: Annotated[str, Field(description="Project key, e.g. SUZ")],
@@ -810,7 +852,7 @@ def build(settings: Settings) -> MCPServer:
         comments, attachments (with the ones LUMINA suggests) and earlier investigations of
         it (get_investigation has their details). If there are earlier ones, ask the person
         whether to start a new investigation or continue one before starting."""
-        with _session(ctx) as (db, user):
+        with _session(settings, ctx) as (db, user):
             proj = _project(db, project)
             t = tickets.fetch(db, settings, proj, ticket, user.name, refresh)
             db.commit()
@@ -841,7 +883,7 @@ def build(settings: Settings) -> MCPServer:
                 "earlier_investigations": [_brief(base, i) for i in previous],
             }
 
-    @mcp.tool()
+    @mcp.tool(title="List the log files", annotations=FETCHES)
     async def list_files(
         ctx: Context,
         project: Annotated[str, Field(description="Project key")],
@@ -861,7 +903,7 @@ def build(settings: Settings) -> MCPServer:
         send_message; `suggested` ones are what LUMINA would use by default."""
 
         def attempt(final: bool) -> dict[str, Any] | None:
-            with _session(ctx) as (db, _user):
+            with _session(settings, ctx) as (db, _user):
                 proj = _project(db, project)
                 t = _ticket(db, proj, ticket)
                 atts = _attachments(db, proj, t, attachments)
@@ -883,7 +925,7 @@ def build(settings: Settings) -> MCPServer:
 
         return await _until(wait_seconds, attempt)
 
-    @mcp.tool()
+    @mcp.tool(title="Upload a small text file", annotations=ADDS)
     def upload_text(
         ctx: Context,
         project: Annotated[str, Field(description="Project key")],
@@ -895,7 +937,7 @@ def build(settings: Settings) -> MCPServer:
         data = text.encode("utf-8")
         if len(data) > MAX_UPLOAD_TEXT:
             raise ToolError("That is more than 2 MB: use create_upload and curl.")
-        with _session(ctx) as (db, user):
+        with _session(settings, ctx) as (db, user):
             proj = _project(db, project)
             up = uploads.create(db, settings, proj, filename, len(data), user.name)
             db.flush()
@@ -914,17 +956,17 @@ def build(settings: Settings) -> MCPServer:
                 "send_message to add the file to an investigation that exists.",
             }
 
-    @mcp.tool()
+    @mcp.tool(title="Upload a file", annotations=ADDS)
     def create_upload(
         ctx: Context,
         project: Annotated[str, Field(description="Project key")],
         filename: Annotated[str, Field(description="File name as it should appear")],
         size: Annotated[int, Field(ge=0, description="Exact size in bytes")],
     ) -> dict[str, Any]:
-        """Start an upload of a local file (any size, archives too). Send the bytes with
-        the returned curl commands, then use the upload id in start_investigation, or in
-        send_message to add the file to an investigation that exists."""
-        with _session(ctx) as (db, user):
+        """Start an upload of a local file (any size, archives too). Run the returned curl
+        commands, `on_windows` those for Windows. Then use the upload id in start_investigation, or
+        in send_message to add the file to an investigation that exists."""
+        with _session(settings, ctx) as (db, user):
             proj = _project(db, project)
             up = uploads.create(db, settings, proj, filename, size, user.name)
             db.commit()
@@ -939,15 +981,19 @@ def build(settings: Settings) -> MCPServer:
             look = url + (f"?{key}" if key else "")
             return {
                 "upload_id": str(up.id),
-                "commands": [
-                    f"curl -sf -X PUT --data-binary @<path to {filename}> '{put}'",
-                    f"curl -sf -X POST '{done}'",
-                ],
-                "note": f"If the PUT is cut off, GET '{look}' to see `received` and "
-                "PUT the rest from that offset.",
+                # -T sends the file while it reads it; --data-binary loads all of it into memory.
+                **{
+                    system: [
+                        f'{curl} -sf -T "<path to {filename}>" "{put}"',
+                        f'{curl} -sf -X POST "{done}"',
+                    ]
+                    for system, curl in (("commands", "curl"), ("on_windows", "curl.exe"))
+                },
+                "note": f'If the first one is cut off, GET "{look}" to see `received`, and send '
+                "the rest from there: with offset=<received>.",
             }
 
-    @mcp.tool()
+    @mcp.tool(title="Start an investigation", annotations=ADDS)
     async def start_investigation(
         ctx: Context,
         project: Annotated[str, Field(description="Project key")],
@@ -980,14 +1026,6 @@ def build(settings: Settings) -> MCPServer:
                 "just the analysis' (then last_reply of get_status is the result)"
             ),
         ] = "",
-        agent: Annotated[
-            Literal["rca", "rca_fta", "fta"] | None,
-            Field(
-                description="Leave it out: LUMINA picks the stages from the files. Only a "
-                "project with older_agents in list_projects takes one of them, to compare; "
-                "elsewhere it has no effect"
-            ),
-        ] = None,
         model: Annotated[
             str | None, Field(description="Model name; default: the project's")
         ] = None,
@@ -1016,7 +1054,7 @@ def build(settings: Settings) -> MCPServer:
         its assumptions in the report instead."""
 
         def attempt(final: bool) -> dict[str, Any] | None:
-            with _session(ctx) as (db, user):
+            with _session(settings, ctx) as (db, user):
                 proj = _project(db, project)
                 base = _base_url(settings, ctx)
                 t = _ticket(db, proj, ticket)
@@ -1030,22 +1068,15 @@ def build(settings: Settings) -> MCPServer:
                             "mode='new') or continue an earlier one (send_message with its id). "
                             "get_investigation shows what an earlier one found.",
                         }
-                kind = flow.agent_for(proj, agent)
-                needs_files = kind not in (AgentType.flow, AgentType.fta)
                 atts = (
                     _attachments(db, proj, t, attachments)
-                    if needs_files or attachments is None or attachments
+                    if attachments is None or attachments
                     else []
                 )
                 ups = _uploads(db, proj, uploads)
                 _with_good_runs(db, proj, t, good_runs, atts, ups)
-                if needs_files and not atts and not ups:
-                    raise ToolError(
-                        "No files: the ticket has no suggested attachments. Name attachments, "
-                        "or upload files first. Without files, leave out agent."
-                    )
                 unsure = attachments is None and t is not None and t.attachments
-                if kind == AgentType.flow and unsure and not atts and not ups:
+                if unsure and not atts and not ups:
                     raise ToolError(
                         "LUMINA suggests none of the ticket's attachments. Name the ones with "
                         "the logs, or pass attachments=[] to start without logs."
@@ -1059,8 +1090,7 @@ def build(settings: Settings) -> MCPServer:
                 if not files:
                     _check_failed(found)
                 # Files were named, so a start without any would not be what was asked for.
-                needed = needs_files or (kind == AgentType.flow and bool(found))
-                picks = _good(found, _choose(found, files, needed=needed), good_runs)
+                picks = _good(found, _choose(found, files, needed=bool(found)), good_runs)
                 if description.strip():
                     text = description
                 elif t is not None:
@@ -1076,7 +1106,7 @@ def build(settings: Settings) -> MCPServer:
                     ticket_id=t.id if t else None,
                     description=text,
                     additional_request=request,
-                    agent=kind,
+                    agent=AgentType.flow,
                     model_id=_model(db, model),
                     comment_ids=comment_ids,
                     files=picks,
@@ -1096,11 +1126,12 @@ def build(settings: Settings) -> MCPServer:
                     **_code_of(db, inv),
                     "files": list(files_used),
                     "next": "Follow it with get_status(investigation_id, wait_seconds=60).",
+                    **_was_it_right(db, user, base),
                 }
 
         return await _until(wait_seconds, attempt)
 
-    @mcp.tool(annotations={"readOnlyHint": True})
+    @mcp.tool(title="See how far it is", annotations=READS)
     async def get_status(
         ctx: Context,
         investigation_id: Annotated[str, Field(description="The investigation's id")],
@@ -1116,7 +1147,7 @@ def build(settings: Settings) -> MCPServer:
         inv_id = _uuid(investigation_id, "an investigation")
 
         def attempt(final: bool) -> dict[str, Any] | None:
-            with _session(ctx) as (db, _user):
+            with _session(settings, ctx) as (db, _user):
                 inv = investigations.get_investigation(db, inv_id)
                 newest = db.scalar(
                     select(func.max(Event.id)).where(
@@ -1129,7 +1160,7 @@ def build(settings: Settings) -> MCPServer:
 
         return await _until(wait_seconds, attempt)
 
-    @mcp.tool(annotations={"readOnlyHint": True})
+    @mcp.tool(title="Read the report", annotations=READS)
     def get_report(
         ctx: Context,
         investigation_id: Annotated[str, Field(description="The investigation's id")],
@@ -1138,10 +1169,9 @@ def build(settings: Settings) -> MCPServer:
     ) -> dict[str, Any]:
         """A report: root cause with its label, summary, findings, what to do next, and the
         link to the HTML report. `items` names what review_report can relabel. `gaps` says
-        which logs or data are missing: add them with send_message. In a report of the agent
-        fta, root_cause is the leading cause: the one to check first."""
+        which logs or data are missing: add them with send_message."""
         inv_id = _uuid(investigation_id, "an investigation")
-        with _session(ctx) as (db, user):
+        with _session(settings, ctx) as (db, user):
             inv = investigations.get_investigation(db, inv_id)
             report = reports.get_report(db, inv, version)
             reports.record_view(db, report, user, "mcp")
@@ -1183,7 +1213,7 @@ def build(settings: Settings) -> MCPServer:
                     }
             return out
 
-    @mcp.tool(annotations={"readOnlyHint": True})
+    @mcp.tool(title="Read an earlier investigation", annotations=READS)
     def get_investigation(
         ctx: Context,
         investigation: Annotated[
@@ -1214,7 +1244,7 @@ def build(settings: Settings) -> MCPServer:
         was asked, the report with the log lines it cites, the input files and, on request,
         the chat, the agent's steps and its notes. `available` counts what there is. Long
         parts come in pages. Works for finished, failed and cancelled ones."""
-        with _session(ctx) as (db, user):
+        with _session(settings, ctx) as (db, user):
             proj = projects.get_live_project_by_key(db, project.strip()) if project else None
             inv, others, linked = details.find(db, investigation, proj)
             version = version or linked
@@ -1279,7 +1309,7 @@ def build(settings: Settings) -> MCPServer:
                 reports.record_view(db, report, user, "mcp")
             return out
 
-    @mcp.tool()
+    @mcp.tool(title="Continue an investigation", annotations=ADDS)
     async def send_message(
         ctx: Context,
         investigation_id: Annotated[str, Field(description="The investigation's id")],
@@ -1353,7 +1383,7 @@ def build(settings: Settings) -> MCPServer:
             }
 
         def attempt(final: bool) -> dict[str, Any] | None:
-            with _session(ctx) as (db, user):
+            with _session(settings, ctx) as (db, user):
                 inv = investigations.get_investigation(db, inv_id)
                 if now:
                     return redirect(db, inv, user)
@@ -1399,7 +1429,7 @@ def build(settings: Settings) -> MCPServer:
 
         return await _until(wait_seconds, attempt)
 
-    @mcp.tool()
+    @mcp.tool(title="Correct labels in the report", annotations=ADDS)
     def review_report(
         ctx: Context,
         investigation_id: Annotated[str, Field(description="The investigation's id")],
@@ -1418,7 +1448,7 @@ def build(settings: Settings) -> MCPServer:
         """An engineer's review of a report: changed labels and a comment go to the agent,
         which checks them against the evidence and writes the next report version."""
         inv_id = _uuid(investigation_id, "an investigation")
-        with _session(ctx) as (db, user):
+        with _session(settings, ctx) as (db, user):
             inv = investigations.get_investigation(db, inv_id)
             report = reports.get_report(db, inv, version)
             after = _last_event(db, inv)
@@ -1449,7 +1479,7 @@ def build(settings: Settings) -> MCPServer:
                 "next": f"Call get_status with after={after} and wait_seconds=60.",
             }
 
-    @mcp.tool()
+    @mcp.tool(title="Stop, and write the report", annotations=ADDS)
     def stop_and_report(
         ctx: Context,
         investigation_id: Annotated[str, Field(description="The investigation's id")],
@@ -1458,7 +1488,7 @@ def build(settings: Settings) -> MCPServer:
         what it has, and says in `gaps` what it didn't check. Only the person who started the
         investigation can do this. Follow it with get_status."""
         inv_id = _uuid(investigation_id, "an investigation")
-        with _session(ctx) as (db, user):
+        with _session(settings, ctx) as (db, user):
             inv = investigations.get_investigation(db, inv_id)
             after = _last_event(db, inv)
             redirects.stop(db, inv, user, False, CHANNEL)
@@ -1468,7 +1498,10 @@ def build(settings: Settings) -> MCPServer:
                 "next": f"Call get_status with after={after} and wait_seconds=60.",
             }
 
-    @mcp.tool(annotations={"destructiveHint": True})
+    @mcp.tool(
+        title="Cancel an investigation",
+        annotations={"readOnlyHint": False, "destructiveHint": True},
+    )
     def cancel_investigation(
         ctx: Context,
         investigation_id: Annotated[str, Field(description="The investigation's id")],
@@ -1476,31 +1509,42 @@ def build(settings: Settings) -> MCPServer:
         """Stop the running turn and drop queued ones, without a report (stop_and_report writes
         one). Only the person who started the investigation can cancel it."""
         inv_id = _uuid(investigation_id, "an investigation")
-        with _session(ctx) as (db, user):
+        with _session(settings, ctx) as (db, user):
             inv = investigations.get_investigation(db, inv_id)
             count = turns.cancel(db, inv, user, is_admin=False)
             return {"cancelled_turns": count}
 
-    @mcp.tool()
-    def add_fta(
+    @mcp.tool(title="Rate the root cause", annotations=FETCHES)
+    def rate_root_cause(
         ctx: Context,
         investigation_id: Annotated[str, Field(description="The investigation's id")],
+        verdict: Annotated[
+            Literal["right", "partly", "wrong", "not_known_yet"],
+            Field(description="What the person said. not_known_yet: LUMINA asks again later"),
+        ],
+        comment: Annotated[
+            str,
+            Field(
+                description="For partly and wrong: what the cause really was, or what was "
+                "missing, in the person's own words"
+            ),
+        ] = "",
+        version: Annotated[int, Field(ge=0, description="Report version; 0 = the latest")] = 0,
     ) -> dict[str, Any]:
-        """Turn an investigation of the older agent RCA into RCA + FTA (it can't be undone): the
-        agent builds a fault tree from what it found, and the next report has it. Others have
-        their fault tree from the start."""
+        """Save if the root cause of a report was right, once the person knows the real one. Only
+        the person can say that: ask them, and never answer from what you think or read. They can
+        say it at any time, and change it later."""
         inv_id = _uuid(investigation_id, "an investigation")
-        with _session(ctx) as (db, user):
+        with _session(settings, ctx) as (db, user):
             inv = investigations.get_investigation(db, inv_id)
-            after = _last_event(db, inv)
-            turn = fta_service.add_fta(db, inv, user, None, CHANNEL)
-            return {
-                "turn": turn.number,
-                "after": after,
-                "next": f"Call get_status with after={after} and wait_seconds=60.",
-            }
+            if verdict == "not_known_yet":
+                feedback.put_off(db, inv, user, feedback.LATER)
+                return {"saved": verdict, "next": "Tell the person that LUMINA asks again later."}
+            report = reports.get_report(db, inv, version)
+            feedback.answer(db, inv, report, user, verdict, comment, CHANNEL)
+            return {"saved": verdict, "version": report.version}
 
-    @mcp.tool(annotations={"readOnlyHint": True})
+    @mcp.tool(title="Search investigations", annotations=READS)
     def search_investigations(
         ctx: Context,
         text: Annotated[str, Field(description="Words in the title, ticket or root cause")] = "",
@@ -1513,13 +1557,16 @@ def build(settings: Settings) -> MCPServer:
             Literal["confirmed", "hypothesis", "none"] | None,
             Field(description="Root cause label; none = no report yet"),
         ] = None,
-        started_by: Annotated[str | None, Field(description="Person's name")] = None,
+        mine: Annotated[
+            bool, Field(description="Only those that the person of this MCP key started")
+        ] = False,
+        started_by: Annotated[str | None, Field(description="Another person's name")] = None,
         days: Annotated[int | None, Field(ge=1, le=3650, description="Last N days")] = None,
         limit: Annotated[int, Field(ge=1, le=50)] = 20,
     ) -> dict[str, Any]:
-        """Find investigations (newest first), e.g. earlier ones of a similar bug. Read one
-        with get_investigation."""
-        with _session(ctx) as (db, _user):
+        """Find investigations (newest first), e.g. earlier ones of a similar bug, or the person's
+        own with mine=true. Read one with get_investigation."""
+        with _session(settings, ctx) as (db, user):
             proj = projects.get_live_project_by_key(db, project) if project else None
             rows, total = investigations.search(
                 db,
@@ -1529,6 +1576,7 @@ def build(settings: Settings) -> MCPServer:
                     status=status,
                     label=label,
                     started_by=started_by,
+                    mine=user if mine else None,
                     days=days,
                 ),
                 limit=limit,
@@ -1587,6 +1635,28 @@ def _last_reply(db: Session, inv: Investigation) -> str:
     return ""
 
 
+def _was_it_right(db: Session, who: Caller, base: str) -> dict[str, Any]:
+    """The question that the web app asks before a new investigation, by the same rules: about the
+    last one with a report, some days later, and rarely (services/feedback.py)."""
+    found = feedback.question(db, who)
+    if found is None:
+        return {}
+    inv, report = found
+    feedback.asked(db, inv, who)
+    return {
+        "ask_the_person": {
+            "question": f"Was the root cause of {inv.ticket_key or inv.title} right, partly right "
+            "or wrong, or isn't it known yet?",
+            "investigation_id": str(inv.id),
+            "version": report.version,
+            "root_cause": _short(report.root_cause, 600),
+            "report_link": links.report(base, inv.id, report.version),
+            "next": "Ask the person, and pass on what they say with rate_root_cause. If they don't "
+            "want to answer, leave it.",
+        }
+    }
+
+
 def _comment_ids(ticket: Ticket | None, comments: list[str] | str) -> list[str]:
     if comments == "none" or ticket is None:
         if isinstance(comments, list) and comments:
@@ -1643,8 +1713,8 @@ class McpEndpoint:
     """``/mcp``: checks the MCP key (and the Origin, against DNS rebinding), then hands the
     request to the SDK's Streamable HTTP session manager."""
 
-    def __init__(self, manager: StreamableHTTPSessionManager) -> None:
-        self.manager = manager
+    def __init__(self, settings: Settings, manager: StreamableHTTPSessionManager) -> None:
+        self.settings, self.manager = settings, manager
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
@@ -1658,7 +1728,7 @@ class McpEndpoint:
         refused = await _key_refused(headers.get("authorization"))
         if refused:
             await JSONResponse(
-                {"error": refused},
+                {"error": _refusal(refused, links.base_url(self.settings, headers))},
                 401,
                 headers={"WWW-Authenticate": 'Bearer realm="LUMINA"'},
             )(scope, receive, send)
@@ -1666,19 +1736,19 @@ class McpEndpoint:
         await self.manager.handle_request(scope, receive, send)
 
 
-async def _key_refused(authorization: str | None) -> str | None:
+async def _key_refused(authorization: str | None) -> keys.KeyRefused | None:
     """Why the key doesn't work, or None if it does."""
 
-    def check() -> str | None:
+    def check() -> keys.KeyRefused | None:
         with dbmod.get_sessionmaker()() as db:
             try:
                 keys.check(db, authorization)
             except keys.KeyRefused as exc:
-                return str(exc)
+                return exc
         return None
 
     if keys.bearer(authorization) is None:
-        return keys.NO_KEY
+        return keys.KeyRefused(keys.NO_KEY)
     return await anyio.to_thread.run_sync(check)
 
 
@@ -1692,4 +1762,4 @@ def mount(settings: Settings) -> tuple[McpEndpoint, StreamableHTTPSessionManager
         # The key check replaces the localhost-only host check (LUMINA runs behind a name).
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
-    return McpEndpoint(server.session_manager), server.session_manager
+    return McpEndpoint(settings, server.session_manager), server.session_manager

@@ -149,6 +149,7 @@ def full(client, admin_headers, run_jobs, settings, db) -> dict[str, str]:
         "redirect_id": str(uuid.uuid4()),
         "request_id": str(uuid.uuid4()),
         "person_id": str(uuid.uuid4()),
+        "key_id": str(uuid.uuid4()),
     }
 
 
@@ -230,6 +231,9 @@ def test_no_route_shows_a_project_without_access(client, full, switched, admin):
             ("GET", f"{API}/investigations"),
             ("GET", f"{API}/investigations/search"),
             ("GET", f"{API}/limits"),
+            ("GET", f"{API}/mcp-keys"),
+            ("POST", f"{API}/mcp-keys"),
+            ("POST", f"{API}/mcp-keys/{{key_id}}/revoke"),
             ("GET", f"{API}/me"),
             ("GET", f"{API}/models"),
             ("GET", f"{API}/projects"),
@@ -292,6 +296,7 @@ def test_no_mcp_tool_shows_a_project_without_access(client, full, switched, admi
             args["project"] = full["key"]
         said = call_error(asha, key, tool["name"], **args)
         assert "don't have access to Quokka cockpit" in said, (tool["name"], said)
+        assert "/projects/ZEBRA " in said  # where to ask for it
         checked += 1
     assert checked >= 13
     # By its ticket, without the project: as if there was none.
@@ -303,8 +308,27 @@ def test_no_mcp_tool_shows_a_project_without_access(client, full, switched, admi
 def test_a_key_of_a_mere_name_opens_nothing(project, switched, admin, client, admin_headers):
     old = client.post(KEYS, json={"user_name": "Some One"}, headers=admin_headers).json()["key"]
     asha = switched()
-    assert call(asha, old, "list_projects")["projects"] == []
-    assert "don't have access" in call_error(asha, old, "fetch_ticket", project="SUZ", ticket="1")
+    assert admin.get(KEYS).json()[0]["opens_nothing"] is True
+    listed = call(asha, old, "list_projects")
+    assert listed["projects"] == [] and "belongs to nobody" in listed["note"]
+    said = call_error(asha, old, "fetch_ticket", project="SUZ", ticket="1")
+    assert "belongs to nobody" in said and said.endswith("/guide/mcp")
+
+
+def test_an_assistant_says_where_to_ask_for_a_project(project, switched, admin, other):  # noqa: F811
+    asha = switched(project=None)
+    key = asha.post(f"{API}/mcp-keys", json={}).json()["key"]  # also without a project
+    listed = call(asha, key, "list_projects")
+    assert listed["projects"] == [] and "Choose yours and ask" in listed["note"]
+    ask(asha, "SUZ")
+    assert "You asked for Suzuki, and nobody has" in call(asha, key, "list_projects")["note"]
+    # A yes counts at once, for the same key.
+    give(admin, "Asha Rao", "user", project["id"])
+    listed = call(asha, key, "list_projects")
+    assert [p["key"] for p in listed["projects"]] == ["SUZ"] and "Ask for others" in listed["note"]
+    give(admin, "Asha Rao", "lumina_admin")
+    listed = call(asha, key, "list_projects")
+    assert len(listed["projects"]) == 2 and "note" not in listed
 
 
 def test_the_live_steps_end_with_the_access(full, switched, admin, monkeypatch):

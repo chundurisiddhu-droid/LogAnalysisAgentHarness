@@ -1,10 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { ownMcpKeysApi, type OwnMcpKeyCreated } from "../api";
+import { FirstCall, OwnMcpKeys } from "../components/OwnMcpKeys";
 import { Release } from "../components/Release";
 import { Snippet } from "../components/Snippet";
 import { useCompany } from "../identity";
 import { YOUR_KEY, claudeCodeCommand, mcpUrl, otherConfig, vsCodeConfig } from "../mcpClients";
 import { TOOL_GROUPS } from "../mcpTools";
+import { useAsync } from "../useAsync";
 
 const SECTIONS = [
   ["key", "Get your key"],
@@ -18,13 +21,13 @@ const SECTIONS = [
 
 type Id = (typeof SECTIONS)[number][0];
 
-function Section({ id, children }: { id: Id; children: ReactNode }) {
+function Section({ id, title, children }: { id: Id; title?: string; children: ReactNode }) {
   const n = SECTIONS.findIndex(([s]) => s === id);
   return (
     <section id={id} aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`}>
         <span className="gd-n">{n + 1}</span>
-        {SECTIONS[n][1]}
+        {title ?? SECTIONS[n][1]}
       </h2>
       {children}
     </section>
@@ -33,7 +36,9 @@ function Section({ id, children }: { id: Id; children: ReactNode }) {
 
 const ASSISTANTS = ["Claude Code", "VS Code", "Other assistants"] as const;
 
-function Connect() {
+/** ``made``: the person's new key. It is in the text to copy, so that nobody has to put it in. */
+function Connect({ made }: { made: OwnMcpKeyCreated | null }) {
+  const key = made?.key ?? YOUR_KEY;
   const [on, setOn] = useState<(typeof ASSISTANTS)[number]>("Claude Code");
   return (
     <>
@@ -47,10 +52,20 @@ function Connect() {
       {on === "Claude Code" && (
         <>
           <p>
-            Run this once in a terminal, with your key in place of <code>{YOUR_KEY}</code>. After that, LUMINA is there
-            in every folder you work in.
+            Run this once in a terminal
+            {made ? (
+              <>
+                . <strong>Your new key is in it already.</strong>
+              </>
+            ) : (
+              <>
+                , with your key in place of <code>{YOUR_KEY}</code>.
+              </>
+            )}{" "}
+            After that, LUMINA is there in every folder you work in.
           </p>
-          <Snippet title="In a terminal" text={claudeCodeCommand(YOUR_KEY)} />
+          <Snippet title="In a terminal" text={claudeCodeCommand(key)} />
+          {made && <FirstCall made={made} />}
           <p>
             <strong>Check it:</strong> <code>claude mcp list</code> must say <em>Connected</em> next to{" "}
             <code>lumina</code>. A Claude Code that was already open needs a restart. In it, <code>/mcp</code> shows the
@@ -72,8 +87,9 @@ function Connect() {
           <Snippet title="mcp.json of your user profile" text={vsCodeConfig()} />
           <p>
             Leave the text as it is: VS Code asks for your key when it first connects, and stores it safely. The key is
-            never in the file.
+            never in the file.{made && " Copy it from above when VS Code asks."}
           </p>
+          {made && <FirstCall made={made} />}
           <p>
             <strong>Check it:</strong> ask Copilot to list the LUMINA projects.
           </p>
@@ -85,9 +101,16 @@ function Connect() {
             Any assistant that can use an MCP server over <em>Streamable HTTP</em> and send a header works. It needs the
             address below and the header <code>Authorization: Bearer</code> with your key. Many read this shape. In
             Cursor, it goes into <code>.cursor/mcp.json</code> in your home folder.
+            {made && (
+              <>
+                {" "}
+                <strong>Your new key is in it already.</strong>
+              </>
+            )}
           </p>
           <Snippet title="Address" text={mcpUrl()} />
-          <Snippet title="Configuration" text={otherConfig(YOUR_KEY)} />
+          <Snippet title="Configuration" text={otherConfig(key)} />
+          {made && <FirstCall made={made} />}
           <p>
             <strong>Claude Desktop's chat and claude.ai don't work</strong> with a LUMINA that only the company network
             can reach: they connect from Anthropic's servers, not from your computer. Use Claude Code there.
@@ -106,22 +129,20 @@ const ASK: [string, string][] = [
   ["Investigate a ticket", "Investigate ticket SUZ-4821 in project SUZ with LUMINA. Give me the root cause and the report link."],
   ["See what is already known", "What did LUMINA find on SUZ-4821? Show me the log lines it cites."],
   ["Use a log from your computer", "Investigate device.log with LUMINA in project SUZ. The call drops after 30 seconds."],
-  ["Work without logs", "Start an FTA for SUZ-4821 in LUMINA, without files."],
+  ["Work without logs", "Investigate SUZ-4821 in LUMINA without files."],
   ["Tell the agent more", "Tell LUMINA that the tester restarted the device at 10:42, then get me the new report."],
   ["Correct the report", "Finding F2 is ruled out, the watchdog is off in this build. Send that to LUMINA as a review."],
   ["Find similar bugs", "Search LUMINA for watchdog resets of the last 30 days."],
+  ["Find what you started", "What did I start in LUMINA this week?"],
+  ["Say if the cause was right", "The root cause of SUZ-4821 was only partly right: the supply came too late. Tell LUMINA."],
 ];
 
+const NO_KEY = (
+  <>
+    <code>401</code>, or "LUMINA needs your MCP key"
+  </>
+);
 const TROUBLE: [ReactNode, ReactNode][] = [
-  [
-    <>
-      <code>401</code>, or "LUMINA needs your MCP key"
-    </>,
-    <>
-      The key is missing, has a typing mistake, or was revoked. The LUMINA Admin sees the first characters of every
-      key and whether it is still active, and can make you a new one.
-    </>,
-  ],
   [
     <>
       <code>401</code>, and "This MCP key rests"
@@ -162,6 +183,10 @@ const TROUBLE: [ReactNode, ReactNode][] = [
     "Someone started this turn in the web app, and the agent has a question. Answer or skip it on the investigation's page.",
   ],
   [
+    '"You don\'t have access to … yet"',
+    "Your key opens the same projects as you. Open the link in the message and ask for the project. After the yes, the same key works.",
+  ],
+  [
     "A project is locked",
     "Its investigations can still be read, but nothing new starts. The message has the reason, if the LUMINA Admin gave one.",
   ],
@@ -175,6 +200,13 @@ const TROUBLE: [ReactNode, ReactNode][] = [
  * technical side. */
 export function McpGuide() {
   const company = useCompany();
+  const name = company?.name ?? null;
+  const own = useAsync(() => (name ? ownMcpKeysApi.list() : Promise.resolve(null)), [name]);
+  // Kept here: the command further down has it too.
+  const [made, setMade] = useState<OwnMcpKeyCreated | null>(null);
+  const canMake = own.data?.can_make ?? false;
+  const keyTitle = canMake ? "Your key" : "Get your key";
+  const asking = Boolean(name) && !own.data && !own.error;
   // A link to one section: the browser looked for it before the page was there.
   useEffect(() => {
     if (window.location.hash) document.getElementById(window.location.hash.slice(1))?.scrollIntoView?.();
@@ -186,7 +218,7 @@ export function McpGuide() {
         <b>On this page</b>
         {SECTIONS.map(([id, title]) => (
           <a key={id} href={`#${id}`}>
-            {title}
+            {id === "key" ? keyTitle : title}
           </a>
         ))}
       </nav>
@@ -200,29 +232,49 @@ export function McpGuide() {
           </p>
         </header>
 
-        <Section id="key">
-          <p>
-            Ask your LUMINA Admin for an <strong>MCP key</strong>. It starts with <code>lmn_</code>, and LUMINA shows it
-            only once, when it is made.
-          </p>
-          <ul>
-            <li>The key is yours alone. Whatever your assistant does in LUMINA is recorded under your name.</li>
-            <li>Treat it like a password. Don't send it to a group, and don't put it into a repository.</li>
-            <li>Lost it, or someone else saw it? The LUMINA Admin revokes it and makes a new one.</li>
-            {company && (
+        <Section id="key" title={keyTitle}>
+          {own.error && <div className="error">{own.error}</div>}
+          {!canMake && !asking && (
+            <p>
+              Ask your LUMINA Admin for an <strong>MCP key</strong>. It starts with <code>lmn_</code>, and LUMINA shows
+              it only once, when it is made.
+            </p>
+          )}
+          {own.data && (
+            <OwnMcpKeys
+              keys={own.data.keys}
+              canMake={canMake}
+              made={made}
+              setMade={setMade}
+              reload={own.reload}
+            />
+          )}
+          {/* While a new key waits to be used, the command below it is what counts. */}
+          {!made && !asking && (
+            <ul>
+              <li>The key is yours alone. Whatever your assistant does in LUMINA is recorded under your name.</li>
+              <li>Treat it like a password. Don't send it to a group, and don't put it into a repository.</li>
               <li>
-                Open LUMINA in the browser now and then: a key falls asleep when you haven't signed in there for 90
-                days. Sign in once and it works again.
+                Lost it, or someone else saw it?{" "}
+                {canMake ? "Remove it here and make a new one." : "The LUMINA Admin revokes it and makes a new one."}
               </li>
-            )}
-          </ul>
-          <p className="muted">
-            You are the LUMINA Admin? Make keys under <Link to="/admin/mcp-keys">MCP keys</Link>.
-          </p>
+              {company && (
+                <li>
+                  A key stops when you haven't signed in to LUMINA in the browser for 90 days. Sign in once and it works
+                  again.
+                </li>
+              )}
+            </ul>
+          )}
+          {!canMake && !asking && (
+            <p className="muted">
+              You are the LUMINA Admin? Make keys under <Link to="/admin/mcp-keys">MCP keys</Link>.
+            </p>
+          )}
         </Section>
 
         <Section id="connect">
-          <Connect />
+          <Connect made={made} />
         </Section>
 
         <Section id="ask">
@@ -270,7 +322,7 @@ export function McpGuide() {
             </li>
             <li>
               <strong>The report.</strong> You get the root cause with its label, the next steps and a link that you can
-              share. Everyone with access to LUMINA can open it.
+              share. Whoever can open the project in LUMINA can open it.
             </li>
           </ol>
           <p>
@@ -301,8 +353,8 @@ export function McpGuide() {
             </div>
           ))}
           <p>
-            <strong>Only in the web app:</strong> answering a question of the agent, deleting an investigation, and
-            everything in LUMINA Admin.
+            <strong>Only in the web app:</strong> answering a question of the agent, running an investigation again with
+            another model, posting to the ticket, deleting, the skill builder, and everything in LUMINA Admin.
           </p>
         </Section>
 
@@ -317,8 +369,8 @@ export function McpGuide() {
               your assistant. Use only an assistant that your company allows for this data.
             </li>
             <li>
-              <strong>Everyone sees it.</strong> An investigation started this way is like any other. Its page says{" "}
-              <em>via MCP</em>.
+              <strong>Others see it.</strong> An investigation started this way is like any other: whoever can open the
+              project can read it. Its page says <em>via MCP</em>.
             </li>
             <li>
               <strong>Open the report too.</strong> The assistant gives you a summary. The evidence, with every log line,
@@ -340,6 +392,20 @@ export function McpGuide() {
                 </tr>
               </thead>
               <tbody>
+                <tr>
+                  <th scope="row">{NO_KEY}</th>
+                  <td>
+                    The key is missing, has a typing mistake, or was removed.{" "}
+                    {canMake ? (
+                      <>
+                        <a href="#key">Your key</a> shows the first characters of the ones that work. Make a new one if
+                        yours isn't there.
+                      </>
+                    ) : (
+                      "The LUMINA Admin sees the first characters of every key and whether it is still active, and can make you a new one."
+                    )}
+                  </td>
+                </tr>
                 {TROUBLE.map(([see, fix], n) => (
                   <tr key={n}>
                     <th scope="row">{see}</th>

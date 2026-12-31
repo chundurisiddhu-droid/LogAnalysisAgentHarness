@@ -37,6 +37,7 @@ from lumina.schemas import (
     LlmModelUpdate,
     McpKeyCreate,
     McpKeyCreated,
+    McpKeyMakers,
     McpKeyOut,
     OutputCheckOut,
     OutputCheckPage,
@@ -58,6 +59,7 @@ from lumina.services import (
     decisions,
     llm_models,
     logins,
+    people,
     projects,
     ticket_tags,
     trackers,
@@ -283,22 +285,25 @@ def update_model(model_id: uuid.UUID, body: LlmModelUpdate, admin: Admin, db: Db
     return LlmModelOut.model_validate(model)
 
 
-# --- MCP keys (phase 8, F-28) -----------------------------------------------------------
+# --- MCP keys (phase 8, F-28, F-59). What people do with their own ones: api/mcp_keys.py ---------
 
 
 @router.get("/mcp-keys", response_model=list[McpKeyOut])
 def list_mcp_keys(_: Admin, db: Db) -> list[McpKeyOut]:
     standing = mcp_keys.standings(db)
-    return [_mcp_key_out(k, standing(k)) for k in mcp_keys.list_keys(db)]
+    return [_mcp_key_out(db, k, standing(k)) for k in mcp_keys.list_keys(db)]
 
 
-def _mcp_key_out(row: McpKey, now_is: mcp_keys.Standing) -> McpKeyOut:
+def _mcp_key_out(db: Db, row: McpKey, now_is: mcp_keys.Standing) -> McpKeyOut:
     out = McpKeyOut.model_validate(row)
     out.state, out.works_until = now_is.state, now_is.works_until
+    out.by_themselves = mcp_keys.made_by_its_person(row)
     if now_is.person is not None:
         out.person_id = now_is.person.id
         if row.person_id is not None:
             out.user_name = now_is.person.name  # it may have changed since
+    else:
+        out.opens_nothing = people.access_required(db)
     return out
 
 
@@ -307,14 +312,26 @@ def create_mcp_key(body: McpKeyCreate, admin: Admin, db: Db) -> McpKeyCreated:
     """A new key for one person. The key is in this answer only: LUMINA keeps its hash."""
     row, key = mcp_keys.create_key(db, body.user_name, body.note, admin, body.person_id)
     db.commit()
-    return McpKeyCreated(**_mcp_key_out(row, mcp_keys.standings(db)(row)).model_dump(), key=key)
+    return McpKeyCreated(**_mcp_key_out(db, row, mcp_keys.standings(db)(row)).model_dump(), key=key)
+
+
+@router.get("/mcp-keys/makers", response_model=McpKeyMakers)
+def mcp_key_makers(_: Admin, db: Db) -> McpKeyMakers:
+    return McpKeyMakers(makers=mcp_keys.makers(db))
+
+
+@router.put("/mcp-keys/makers", response_model=McpKeyMakers)
+def set_mcp_key_makers(body: McpKeyMakers, admin: Admin, db: Db) -> McpKeyMakers:
+    mcp_keys.set_makers(db, body.makers, admin)
+    db.commit()
+    return McpKeyMakers(makers=mcp_keys.makers(db))
 
 
 @router.post("/mcp-keys/{key_id}/revoke", response_model=McpKeyOut)
 def revoke_mcp_key(key_id: uuid.UUID, admin: Admin, db: Db) -> McpKeyOut:
     row = mcp_keys.revoke_key(db, key_id, admin)
     db.commit()
-    return _mcp_key_out(row, mcp_keys.standings(db)(row))
+    return _mcp_key_out(db, row, mcp_keys.standings(db)(row))
 
 
 # --- Audit log ------------------------------------------------------------------------

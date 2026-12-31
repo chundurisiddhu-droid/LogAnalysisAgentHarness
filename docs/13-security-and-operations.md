@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.43.0. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.44.0. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -29,7 +29,8 @@ How LUMINA protects data and how to run it, as built in release 0.43.0. Setting 
 - **Source code** ([21](21-source-code.md)): off for each project until a LUMINA Admin turns it on. Then everyone can read the lines that the agent read, in the investigation
   and in the report; nobody can browse the rest. Files with keys and certificates never get into LUMINA's copy; a password inside an ordinary source file does.
 - **MCP** needs a key per person, which the LUMINA Admin makes and can revoke. Only its SHA-256 is stored. With
-  company sign-in on, a key stops when its person is blocked or hasn't signed in for 90 days ([11](11-mcp-server.md)).
+  company sign-in on, people make their own, so that no key is sent around; a LUMINA Admin sees all of them in a list and can revoke each one. A key stops when its person is blocked or
+  hasn't signed in for 90 days ([11](11-mcp-server.md)).
 - **Restricted tickets:** LUMINA fetches tickets with one service account and shows them to everyone. An account
   that can't see restricted tickets is the only protection until v2 (F-14).
 - **HTTPS** comes from the reverse proxy in front. LUMINA itself speaks HTTP and should listen only on
@@ -132,7 +133,7 @@ The page only says that it didn't work; the reason is in LUMINA's log (`grep ser
 - **What everyone who signed in can see:** the names of all projects and who their Project Admins are, because people have to choose. The e-mail addresses of
   those who decide show only after asking. Skills and instructions for *all* projects are used in every project, so nothing secret belongs there.
 - **A LUMINA Admin** opens every project, with a company account or with an ID and a password.
-- **MCP keys** open what their person can open. A key that belongs only to a typed name opens nothing until a LUMINA Admin says whose the name is.
+- **MCP keys** open what their person can open, also those that people make themselves: making one gives nobody more access. A key that belongs only to a typed name opens nothing until a LUMINA Admin says whose the name is.
 - **A report that somebody downloaded** or a summary that was posted to a ticket is outside LUMINA: removing someone's access doesn't reach it.
 - **Restricted tickets** (F-14) are still not known to LUMINA: whoever may open a project sees all its tickets there.
 - Asking, answers, undoing, giving, removing and the switch are in the audit log with the person's name.

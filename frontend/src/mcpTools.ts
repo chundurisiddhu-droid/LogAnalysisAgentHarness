@@ -22,7 +22,7 @@ export const TOOL_GROUPS: { title: string; note: string; tools: GuideTool[] }[] 
       },
       {
         name: "search_investigations",
-        does: "Finds investigations by words, project, status, root cause label, person or age.",
+        does: "Finds your own investigations, or anyone's, by words, project, status, root cause label, person or age.",
       },
       {
         name: "get_investigation",
@@ -63,7 +63,10 @@ export const TOOL_GROUPS: { title: string; note: string; tools: GuideTool[] }[] 
         does: "Tells the working agent to stop searching and to write the report with what it has. Only the person who started it can do this.",
       },
       { name: "review_report", does: "Corrects labels in the report, each with your reason. The agent checks them against the evidence." },
-      { name: "add_fta", does: "Turns an RCA into RCA + FTA, with a fault tree. This can't be undone." },
+      {
+        name: "rate_root_cause",
+        does: "Saves if the root cause was right, partly right or wrong, once you know. LUMINA sometimes asks about your last investigation when you start the next. Your assistant passes on your answer and never answers for you.",
+      },
       { name: "cancel_investigation", does: "Ends it without a report. Only the person who started it can do this." },
     ],
   },

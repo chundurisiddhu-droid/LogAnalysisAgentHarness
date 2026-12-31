@@ -534,6 +534,7 @@ class Filters:
     status: str | None = None  # a status, or "active"
     label: str | None = None  # confirmed | hypothesis | none
     started_by: str | None = None
+    mine: Caller | None = None  # only what this caller started, in any of its runs
     days: int | None = None
 
 
@@ -558,6 +559,9 @@ def search(
     if f.started_by:
         who = f.started_by.strip().lower()
         query = query.where(_any_run(lambda i: func.lower(i.started_by) == who))
+    if f.mine is not None:
+        mine = select(Investigation.id).where(people.started_by(f.mine)).correlate(None)
+        query = query.where(_any_run(lambda i: i.id.in_(mine)))
     if f.days:
         query = query.where(_last_started() >= datetime.now(UTC) - timedelta(days=f.days))
     for word in f.q.split()[:8]:

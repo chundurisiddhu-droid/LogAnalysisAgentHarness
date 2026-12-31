@@ -2186,6 +2186,10 @@ export interface McpKey {
   state: "active" | "revoked" | "blocked" | "asleep";
   /** With company sign-in on: when it stops, unless its person signs in again. */
   works_until: string | null;
+  /** Its person made it, on the page MCP guide. */
+  by_themselves: boolean;
+  /** Project access is on, and it belongs to nobody. */
+  opens_nothing: boolean;
 }
 
 export interface McpKeyCreated extends McpKey {
@@ -2198,6 +2202,38 @@ export const mcpKeysApi = {
   create: (body: { user_name: string } | { person_id: string }, note: string) =>
     request<McpKeyCreated>("POST", "/admin/mcp-keys", { ...body, note }, true),
   revoke: (id: string) => request<McpKey>("POST", `/admin/mcp-keys/${id}/revoke`, undefined, true),
+  /** Who makes them once company sign-in is on. */
+  makers: () => request<{ makers: McpKeyMakers }>("GET", "/admin/mcp-keys/makers", undefined, true),
+  setMakers: (makers: McpKeyMakers) =>
+    request<{ makers: McpKeyMakers }>("PUT", "/admin/mcp-keys/makers", { makers }, true),
+};
+
+export type McpKeyMakers = "everyone" | "admins";
+
+/** One of the person's own keys. */
+export interface OwnMcpKey {
+  id: string;
+  /** Its name, such as "my laptop". */
+  note: string;
+  prefix: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface OwnMcpKeyCreated extends OwnMcpKey {
+  key: string; // shown once
+}
+
+export interface OwnMcpKeys {
+  /** Company sign-in is on, and everyone makes their own. Else a LUMINA Admin makes them. */
+  can_make: boolean;
+  keys: OwnMcpKey[];
+}
+
+export const ownMcpKeysApi = {
+  list: () => request<OwnMcpKeys>("GET", "/mcp-keys"),
+  make: (note: string) => request<OwnMcpKeyCreated>("POST", "/mcp-keys", { note }),
+  remove: (id: string) => request<void>("POST", `/mcp-keys/${id}/revoke`),
 };
 
 // --- The decision model for tool results -------------------------------------------------

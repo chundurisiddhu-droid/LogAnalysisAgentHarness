@@ -1,6 +1,6 @@
 # 22 – The guides
 
-**As built, release 0.42.0; the login part changed in 0.43.0.** Three guides with pictures, inside LUMINA, for the people who use it. They say how to do things, step by step. How LUMINA works
+**As built, release 0.42.0; the login part changed in 0.43.0, the part about AI assistants in 0.44.0.** Three guides with pictures, inside LUMINA, for the people who use it. They say how to do things, step by step. How LUMINA works
 inside is in these docs instead.
 
 | Guide | For | Where people find it |

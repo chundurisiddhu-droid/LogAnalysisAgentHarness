@@ -41,6 +41,7 @@ async function serve(url: string, init: RequestInit = {}): Promise<Response> {
     return answer({ company: true, name: server.name, email: "dana@example.com", admin: server.admin, limited: server.limited, address: "https://lumina.example.com" });
   if (path === "/health") return answer({ status: "ok", database: "ok", version: "1" });
   if (path === "/access") return answer(server.state);
+  if (path === "/mcp-keys") return answer({ can_make: true, keys: [] });
   if (path === "/access/requests") {
     const keys = body!.projects as string[];
     server.state = {
@@ -125,12 +126,20 @@ afterEach(() => {
 
 describe("someone who has no project yet", () => {
   it("sees only the page that asks, on every address of the workbench", async () => {
-    for (const path of ["/", "/new", "/investigations", "/projects/INF", "/guide/mcp"]) {
+    for (const path of ["/", "/new", "/investigations", "/projects/INF"]) {
       open(path);
       expect(await screen.findByRole("heading", { name: "Hello Dana. One more step." }), path).toBeTruthy();
       expect(screen.queryByText("Dashboard"), path).toBeNull();
       cleanup();
     }
+  });
+
+  it("connects their assistant already now, and asks for a project from there", async () => {
+    open("/guide/mcp");
+    expect(await screen.findByRole("button", { name: "Make my key" })).toBeTruthy();
+    expect(screen.getByText(/the same projects as you, and you have none yet/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Ask for one" }));
+    expect(within(await screen.findByRole("dialog")).getByRole("checkbox", { name: /Infotainment/ })).toBeTruthy();
   });
 
   it("asks for two projects at once, and sees what became of it", async () => {

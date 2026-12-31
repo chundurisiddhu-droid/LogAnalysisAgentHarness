@@ -585,11 +585,9 @@ def test_over_mcp(client, admin_headers, demo_model, run_jobs, settings):
         upload(client, n, d)["id"] for n, d in (("bad.log", BROKEN), ("good.log", GOOD_LOG))
     )
     run_jobs()
-    args = {"project": "SUZ", "description": "No sound.", "uploads": [bad], "agent": "rca"}
+    args = {"project": "SUZ", "description": "No sound.", "uploads": [bad]}
     error = mcp_error(client, key, "start_investigation", **args, good_runs=["x.log"])
     assert "'x.log' is none of the files" in error
-    error = mcp_error(client, key, "start_investigation", **args, good_runs=[bad])
-    assert "Every file is marked as a good run" in error
     made = mcp(client, key, "start_investigation", **args, good_runs=[good])
     assert made["files"] == ["uploads/bad.log", "uploads/good.log"]
     inv = {"id": made["id"]}

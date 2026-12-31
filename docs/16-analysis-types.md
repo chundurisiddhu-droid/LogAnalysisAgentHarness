@@ -78,15 +78,15 @@ that has nothing to read, because there is no log, no good run, no code graph or
 
 ### Comparing with the older agents
 
-A LUMINA Admin can switch on *Let people pick an older agent* for a project (*Projects*, the project, *Settings*). Then the form, *Run again* and MCP offer RCA,
-RCA + FTA and FTA next to the one flow. It is meant for solved tickets: run the same ticket both ways and put the reports side by
+A LUMINA Admin can switch on *Let people pick an older agent* for a project (*Projects*, the project, *Settings*). Then the form and *Run again* offer RCA,
+RCA + FTA and FTA next to the one flow; over MCP it is always the one flow (since 0.44.0). It is meant for solved tickets: run the same ticket both ways and put the reports side by
 side ([10](10-reports-and-sharing.md)). It is off at first, also after an update. *Run again* on an investigation of an older agent uses the one
 flow, so those can be compared without the switch.
 
 ### Chosen while building, not confirmed by Siddhu
 
 The names of the stages; that it works without a code graph; the names *root cause* and *leading cause*; the switch for the older agents, off at
-first; that an agent named over MCP has no effect without the switch; that `reviewer` always looks at the result; at most 12 lines for a step.
+first; that an agent named over MCP has no effect; that `reviewer` always looks at the result; at most 12 lines for a step.
 
 ## The agents before 0.37
 

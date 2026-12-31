@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.43.0**. Where this page and the code differ, the code is right: fix the
+It describes release **0.44.0**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -218,6 +218,8 @@ What happens to an investigation: route `POST /investigations`, service `create`
    key's person, waits without holding a thread, answers in pages when it can be long, and says what
    to call next. Then the tool table in [11](11-mcp-server.md) and, in words for people,
    `frontend/src/mcpTools.ts` for the guide in the web app (a test fails when a tool is missing there).
+   Give it a title and one of the hints `READS`, `ADDS` or `FETCHES`, keep its description short, and put nothing at the end of the server's
+   instructions that must not get lost ([why](11-mcp-server.md#tools)).
 
 ### Who is calling
 

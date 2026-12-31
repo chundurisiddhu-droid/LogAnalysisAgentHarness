@@ -18,6 +18,7 @@ from lumina.services import people_admin
 
 PEOPLE = "/api/v1/admin/people"
 KEYS = "/api/v1/admin/mcp-keys"
+MINE = "/api/v1/mcp-keys"  # one's own
 
 
 @pytest.fixture
@@ -448,7 +449,7 @@ def test_a_key_rests_when_its_person_stays_away(signed_in, admin, client, browse
     assert rpc(client, key, "tools/list").status_code == 200
     went_by(91)
     refused = rpc(client, key, "tools/list")
-    assert refused.status_code == 401 and "sign in once" in refused.json()["error"]
+    assert refused.status_code == 401 and "in the browser once" in refused.json()["error"]
     assert admin.get(KEYS).json()[0]["state"] == "asleep"
     go_in(browser(), company)
     assert rpc(client, key, "tools/list").status_code == 200
@@ -473,3 +474,102 @@ def test_an_old_key_of_nobody_stops_after_a_while(signed_in, admin, client, db):
     db.commit()
     refused = rpc(client, key, "tools/list")
     assert refused.status_code == 401 and "belongs to nobody" in refused.json()["error"]
+    assert "/guide/mcp" in refused.json()["error"]
+
+
+# --- One's own keys (F-59) -----------------------------------------------------------------------
+
+
+def test_everyone_makes_their_own_keys(signed_in, admin, client, project, db):
+    asha, ravi = signed_in(ASHA), signed_in(RAVI)
+    assert asha.get(MINE).json() == {"can_make": True, "keys": []}
+    made = asha.post(MINE, json={"note": " my laptop "}).json()
+    assert made["key"].startswith("lmn_") and made["prefix"] == made["key"][:12]
+    assert call(client, made["key"], "list_projects")["you"] == "Asha Rao"
+    second = asha.post(MINE, json={}).json()  # another computer
+    listed = asha.get(MINE).json()["keys"]
+    assert [(k["id"], k["note"], bool(k["last_used_at"])) for k in listed] == [
+        (made["id"], "my laptop", True),
+        (second["id"], "", False),
+    ]
+    assert made["key"] not in str(listed) and "key" not in listed[0]
+
+    # Nobody else sees or removes them, but a LUMINA Admin does. The key itself is hers alone.
+    assert ravi.get(MINE).json()["keys"] == []
+    assert ravi.post(f"{MINE}/{made['id']}/revoke").status_code == 404
+    everyones = admin.get(KEYS)
+    assert [(k["user_name"], k["by_themselves"]) for k in everyones.json()] == [
+        ("Asha Rao", True),
+        ("Asha Rao", True),
+    ]
+    assert made["key"] not in everyones.text
+    given = admin.post(KEYS, json={"person_id": someone(admin, "Ravi K")["id"]}).json()
+    assert (given["by_themselves"], given["opens_nothing"]) == (False, False)
+    assert [k["id"] for k in ravi.get(MINE).json()["keys"]] == [given["id"]]
+
+    assert asha.post(f"{MINE}/{made['id']}/revoke").status_code == 204
+    assert asha.post(f"{MINE}/{made['id']}/revoke").status_code == 404
+    assert rpc(client, made["key"], "tools/list").status_code == 401
+    assert rpc(client, second["key"], "tools/list").status_code == 200
+    assert [k["id"] for k in asha.get(MINE).json()["keys"]] == [second["id"]]
+    lines = db.scalars(select(AuditEvent).where(AuditEvent.entity_id == made["id"])).all()
+    assert [(e.action, e.actor, e.actor_role) for e in lines] == [
+        ("mcp_key.create", "Asha Rao", "user"),
+        ("mcp_key.revoke", "Asha Rao", "user"),
+    ]
+    assert all(str(e.actor_id) == someone(admin, "Asha Rao")["id"] for e in lines)
+    assert made["key"] not in str([(e.before, e.after, e.summary) for e in lines])
+
+
+def test_another_site_makes_no_key(signed_in):
+    asha = signed_in(ASHA)
+    del asha.headers["X-Lumina-Web"]
+    assert asha.post(MINE, json={}).status_code == 403
+
+
+def test_nobody_makes_a_key_with_a_typed_name(client, admin):
+    typed = {"X-Lumina-User": "Asha Rao"}
+    admin.post(KEYS, json={"user_name": "Asha Rao"})
+    assert client.get(MINE, headers=typed).json() == {"can_make": False, "keys": []}
+    refused = client.post(MINE, json={}, headers=typed)
+    assert refused.status_code == 403
+    assert admin.get(f"{KEYS}/makers").json() == {"makers": "everyone"}
+    refused = admin.put(f"{KEYS}/makers", json={"makers": "admins"})
+    assert refused.status_code == 409 and "company sign-in" in refused.json()["detail"]
+
+
+def test_only_lumina_admins_make_keys(signed_in, admin, client, db):
+    asha = signed_in(ASHA)
+    first = asha.post(MINE, json={}).json()
+    assert asha.put(f"{KEYS}/makers", json={"makers": "admins"}).status_code == 401
+    for _ in range(2):  # the second time changes nothing
+        r = admin.put(f"{KEYS}/makers", json={"makers": "admins"})
+        assert r.json() == {"makers": "admins"}
+    assert asha.get(MINE).json()["can_make"] is False
+    refused = asha.post(MINE, json={})
+    assert refused.status_code == 403 and "Ask your LUMINA Admin" in refused.json()["detail"]
+    # Those that people have go on, and whoever loses one can still stop it.
+    assert rpc(client, first["key"], "tools/list").status_code == 200
+    assert asha.post(f"{MINE}/{first['id']}/revoke").status_code == 204
+    assert admin.post(KEYS, json={"person_id": someone(admin, "Asha Rao")["id"]}).is_success
+    lines = db.scalars(select(AuditEvent).where(AuditEvent.action == "mcp_key.makers")).all()
+    assert [(e.before, e.after) for e in lines] == [({"makers": "everyone"}, {"makers": "admins"})]
+    admin.put(f"{KEYS}/makers", json={"makers": "everyone"})
+    assert asha.get(MINE).json()["can_make"] is True
+
+
+def test_the_key_of_a_name_that_is_theirs_now(signed_in, admin):
+    old = admin.post(KEYS, json={"user_name": "Ash"}).json()
+    asha = signed_in(ASHA)
+    assert asha.get(MINE).json()["keys"] == []
+    who = someone(admin, "Asha Rao")["id"]
+    assert admin.post(f"{PEOPLE}/{who}/typed-names", json={"name": "Ash"}).is_success
+    assert [k["id"] for k in asha.get(MINE).json()["keys"]] == [old["id"]]
+    assert asha.post(f"{MINE}/{old['id']}/revoke").status_code == 204
+
+
+def test_a_login_without_a_company_account_has_no_key_of_its_own(signed_in, admin):
+    signed_in(ASHA)  # switches company sign-in on
+    assert admin.get(MINE).json() == {"can_make": False, "keys": []}
+    refused = admin.post(MINE, json={})
+    assert refused.status_code == 403 and "company account" in refused.json()["detail"]

@@ -358,7 +358,17 @@ An investigation can be deleted only by the person who started it, or by a LUMIN
 
 ## Use from an AI assistant {#assistant}
 
-LUMINA can be used from Claude Code, Copilot and similar assistants: they can fetch a ticket, start an investigation and return the report. The [MCP guide](/guide/mcp) contains the commands. A key is required and is issued by a LUMINA Admin.
+LUMINA can be used from Claude Code, Copilot and similar assistants: they can fetch a ticket, start an investigation and return the report. The [MCP guide](/guide/mcp) contains the commands and examples of what to say.
+
+A key is required. It is issued by a LUMINA Admin. If company sign-in is switched on, all users create their own keys in the MCP guide:
+
+1. Enter a name for the key, for example the name of the computer, and click **Make my key**.
+2. Copy the command below it. It already contains the new key.
+3. Run the command in a terminal. The MCP guide shows **It works** as soon as the assistant has used the key.
+
+> **A key is as confidential as a password.** Everything an assistant does with it is recorded under the name of its owner. A lost key can be removed in the MCP guide at any time.
+
+An assistant can open the same projects as its user. It cannot answer questions of the agent, delete investigations or post to a ticket; this is possible only in LUMINA.
 
 ## Recommendations {#tips}
 

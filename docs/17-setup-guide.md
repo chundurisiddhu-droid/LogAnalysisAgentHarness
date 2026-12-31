@@ -4,7 +4,7 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.43.0** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.44.0** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
@@ -145,7 +145,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.43.0                                   # the version in the zip's name
+V=0.44.0                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -751,7 +751,8 @@ Then in LUMINA Admin, *Python scripts*, *Where scripts run*: engine **Podman**, 
   `admin`, marked *Shared*, goes in step 15.
 - **AI assistants:** in LUMINA Admin, *MCP keys*, one key per person. The page shows the command
   for Claude Code. Each key is shown once; give it to its person, not to a group. Send them the guide
-  too: `https://<server>/guide/mcp`, *MCP guide* in the header of the web app.
+  too: `https://<server>/guide/mcp`, *MCP guide* in the header of the web app. After company sign-in is on (step 16), people
+  make their own there.
 - **The team's report look** (optional): LUMINA Admin, *Report template*. A person gives you the prepared
   HTML file; upload it, look at the preview, make it live ([19](19-report-template.md)). Without it,
   reports have LUMINA's own layout.
@@ -901,10 +902,12 @@ LUMINA works without. It needs HTTPS (step 7), and what it does is in
 6. **Tell people, then set *On*.** Whoever is working is asked to sign in and keeps what they typed.
 7. **In the days after,** on the page *People*: people are listed once they have signed in. *Roles from before company sign-in* on top has the Project Admins and Graph
    Managers, whose IDs open nothing any more: compare the name and give the role to the company account with one click. Under *Names that were typed*, say whose each
-   name is; do it within 90 days for names with an MCP key, or make those people a new key.
+   name is; do it within 90 days for names with an MCP key, or those people make themselves a new one.
+8. **AI assistants for everyone:** nothing to do. Everyone who signed in can make a key on the page *MCP guide*; tell them. If only LUMINA Admins should make keys, choose that in LUMINA Admin, *MCP keys*, right after setting *On*;
+   the setting shows only then.
 
 **Check:** a private browser window goes to the company's sign-in page and comes back with the person's full name on top.
-A LUMINA Admin opens `/admin` without an ID.
+A LUMINA Admin opens `/admin` without an ID. On the page *MCP guide*, *Make my key* and the command below it connect Claude Code, and the page says *It works*.
 `curl -sS https://lumina.example.com/api/v1/projects` answers *Sign in with your company account first*. An assistant with an MCP
 key still works.
 
@@ -923,7 +926,7 @@ With company sign-in alone, everyone who signs in opens every project. *Project 
 
 1. **LUMINA Admin, *Company sign-in*, *Who lets people in*:** every project should have a Project Admin with a company account. *Only LUMINA Admins* means that you answer its requests. *Choose a Project Admin* leads to the right page.
 2. **Let people in who need it on the first day** (optional): on a project's tab *People*, or on *People* in LUMINA Admin with the role *User*. Whoever has no role asks once.
-3. **MCP keys:** on *People*, say whose the typed names with a key are. Keys without a person open nothing from the switch on.
+3. **MCP keys:** on *People*, say whose the typed names with a key are. Keys without a person open nothing from the switch on. The others open their person's projects, and a yes counts for them at once.
 4. **Tell people and the Project Admins,** then set *Project access* to *On*. LUMINA says before how many people have no project yet. It sends no mails: Project Admins find *Access requests* with a number in the menu of LUMINA.
 
 **Check:** someone without a role sees the page where they choose projects, and a link to a report says whose project it is. After a Project Admin says yes, both open by themselves.
