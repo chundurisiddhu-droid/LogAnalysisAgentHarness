@@ -322,7 +322,7 @@ export function NewInvestigation() {
             {versions.length > 0 ? (
               <span className="hint">Code graphs of {versions.length} software versions</span>
             ) : (
-              <span className="hint" title={project?.graph?.label}>
+              <span className="hint">
                 {graphText(
                   project?.graph,
                   logsOptional

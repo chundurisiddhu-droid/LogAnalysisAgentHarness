@@ -113,7 +113,7 @@ describe("a new investigation", () => {
 
   it("looks as before when there is nothing to choose", async () => {
     const { start } = show([]);
-    expect(await screen.findByText("Code graph v4 · code date 28 Dec 2026 · software 1.2.3")).toBeTruthy();
+    expect(await screen.findByText("Code graph v4 · code date 28 Dec 2026")).toBeTruthy();
     expect(screen.queryByText("Software version")).toBeNull();
     fireEvent.change(screen.getByLabelText(/^Bug description/), { target: { value: "It stops" } });
     fireEvent.click(go());

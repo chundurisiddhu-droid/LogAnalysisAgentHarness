@@ -1,11 +1,10 @@
 import type { GraphBrief } from "../api";
 import { fmtDay } from "../format";
 
-/** "Code graph v2 · code date 12 Dec 2026 · software 24.12.1", or that there is none. */
+/** "Code graph v2 · code date 12 Dec 2026", or that there is none. Without what was typed as its software version. */
 export function graphText(g: GraphBrief | null | undefined, none = "No code graph yet"): string {
   if (!g) return none;
-  const software = g.software_version ? ` · software ${g.software_version}` : "";
-  return `Code graph v${g.number} · code date ${fmtDay(g.code_date)}${software}`;
+  return `Code graph v${g.number} · code date ${fmtDay(g.code_date)}`;
 }
 
 /** The code graph an investigation uses, for its header. */

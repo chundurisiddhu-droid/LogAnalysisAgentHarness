@@ -86,7 +86,7 @@ Log statements are found in **Java, Kotlin, C and C++**. Project-specific loggin
 The window **Upload a new graph**.
 1. The zip file created by Graphify, or `graph.json` alone. LUMINA takes only `graph.json` from the zip file.
 2. The date of the code, not the date of the upload.
-3. The software version that the logs will come from. This field is optional. The version is shown at the start of an investigation.
+3. The software version that the logs will come from. This field is optional. The agent receives it with the code graph.
 4. Optional: information about this code for the agent. It can be changed later.
 5. If ticked, the graph goes live automatically when every check passes. With a warning, it always waits for a decision.
 6. Starts the upload.

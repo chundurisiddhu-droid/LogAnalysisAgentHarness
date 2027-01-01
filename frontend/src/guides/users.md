@@ -54,7 +54,7 @@ This is the standard procedure. LUMINA reads the ticket from Jira or RTC and dow
 ### 1. Select the project and fetch the ticket
 
 ![The empty page New investigation](new-empty)
-1. Select the project. It determines the code graph and the project knowledge that the agent uses. The line below shows the software version of the code graph.
+1. Select the project. It determines the code graph and the project knowledge that the agent uses. The line below shows the version and the date of the code graph.
 2. Enter the ticket ID, or paste the link to the ticket.
 3. Click **Fetch details**.
 4. The list of log files. Files can also be dropped here.
@@ -383,7 +383,7 @@ An assistant can open the same projects as its user. It cannot answer questions 
 - **Select the logs that cover this time.** Logs from other days do not improve the result.
 - **State what is already known,** including causes that have been ruled out, and why.
 - **Add a good run,** if available.
-- **Check the software version.** The code graph belongs to one version, which is shown below the project on the page **New investigation**.
+- **Check the date of the code graph.** It is shown below the project on the page **New investigation**. The code should be of about the same date as the software that wrote the logs.
 - **Add missing logs.** A Hypothesis often becomes Confirmed with the one log that the report asks for.
 
 ## Troubleshooting {#help}

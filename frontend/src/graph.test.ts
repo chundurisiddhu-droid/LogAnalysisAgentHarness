@@ -15,7 +15,7 @@ describe("code graph labels", () => {
     expect(fmtDay("2026-12-01")).toBe("01 Dec 2026");
   });
   it("names the live graph, or says there is none", () => {
-    expect(graphText(brief)).toBe("Code graph v2 · code date 12 Dec 2026 · software 24.12.1");
+    expect(graphText(brief)).toBe("Code graph v2 · code date 12 Dec 2026");
     expect(graphText(null)).toBe("No code graph yet");
   });
 });
