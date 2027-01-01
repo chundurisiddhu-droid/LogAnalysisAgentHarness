@@ -146,7 +146,7 @@ export function AdminSandbox() {
                 </label>
                 <div />
               </div>
-              <div className="proxy-actions">
+              <div className="card-acts">
                 {msg && <span className={msg.ok ? "tag ok" : "error"}>{msg.text}</span>}
                 <button type="submit" className="btn pri" disabled={busy || !changed}>
                   Save

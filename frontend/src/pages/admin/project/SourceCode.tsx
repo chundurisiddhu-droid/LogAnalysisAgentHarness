@@ -779,7 +779,7 @@ export function SourceCode({
             <p className="src-note">
               <Icon name="alert" size={17} />
               <span>
-                The lines the agent reads go to the model through the LLM proxy. Everyone who opens the investigation sees
+                The lines the agent reads go to the model, at its LLM endpoint. Everyone who opens the investigation sees
                 them.
               </span>
             </p>

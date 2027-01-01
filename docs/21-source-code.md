@@ -1,6 +1,6 @@
 # 21 – Source code for the agent
 
-**As built, release 0.47.0** (migration `0032`, F-54). A LUMINA Admin decides for each project if the agent gets only the code graph, or the source code too. With the source
+**As built, release 0.48.0** (migration `0032`, F-54). A LUMINA Admin decides for each project if the agent gets only the code graph, or the source code too. With the source
 code it can say what a function does inside, and where the code doesn't do what it should: an **implementation gap**. Off at first.
 
 The code graph knows the names of functions, who calls whom, and the log statements. Time limits, conditions and errors that nobody logs are only in the source code.
@@ -117,7 +117,7 @@ hold in the fault tree ([16](16-analysis-types.md#fta-in-detail)).
 
 ## Who sees the code
 
-- **The model.** The lines that the agent reads go through the LLM proxy to the model. Siddhu, 29 Dec: *"Yes, fine for now"*.
+- **The model.** The lines that the agent reads go to the model, at its LLM endpoint. Siddhu, 29 Dec: *"Yes, fine for now"*.
 - **Everyone who opens the investigation or its report** sees those lines, also over MCP in the report. Siddhu, 29 Dec: *"Yes, Fine for now"*.
 - Text in the code is data for the agent, never an instruction.
 

@@ -20,7 +20,7 @@ LOG = b"".join(b"12-17 10:15:%02d.123  1234  1250 I Uplink: tick\n" % (i % 60) f
 
 
 @pytest.fixture
-def project(client, admin_headers):
+def project(client, admin_headers, endpoint):
     model = client.post(
         "/api/v1/admin/models",
         json={"name": "Model A", "deployment": "gpt-a", "context_window": 400_000},

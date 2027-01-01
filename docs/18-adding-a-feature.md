@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.47.0**. Where this page and the code differ, the code is right: fix the
+It describes release **0.48.0**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code

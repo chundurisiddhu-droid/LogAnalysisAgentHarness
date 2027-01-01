@@ -200,7 +200,7 @@ function Tokens({ numbers }: { numbers: HealthNumber[] }) {
             <th scope="col">Tokens</th>
             <th scope="col" className="num" style={width("19%")} title="Written per second, p50">Per second</th>
             <th scope="col" className="num" style={width("18%")} title="How much the model read for one answer">Read, p95</th>
-            <th scope="col" className="num" style={width("19%")} title="The part of what it read that the proxy still knew">From cache</th>
+            <th scope="col" className="num" style={width("19%")} title="The part of what it read that the model still knew">From cache</th>
             <th scope="col" className="num" style={width("20%")} title="Too many requests at a time. LUMINA waits and tries again.">429 errors</th>
           </tr>
         </thead>

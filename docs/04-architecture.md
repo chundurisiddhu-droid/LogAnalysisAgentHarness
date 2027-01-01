@@ -17,7 +17,7 @@ workers) was dropped on 18 Dec 2026; why is in [14](14-roadmap.md#build-stack).
 | **Copy of the source code** | LUMINA's own copy of a project's source code, one for each version of the code graph, when an admin turned it on ([21](21-source-code.md)) |
 | **LUMINA Admin, Project Admin, Graph Manager** | The three roles of people who look after something. Any number of people can have each; they sign in with an ID and a password of their own, or with their company account when company sign-in is on ([07](07-lumina-admin.md#permissions)) |
 | **Project access, User** | With its switch on, people open only the projects they were given access to. **User** is the role of someone who may open a project and has no other role in it ([13](13-security-and-operations.md#project-access)) |
-| **LLM proxy** | The company's gateway to the models. LUMINA knows no other way to a model |
+| **LLM endpoint** | An address where LUMINA calls models, with its key: the company's LLM proxy or another gateway. There can be several, and each model belongs to one ([09](09-analysis-engine.md#llm-endpoints)) |
 | **Central folder** | `LUMINA_HOME`, where all data is |
 
 ## Overview
@@ -42,9 +42,9 @@ LUMINA is **one Python process on one server**, with PostgreSQL and a folder of 
 │  agent threads (6): one turn each, Deep Agents on LangGraph                      │
 └──────┬──────────────┬──────────────────┬──────────────────┬──────────────────────┘
        ▼              ▼                  ▼                  ▼
-  PostgreSQL 16   /srv/lumina        LLM proxy          Jira / RTC      Podman, one container
-  (tables,        (files, indexes,   (Azure OpenAI or   (REST / OSLC)   per Python script,
-   both queues)    config, logs)      OpenAI style)                     no network (optional)
+  PostgreSQL 16   /srv/lumina        LLM endpoints      Jira / RTC      Podman, one container
+  (tables,        (files, indexes,   (Azure, OpenAI or  (REST / OSLC)   per Python script,
+   both queues)    config, logs)      Anthropic style)                  no network (optional)
 ```
 
 The database can live in the central folder too (`/srv/lumina/postgres`).

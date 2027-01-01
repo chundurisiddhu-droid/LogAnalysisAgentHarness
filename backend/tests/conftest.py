@@ -107,6 +107,18 @@ def add_person(client, admin_headers, name: str, login_id: str, *roles, admin=Fa
 
 
 @pytest.fixture
+def endpoint(client, admin_headers) -> dict:
+    """Where models that aren't demo ones are called. The only one, so a model needn't name it."""
+    r = client.post(
+        "/api/v1/admin/llm-endpoints",
+        json={"name": "Company LLM", "base_url": "https://llm.example", "key": "s3cret-key"},
+        headers=admin_headers,
+    )
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+@pytest.fixture
 def run_jobs(settings):
     """Run every queued background job now. Returns how many ran."""
 

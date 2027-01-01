@@ -111,6 +111,27 @@ describe("a new investigation", () => {
     fireEvent.click(within(await screen.findByRole("dialog")).getAllByRole("button", { name: /close|cancel/i })[0]);
   }
 
+  it("starts with the project's model, also when the list of models comes first", async () => {
+    vi.spyOn(api, "models").mockResolvedValue([{ id: "m0", name: "A model of another endpoint" }, { id: "m1", name: "Model A" }] as never);
+    vi.spyOn(api, "limits").mockResolvedValue({ max_file_bytes: 1, max_investigation_bytes: 1 } as never);
+    const page = (data: Project[] | null) => (
+      <MemoryRouter initialEntries={["/new?project=IVI"]}>
+        <Routes>
+          <Route element={<Outlet context={{ projects: { data, error: null, loading: !data, reload: vi.fn() } }} />}>
+            <Route path="/new" element={<NewInvestigation />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    );
+    const { rerender } = render(page(null));
+    await screen.findByRole("option", { name: "A model of another endpoint" });
+    rerender(page([project([])]));
+    const model = () => screen.getByLabelText("Model") as HTMLSelectElement;
+    expect(model().value).toBe("m1");
+    fireEvent.change(model(), { target: { value: "m0" } });
+    expect(model().value).toBe("m0");
+  });
+
   it("looks as before when there is nothing to choose", async () => {
     const { start } = show([]);
     expect(await screen.findByText("Code graph v4 · code date 28 Dec 2026")).toBeTruthy();

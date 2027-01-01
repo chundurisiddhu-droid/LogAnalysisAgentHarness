@@ -36,6 +36,7 @@ from lumina.models import (
     InvestigationStatus,
     Job,
     JobStatus,
+    LlmEndpoint,
     LlmModel,
     ModelCall,
     Project,
@@ -63,7 +64,7 @@ DAY = timedelta(days=1)
 MONTH = timedelta(days=30)
 # How many values are needed before LUMINA says that something is slower than usual.
 FEW_ANSWERS, USUAL_ANSWERS, FEW_REQUESTS = 3, 20, 20
-# With one of these the proxy or the model refused one request, which says nothing about the rest.
+# With one of these a model or its endpoint refused one call, which says nothing about the rest.
 NOT_THE_MODEL = ("400", "404", "413", "422")
 MODEL_STEPS = ("model", "model_test", "skill_builder")
 STATES = ("fail", "warn", "ok", "off")  # in this order on the page
@@ -205,27 +206,22 @@ def _trackers(db: Session, facts: dict[str, Any]) -> list[Part]:
     return out
 
 
-def _models(db: Session, limits: Limits, facts: dict[str, Any]) -> list[Part]:
-    now, known = datetime.now(UTC), facts.get("models", {})
+def calls_of_models(
+    db: Session, since: datetime
+) -> tuple[dict[str, datetime], dict[str, list[tuple[datetime, str]]]]:
+    """By the name of the model: when it answered last, and its calls without an answer, the last
+    one first, each with its problem."""
     call, step = ModelCall, StepTime
-    recent = {
-        name: (count, median)
-        for name, count, median in db.execute(
-            select(call.model_name, func.count(), _median(call.duration_ms))
-            .where(call.created_at >= now - RECENT)
-            .group_by(call.model_name)
-        )
-    }
     answered: dict[str, datetime] = {
         name: at
         for name, at in db.execute(
             select(call.model_name, func.max(call.created_at))
-            .where(call.created_at >= now - DAY)
+            .where(call.created_at >= since)
             .group_by(call.model_name)
         )
     }
     # Tests by an admin and the skill builder aren't in ModelCall, also when the model answered.
-    of_models = (step.kind.in_(MODEL_STEPS), step.created_at >= now - DAY)
+    of_models = (step.kind.in_(MODEL_STEPS), step.created_at >= since)
     for name, at in db.execute(
         select(step.name, func.max(step.created_at))
         .where(*of_models, step.problem == "")
@@ -240,7 +236,25 @@ def _models(db: Session, limits: Limits, facts: dict[str, Any]) -> list[Part]:
         .limit(500)
     ):
         failures.setdefault(name, []).append((at, problem))
-    proxy = db.scalar(select(AppSetting.updated_at).where(AppSetting.key == "llm_proxy"))
+    return answered, failures
+
+
+def _models(db: Session, limits: Limits, facts: dict[str, Any]) -> list[Part]:
+    now, known = datetime.now(UTC), facts.get("models", {})
+    call = ModelCall
+    recent = {
+        name: (count, median)
+        for name, count, median in db.execute(
+            select(call.model_name, func.count(), _median(call.duration_ms))
+            .where(call.created_at >= now - RECENT)
+            .group_by(call.model_name)
+        )
+    }
+    answered, failures = calls_of_models(db, now - DAY)
+    endpoints = {
+        row.id: row
+        for row in db.execute(select(LlmEndpoint.id, LlmEndpoint.name, LlmEndpoint.updated_at))
+    }
     out = []
     models = db.scalars(select(LlmModel).order_by(func.lower(LlmModel.name))).all()
     for m in models:
@@ -248,7 +262,9 @@ def _models(db: Session, limits: Limits, facts: dict[str, Any]) -> list[Part]:
         if not m.enabled and not numbers:
             continue  # switched off, and nobody used it for a month
         # What failed before an answer, or before somebody changed something, is over.
-        over = max(t for t in (answered.get(m.name), m.updated_at, proxy) if t is not None)
+        endpoint = endpoints.get(m.endpoint_id) if m.endpoint_id else None
+        changed = [m.updated_at, *([endpoint.updated_at] if endpoint else [])]
+        over = max(changed + ([answered[m.name]] if m.name in answered else []))
         failed = [f for f in failures.get(m.name, []) if f[0] > over]
         count, median = recent.get(m.name, (0, None))
         usual = numbers.get("usual_ms")
@@ -268,6 +284,7 @@ def _models(db: Session, limits: Limits, facts: dict[str, Any]) -> list[Part]:
                 used=bool(count or failed or answered.get(m.name, now - DAY) >= now - RECENT),
                 facts={
                     "model_id": str(m.id),
+                    "endpoint": endpoint.name if endpoint else "",
                     "others": sum(o.enabled for o in models if o is not m),
                     "now_ms": median,
                     "day_ms": numbers.get("day_ms"),

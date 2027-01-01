@@ -1,6 +1,6 @@
 # 20 – Skill builder
 
-**As built, release 0.47.0** (migrations `0028` and `0030`, F-49 and F-51). A chat in which the people of a project build a skill for the agent, from the code
+**As built, release 0.48.0** (migrations `0028` and `0030`, F-49 and F-51). A chat in which the people of a project build a skill for the agent, from the code
 graph and their documents, such as the SWAD (the software architecture document). An admin approves each skill before the agent gets it. What a skill is, and the other ways to
 add one: [07](07-lumina-admin.md#skills-and-instructions).
 
@@ -47,7 +47,7 @@ A change of a skill that is in use has its own status next to it, such as *A cha
 | **Pictures** | Diagrams in a document, pages of a PDF with a drawing, and PNG or JPG files of their own. The agent looks at them when it needs them |
 
 The model never gets a file itself. LUMINA reads it on the server, without a model, in a process of its own with limits (10 minutes, 4 GB of memory); the agent searches the
-text and reads chapters. **Pictures go to the model as pictures.** When a model or the LLM proxy refuses them, LUMINA goes on with the text, says so in the
+text and reads chapters. **Pictures go to the model as pictures.** When a model or its LLM endpoint refuses them, LUMINA goes on with the text, says so in the
 chat, and marks the pages that nobody read. Old Windows drawings (EMF, WMF) can't be opened; LUMINA counts them.
 
 **Several files.** Each is read by itself as soon as it is there, before anyone presses *Build the skill*. A file that can't be read says why, and never holds up the others: the
@@ -83,7 +83,7 @@ wrong, say so in the chat, and it corrects the list.
 answers*, a message with its first words) and per model. The LUMINA Admin sees those of all projects in *All skills*, *Models and cost* ([07](07-lumina-admin.md#all-skills)).
 
 - They count every call of the skill builder, also the ones that read scanned pages, and also the ones of an answer that failed or was stopped.
-- The cost is what the LLM proxy reports. With a `*` it reported none for at least one call.
+- The cost is what the model's LLM endpoint reports. With a `*` there was none for at least one call.
 - A chat that is thrown away keeps its numbers, because it has cost that money. They also count in the project's cost in `GET /stats`.
 - What a chat used before 0.36 is one step, *Before LUMINA counted each step*.
 

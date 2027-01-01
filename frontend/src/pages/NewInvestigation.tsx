@@ -82,7 +82,7 @@ export function NewInvestigation() {
   const [description, setDescription] = useState("");
   const [request, setRequest] = useState("");
   const [agent, setAgent] = useState<AgentType>("flow");
-  const [modelId, setModelId] = useState("");
+  const [picked, setPicked] = useState("");
   const [softwareId, setSoftwareId] = useState<string | null>(null); // chosen by hand
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
@@ -103,10 +103,8 @@ export function NewInvestigation() {
     setSoftwareId(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectKey]);
-  useEffect(() => {
-    if (!modelId && project?.default_model) setModelId(project.default_model.id);
-    else if (!modelId && models.data?.length) setModelId(models.data[0].id);
-  }, [project, models.data, modelId]);
+  // The project's own model until somebody picks another, whichever list comes first.
+  const modelId = picked || project?.default_model?.id || models.data?.[0]?.id || "";
 
   async function fetchTicket(e?: FormEvent) {
     e?.preventDefault();
@@ -365,7 +363,7 @@ export function NewInvestigation() {
                   className="mono msel"
                   aria-label="Model"
                   value={modelId}
-                  onChange={(e) => setModelId(e.target.value)}
+                  onChange={(e) => setPicked(e.target.value)}
                 >
                   {(models.data ?? []).map((m) => (
                     <option key={m.id} value={m.id}>

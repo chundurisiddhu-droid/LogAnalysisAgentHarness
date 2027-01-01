@@ -1,25 +1,42 @@
-"""Models and limits, managed by the LUMINA Admin."""
+"""Models and limits, managed by the LUMINA Admin. Each model belongs to an endpoint, where it is
+called (``services/llm_endpoints.py``)."""
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from lumina import audit
 from lumina.errors import Conflict, Invalid, NotFound
+from lumina.harness import decision
 from lumina.identity import AdminContext
-from lumina.models import LlmModel, Project
+from lumina.models import LlmEndpoint, LlmModel, ModelProvider, Project
 from lumina.schemas import LlmModelCreate, LlmModelOut, LlmModelUpdate
+from lumina.services import llm_endpoints
 
 DEFAULT_SOFT_LIMIT = 250_000
 DEFAULT_HARD_LIMIT = 275_000
 
 
-def _snapshot(model: LlmModel) -> dict:
-    return LlmModelOut.model_validate(model).model_dump(
-        mode="json", exclude={"created_at", "updated_at"}
+def _snapshot(db: Session, model: LlmModel) -> dict:
+    """For the audit log, with the name of the endpoint instead of its id."""
+    values = LlmModelOut.model_validate(model).model_dump(
+        mode="json", exclude={"created_at", "updated_at", "endpoint_id"}
     )
+    endpoint = db.get(LlmEndpoint, model.endpoint_id) if model.endpoint_id else None
+    return {**values, "endpoint": endpoint.name if endpoint else None}
+
+
+def _place(db: Session, model: LlmModel, endpoint_id: uuid.UUID | None) -> None:
+    """Where the model is called. A demo model is called nowhere."""
+    if model.provider == ModelProvider.demo:
+        model.endpoint_id = None
+        return
+    endpoint = llm_endpoints.choose(db, endpoint_id)
+    if model.effort == "none" and endpoint.api_style == "anthropic":
+        raise Invalid("Claude models have no effort level “none”. Take “low” or the model's own.")
+    model.endpoint_id = endpoint.id
 
 
 def _check_limits(context_window: int, soft: int, hard: int) -> None:
@@ -61,6 +78,7 @@ def create_model(db: Session, body: LlmModelCreate, admin: AdminContext) -> LlmM
         notes=body.notes,
         effort=body.effort,
     )
+    _place(db, model, body.endpoint_id)
     db.add(model)
     try:
         db.flush()
@@ -74,7 +92,7 @@ def create_model(db: Session, body: LlmModelCreate, admin: AdminContext) -> LlmM
         entity="model",
         entity_id=str(model.id),
         summary=f"Added model {model.name}",
-        after=_snapshot(model),
+        after=_snapshot(db, model),
     )
     return model
 
@@ -83,11 +101,20 @@ def update_model(
     db: Session, model_id: uuid.UUID, body: LlmModelUpdate, admin: AdminContext
 ) -> LlmModel:
     model = get_model(db, model_id)
-    before = _snapshot(model)
+    before, was_called_at, basis = _snapshot(db, model), model.endpoint_id, decision.basis(model)
     changes = body.model_dump(exclude_unset=True)
+    endpoint_id = changes.pop("endpoint_id", None) or model.endpoint_id
     for field, value in changes.items():
         if value is not None:
             setattr(model, field, value)
+    if body.model_fields_set & {"provider", "endpoint_id", "effort"}:
+        _place(db, model, endpoint_id)
+    if model.endpoint_id != was_called_at:
+        # The same deployment of another endpoint may be another model: as the decision model it has
+        # to be measured again before it may hide anything.
+        db.execute(
+            update(Project).where(Project.decision_basis == basis).values(decision_basis=None)
+        )
     _check_limits(model.context_window, model.soft_limit_tokens, model.hard_limit_tokens)
     if changes.get("enabled") is False:
         users = list(
@@ -106,7 +133,7 @@ def update_model(
         db.flush()
     except IntegrityError as exc:
         raise Conflict(f"A model named “{model.name}” already exists.") from exc
-    after = _snapshot(model)
+    after = _snapshot(db, model)
     if after != before:
         audit.record(
             db,

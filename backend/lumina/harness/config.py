@@ -1,8 +1,8 @@
-"""Settings of the agent harness that the LUMINA Admin changes: the LLM proxy, output sizes,
-the decision model.
-
+"""Settings of the agent harness that the LUMINA Admin changes: output sizes, the decision model.
 They live in ``app_settings`` (so every release sees them) and every change is audited.
-The proxy's key is encrypted with ``config/secret.key``, never returned, never audited.
+
+Also how a model's endpoint is reached (:class:`EndpointConfig`). Those are rows of their own:
+``services/llm_endpoints.py``.
 """
 
 from dataclasses import asdict, dataclass, field
@@ -10,34 +10,34 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from lumina import audit, secret_box
-from lumina.config import Settings
+from lumina import audit
 from lumina.errors import Invalid
 from lumina.models import AppSetting
 
-PROXY_KEY = "llm_proxy"
 HARNESS_KEY = "harness"
 DECISION_KEY = "decision_model"
 
-API_STYLES = ("azure", "openai")
+API_STYLES = ("azure", "openai", "anthropic")
+# Ends what LUMINA says when a model can't be called before an admin has done something. The Health
+# page knows such a failure by it (services/work_times.py).
+SET_UP = "A LUMINA Admin sets it up under Models, Endpoints."
 
 
 @dataclass
-class ProxyConfig:
-    """How LUMINA reaches the company's LLM proxy (M-1, F-26).
+class EndpointConfig:
+    """How LUMINA reaches an LLM endpoint (M-1, F-26, F-64), without its key.
 
     ``azure``: Azure OpenAI style, ``{base_url}/openai/deployments/{deployment}/chat/
     completions?api-version=...`` with an ``api-key`` header. ``openai``: OpenAI style,
     ``{base_url}/chat/completions`` with ``Authorization: Bearer`` and the deployment as
-    the model name. Which one the proxy is, and where it puts the cost of a call, is
-    confirmed with the sample request (F-26); both are settings until then.
+    the model name. ``anthropic``: Anthropic's Messages API, ``{base_url}/v1/messages`` with an
+    ``x-api-key`` header and the deployment as the model name.
     """
 
     api_style: str = "azure"
     base_url: str = ""
     api_version: str = "2024-10-21"
-    key_encrypted: str | None = None
-    # Where the proxy reports the cost of a call: a field of the response's "usage"
+    # Where the endpoint reports the cost of a call: a field of the response's "usage"
     # (or the response itself), and/or a response header. Empty = not looked for.
     cost_field: str = "cost"
     cost_header: str = ""
@@ -45,12 +45,6 @@ class ProxyConfig:
     ca_bundle: str = ""
     timeout_seconds: int = 300
     extra_headers: dict[str, str] = field(default_factory=dict)
-
-    def public(self) -> dict[str, Any]:
-        data = asdict(self)
-        data.pop("key_encrypted")
-        data["has_key"] = self.key_encrypted is not None
-        return data
 
 
 @dataclass
@@ -132,62 +126,6 @@ def _put(db: Session, key: str, value: dict[str, Any]) -> None:
         db.add(AppSetting(key=key, value=value))
     else:
         row.value = value
-
-
-def get_proxy(db: Session) -> ProxyConfig:
-    data = _get(db, PROXY_KEY)
-    known = {k: v for k, v in data.items() if k in ProxyConfig.__dataclass_fields__}
-    return ProxyConfig(**known)
-
-
-def proxy_key(settings: Settings, cfg: ProxyConfig) -> str | None:
-    if cfg.key_encrypted is None:
-        return None
-    return secret_box.decrypt(settings.home, cfg.key_encrypted)
-
-
-def save_proxy(
-    db: Session,
-    settings: Settings,
-    values: dict[str, Any],
-    key: str | None,
-    clear_key: bool,
-    actor: str,
-    role: str,
-) -> ProxyConfig:
-    current = get_proxy(db)
-    before = current.public()
-    data = asdict(current)
-    data.update({k: v for k, v in values.items() if k in ProxyConfig.__dataclass_fields__})
-    cfg = ProxyConfig(**data)
-    if cfg.api_style not in API_STYLES:
-        raise Invalid("API style is azure or openai.")
-    cfg.base_url = cfg.base_url.strip().rstrip("/")
-    if cfg.base_url and not cfg.base_url.startswith(("https://", "http://")):
-        raise Invalid("The proxy address must start with https:// (or http://).")
-    if not 5 <= cfg.timeout_seconds <= 3600:
-        raise Invalid("The timeout is between 5 and 3,600 seconds.")
-    if clear_key:
-        cfg.key_encrypted = None
-    elif key:
-        cfg.key_encrypted = secret_box.encrypt(settings.home, key)
-    _put(db, PROXY_KEY, asdict(cfg))
-    after = cfg.public()
-    if key and not clear_key:
-        after["key_changed"] = True
-    audit.record(
-        db,
-        actor=actor,
-        actor_role=role,
-        action="llm_proxy.update",
-        entity="settings",
-        entity_id=PROXY_KEY,
-        summary="LLM proxy settings changed",
-        before=before,
-        after=after,
-    )
-    db.commit()
-    return cfg
 
 
 def get_harness(db: Session) -> HarnessConfig:

@@ -57,6 +57,8 @@ export interface LlmModel {
   name: string;
   deployment: string;
   provider: ModelProvider;
+  /** null for a demo model. */
+  endpoint_id: string | null;
   context_window: number;
   soft_limit_tokens: number;
   hard_limit_tokens: number;
@@ -758,8 +760,13 @@ export interface Answer {
   text: string;
 }
 
-export interface ProxySettings {
-  api_style: "azure" | "openai";
+export type ApiStyle = "azure" | "openai" | "anthropic";
+
+/** Where LUMINA reaches models. Each model belongs to one. */
+export interface LlmEndpoint {
+  id: string;
+  name: string;
+  api_style: ApiStyle;
   base_url: string;
   api_version: string;
   has_key: boolean;
@@ -769,7 +776,37 @@ export interface ProxySettings {
   ca_bundle: string;
   timeout_seconds: number;
   extra_headers: Record<string, string>;
+  updated_by: string;
+  updated_at: string;
+  models: { id: string; name: string; enabled: boolean }[];
+  /** null: nobody tested or used it since it changed. */
+  state: {
+    ok: boolean;
+    at: string;
+    since: string;
+    /** What the test said, or the model whose call failed and why. */
+    message: string;
+    model: string;
+    problem: string;
+  } | null;
 }
+
+/** What a form sends: without the key, the stored one stays. */
+export type LlmEndpointBody = Partial<
+  Pick<
+    LlmEndpoint,
+    | "name"
+    | "api_style"
+    | "base_url"
+    | "api_version"
+    | "cost_field"
+    | "cost_header"
+    | "verify_tls"
+    | "ca_bundle"
+    | "timeout_seconds"
+    | "extra_headers"
+  >
+> & { key?: string | null };
 
 export interface HarnessSettings {
   large_output_tokens: number;
@@ -1639,6 +1676,21 @@ export const loginApi = {
     request<void>("POST", "/auth/password", { current_password, new_password }, true),
 };
 
+/** LLM endpoints, for LUMINA Admins. */
+export const endpointsApi = {
+  list: () => request<LlmEndpoint[]>("GET", "/admin/llm-endpoints", undefined, true),
+  create: (body: LlmEndpointBody) => request<LlmEndpoint>("POST", "/admin/llm-endpoints", body, true),
+  update: (id: string, body: LlmEndpointBody) =>
+    request<LlmEndpoint>("PATCH", `/admin/llm-endpoints/${id}`, body, true),
+  remove: (id: string) => request<void>("DELETE", `/admin/llm-endpoints/${id}`, undefined, true),
+  /** What is typed and not saved yet; with an id, its stored key is used if none is given. */
+  try: (body: LlmEndpointBody & { id?: string; deployment: string }) =>
+    request<{ ok: boolean; message: string }>("POST", "/admin/llm-endpoints/test", body, true),
+  /** Asks each model that people can pick, or only the deployment. */
+  test: (id: string, deployment = "") =>
+    request<{ ok: boolean; message: string }>("POST", `/admin/llm-endpoints/${id}/test`, { deployment }, true),
+};
+
 export const adminApi = {
   /** Is there an ID that opens LUMINA Admin? */
   status: () => request<{ has_login: boolean }>("GET", "/admin/status"),
@@ -1705,6 +1757,7 @@ export const adminApi = {
     name: string;
     deployment: string;
     provider: ModelProvider;
+    endpoint_id: string | null;
     context_window: number;
     soft_limit_tokens: number | null;
     hard_limit_tokens: number | null;
@@ -1712,22 +1765,18 @@ export const adminApi = {
     notes: string;
     effort: ModelEffort;
   }) => request<LlmModel>("POST", "/admin/models", body, true),
-  tryModel: (body: { deployment: string; provider: ModelProvider; effort: ModelEffort }) =>
+  tryModel: (body: {
+    deployment: string;
+    provider: ModelProvider;
+    endpoint_id: string | null;
+    effort: ModelEffort;
+  }) =>
     request<{ ok: boolean; message: string }>("POST", "/admin/models/test", body, true),
   updateModel: (id: string, body: Partial<Omit<LlmModel, "id" | "created_at" | "updated_at">>) =>
     request<LlmModel>("PATCH", `/admin/models/${id}`, body, true),
 
-  proxy: () => request<ProxySettings>("GET", "/admin/llm-proxy", undefined, true),
-  saveProxy: (
-    body: Partial<Omit<ProxySettings, "has_key">> & { key?: string | null; clear_key?: boolean },
-  ) => request<ProxySettings>("PUT", "/admin/llm-proxy", body, true),
-  testProxy: (modelId: string) =>
-    request<{ ok: boolean; message: string }>(
-      "POST",
-      "/admin/llm-proxy/test",
-      { model_id: modelId },
-      true,
-    ),
+  testModel: (id: string) =>
+    request<{ ok: boolean; message: string }>("POST", `/admin/models/${id}/test`, undefined, true),
   harness: () => request<HarnessSettings>("GET", "/admin/harness", undefined, true),
   saveHarness: (body: HarnessSettings) =>
     request<HarnessSettings>("PUT", "/admin/harness", body, true),

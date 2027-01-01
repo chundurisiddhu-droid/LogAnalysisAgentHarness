@@ -140,7 +140,7 @@ describe("the words and numbers", () => {
       }
     }
     expect(partText(part("disk", "warn")).title).toBe("The disk is full in about 9 days");
-    expect(partText(part("model", "fail", { name: "Model B" })).text).toMatch(/the LLM proxy answered with an error \(502\)/);
+    expect(partText(part("model", "fail", { name: "Model B" })).text).toMatch(/the endpoint answered with an error \(502\)/);
     expect(partText(part("still", "warn")).title).toBe("“No sound” shows no step for 25 minutes");
     expect(partText(part("still", "warn")).text).toBe("It runs a Python script.");
   });

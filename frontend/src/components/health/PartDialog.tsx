@@ -10,7 +10,7 @@ import { Curve, Key, path, Strip } from "./bits";
 function testOf(p: HealthPart): (() => Promise<{ ok: boolean; said: string }>) | null {
   const id = p.id.split(":")[1];
   if (p.kind === "tracker") return () => trackersApi.test(id).then((r) => ({ ok: r.ok, said: r.message }));
-  if (p.kind === "model" && p.state !== "off") return () => adminApi.testProxy(id).then((r) => ({ ok: r.ok, said: r.message }));
+  if (p.kind === "model" && p.state !== "off") return () => adminApi.testModel(id).then((r) => ({ ok: r.ok, said: r.message }));
   if (p.kind === "sandbox" && p.state !== "off") return () => sandboxApi.test().then((r) => ({ ok: r.ok, said: r.text }));
   return null;
 }

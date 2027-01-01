@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.47.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.48.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -274,8 +274,10 @@ For the LUMINA Admin, and the Project Admin of that project:
 | POST | `/admin/projects/{id}/lock`, `/unlock` | Stop and allow new work |
 | POST | `/admin/projects/{id}/ticket-tag/check` | Asks the project's Jira if the service account may edit tickets: `{ok, message}`, always 200. RTC can't say it in advance |
 | GET, PUT, DELETE | `/admin/projects/{id}/file-rules` | Which files are ticked; `DELETE` goes back to the defaults |
-| GET, POST, PATCH | `/admin/models`, `/admin/models/{id}` | Models, their limits and `effort` (`""`: none is sent; `none`, `low`, `medium`, `high`, `xhigh`, `max`). `GET /models`, which everyone reads, leaves it out. `POST /admin/models/test` `{deployment, provider, effort}` tries a level before it is saved: `{ok, message}` |
-| GET, PUT | `/admin/llm-proxy` | LLM proxy; the key is write-only, **a field left out goes back to its default**. `POST …/test` `{model_id}` |
+| GET, POST, PATCH | `/admin/models`, `/admin/models/{id}` | Models, their limits and `effort` (`""`: none is sent; `none`, `low`, `medium`, `high`, `xhigh`, `max`). `GET /models`, which everyone reads, leaves it out. `endpoint_id` says where it is called; it may be left out while there is only one endpoint. `POST /admin/models/test` `{deployment, provider, endpoint_id, effort}` tries a level before it is saved, `POST /admin/models/{id}/test` a model that is: `{ok, message}` |
+| GET, POST | `/admin/llm-endpoints` | [LLM endpoints](09-analysis-engine.md#llm-endpoints), each with its `models` and its `state`; create `{name, api_style, base_url, api_version, key, cost_field, cost_header, ca_bundle, timeout_seconds, extra_headers, verify_tls}`. The key is write-only. Until 0.47 there was one, at `/admin/llm-proxy` |
+| PATCH, DELETE | `/admin/llm-endpoints/{id}` | Change what is sent (`clear_key` removes the key); delete one that no model belongs to. `POST …/test` asks each of its models that people can pick, or only `{deployment}`: `{ok, message}` |
+| POST | `/admin/llm-endpoints/test` | Tries values that aren't saved yet, with a `deployment`. With the `id` of an endpoint its stored key counts |
 | GET, PUT | `/admin/harness` | Sizes of tool results, calls before compaction |
 | GET, PUT | `/admin/sandbox` | Python sandbox. `POST …/test` tries it |
 | GET, POST | `/admin/scripts`, `/admin/scripts/{id}`, `/approve`, `/reject` | Script approvals |

@@ -70,8 +70,8 @@ export function SkillCost() {
           <Models page={page} />
           <Skills page={page} />
           <p className="muted kb-note">
-            The cost is what your LLM proxy reports, as in investigations.
-            {page.total.cost_missing && " *: the proxy didn't report the cost of some calls."}
+            The cost is what your LLM endpoints report, as in investigations.
+            {page.total.cost_missing && " *: some calls came back without a cost."}
           </p>
         </div>
       )}

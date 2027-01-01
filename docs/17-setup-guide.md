@@ -4,13 +4,13 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.47.0** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.48.0** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
 **What has been tried.** On 22 Dec 2026 the commands of steps 3 to 10 and 14 were run in this order,
 from an empty machine to a restored backup. That machine was a Linux container, not RHEL, with
-stand-ins for systemd, SELinux, the firewall and the LLM proxy. The parts nobody has tried for real are marked **[not tried]** and listed in [What has never been tried](#what-has-never-been-tried).
+stand-ins for systemd, SELinux, the firewall and the LLM endpoints. The parts nobody has tried for real are marked **[not tried]** and listed in [What has never been tried](#what-has-never-been-tried).
 Expect small surprises there, and write down what you find.
 
 ## What you are setting up
@@ -19,7 +19,7 @@ One process on one server. It serves the web app, the REST API and the MCP serve
 the agent.
 
 ```
- browsers, AI assistants ──HTTPS──> nginx :443 ──> LUMINA 127.0.0.1:8000 ──> LLM proxy
+ browsers, AI assistants ──HTTPS──> nginx :443 ──> LUMINA 127.0.0.1:8000 ──> LLM endpoints
                                                      │     │                 Jira / RTC
                                           PostgreSQL ┘     └ /srv/lumina (files, config, logs)
 ```
@@ -35,7 +35,7 @@ the agent.
 | What | Where it is set | Not in |
 |------|-----------------|--------|
 | Database address, first admin password, ports of call, limits, log | `/srv/lumina/config/lumina.env` ([all settings](#all-settings)) | LUMINA Admin |
-| **LLM proxy address and key**, models | LUMINA Admin, *Models*, *LLM proxy*. Stored encrypted in the database | the env file |
+| **LLM endpoints** (addresses and keys), models | LUMINA Admin, *Models*, *Endpoints*. The keys are stored encrypted in the database | the env file |
 | Jira and RTC addresses and secrets | LUMINA Admin, *Jira and RTC*. Stored encrypted | the env file |
 | MCP keys, sandbox, agent setup, decision model | LUMINA Admin | the env file |
 
@@ -69,9 +69,9 @@ Ask for all of these at once, before you start. The steps say where each is used
 | 1 | Root on the server (`sudo`), and that LUMINA may be installed there | all | stop |
 | 2 | The name people will open, for example `lumina.example.com`, and its DNS entry | 7 | use the server's own name |
 | 3 | TLS certificate and private key for that name (F-31: already issued) | 7 | no HTTPS, so no real use |
-| 4 | LLM proxy: address, API style (Azure OpenAI or OpenAI), API version, a key, and the **deployment name and context window** of each model | 9 | the demo model works |
-| 5 | Where the proxy reports the cost of a call: a field in the answer or a header. A sample answer shows it | 9 | tokens are counted, cost stays empty |
-| 6 | The company's CA certificate, if the proxy, Jira or RTC use one | 9, 10 | `Connection error` |
+| 4 | Each LLM endpoint, for example the company's LLM proxy: address, API style (Azure OpenAI, OpenAI or Anthropic), API version (Azure only), a key, and the **deployment name and context window** of each model | 9 | the demo model works |
+| 5 | Where the endpoint reports the cost of a call: a field in the answer or a header. A sample answer shows it | 9 | tokens are counted, cost stays empty |
+| 6 | The company's CA certificate, if an endpoint, Jira or RTC use one | 9, 10 | `Connection error` |
 | 7 | The projects: key (2 to 16 letters and digits), name, Jira or RTC | 10 | use the demo project |
 | 8 | Jira or RTC: address, login type, a **service account** and its token or password | 10 | upload logs by hand |
 | 9 | A `graph.json` zip per project from the pinned Graphify build, the date and version of its code | 11 | the agent works from logs only |
@@ -145,7 +145,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.47.0                                   # the version in the zip's name
+V=0.48.0                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -297,7 +297,7 @@ systemctl daemon-reload
 systemctl enable --now lumina
 ```
 
-If the server reaches the LLM proxy, Jira or RTC only through a web proxy, add these two lines
+If the server reaches an LLM endpoint, Jira or RTC only through a web proxy, add these two lines
 to the same file, not to `lumina.env`, which knows only `LUMINA_…` names:
 
 ```
@@ -460,10 +460,14 @@ steps appear without a reload.
 - *It fails:* `grep -A60 "$INV" /srv/lumina/logs/lumina.log`. See
   [Finding out what went wrong](13-security-and-operations.md#finding-out-what-went-wrong).
 
-## 9. The LLM proxy and its key
+## 9. The LLM endpoints and their keys
 
-**First check the proxy without LUMINA**, so that you know which side a problem is on. LUMINA
-needs an *Azure OpenAI* or *OpenAI* style chat completions address with **tool calling**. It
+An endpoint is an address where LUMINA calls models, with its key: the company's LLM proxy, a gateway for Claude, or another one. There can be
+several ([09](09-analysis-engine.md#llm-endpoints)). Do this step for each. **LUMINA sends parts of logs, tickets and code there**, so add only those that the
+company allows for that.
+
+**First check the endpoint without LUMINA**, so that you know which side a problem is on. LUMINA
+needs an *Azure OpenAI* or *OpenAI* style chat completions address, or Anthropic's *Messages API* ([below](#claude-over-the-messages-api)), with **tool calling**. It
 always asks for the whole answer at once (`stream: false`).
 
 ```bash
@@ -493,15 +497,15 @@ with token numbers. Then look for the cost.
 
 | You see | It means |
 |---------|----------|
-| `SSL certificate problem` | The proxy uses the company CA. Copy its certificate to `/etc/pki/ca-trust/source/anchors/`, run `update-ca-trust`, try again |
+| `SSL certificate problem` | The endpoint uses the company CA. Copy its certificate to `/etc/pki/ca-trust/source/anchors/`, run `update-ca-trust`, try again |
 | `Could not resolve host`, `Connection refused`, a timeout | Address, DNS, firewall or web proxy. Not a LUMINA problem |
 | 401 or 403 | The key, or the header it goes in |
 | 404 | The deployment name, the API version, or the part of the address before `/openai` |
-| 400 that names `/v1/responses` | The model takes tools only over the Responses API. LUMINA goes there by itself; see below whether the proxy serves it |
+| 400 that names `/v1/responses` | The model takes tools only over the Responses API. LUMINA goes there by itself; see below whether the endpoint serves it |
 | Another 400 that mentions `tools` | This model or gateway has no tool calling. LUMINA can't work with it |
 | 200, but text instead of `tool_calls` | Try once more; if it stays, the gateway drops `tools` |
 
-**OpenAI's newer models** (GPT-6.1 Sol and others) take tools only over the Responses API. Check that the proxy serves it, with the same key:
+**OpenAI's newer models** (GPT-6.1 Sol and others) take tools only over the Responses API. Check that the endpoint serves it, with the same key:
 
 ```bash
 jq '{model, store: false, input: .messages, tools: [.tools[0].function + {type: "function"}]}' llm-check.json > llm-responses.json
@@ -510,29 +514,50 @@ curl -sS --cacert $CA -H @llm-headers -H 'Content-Type: application/json' -d @ll
 jq '[.output[] | {type, name}]' llm-answer.json                             # one is a function_call
 ```
 
-A 401, 403 or 404 here means that the people who run the proxy have to open this address.
+A 401, 403 or 404 here means that the people who run the endpoint have to open this address.
 
-If the proxy speaks neither style (Anthropic Messages, Bedrock, its own format), or wants the
-key in another header, LUMINA needs a code change: `proxy_model` in
-`backend/lumina/harness/llm.py`. A client for Anthropic Messages has to send thinking blocks back as they came
-([09](09-analysis-engine.md#the-models-own-thinking)), and pass the model's effort level on: `effort=model.effort or None` for `ChatAnthropic`. Tell the person; don't put the key into *extra headers*, whose
-values are shown in LUMINA Admin and in the audit log.
+### Claude over the Messages API
 
-**Then tell LUMINA.** In the browser: *Models*, *LLM proxy*. With `curl`, always send
-every field, because a field you leave out goes back to its default (only the key is kept):
+For the *Anthropic* style, the address is what comes before `/v1/messages`, and the key goes along as `x-api-key`. The same check, with `$LLM`, `$DEPLOYMENT` and
+`$CA` of that endpoint and its key in `llm-key`:
 
 ```bash
-jq -n --rawfile key llm-key --arg url "$LLM" --arg v "$VERSION" --arg ca "$CA" '{
-    api_style: "azure", base_url: $url, api_version: $v, key: ($key | rtrimstr("\n")),
-    cost_field: "cost", cost_header: "", verify_tls: true, ca_bundle: $ca,
-    timeout_seconds: 300, extra_headers: {}}' |
-  api -X PUT -d @- $B/admin/llm-proxy                      # answers has_key: true, never the key
+printf 'x-api-key: %s\nanthropic-version: 2023-06-01\n' "$(cat llm-key)" > llm-headers
+cat > llm-check.json <<EOT
+{"model": "$DEPLOYMENT", "max_tokens": 2000,
+ "messages": [{"role": "user", "content": "Use the tool to search the logs for: timeout"}],
+ "tools": [{"name": "log_search", "description": "Search the logs", "input_schema": {"type": "object",
+   "properties": {"query": {"type": "string"}}, "required": ["query"]}}]}
+EOT
+curl -sS --cacert $CA -H @llm-headers -H 'Content-Type: application/json' -d @llm-check.json \
+  -D llm-answer-headers -o llm-answer.json -w 'HTTP %{http_code} in %{time_total} s\n' "$LLM/v1/messages"
+jq '{content: [.content[] | {type, name}], usage}' llm-answer.json            # one is a tool_use
 ```
+
+A 401 although the key is right: the gateway may want it in another header. LUMINA sends `x-api-key` only, so that needs a code change (`endpoint_model` in
+`backend/lumina/harness/llm.py`), and so does an endpoint that speaks none of the three styles (Bedrock, its own format). Tell the person; don't put a key into
+*extra headers*, whose values are shown in LUMINA Admin and in the audit log.
+
+### Tell LUMINA
+
+In the browser: *Models*, *Endpoints*, *Add an endpoint*. With `curl`:
+
+```bash
+E=$(jq -n --rawfile key llm-key --arg url "$LLM" --arg v "$VERSION" --arg ca "$CA" '{
+    name: "Company LLM proxy", api_style: "azure", base_url: $url, api_version: $v,
+    key: ($key | rtrimstr("\n")), cost_field: "cost", cost_header: "", ca_bundle: $ca,
+    timeout_seconds: 300}' |
+  api -d @- $B/admin/llm-endpoints | jq -r .id)
+```
+
+The answer has `has_key: true`, never the key. To change one, send only what changes: `api -X PATCH -d '{"timeout_seconds":600}' $B/admin/llm-endpoints/$E`.
 
 | Field | What to enter |
 |-------|---------------|
-| `api_style` | `azure` or `openai` |
-| `base_url` | The part before `/openai/deployments/…` (azure) or before `/chat/completions` (openai) |
+| `name` | What LUMINA Admins call it. Nobody else sees it |
+| `api_style` | `azure`, `openai` or `anthropic` |
+| `api_version` | For `azure` only |
+| `base_url` | The part before `/openai/deployments/…` (azure) before `/chat/completions` (openai) or before `/v1/messages` (anthropic) |
 | `cost_field` | Name of the field with the cost of the call, looked for in `usage` and then at the top of the answer. Dots for deeper ones: `billing.total` |
 | `cost_header` | If the cost is in a header instead: its name |
 | `ca_bundle` | A file the user `lumina` can read. LUMINA doesn't use RHEL's list by itself, so with a company CA enter `/etc/pki/tls/certs/ca-bundle.crt` |
@@ -541,12 +566,12 @@ jq -n --rawfile key llm-key --arg url "$LLM" --arg v "$VERSION" --arg ca "$CA" '
 **Add the models**, then test each:
 
 ```bash
-REAL=$(api -d '{"name":"Model A","deployment":"the-deployment-name","context_window":400000}' \
+REAL=$(api -d "{\"name\":\"Model A\",\"endpoint_id\":\"$E\",\"deployment\":\"the-deployment-name\",\"context_window\":400000}" \
   $B/admin/models | jq -r .id)
-api -d "{\"model_id\":\"$REAL\"}" $B/admin/llm-proxy/test
+api -X POST $B/admin/models/$REAL/test
 ```
 
-`name` is what engineers see. `context_window` is the model's real one in tokens. LUMINA
+`name` is what engineers see. `endpoint_id` may be left out while there is only one endpoint. `context_window` is the model's real one in tokens. LUMINA
 summarises its context at 250,000 tokens (soft limit) and stops at 275,000 (hard limit); for a
 smaller model, also send `soft_limit_tokens` and `hard_limit_tokens` that fit into it, for
 example 120000 and 150000 for a window of 200,000.
@@ -559,9 +584,9 @@ has that level ([09](09-analysis-engine.md#effort-level)). Engineers don't see i
 |---------------|----|
 | an answer, tokens and a cost | Good |
 | `No cost found in the response …` | The model works. Correct `cost_field` or `cost_header` from the raw answer above |
-| `The proxy call failed: Connection error.` | CA, port or DNS. LUMINA can't tell which; the raw check above can |
+| `The call failed: Connection error.` | CA, port or DNS. LUMINA can't tell which; the raw check above can |
 | `It is called over the Responses API.` | Good: this model takes tools only there |
-| `… can use tools only over OpenAI's Responses API, and the LLM proxy doesn't let LUMINA in …` | The proxy has to serve the address it names |
+| `… can use tools only over OpenAI's Responses API, and its endpoint doesn't let LUMINA in …` | The endpoint has to serve the address it names |
 | `… Error code: 401 …` / `404` | The key / the deployment name or version |
 | `[Errno 2] No such file or directory` | The path in `ca_bundle` |
 
@@ -576,7 +601,7 @@ mcp start_investigation "{\"project\":\"TRY\",\"ticket\":\"TRY-1\",\"model\":\"M
   (Siddhu's decision). Watch the *Cost* panel. A good run searches, takes notes and submits a
   report. If it repeats the same call, press **Cancel turn**.
 - *Fails on the second or later call:* a gateway that handles one tool call but not the
-  answers to it. The trace has the failed call with the proxy's request id.
+  answers to it. The trace has the failed call with the endpoint's request id.
 - *`context_length_exceeded`:* the limits are too high for the model.
 - Judge the report as an engineer would. If the agent is confused by LUMINA's prompt or tools,
   that is a finding for the [handover note](#15-hand-over), not something to patch here.
@@ -664,7 +689,7 @@ chooses it. If not, enter the field under *Jira and RTC*, *Edit*, *Field with th
 ### The source code for the agent
 
 Optional, per project, once it has a live code graph. **[Not tried]** with a real graph and its source code. The agent then reads the functions that the log and the graph lead to, and says where the code doesn't
-do what it should ([21](21-source-code.md)). It needs a decision by a person, because those lines go to the model through the LLM proxy, and everyone who opens the investigation sees them.
+do what it should ([21](21-source-code.md)). It needs a decision by a person, because those lines go to the model at its LLM endpoint, and everyone who opens the investigation sees them.
 
 1. The source code has to be on this server, in the folder that the graph was built from, or one with the same commit.
 2. LUMINA Admin, *Projects*, the project, tab *Source code*: choose *The code graph and the source code*, write the folder, **Check the folder**. When LUMINA has no right to read it, the page shows the command (`setfacl`)
@@ -864,7 +889,7 @@ which shows that `secret.key` fits. *`Peer authentication failed`:* the local ru
 |-----------|---------------|
 | The page opens over HTTPS from a normal computer | browser |
 | An investigation with a **real** model on a **real** ticket has a report | the report page |
-| The model test shows tokens and cost | *Models*, *LLM proxy* |
+| The test of each model shows tokens and cost | *Models*, *Edit*, *Test* |
 | Last night's backup exists on the other disk, and one was restored | `ls <backup folder>/latest/backups` |
 | It survives a reboot | health address |
 | No secret is left in `/root/lumina-setup`, `lumina.env` has no admin password | `ls`, `grep -c ADMIN_PASSWORD` |
@@ -967,7 +992,7 @@ With company sign-in alone, everyone who signs in opens every project. *Project 
 1. Read the message, then the log: `tail -n 100 /srv/lumina/logs/lumina.log`. The id in an error
    message, or an investigation's id, finds the lines that belong to it.
 2. Find which side it is on, from the outside in: health on `127.0.0.1:8000`, then through nginx,
-   then the LLM proxy or tracker with plain `curl`.
+   then the LLM endpoint or tracker with plain `curl`.
 3. Look at what changed last. Undo that one thing before trying the next.
 4. Tell the person: the step, the exact message, what you tried, and what you need. Don't work
    around a check.

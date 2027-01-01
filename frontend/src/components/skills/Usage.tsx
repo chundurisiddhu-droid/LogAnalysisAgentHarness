@@ -7,7 +7,7 @@ import { Drawer } from "../Dialog";
 import { money } from "../RunPanels";
 import { shortCount, stepName } from "./words";
 
-/** In columns, so small costs all have four digits. With a * when the proxy didn't report the cost of every call. */
+/** In columns, so small costs all have four digits. With a * when an endpoint didn't report the cost of every call. */
 export const costOf = (s: SkillSum) =>
   `${s.cost > 0 && s.cost < 1 ? s.cost.toFixed(4) : money(s.cost)}${s.cost_missing ? " *" : ""}`;
 
@@ -123,8 +123,8 @@ export function UsageDrawer({ name, usage, onClose }: { name: string; usage: Ski
       />
       {usage.models.length > 1 && <Rows title="Model" rows={usage.models.map((m) => ({ name: m.model_name, sum: m }))} />}
       <p className="muted">
-        The cost is what your LLM proxy reports, as in investigations.
-        {t.cost_missing && " *: the proxy didn't report the cost of some calls."}
+        The cost is what your LLM endpoints report, as in investigations.
+        {t.cost_missing && " *: some calls came back without a cost."}
       </p>
     </Drawer>
   );

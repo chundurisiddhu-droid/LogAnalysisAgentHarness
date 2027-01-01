@@ -1,13 +1,13 @@
-"""Chat models: the company's LLM proxy, and the demo model.
+"""Chat models: those behind an LLM endpoint, and the demo model.
 
-All model calls go through the proxy (M-1, F-26): Azure OpenAI style or OpenAI style,
-with tool calling. Tokens come from each response's usage. The proxy also returns the
-cost of each call; where it puts it (a field of the body or a header) is a setting until
-the sample request arrives, so the HTTP client reads every response once and keeps the
-cost for the harness (:func:`take_cost`).
+Each model is called at the endpoint it belongs to (M-1, F-26, F-64; :mod:`.endpoints` finds it):
+Azure OpenAI style, OpenAI style or Anthropic's Messages API, with tool calling. Tokens come from
+each response's usage. A company's proxy may also return the cost of each call; where it puts it (a
+field of the body or a header) is a setting of the endpoint, so the HTTP client reads every response
+once and keeps the cost for the harness (:func:`take_cost`).
 
-Calls go to the Chat Completions API. OpenAI's newer models take tools only over the Responses
-API, so a model that says so is called there from then on (:class:`_LuminaProvider`).
+GPT models are called over the Chat Completions API. OpenAI's newer ones take tools only over the
+Responses API, so a model that says so is called there from then on (:class:`_LuminaProvider`).
 
 Every LUMINA model reports the provider ``lumina``, so Deep Agents applies LUMINA's own
 harness profile (no shell tool, no general-purpose sub-agent yet) to all of them.
@@ -16,19 +16,22 @@ harness profile (no shell tool, no general-purpose sub-agent yet) to all of them
 import json
 import logging
 import threading
+from collections.abc import Mapping
 from dataclasses import replace
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+import anthropic
 import httpx
 import openai
+from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatResult
 from langchain_openai import AzureChatOpenAI, ChatOpenAI
 from pydantic import Field
 
-from lumina.harness.config import ProxyConfig
+from lumina.harness.config import SET_UP, EndpointConfig
 from lumina.meter import LIMITED, meter
 from lumina.models import LlmModel, ModelProvider
 
@@ -50,7 +53,7 @@ def _reset_cost() -> None:
 
 
 def take_cost() -> Decimal | None:
-    """The cost the proxy reported for the last call made in this thread."""
+    """The cost the endpoint reported for the last call made in this thread."""
     cost = getattr(_last, "cost", None)
     _last.cost = None
     return cost
@@ -78,18 +81,12 @@ def _to_decimal(value: Any) -> Decimal | None:
         return None
 
 
-def find_cost(
-    body: Any, headers: httpx.Headers | dict[str, str], cfg: ProxyConfig
-) -> Decimal | None:
+def find_cost(body: Any, headers: Mapping[str, str], cfg: EndpointConfig) -> Decimal | None:
     """The cost of a call: from the configured header, else from the configured field
     (looked up in ``usage`` first, then at the top of the response; dots for nesting)."""
     if cfg.cost_header:
-        value = (
-            headers.get(cfg.cost_header)
-            if isinstance(headers, httpx.Headers)
-            else next((v for k, v in headers.items() if k.lower() == cfg.cost_header.lower()), None)
-        )
-        found = _to_decimal(value)
+        name = cfg.cost_header.lower()
+        found = _to_decimal(next((v for k, v in headers.items() if k.lower() == name), None))
         if found is not None:
             return found
     if cfg.cost_field and isinstance(body, dict):
@@ -103,8 +100,8 @@ def find_cost(
     return None
 
 
-def _cost_hook(cfg: ProxyConfig):  # noqa: ANN202
-    def on_response(response: httpx.Response) -> None:
+def _cost_hook(cfg: EndpointConfig):  # noqa: ANN202
+    def on_response(response: Any) -> None:
         if response.status_code >= 400:
             return
         try:
@@ -118,7 +115,11 @@ def _cost_hook(cfg: ProxyConfig):  # noqa: ANN202
 
 
 class ResponsesNotServed(RuntimeError):
-    """The model needs the Responses API, and the proxy doesn't serve it."""
+    """The model needs the Responses API, and its endpoint doesn't serve it."""
+
+
+class ModelRefused(RuntimeError):
+    """The model didn't want to answer."""
 
 
 class _LuminaProvider:
@@ -153,9 +154,9 @@ class _LuminaProvider:
             if exc.status_code not in (401, 403, 404, 405):
                 raise
             raise ResponsesNotServed(
-                f"{key[1]} can use tools only over OpenAI's Responses API, and the LLM proxy "
+                f"{key[1]} can use tools only over OpenAI's Responses API, and its endpoint "
                 f"doesn't let LUMINA in at {key[0].rstrip('/')}/responses. Ask the people who run "
-                f"the proxy to open that address, or take another model. It said: {exc}"
+                f"it to open that address, or take another model. It said: {exc}"
             ) from exc
         _over_responses.add(key)
         return result
@@ -170,53 +171,81 @@ class ProxyAzureChatOpenAI(_LuminaProvider, AzureChatOpenAI):
     responses: ChatOpenAI | None = Field(default=None, exclude=True, repr=False)
 
 
-class ProxyNotConfigured(RuntimeError):
-    pass
+class ProxyChatAnthropic(_LuminaProvider, ChatAnthropic):
+    """Claude over Anthropic's Messages API."""
+
+    @property
+    def _llm_type(self) -> str:
+        # Another name than LangChain's own. Then it marks what may be cached inside the messages:
+        # the other way, at the top of the request, works only at Anthropic itself and not at the
+        # clouds that a company's proxy may call.
+        return "lumina-anthropic"
+
+    def _generate(self, messages: list[BaseMessage], *args: Any, **kwargs: Any) -> ChatResult:
+        if kwargs.get("tools"):
+            # The next call repeats all of this one. Claude reads it from the cache only if it was
+            # asked to keep it; GPT models do that by themselves.
+            kwargs.setdefault("cache_control", {"type": "ephemeral"})
+        result = super()._generate(messages, *args, **kwargs)
+        message = result.generations[0].message
+        if message.response_metadata.get("stop_reason") == "refusal":
+            raise ModelRefused(
+                "The model refused to answer this. Try again, or pick another model."
+            )
+        return result
+
+
+class EndpointNotReady(RuntimeError):
+    """A model can't be called, because its endpoint isn't set up. People read the text in their
+    investigation, so it names the model: only LUMINA Admins know the endpoints."""
 
 
 def http_client(
-    cfg: ProxyConfig,
-    transport: httpx.BaseTransport | None = None,
+    cfg: EndpointConfig,
+    transport: Any = None,
     api_key: str | None = None,
     model_name: str = "",
-) -> httpx.Client:
-    """With ``api_key``, calls carry it as Azure wants it and not as ``Authorization``. With
+    kind: Any = httpx.Client,
+    key_header: str = "api-key",
+) -> Any:
+    """With ``api_key``, calls carry it in ``key_header`` and not as ``Authorization``. With
     ``model_name``, the answers "too many requests" are counted: the client asks again by itself,
-    so nobody else sees them."""
+    so nobody else sees them. ``kind``: Anthropic's client wants one of its own library."""
 
-    def as_azure(request: httpx.Request) -> None:
+    def with_key(request: Any) -> None:
         request.headers.pop("Authorization", None)
-        request.headers["api-key"] = api_key or ""
+        request.headers[key_header] = api_key or ""
 
-    def count_limited(response: httpx.Response) -> None:
+    def count_limited(response: Any) -> None:
         if model_name and response.status_code == 429:
             meter.add(LIMITED + model_name, 0, failed=True)
 
     verify: Any = cfg.ca_bundle or cfg.verify_tls
-    return httpx.Client(
+    return kind(
         verify=verify,
         timeout=cfg.timeout_seconds,
         transport=transport,
         event_hooks={
-            "request": [as_azure] if api_key else [],
+            "request": [with_key] if api_key else [],
             "response": [_cost_hook(cfg), count_limited],
         },
     )
 
 
-# Tests replace this to talk to a fake proxy.
+# Tests replace these to talk to a stand-in. Anthropic's client has an HTTP library of its own.
 transport: httpx.BaseTransport | None = None
+anthropic_transport: Any = None
 
 
-def proxy_model(
-    model: LlmModel, cfg: ProxyConfig, key: str | None, retries: int = 2
+def endpoint_model(
+    model: LlmModel, cfg: EndpointConfig, key: str | None, retries: int = 2
 ) -> BaseChatModel:
     if not cfg.base_url:
-        raise ProxyNotConfigured(
-            "The LLM proxy is not set up yet. The LUMINA Admin sets it under Models, LLM proxy."
-        )
+        raise EndpointNotReady(f"The endpoint of {model.name} has no address yet. {SET_UP}")
     if not key:
-        raise ProxyNotConfigured("The LLM proxy has no key yet. The LUMINA Admin sets it.")
+        raise EndpointNotReady(f"The endpoint of {model.name} has no key yet. {SET_UP}")
+    if cfg.api_style == "anthropic":
+        return _claude(model, cfg, key, retries)
     azure = cfg.api_style == "azure"
     common: dict[str, Any] = {
         # Nothing is sent when none is set, so that the model's own default applies.
@@ -263,6 +292,42 @@ def proxy_model(
     return chat
 
 
+# The longest answer LUMINA asks Claude for, its thinking included. Claude wants to be told, and
+# LangChain would say 4,096 for a deployment whose name it doesn't know: too short for a report.
+MAX_ANSWER, UNKNOWN_MAX_ANSWER = 64_000, 32_000
+
+
+def _claude(model: LlmModel, cfg: EndpointConfig, key: str, retries: int) -> ProxyChatAnthropic:
+    chat = ProxyChatAnthropic(
+        base_url=cfg.base_url,
+        model=model.deployment,
+        api_key=key,
+        # Nothing is sent when none is set. "none" is a level of GPT models only.
+        effort=model.effort if model.effort not in ("", "none") else None,
+        max_tokens=UNKNOWN_MAX_ANSWER,
+        timeout=cfg.timeout_seconds,
+        max_retries=retries,
+        default_headers=dict(cfg.extra_headers) or None,
+        # The client would send the key as "Authorization". Microsoft's Foundry and older gateways
+        # read only the header that the API began with, and Anthropic itself still takes it.
+        http_client=http_client(
+            cfg,
+            anthropic_transport,
+            key,
+            model.name,
+            kind=anthropic.DefaultHttpxClient,
+            key_header="x-api-key",
+        ),
+        anthropic_proxy=None,
+    )
+    known: dict[str, Any] = dict(chat.profile or {})
+    if longest := known.get("max_output_tokens"):
+        chat.max_tokens = min(longest, MAX_ANSWER)
+    # What LangChain knows about the model stays: whether it takes "adaptive" thinking, for example.
+    chat.profile = {**known, "max_input_tokens": model.context_window}  # type: ignore[assignment]
+    return chat
+
+
 def _place(responses: ChatOpenAI) -> tuple[str, str, str]:
     """What it takes to say that a model is called over the Responses API. With another effort
     level the same deployment may take tools over Chat Completions."""
@@ -270,7 +335,7 @@ def _place(responses: ChatOpenAI) -> tuple[str, str, str]:
     return base, responses.model_name, responses.reasoning_effort or ""
 
 
-def make_model(model: LlmModel, cfg: ProxyConfig, key: str | None) -> BaseChatModel:
+def make_model(model: LlmModel, cfg: EndpointConfig, key: str | None) -> BaseChatModel:
     if model.provider == ModelProvider.demo:
         from lumina.harness.demo_model import SLOW_SECONDS, DemoModel  # noqa: PLC0415
 
@@ -278,11 +343,11 @@ def make_model(model: LlmModel, cfg: ProxyConfig, key: str | None) -> BaseChatMo
         demo = DemoModel(model_name=model.name, seconds=SLOW_SECONDS if slow else 0)
         demo.profile = {"max_input_tokens": model.context_window}
         return demo
-    return proxy_model(model, cfg, key)
+    return endpoint_model(model, cfg, key)
 
 
 def make_decision_model(
-    model: LlmModel, cfg: ProxyConfig, key: str | None, timeout: int
+    model: LlmModel, cfg: EndpointConfig, key: str | None, timeout: int
 ) -> BaseChatModel:
     """The decision model: one try with a short time limit, because the agent waits for it
     and a check that fails only means that the result goes through."""
@@ -290,7 +355,7 @@ def make_decision_model(
         from lumina.harness.demo_model import DemoDecisionModel  # noqa: PLC0415
 
         return DemoDecisionModel(model_name=model.name)
-    return proxy_model(model, replace(cfg, timeout_seconds=timeout), key, retries=0)
+    return endpoint_model(model, replace(cfg, timeout_seconds=timeout), key, retries=0)
 
 
 # Goes along with the test request, because some models answer only as long as there is no tool.
@@ -309,26 +374,27 @@ def problem_of(exc: Exception) -> str:
     return str(getattr(exc, "status_code", None) or type(exc).__name__)
 
 
-def test_model(model: LlmModel, cfg: ProxyConfig, key: str | None) -> dict[str, Any]:
-    """Send one tiny request through the proxy: is it reachable, does it take tools, and what
+def test_model(model: LlmModel, cfg: EndpointConfig, key: str | None) -> dict[str, Any]:
+    """Send one tiny request to the model's endpoint: is it reachable, does it take tools, and what
     does it report? ``problem``: the HTTP status or the kind of error, if the call failed."""
     if model.provider == ModelProvider.demo:
         return {"ok": True, "message": "Demo model: scripted steps, no LLM involved."}
     try:
-        chat = proxy_model(model, cfg, key)
+        chat = endpoint_model(model, cfg, key)
         _reset_cost()
         reply = chat.bind_tools([TEST_TOOL]).invoke("Reply with the single word OK.")
-    except ProxyNotConfigured as exc:
+    except EndpointNotReady as exc:
         return {"ok": False, "message": str(exc)}
-    except Exception as exc:  # the proxy's own error text is the useful part
+    except Exception as exc:  # the endpoint's own error text is the useful part
         problem = problem_of(exc)
-        message = f"The proxy call failed: {exc}"[:600]
+        message = f"The call failed: {exc}"[:600]
         return {"ok": False, "message": message, "problem": problem}
     usage = getattr(reply, "usage_metadata", None) or {}
     cost = take_cost()
     effort = f" with {model.effort} effort" if model.effort else ""
     parts = [f"{model.name} answered{effort}: {str(reply.text)[:60]!r}."]
-    if _place(chat.responses) in _over_responses:
+    other = getattr(chat, "responses", None)
+    if other is not None and _place(other) in _over_responses:
         parts.append("It is called over the Responses API.")
     if usage:
         parts.append(

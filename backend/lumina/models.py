@@ -321,17 +321,55 @@ class McpKey(Base):
     revoked_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
 
 
+class LlmEndpoint(Base):
+    """Where LUMINA reaches language models: an address with its key and its kind of API (M-1,
+    F-64). Each model belongs to one. The key is encrypted with ``$LUMINA_HOME/config/secret.key``
+    and never returned by the API."""
+
+    __tablename__ = "llm_endpoints"
+    __table_args__ = (Index("uq_llm_endpoints_name", func.lower(text("name")), unique=True),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    # azure, openai or anthropic (harness/config.py, API_STYLES).
+    api_style: Mapped[str] = mapped_column(String(16), nullable=False)
+    base_url: Mapped[str] = mapped_column(Text, nullable=False)
+    api_version: Mapped[str] = mapped_column(String(40), nullable=False, default="")  # only azure
+    key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Where it reports the cost of a call: a field of the response, or a header. Empty: nowhere.
+    cost_field: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    cost_header: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    verify_tls: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    ca_bundle: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=300)
+    extra_headers: Mapped[Any] = mapped_column(JsonType, nullable=False, default=dict)
+    updated_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    created_at: Mapped[datetime] = _now_col()
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    @property
+    def has_key(self) -> bool:
+        return self.key_encrypted is not None
+
+
 class LlmModel(Base):
-    """A model behind the company's LLM proxy, managed by the LUMINA Admin (AD-5, F-24)."""
+    """A model behind an LLM endpoint, managed by the LUMINA Admin (AD-5, F-24)."""
 
     __tablename__ = "llm_models"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(80), unique=True, nullable=False)
     deployment: Mapped[str] = mapped_column(String(200), nullable=False)
-    # "proxy": the company's LLM proxy. "demo": scripted steps without an LLM, to try LUMINA.
+    # "proxy": a model behind an endpoint (until 0.47 there was one, the company's LLM proxy).
+    # "demo": scripted steps without an LLM, to try LUMINA.
     provider: Mapped[str] = mapped_column(
         String(16), nullable=False, default=ModelProvider.proxy, server_default="proxy"
+    )
+    # Empty for a demo model, and for one from before 0.48 when there was no proxy yet.
+    endpoint_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("llm_endpoints.id"), nullable=True
     )
     context_window: Mapped[int] = mapped_column(Integer, nullable=False)
     # Context compaction limits (H-4): soft = ask the agent to compact, hard = compact anyway.
@@ -1070,7 +1108,7 @@ class ModelCall(Base):
     cached_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     reasoning_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    # None when the proxy didn't report a cost for this call.
+    # None when the endpoint didn't report a cost for this call.
     cost: Mapped[Any] = mapped_column(Numeric(14, 6), nullable=True)
     duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = _now_col()
@@ -1799,7 +1837,7 @@ class SkillUsage(Base):
     cached_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     output_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     cost: Mapped[Any] = mapped_column(Numeric(14, 6), nullable=False, default=0)
-    # The proxy reported no cost for at least one call.
+    # The endpoint reported no cost for at least one call.
     cost_missing: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )

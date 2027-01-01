@@ -122,7 +122,7 @@ export function AdminDecision() {
                     </label>
                   ))}
                 </fieldset>
-                <div className="proxy-actions">
+                <div className="card-acts">
                   {msg && <span className={msg.ok ? "tag ok" : "error"}>{msg.text}</span>}
                   <button type="submit" className="btn pri" disabled={busy || !changed}>
                     Save
@@ -300,7 +300,7 @@ function Projects({
         </table>
       </div>
       {rows.some((p) => p.cost_missing) && (
-        <p className="muted">* The proxy didn't report a cost for some calls; they count as 0.</p>
+        <p className="muted">* Some calls came back without a cost; they count as 0.</p>
       )}
       {asking && (
         <Dialog

@@ -362,7 +362,7 @@ class DemoModel(BaseChatModel):
                 f"the first one.{where}{tree} My notes are in /notes/findings.md.{report}\n\n"
                 "Label: **Hypothesis**. A real model would now build the expected path, place "
                 "the failure fence and try to disprove its own explanation. Choose a model behind "
-                "the LLM proxy for a real investigation."
+                "an LLM endpoint for a real investigation."
             )
         )
 
@@ -442,7 +442,7 @@ class DemoModel(BaseChatModel):
                     content=(
                         "**Demo model, no LLM.** You relabelled the root-cause event "
                         f"{rc_event}; the demo model can't pick another root cause. Choose a "
-                        "model behind the LLM proxy to go on."
+                        "model behind an LLM endpoint to go on."
                     )
                 )
             if "report_fill_section" not in done:
@@ -865,7 +865,7 @@ def _demo_report(groups: str, ticket: str, inventory: str = "") -> dict[str, Any
                 {"text": f"It is the most frequent error group ({count} lines).", "refs": [ref]}
             ],
             "evidence_against": [],
-            "how_to_confirm": "Run the investigation with a model behind the LLM proxy, or check "
+            "how_to_confirm": "Run the investigation with a model behind an LLM endpoint, or check "
             "whether this error also appears in a good run.",
         },
         "findings": findings,

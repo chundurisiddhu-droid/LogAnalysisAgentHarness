@@ -1,6 +1,5 @@
 """LUMINA Admin routes. All but status need a LUMINA Admin."""
 
-import time
 import uuid
 from collections.abc import Sequence
 from dataclasses import asdict
@@ -10,14 +9,12 @@ from fastapi import APIRouter, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from lumina import audit
-from lumina.config import Settings
 from lumina.files.rules import FileRules
 from lumina.harness import config as hconfig
-from lumina.harness import decision, llm
-from lumina.identity import Admin, AdminContext, AppSettings, Db, OpenDb
+from lumina.harness import decision
+from lumina.identity import Admin, AppSettings, Db, OpenDb
 from lumina.mcp import keys as mcp_keys
-from lumina.models import AuditEvent, LlmModel, McpKey, Project, StepTime, Tracker
+from lumina.models import AuditEvent, LlmEndpoint, McpKey, Project, Tracker
 from lumina.schemas import (
     AdminHome,
     AdminSessionOut,
@@ -32,8 +29,15 @@ from lumina.schemas import (
     FileRulesIn,
     FileRulesOut,
     HarnessSettings,
+    LlmEndpointCreate,
+    LlmEndpointOut,
+    LlmEndpointState,
+    LlmEndpointTest,
+    LlmEndpointTry,
+    LlmEndpointUpdate,
     LlmModelCreate,
     LlmModelOut,
+    LlmModelRef,
     LlmModelTry,
     LlmModelUpdate,
     McpKeyCreate,
@@ -47,9 +51,6 @@ from lumina.schemas import (
     ProjectLock,
     ProjectRef,
     ProjectUpdate,
-    ProxyIn,
-    ProxyOut,
-    ProxyTestIn,
     TrackerCreate,
     TrackerOut,
     TrackerTestOut,
@@ -59,6 +60,7 @@ from lumina.services import (
     admin_home,
     contact,
     decisions,
+    llm_endpoints,
     llm_models,
     logins,
     people,
@@ -287,6 +289,91 @@ def update_model(model_id: uuid.UUID, body: LlmModelUpdate, admin: Admin, db: Db
     return LlmModelOut.model_validate(model)
 
 
+@router.post("/models/test", response_model=TrackerTestOut)
+def try_model(body: LlmModelTry, admin: Admin, db: Db, settings: AppSettings) -> TrackerTestOut:
+    """Send one short request with an endpoint, a deployment and an effort level that may not be
+    saved yet (always 200: ok or why not)."""
+    ok, message = llm_endpoints.try_model(db, settings, body, admin)
+    db.commit()
+    return TrackerTestOut(ok=ok, message=message)
+
+
+@router.post("/models/{model_id}/test", response_model=TrackerTestOut)
+def test_model(model_id: uuid.UUID, admin: Admin, db: Db, settings: AppSettings) -> TrackerTestOut:
+    """The same for a model as it is saved. The Health page counts it."""
+    model = llm_models.get_model(db, model_id)
+    ok, message = llm_endpoints.test_model(db, settings, model, admin)
+    db.commit()
+    return TrackerTestOut(ok=ok, message=message)
+
+
+# --- LLM endpoints: where the models are reached (F-64) ---------------------------------
+
+
+def _endpoints_out(db: Session, rows: list[LlmEndpoint]) -> list[LlmEndpointOut]:
+    users, states = llm_endpoints.models_by_endpoint(db), llm_endpoints.states(db, rows)
+    found = []
+    for row in rows:
+        out = LlmEndpointOut.model_validate(row)
+        out.models = [LlmModelRef.model_validate(m) for m in users.get(row.id, [])]
+        if state := states.get(row.id):
+            out.state = LlmEndpointState.model_validate(state)
+        found.append(out)
+    return found
+
+
+@router.get("/llm-endpoints", response_model=list[LlmEndpointOut])
+def list_llm_endpoints(_: Admin, db: Db) -> list[LlmEndpointOut]:
+    return _endpoints_out(db, llm_endpoints.list_endpoints(db))
+
+
+@router.post("/llm-endpoints", response_model=LlmEndpointOut, status_code=status.HTTP_201_CREATED)
+def create_llm_endpoint(
+    body: LlmEndpointCreate, admin: Admin, db: Db, settings: AppSettings
+) -> LlmEndpointOut:
+    row = llm_endpoints.create_endpoint(db, settings, body, admin)
+    db.commit()
+    return _endpoints_out(db, [row])[0]
+
+
+@router.post("/llm-endpoints/test", response_model=TrackerTestOut)
+def try_llm_endpoint(
+    body: LlmEndpointTry, admin: Admin, db: Db, settings: AppSettings
+) -> TrackerTestOut:
+    """Send one short request to a deployment of an endpoint that may not be saved yet (always 200:
+    ok or why not)."""
+    ok, message = llm_endpoints.try_endpoint(db, settings, body, admin)
+    db.commit()
+    return TrackerTestOut(ok=ok, message=message)
+
+
+@router.patch("/llm-endpoints/{endpoint_id}", response_model=LlmEndpointOut)
+def update_llm_endpoint(
+    endpoint_id: uuid.UUID, body: LlmEndpointUpdate, admin: Admin, db: Db, settings: AppSettings
+) -> LlmEndpointOut:
+    row = llm_endpoints.update_endpoint(db, settings, endpoint_id, body, admin)
+    db.commit()
+    db.refresh(row)
+    return _endpoints_out(db, [row])[0]
+
+
+@router.delete("/llm-endpoints/{endpoint_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_llm_endpoint(endpoint_id: uuid.UUID, admin: Admin, db: Db) -> None:
+    llm_endpoints.delete_endpoint(db, endpoint_id, admin)
+    db.commit()
+
+
+@router.post("/llm-endpoints/{endpoint_id}/test", response_model=TrackerTestOut)
+def test_llm_endpoint(
+    endpoint_id: uuid.UUID, body: LlmEndpointTest, admin: Admin, db: Db, settings: AppSettings
+) -> TrackerTestOut:
+    """Send one short request to each model of the endpoint that people can pick, or to the
+    deployment that is named (always 200)."""
+    ok, message = llm_endpoints.test_endpoint(db, settings, endpoint_id, admin, body.deployment)
+    db.commit()
+    return TrackerTestOut(ok=ok, message=message)
+
+
 # --- MCP keys (phase 8, F-28, F-59). What people do with their own ones: api/mcp_keys.py ---------
 
 
@@ -350,72 +437,7 @@ def set_contact(body: Contact, admin: Admin, db: Db) -> Contact:
 # --- Audit log ------------------------------------------------------------------------
 
 
-# --- LLM proxy and tool result sizes (phase 3) -----------------------------------------
-
-
-def _proxy_out(cfg: hconfig.ProxyConfig) -> ProxyOut:
-    return ProxyOut(**cfg.public())
-
-
-@router.get("/llm-proxy", response_model=ProxyOut)
-def get_proxy(_: Admin, db: Db) -> ProxyOut:
-    return _proxy_out(hconfig.get_proxy(db))
-
-
-@router.put("/llm-proxy", response_model=ProxyOut)
-def put_proxy(body: ProxyIn, admin: Admin, db: Db, settings: AppSettings) -> ProxyOut:
-    values = body.model_dump(exclude={"key", "clear_key"})
-    cfg = hconfig.save_proxy(
-        db, settings, values, body.key, body.clear_key, admin.actor, admin.role
-    )
-    return _proxy_out(cfg)
-
-
-@router.post("/llm-proxy/test", response_model=TrackerTestOut)
-def test_proxy(body: ProxyTestIn, admin: Admin, db: Db, settings: AppSettings) -> TrackerTestOut:
-    """Send one tiny request to a model through the proxy (always 200: ok or why not)."""
-    model = llm_models.get_model(db, body.model_id)
-    return _test_model(db, settings, admin, model, "llm_proxy.test", str(model.id), model.name)
-
-
-@router.post("/models/test", response_model=TrackerTestOut)
-def try_model(body: LlmModelTry, admin: Admin, db: Db, settings: AppSettings) -> TrackerTestOut:
-    """The same for a deployment and an effort level that may not be saved yet."""
-    model = LlmModel(name=body.deployment, context_window=400_000, **body.model_dump())
-    named = f"{body.deployment} with {body.effort or 'its default'} effort"
-    return _test_model(db, settings, admin, model, "model.test", body.deployment[:64], named)
-
-
-def _test_model(
-    db: Session,
-    settings: Settings,
-    admin: AdminContext,
-    model: LlmModel,
-    action: str,
-    entity_id: str,
-    named: str,
-) -> TrackerTestOut:
-    cfg = hconfig.get_proxy(db)
-    key = hconfig.proxy_key(settings, cfg) if cfg.key_encrypted else None
-    started = time.monotonic()
-    result = llm.test_model(model, cfg, key)
-    if model.id is not None and (result["ok"] or "problem" in result):
-        # The Health page takes it as an answer of the model, or as a failure.
-        ms = round((time.monotonic() - started) * 1000)
-        problem = result.get("problem", "")
-        db.add(StepTime(kind="model_test", name=model.name, ms=ms, problem=problem[:40]))
-    audit.record(
-        db,
-        actor=admin.actor,
-        actor_role=admin.role,
-        action=action,
-        entity="model",
-        entity_id=entity_id,
-        summary=f"Tested {named}: {'ok' if result['ok'] else 'failed'}",
-        after={"ok": result["ok"], "message": result["message"]},
-    )
-    db.commit()
-    return TrackerTestOut(ok=result["ok"], message=result["message"])
+# --- Tool result sizes (phase 3) --------------------------------------------------------
 
 
 @router.get("/harness", response_model=HarnessSettings)

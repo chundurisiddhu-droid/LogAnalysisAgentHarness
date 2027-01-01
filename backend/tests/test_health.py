@@ -17,6 +17,7 @@ from test_tracker_connections import JIRA, _project, _tracker, admin  # noqa: F4
 from lumina import load, migrate
 from lumina.db import get_engine, get_sessionmaker
 from lumina.harness import llm, sandbox
+from lumina.harness.config import SET_UP
 from lumina.meter import Meter, meter, percentile, quarter
 from lumina.models import (
     AuditEvent,
@@ -218,8 +219,8 @@ def test_a_model_that_fails_and_what_can_be_tried_again(
     # A test that works says that it is over.
     tested = {"ok": True, "message": "Model A answered."}
     monkeypatch.setattr(llm, "test_model", lambda *_: tested)
-    body = {"model_id": project["model"]["id"]}
-    assert admin("POST", "/api/v1/admin/llm-proxy/test", body) == tested
+    test = f"/api/v1/admin/models/{project['model']['id']}/test"
+    assert admin("POST", test) == tested
     got = page(look=False)
     assert part(got, "model")["state"] == "ok"
     [again] = got["again"]
@@ -236,8 +237,8 @@ def test_a_model_that_fails_and_what_can_be_tried_again(
     assert client.get(f"/api/v1/investigations/{inv['id']}").json()["status"] == "completed"
 
     # A test that fails says that it doesn't work.
-    tested = {"ok": False, "message": "The proxy call failed: x", "problem": "APITimeoutError"}
-    assert not admin("POST", "/api/v1/admin/llm-proxy/test", body)["ok"]
+    tested = {"ok": False, "message": "The call failed: x", "problem": "APITimeoutError"}
+    assert not admin("POST", test)["ok"]
     assert part(page(look=False), "model")["facts"]["problem"] == "APITimeoutError"
 
 
@@ -480,7 +481,8 @@ def test_steps_side_by_side_count_once():
         ("Too long", "Too long", 400, "request"),
         ("Timeout", "Timeout", None, "model"),
         ("Broken", "Broken", 502, "model"),
-        ("The LLM proxy is not set up.", "", None, "setup"),
+        ("The LLM proxy is not set up.", "", None, "setup"),  # until 0.47
+        (f"The endpoint of Model A has no key yet. {SET_UP}", "", None, "setup"),
         ("The model X is no longer available. Pick another one.", "", None, "setup"),
         ("LUMINA stopped while it worked, three times.", "", None, "stopped"),
         ("The disk is full. Ask your LUMINA Admin.", "", None, "disk"),

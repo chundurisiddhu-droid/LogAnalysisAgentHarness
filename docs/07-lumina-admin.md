@@ -1,6 +1,6 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.47.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.48.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages
@@ -22,7 +22,7 @@ that a page had before 0.26 (try *agent setup*).
 | | **Report template** | The HTML file that decides how new reports look: upload, preview, make live, go back ([19](19-report-template.md)) |
 | Connections | **Jira and RTC** | The servers that tickets come from, each with its login, kept once for all projects, and since when one doesn't work. [Below](#jira-and-rtc) |
 | | **New code graphs** | Lets the job that builds the code graphs hand them to LUMINA: the switch, how every project stands, and the text for the team that builds them ([08](08-graphify.md#new-graphs-by-themselves)). Off at first. *Several versions at the same time*: people choose the software version when they start an investigation ([08](08-graphify.md#several-versions-at-the-same-time)). Off at first too |
-| | **Models** | *Models* with their context window, limits and [effort level](09-analysis-engine.md#effort-level), which a button tries. *LLM proxy*: its address and key. *Long investigations*: sizes of tool results, calls before compaction. *Decision model*: a small model that reads big tool results before the agent, off, watch or on per project, its numbers and its wrong answers ([09](09-analysis-engine.md#decision-model)) |
+| | **Models** | *Models* with their context window, limits and [effort level](09-analysis-engine.md#effort-level), which a button tries. *Endpoints*: where LUMINA reaches them, each with its address and key. [Below](#llm-endpoints). *Long investigations*: sizes of tool results, calls before compaction. *Decision model*: a small model that reads big tool results before the agent, off, watch or on per project, its numbers and its wrong answers ([09](09-analysis-engine.md#decision-model)) |
 | Access | **People** | Who looks after LUMINA and its projects: adding someone with an ID and a password, roles, blocking. With company sign-in also whose an earlier typed name is. With project access also the tab *Access requests*. [Below](#people) |
 | | **MCP keys** | The keys that people's AI assistants use LUMINA with, each shown once; they can be revoked. An admin makes them, or with company sign-in the people themselves. [Below](#mcp-keys) |
 | | **Company sign-in** | Single sign-on (SSO) with the company's own accounts: off, test or on, the values from the IT team, and a try ([13](13-security-and-operations.md#company-sign-in-sso)). A second switch, *Project access*: people open only the projects they were given access to ([below](#project-access)). Both off at first |
@@ -41,8 +41,8 @@ on Home, and has a dot on the tab of the project's page.
 
 LUMINA looks again each time a page of LUMINA Admin opens (`services/admin_home.py`), and calls nothing outside the server for it. First comes
 what is wrong on the [Health](#health) page, each with *What to do*. Then what stops
-work: no model, no address of the LLM proxy, new code graphs that can't come in.
-Then what waits for someone: a skill or a change of one that somebody sent, scripts to approve, a code graph that a check stopped or that isn't live yet, no key for the proxy. Then what is good to know: a project without a code graph or without a connection, and changes of skills that nobody made live.
+work: no model, a model without an endpoint, an endpoint without an address, new code graphs that can't come in.
+Then what waits for someone: a skill or a change of one that somebody sent, scripts to approve, a code graph that a check stopped or that isn't live yet, an endpoint without a key. Then what is good to know: a project without a code graph or without a connection, and changes of skills that nobody made live.
 
 ## Health
 
@@ -58,7 +58,7 @@ somebody sees it.
 | **Now** | *Doesn't work*, *Needs a look* and *Works*, each part with its last 24 hours. A click says what it stops, what to do, and has the button that goes there. Beside it: what runs this moment and in which step, and the last 24 hours in short |
 | **What failed** | Investigations that failed, by reason, each with *Try again* and *Where it stopped*. Beside it what went wrong without stopping one: tool errors, scripts that ran too long, tags that aren't on their ticket, attachments that weren't downloaded |
 | **How long it takes** | The usual time of an investigation, the slow ones, where the time goes beside the time before, the longest investigations, models and slowest tools |
-| **All numbers** | Number, p50, p95, p99, longest and errors of each step, model, tool, Jira and RTC, the pages and the API, MCP and the database; a click on a row shows it over time. CPU, memory, busy places, connections to the database. Tokens per second, tokens read, how much came from the cache, and how often the proxy said "too many requests" (429) |
+| **All numbers** | Number, p50, p95, p99, longest and errors of each step, model, tool, Jira and RTC, the pages and the API, MCP and the database; a click on a row shows it over time. CPU, memory, busy places, connections to the database. Tokens per second, tokens read, how much came from the cache, and how often an endpoint said "too many requests" (429) |
 
 The last three have a period (24 hours, 7 or 30 days) and a project, both also in the address. A click on an investigation shows it as a timeline
 (`/admin/health/work/<number>`): each step, each sub-agent, and how long similar ones take.
@@ -212,6 +212,23 @@ Until 0.19 every project had a login of its own. The update makes connections of
 and password share one, so nobody has to type anything again. They are named after the server, such as *RTC rtc.example.com*,
 and can be renamed.
 
+## LLM endpoints
+
+*Models*, tab *Endpoints*, since 0.48.0 (F-64), only for LUMINA Admins. An endpoint is an address where LUMINA calls models: the company's LLM proxy, a
+gateway for Claude, or any other that the company allows. There can be any number, and each model belongs to one. The people who investigate see only the
+names of the models. How LUMINA uses them: [09](09-analysis-engine.md#llm-endpoints).
+
+- **Adding one:** name, API style (*Azure OpenAI*, *OpenAI* or *Anthropic*), address and key. Certificate, timeout and the place of the cost are under
+  *Certificate, timeout and cost*. *Test* calls one deployment there before anything is saved. **LUMINA sends parts of logs, tickets and code to this address,**
+  so add only what the company allows for that.
+- **Then its models,** on the tab *Models*: *Endpoint* and *Deployment there*. With one endpoint it is chosen already; with several, the admin has to choose.
+- **State:** *Works*, *Doesn't work* or *Not tested yet*, and since when. It comes from the last test and from real calls of its models. *Test* in the list asks
+  each of its models that people can pick. After a change, LUMINA asks them by itself.
+- **The key** is stored encrypted and never shown again. An empty field keeps it.
+- **When an endpoint fails,** only its models stop. LUMINA doesn't switch to another one by itself: an admin gives the model another endpoint, or people choose
+  another model in the investigation.
+- **Deleting** works once no model belongs to it, also none that is turned off.
+
 ## The tag on analysed tickets
 
 On a project's tab *Tickets and files*, since 0.32.0. **No project has a tag at first**, so nothing changes until you type one.
@@ -270,7 +287,7 @@ See the [sample](samples/project-config/).
 - **The switch** turns a skill off and on, also one that an admin uploaded. It counts from the agent's next answer on. Nothing is deleted, and changes in *Skills and
   instructions* that are not live yet go on waiting.
 - **Models and cost** (a tab for the LUMINA Admin, since 0.36.0, F-51) shows what building skills used in the last 7 or 30 days or 12 months: calls, tokens in and out, and the cost that
-  the LLM proxy reports, for each project, model and skill, also for skills that were not sent or were thrown away. It counts only the skill builder, not the investigations. Here you also set **the model
+  the LLM endpoints report, for each project, model and skill, also for skills that were not sent or were thrown away. It counts only the skill builder, not the investigations. Here you also set **the model
   that new skills of a project start with**; without one it is the project's default model. People can choose another one for their skill, from the models that are turned on.
 - **The switch *Skill builder*** takes the chat away from everyone, or gives it back. It is on at first.
 - A **Project Admin** has the same for their project: the button on `/manage/<KEY>`.
@@ -316,7 +333,7 @@ Good to know:
 | Make and remove their own [MCP keys](#mcp-keys), while company sign-in is on | ✔ | ✔ | ✔ | ✔ |
 | Give people access to a project and remove it, while [project access](#project-access) is on | ✔ | own project | — | — |
 | Cancel or delete an investigation | ✔ | — | — | who started it |
-| Projects, Jira and RTC connections, file rules, models, LLM proxy, sandbox, report template, MCP keys, *Storage*, company sign-in, people, audit log | ✔ | — | — | — |
+| Projects, Jira and RTC connections, file rules, models, LLM endpoints, sandbox, report template, MCP keys, *Storage*, company sign-in, people, audit log | ✔ | — | — | — |
 | *Health*, and trying failed investigations again there | ✔ | — | — | — |
 | Skills and instructions for all projects, approve scripts | ✔ | — | — | — |
 | Build a skill in the skill builder, choose its model, see its calls, tokens and cost, change it, send it to an admin | ✔ | ✔ | ✔ | ✔ |

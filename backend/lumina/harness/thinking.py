@@ -18,7 +18,8 @@ https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/fix-bou
 
 OpenAI's models send their reasoning along too, encrypted, when they are called over the Responses
 API. OpenAI leaves out by itself what no longer fits, but refuses what another account or region
-encrypted. A proxy that spreads its calls over several of them causes that, and so does a new key.
+encrypted. A proxy that spreads its calls over several of them causes that, and so does a new key or
+another endpoint.
 The way on is the same.
 """
 
@@ -80,7 +81,7 @@ class LuminaThinking(AgentMiddleware):
             self.said = True
             who = "The model" if self.agent_name == "main" else f"The sub-agent {self.agent_name}"
             why = (
-                "another account or region behind the LLM proxy encrypted it"
+                "another account or region encrypted it"
                 if not_read
                 else "its instructions, tools or messages have changed since"
             )

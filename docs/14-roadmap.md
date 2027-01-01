@@ -1183,3 +1183,18 @@ downloaded and only file with .zip extension needs to be extracted" (F-63). How 
 - **Going back to an older release works** with `LUMINA_ALLOW_NEWER_SCHEMA=true`: it shows each part as a file of its own again, and zips that were put together stay usable.
 - **Tried:** in a browser with a demo ticket and with parts from the PC, also with one missing; parts made by the program Info-ZIP, also a zip of 4.4 GB. **Not tried:** a real ticket with a split zip, the zip program that the team uses.
 - Proposed here, not confirmed by Siddhu: one line for all parts; the endings `.z01` and `.zip.001`; only the whole zip is kept; three tries for a part. Left out: a split zip inside another archive, split RAR files.
+
+### Several LLM endpoints (between phases 8 and 9)
+
+**As built (1 Jan 2027, release 0.48.0, migration `0036`).** Siddhu, 1 Jan: "currently we can add only one endpoint for llm models right. can we change that?", and after clickable screens "okay implement it" (F-64).
+How it works: [09](09-analysis-engine.md#llm-endpoints); the page: [07](07-lumina-admin.md#llm-endpoints).
+
+- **LUMINA Admin, *Models*** has the tab *Endpoints* in place of *LLM proxy*. Each model has an endpoint, and a third API style, *Anthropic*, calls Claude over the Messages API.
+- Where it is: table `llm_endpoints`, `llm_models.endpoint_id`; `harness/endpoints.py` (which endpoint and key a model has), `harness/llm.py` (`endpoint_model`, `ProxyChatAnthropic`), `services/llm_endpoints.py`;
+  `frontend/src/pages/admin/AdminEndpoints.tsx`. Tests: `test_llm_endpoints.py`, `admin.test.tsx`; `tests/claude_api.py` (`MessagesApi`) stands in for Anthropic's API.
+- **After the update** nothing has to be set: the proxy from before is the first endpoint, *Company LLM proxy*, with its key, and all models belong to it. **Scripts** that used `/admin/llm-proxy` need the new addresses ([12](12-api.md)).
+- **Fixed on the way:** *New investigation* took the first model of the list in place of the project's own when the list came first. With models at several endpoints that can be one at another endpoint.
+- **Going back to an older release works** with `LUMINA_ALLOW_NEWER_SCHEMA=true`: it uses the one proxy with the settings from before the update. If its key was replaced meanwhile, it has to be entered there again. Models of other endpoints don't work there.
+- **Not tried:** a real second gateway, the company's proxy, a real Claude model over the *Anthropic* style, where a gateway for Claude puts the cost.
+- Proposed here, not confirmed by Siddhu one by one: no switch to another endpoint by itself; an endpoint can be deleted only once no model belongs to it; only LUMINA Admins see endpoints; the longest answer of a Claude model
+  (64,000 tokens, 32,000 when LUMINA doesn't know the deployment's name); without a choice of the admin, a model belongs to the only endpoint.

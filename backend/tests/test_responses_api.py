@@ -19,19 +19,19 @@ SOL = "gpt-6.1-sol"
 
 
 @pytest.fixture
-def openai_api(project, client, admin_headers, monkeypatch) -> OpenAi:
+def openai_api(project, client, admin_headers, endpoint, monkeypatch) -> OpenAi:
     """The project's first model is ``gpt-a``, which takes tools over Chat Completions."""
     api = OpenAi()
     monkeypatch.setattr(llm, "transport", httpx.MockTransport(api))
     monkeypatch.setattr(llm, "_over_responses", set())
     monkeypatch.setattr(runner, "remind_report", False)
-    use_proxy(client, admin_headers, api_style="openai", base_url="https://llm.example/v1")
+    reach(client, admin_headers, endpoint, api_style="openai", base_url="https://llm.example/v1")
     return api
 
 
-def use_proxy(client, admin_headers, **values) -> None:
-    r = client.put(
-        "/api/v1/admin/llm-proxy", json={"key": "s3cret-key", **values}, headers=admin_headers
+def reach(client, admin_headers, endpoint: dict, **values) -> None:
+    r = client.patch(
+        f"/api/v1/admin/llm-endpoints/{endpoint['id']}", json=values, headers=admin_headers
     )
     assert r.status_code == 200, r.text
 
@@ -179,8 +179,8 @@ def test_a_proxy_without_the_responses_api_is_said_clearly(
     assert say(client, settings, inv, "Again, please.") == ("done", "")
 
 
-def test_the_azure_style(client, admin_headers, run_jobs, settings, openai_api, sol):
-    use_proxy(client, admin_headers, api_style="azure", base_url="https://llm.example")
+def test_the_azure_style(client, admin_headers, endpoint, run_jobs, settings, openai_api, sol):
+    reach(client, admin_headers, endpoint, api_style="azure", base_url="https://llm.example")
     inv = start(client, run_jobs, model_id=sol)
     openai_api.script = [[("log_inventory", {})], "The token expired."]
     run_turns(settings)
@@ -194,9 +194,7 @@ def test_the_azure_style(client, admin_headers, run_jobs, settings, openai_api, 
 
 def test_the_admins_test_sends_a_tool(client, admin_headers, openai_api, sol, project):
     def test(model_id: str) -> dict:
-        r = client.post(
-            "/api/v1/admin/llm-proxy/test", json={"model_id": model_id}, headers=admin_headers
-        )
+        r = client.post(f"/api/v1/admin/models/{model_id}/test", headers=admin_headers)
         return r.json()
 
     openai_api.script = ["OK", "OK"]
@@ -295,8 +293,8 @@ def test_a_level_can_be_tried_before_it_is_saved(client, admin_headers, openai_a
     assert [m["name"] for m in client.get("/api/v1/models").json()] == ["Model A"]
     tried = db.scalars(select(AuditEvent).where(AuditEvent.action == "model.test")).all()
     assert [e.summary for e in tried] == [
-        "Tested gpt-6.1-sol with high effort: ok",
-        "Tested gpt-6.1-sol with none effort: failed",
+        "Tested gpt-6.1-sol on Company LLM with high effort: ok",
+        "Tested gpt-6.1-sol on Company LLM with none effort: failed",
     ]
 
 

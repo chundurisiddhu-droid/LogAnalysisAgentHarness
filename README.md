@@ -11,9 +11,9 @@ their own.
 
 - **LUMINA UI**: web app for engineers (fetch a ticket, pick attachments, run, read, share).
 - **LUMINA MCP**: the same capabilities as tools for AI assistants (Claude, IDE agents).
-- **LUMINA Admin**: setup (LLM proxy and models, Jira and RTC connections, projects, agent files and skills, Graphify graphs, MCP keys).
+- **LUMINA Admin**: setup (LLM endpoints and models, Jira and RTC connections, projects, agent files and skills, Graphify graphs, MCP keys).
 
-> **Status:** release 0.47.0. Everything up to the MCP server (phases 1 to 8) is built: ticket intake, the
+> **Status:** release 0.48.0. Everything up to the MCP server (phases 1 to 8) is built: ticket intake, the
 > agent, reports, the Graphify code graph, agent setup, one flow with a fault tree, with or without logs, adding files to an investigation, comparing a log with one of a run that worked, running an investigation again with another model and comparing the reports, asking people if the root cause was right, a tag on tickets whose analysis is done, building skills in a chat from the code graph and the SWAD, giving the agent the source code of a project, a Health page for admins (what works, what failed, how long everything takes), guides with pictures for users, Graph Managers and Project Admins, deleting old investigations, and five things that are switched off: company sign-in (SSO), asking for access to a project, taking new code graphs from a folder, several versions of a code graph to choose from, and posting a report's summary to its Jira or RTC ticket. **Next:**
 > setting it up on the company server. Not tried for real yet: the company's LLM proxy, Jira, attachments from RTC, a real code
 > graph, and the RHEL install itself. Then phase 9 (known bugs to measure with, go-live).
@@ -60,7 +60,7 @@ Tests: `pytest` in `backend/` (uses `LUMINA_TEST_DATABASE_URL`, default
 `postgresql+psycopg://lumina:lumina@localhost:5432/lumina_test`), and `npm test` in `frontend/`.
 
 Settings live in `$LUMINA_HOME/config/lumina.env` (environment variables win); [all of them](docs/17-setup-guide.md#all-settings).
-**The LLM key is not one of them:** it is entered in LUMINA Admin, *Models*, *LLM proxy*, and stored encrypted.
+**The LLM keys are not among them:** they are entered in LUMINA Admin, *Models*, *Endpoints*, and stored encrypted.
 LUMINA's own log is `$LUMINA_HOME/logs/lumina.log`. `lumina status` shows the release, the central folder and the
 database schema.
 

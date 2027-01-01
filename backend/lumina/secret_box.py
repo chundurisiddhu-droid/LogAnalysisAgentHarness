@@ -1,4 +1,4 @@
-"""Encrypts the secrets stored in the database: of trackers, the LLM proxy and the company
+"""Encrypts the secrets stored in the database: of trackers, LLM endpoints and the company
 sign-in. Also what LUMINA hands out and must recognise again (:func:`seal`).
 
 The key lives in the central folder (``config/secret.key``), not in the database, so a
@@ -44,12 +44,12 @@ def encrypt(home: Path, secret: str) -> str:
 def decrypt(home: Path, token: str) -> str:
     path = key_path(home)
     if not path.is_file():
-        raise SecretUnreadable(f"{path} is missing, so the stored tracker secret can't be read.")
+        raise SecretUnreadable(f"{path} is missing, so the stored secret can't be read.")
     try:
         return Fernet(path.read_bytes().strip()).decrypt(token.encode()).decode()
     except (InvalidToken, ValueError) as exc:
         raise SecretUnreadable(
-            f"The stored tracker secret doesn't match {path}. Enter the secret again."
+            f"The stored secret doesn't match {path}. Enter the secret again."
         ) from exc
 
 
