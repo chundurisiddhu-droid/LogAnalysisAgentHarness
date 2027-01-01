@@ -133,6 +133,7 @@ Since 0.46.0 the page *Home* takes the place of the dashboard, and *Active runs*
 Since 0.46.1 a project's page has the short list of *Investigations* too (Siddhu, 1 Jan: "go to any project page you will still see the old format"), without the lines with the key, the tracker, the model and the code graph under its name.
 The line about the code graph is on *New investigation*, below the project. What an admin wrote as the project's description stays. *Delete* is in the list on the left and in the investigation.
 *New investigation* shows only the number and the date of the code graph, not what was typed as its software version (Siddhu, 1 Jan: "comments of that graph version, which is not required").
+Since 0.46.2 the agent's questions keep their height below a long conversation (Siddhu, 1 Jan: "lumina is asking me questions but unable to view them"). Before, the longer the conversation, the less of them could be seen, down to nothing, and the buttons were covered.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of

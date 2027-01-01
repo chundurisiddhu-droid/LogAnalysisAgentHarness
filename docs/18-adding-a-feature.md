@@ -83,6 +83,9 @@ for Siddhu, not a side effect of a feature.
   top (`InvestigationHeader.tsx`) and one row to write in. A new button goes into the "…" menu, or gets the class
   `roomy` and a `tight` twin in the menu, so that it leaves the row when the row is narrow. New facts about an
   investigation go into the side panel or the menu, not into another row.
+- **What scrolls starts at no height** (`flex: 1 1 0; min-height: 0`) when something below it may shrink too, like the
+  agent's questions below the conversation. With `flex: 1 1 auto` the longer one presses the other to nothing, and that
+  only shows with much content: try the investigation page with a long conversation that waits for an answer.
 - **One process, PostgreSQL, files.** No Redis, no second service, no container for LUMINA itself.
   One developer runs all of this.
 
