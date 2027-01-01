@@ -1,6 +1,6 @@
 # 20 – Skill builder
 
-**As built, release 0.46.0** (migrations `0028` and `0030`, F-49 and F-51). A chat in which the people of a project build a skill for the agent, from the code
+**As built, release 0.47.0** (migrations `0028` and `0030`, F-49 and F-51). A chat in which the people of a project build a skill for the agent, from the code
 graph and their documents, such as the SWAD (the software architecture document). An admin approves each skill before the agent gets it. What a skill is, and the other ways to
 add one: [07](07-lumina-admin.md#skills-and-instructions).
 

@@ -462,7 +462,7 @@ export function TicketDialog({
                           </svg>
                           <div className="trow-n">
                             <span className={`nm${on ? "" : " dim"}`}>{a.filename}</span>
-                            <span className="note">
+                            <span className="note" title={a.parts.join(", ") || undefined}>
                               {usedIn(a) > 0
                                 ? isUsed(a)
                                   ? USED
@@ -471,7 +471,9 @@ export function TicketDialog({
                                 ? "Downloaded before"
                                 : a.download_status === "failed"
                                   ? `Download failed: ${a.download_error}`
-                                  : a.mime_type || "File"}
+                                  : a.parts.length
+                                    ? `Split zip, all ${a.parts.length} parts are downloaded together`
+                                    : a.mime_type || "File"}
                             </span>
                           </div>
                           {isNew(a) && <span className="wtag log">New since the start</span>}

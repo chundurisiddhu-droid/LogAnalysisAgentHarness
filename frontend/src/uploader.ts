@@ -1,7 +1,7 @@
 // Resumable uploads: the file goes up in chunks. After a network error the browser asks the
 // server how much has arrived and continues from there, so a 2 GB log doesn't start over.
 
-import { ApiError, api, graphApi, type GraphVersion, type Upload } from "./api";
+import { ApiError, api, graphApi, type GraphVersion, type Upload, type UploadPart } from "./api";
 
 const RETRIES = 6;
 
@@ -14,13 +14,15 @@ export interface UploadProgress {
   size: number;
 }
 
+/** ``parts``: what the file consists of, when it is a split zip (splitZip.ts). */
 export async function uploadFile(
   projectKey: string,
   file: File,
   onProgress: (p: UploadProgress) => void,
   isCancelled: () => boolean = () => false,
+  parts?: UploadPart[],
 ): Promise<Upload> {
-  let upload = await api.createUpload(projectKey, file.name, file.size);
+  let upload = await api.createUpload(projectKey, file.name, file.size, parts);
   const chunk = upload.chunk_size;
   let offset = 0;
   let failures = 0;

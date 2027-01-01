@@ -72,6 +72,8 @@ A window shows the ticket. If the ticket has been investigated before, the windo
 2. Attachments that look like logs or archives are ticked in advance. Pictures cannot be read yet.
 3. Click **Download and unpack**. Archives are unpacked, including archives inside archives.
 
+A zip file that was split into parts, for example `logs.001`, `logs.002` and `logs.zip`, is one line in the list: `logs.zip` with the number of its parts. One tick downloads all parts, and LUMINA puts them together.
+
 ### 3. Select the files
 
 ![The window with the unpacked files as a tree](ticket-files)
@@ -108,6 +110,7 @@ A ticket is not required. Select the project, leave **Bug ID** empty, and drop t
 | One file | Up to 2 GB. A LUMINA Admin can change this limit. |
 | One investigation | Up to 5 GB after unpacking. A LUMINA Admin can change this limit. |
 | Archives | Unpacked automatically, up to 5 levels deep. |
+| A zip file split into parts | Select **all parts at once**, for example `logs.001`, `logs.002` and `logs.zip`. LUMINA puts them together. |
 | Pictures | Cannot be read yet. The content has to be described in words. |
 
 ## Start without logs {#nologs}
@@ -391,6 +394,7 @@ An assistant can open the same projects as its user. It cannot answer questions 
 | Problem | Solution |
 |---|---|
 | The ticket cannot be fetched | Check the ID and the project. If both are correct, inform a LUMINA Admin: the connection to Jira or RTC may need a new login. The investigation can be started with local files in the meantime. |
+| A part of a split zip file is missing | The message names the part. Attach it to the ticket and fetch the ticket again, or add all parts at once from the computer. |
 | A file is not ticked | The file rules of the project exclude it. Tick it manually. If this happens regularly, ask a LUMINA Admin to change the rule. |
 | No investigation can be started in a project | The project is locked. A LUMINA Admin can unlock it. |
 | The investigation has been waiting for a long time | Check the status. **Waiting for answer** requires an answer from a user. **Queued** starts when another investigation has ended. |

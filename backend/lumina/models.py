@@ -672,6 +672,10 @@ class TicketAttachment(Base):
         ForeignKey("stored_files.sha256", ondelete="SET NULL"), nullable=True
     )
     downloaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # A split zip (files/split_zip.py), on the attachment that stands for all its parts: what its
+    # download was put together from, [[external id, size], ...]. Empty list: LUMINA looked, and
+    # it is complete without the numbered files next to it.
+    parts: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
 
     ticket: Mapped[Ticket] = relationship(back_populates="attachments")
     stored: Mapped[StoredFile | None] = relationship(lazy="joined")
@@ -697,6 +701,9 @@ class Upload(Base):
     uploaded_by: Mapped[str] = mapped_column(String(80), nullable=False)
     created_at: Mapped[datetime] = _now_col()
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # A split zip comes as one upload, its parts one after the other: [{name, size}, ...].
+    parts: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
+    error: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
 
     stored: Mapped[StoredFile | None] = relationship(lazy="joined")
 

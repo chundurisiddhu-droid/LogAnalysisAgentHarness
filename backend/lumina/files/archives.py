@@ -2,7 +2,8 @@
 
 Supported: zip, tar, tar.gz/tgz, tar.bz2, tar.xz, 7z, and single compressed files
 (.gz, .bz2, .xz). RAR is reported, not opened (F-15: only if needed). Archives inside
-archives are opened up to ``max_depth`` levels (F-15: 5).
+archives are opened up to ``max_depth`` levels (F-15: 5). A zip that was split into parts is
+put together before it comes here (files/split_zip.py).
 
 Protection: paths with ``..``, absolute paths and links are skipped (zip-slip), there is
 a limit on entries and on how big a nested archive may get, and a file that grows past
@@ -42,6 +43,7 @@ import py7zr
 import py7zr.exceptions
 from py7zr.io import Py7zIO, WriterFactory
 
+from lumina.files import split_zip
 from lumina.files.detect import (
     HEAD_BYTES,
     archive_kind,
@@ -527,12 +529,31 @@ class _Inventory:
                 entries.append(self._file_entry(safe, size, head))
 
 
+def _one_part(size: int, text: str) -> dict[str, Any]:
+    """One part of a split zip, without the others: nobody can use it."""
+    return {
+        "version": INVENTORY_VERSION,
+        "kind": "archive",
+        "archive_kind": "zip",
+        "size": size,
+        "entries": [],
+        "error": text,
+        "one_part": True,
+        "entry_count": 0,
+        "unpacked_size": 0,
+        "skipped": 0,
+        "truncated": False,
+    }
+
+
 def inventory(path: Path, name: str, cache_dir: Path, limits: Limits) -> dict[str, Any]:
     """Describe a stored file: a plain file, or an archive and everything inside it."""
     size = path.stat().st_size
     with open(path, "rb") as f:
         head = f.read(HEAD_BYTES)
     kind = archive_kind(name, head)
+    if kind is None and (one_part := split_zip.alone(path, name)):
+        return _one_part(size, one_part)
     if kind is None:
         found = sniff(name, head, truncated=size > len(head))
         return {
@@ -547,6 +568,8 @@ def inventory(path: Path, name: str, cache_dir: Path, limits: Limits) -> dict[st
         shutil.rmtree(cache_dir)
     walker = _Inventory(cache_dir, limits)
     entries, error = walker.list_archive(path, kind, name, depth=1)
+    if error and not entries and (one_part := split_zip.alone(path, name)):
+        return _one_part(size, one_part)
     return {
         "version": INVENTORY_VERSION,
         "kind": "archive",

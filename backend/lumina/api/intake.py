@@ -98,16 +98,18 @@ def _rules(project: Project) -> FileRules:
     return FileRules.from_json(project.file_rules)
 
 
-def _attachment_out(att: TicketAttachment, rules: FileRules) -> AttachmentOut:
-    hint = attachment_hint(att.filename, rules)
+def _attachment_out(item: tickets.Shown, rules: FileRules) -> AttachmentOut:
+    att = item.att
+    hint = attachment_hint(item.name, rules)
     stored: StoredFile | None = att.stored
     return AttachmentOut(
         id=att.id,
-        filename=att.filename,
-        size=att.size,
+        filename=item.name,
+        parts=[p.filename for p in item.parts],
+        size=item.size,
         mime_type=att.mime_type,
         author=att.author,
-        created=att.created,
+        created=item.created,
         present=att.present,
         tag=hint.tag,
         tag_why=hint.why,
@@ -182,7 +184,7 @@ def _ticket_out(db: Db, ticket: Ticket) -> TicketOut:
         created=ticket.created,
         fetched_at=ticket.fetched_at,
         comments=[CommentOut(**c, by_lumina=by_lumina(c["body"])) for c in ticket.comments],
-        attachments=[_attachment_out(a, rules) for a in ticket.attachments if a.present],
+        attachments=[_attachment_out(a, rules) for a in tickets.shown(ticket)],
         investigations=[_brief(db, i) for i in previous],
         versions=names,
         graph_version_id=graph.id if graph else None,
@@ -278,7 +280,8 @@ def attachment_tree(attachment_id: uuid.UUID, db: Db, settings: AppSettings) -> 
         raise Conflict("That attachment is gone. Fetch the ticket again.")
     project = projects.get_project(db, att.ticket.project_id)
     error = att.download_error if att.download_status == DownloadStatus.failed else ""
-    return _tree(settings, "attachment", att.id, att.filename, att.stored, error, _rules(project))
+    name = tickets.shown_as(att).name
+    return _tree(settings, "attachment", att.id, name, att.stored, error, _rules(project))
 
 
 # --- Uploads ------------------------------------------------------------------------------
@@ -293,6 +296,7 @@ def _upload_out(upload: Upload) -> UploadOut:
         received=upload.received,
         status=upload.status,
         uploaded_by=upload.uploaded_by,
+        error=upload.error,
         inventory_status=stored.inventory_status if stored else None,
         inventory_error=stored.inventory_error if stored else "",
         kind=stored.kind if stored and stored.inventory_status == InventoryStatus.ready else None,
@@ -303,9 +307,11 @@ def _upload_out(upload: Upload) -> UploadOut:
 
 @router.post("/uploads", response_model=UploadOut, status_code=status.HTTP_201_CREATED)
 def create_upload(body: UploadCreate, user: UserName, db: Db, settings: AppSettings) -> UploadOut:
-    """Start an upload. Then PUT the bytes in chunks and POST .../complete."""
+    """Start an upload. Then PUT the bytes in chunks and POST .../complete. A split zip is one
+    upload: ``parts`` says what comes one after the other."""
     project = _usable_project(db, body.project_key)
-    upload = uploads.create(db, settings, project, body.filename, body.size, user)
+    parts = [(p.name, p.size) for p in body.parts]
+    upload = uploads.create(db, settings, project, body.filename, body.size, user, parts)
     db.commit()
     return _upload_out(upload)
 
@@ -349,7 +355,9 @@ def remove_upload(upload_id: uuid.UUID, db: Db, settings: AppSettings) -> None:
 def upload_tree(upload_id: uuid.UUID, db: Db, settings: AppSettings) -> FileTreeOut:
     upload = uploads.get_upload(db, upload_id)
     project = projects.get_project(db, upload.project_id)
-    error = "The upload failed. Upload the file again." if upload.status == "failed" else ""
+    error = ""
+    if upload.status == "failed":
+        error = upload.error or "The upload failed. Upload the file again."
     stored = upload.stored if upload.status == "ready" else None
     return _tree(settings, "upload", upload.id, upload.filename, stored, error, _rules(project))
 

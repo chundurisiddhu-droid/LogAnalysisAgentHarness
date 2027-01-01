@@ -37,7 +37,7 @@ export const TOOL_GROUPS: { title: string; note: string; tools: GuideTool[] }[] 
       { name: "upload_text", does: "Uploads a small text file, up to 2 MB." },
       {
         name: "create_upload",
-        does: "Uploads any other file from your computer. The assistant runs two curl commands for it, and may ask you first.",
+        does: "Uploads any other file from your computer. The assistant runs two curl commands for it, and may ask you first. A zip that is split into parts works too.",
       },
       {
         name: "start_investigation",

@@ -1,16 +1,24 @@
-"""Fetching tickets and downloading their attachments (docs/06, T-4, F-17, F-30)."""
+"""Fetching tickets and downloading their attachments (docs/06, T-4, F-17, F-30).
+
+A zip that somebody split into parts is one item for people (:func:`shown`): one of its parts stands
+for all of them, and its download gets them all and puts them together (files/split_zip.py)."""
 
 import logging
 import time
+from collections.abc import Callable
+from contextlib import suppress
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from lumina import jobs
 from lumina.config import Settings
 from lumina.errors import Invalid, NotFound
+from lumina.files import split_zip
 from lumina.graphs import choice
 from lumina.models import DownloadStatus, Project, Ticket, TicketAttachment
 from lumina.services import people, stored_files, trackers
@@ -26,6 +34,73 @@ from lumina.trackers.base import (
 log = logging.getLogger("lumina.tickets")
 
 PROGRESS_EVERY_SECONDS = 1.0
+# A split zip of 2 GB is a hundred downloads, so one that breaks off must not cost the others.
+PART_TRIES = 3
+PART_WAIT_SECONDS = 2.0
+
+
+@dataclass
+class Shown:
+    """An attachment as people see it. ``att`` has its download."""
+
+    att: TicketAttachment
+    name: str
+    # Of a split zip: all of them in order, ``att`` too. Empty for any other file.
+    parts: list[TicketAttachment] = field(default_factory=list)
+
+    @property
+    def size(self) -> int | None:
+        if not self.parts:
+            return self.att.size
+        return sum(p.size or 0 for p in self.parts) or None
+
+    @property
+    def created(self) -> datetime | None:
+        """When the last part came."""
+        return max((p.created for p in self.parts if p.created), default=self.att.created)
+
+    def made_of(self) -> list[list[Any]] | None:
+        return [[p.external_id, p.size] for p in self.parts] or None
+
+
+def shown(ticket: Ticket) -> list[Shown]:
+    """The attachments that are on the ticket, the parts of a split zip together as one."""
+    present = [a for a in ticket.attachments if a.present]
+    # Of two files with the same name the newer one counts. One that turned out to be complete
+    # is no part of anything.
+    never = datetime.min.replace(tzinfo=UTC)
+    could = sorted((a for a in present if a.parts != []), key=lambda a: a.created or never)
+    found: dict[Any, Shown] = {}
+    inside: set[Any] = set()
+    for group in split_zip.groups([a.filename for a in could]):
+        parts = [could[i] for i in group.parts]
+        lead = could[group.lead]
+        found[lead.id] = Shown(lead, group.name, parts)
+        inside.update(p.id for p in parts)
+    return [
+        found.get(a.id) or Shown(a, a.filename)
+        for a in present
+        if a.id in found or a.id not in inside
+    ]
+
+
+def shown_as(att: TicketAttachment) -> Shown:
+    """What people see of this attachment: the whole zip, when it is a part of one."""
+    for item in shown(att.ticket):
+        if item.att.id == att.id or any(p.id == att.id for p in item.parts):
+            return item
+    return Shown(att, att.filename)  # no longer on the ticket
+
+
+def _forget_incomplete(ticket: Ticket) -> None:
+    """A split zip has to be downloaded again when other parts are there now, or when a release
+    before 0.47.0 took the .zip for the whole file."""
+    for item in shown(ticket):
+        att = item.att
+        if item.parts and att.sha256 and att.parts != item.made_of():
+            att.download_status = DownloadStatus.none
+            att.sha256 = None
+            att.bytes_done = 0
 
 
 def get_ticket(db: Session, ticket_id: Any) -> Ticket:
@@ -50,6 +125,7 @@ def fetch(
     with_versions = choice.is_on(db)
     known = ticket is not None and (ticket.versions is not None or not with_versions)
     if ticket is not None and known and not refresh and ticket.fetched_at >= fresh:
+        _forget_incomplete(ticket)
         return ticket
 
     adapter = trackers.adapter_for(settings, project)
@@ -95,6 +171,7 @@ def fetch(
             # Same id, different file: download it again when asked.
             att.download_status = DownloadStatus.none
             att.sha256 = None
+            att.parts = None
         att.position = position
         att.filename = item.filename
         att.size = item.size
@@ -106,6 +183,8 @@ def fetch(
     for att in ticket.attachments:
         if att.external_id not in seen:
             att.present = False
+    db.flush()
+    _forget_incomplete(ticket)
     db.flush()
     return ticket
 
@@ -121,7 +200,8 @@ def _versions(adapter: TrackerAdapter, key: str) -> list[str]:
 
 
 def request_downloads(db: Session, ticket: Ticket, attachment_ids: list[Any]) -> list[str]:
-    """Queue downloads for these attachments. Already downloaded ones are reused (F-17)."""
+    """Queue downloads for these attachments. Already downloaded ones are reused (F-17). Any part of
+    a split zip stands for all of it."""
     by_id = {str(a.id): a for a in ticket.attachments}
     queued = []
     for raw in attachment_ids:
@@ -130,6 +210,7 @@ def request_downloads(db: Session, ticket: Ticket, attachment_ids: list[Any]) ->
             raise NotFound("That attachment is not on this ticket.")
         if not att.present:
             raise Invalid(f"{att.filename} is no longer on the ticket.")
+        att = shown_as(att).att
         if att.download_status in (DownloadStatus.queued, DownloadStatus.downloading):
             continue
         if att.download_status == DownloadStatus.ready and att.stored is not None:
@@ -161,16 +242,14 @@ def run_download(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
         project = db.get(Project, att.ticket.project_id)
         assert project is not None
         adapter = trackers.adapter_for(settings, project)
-        item = AttachmentData(
-            id=att.external_id,
-            filename=att.filename,
-            size=att.size,
-            mime_type=att.mime_type,
-            content_url=att.content_url,
-        )
+        item = shown_as(att)
+        files = [_data(a) for a in item.parts or [att]]
+        split = bool(item.parts)
+        made_of = item.made_of()
         att.download_status = DownloadStatus.downloading
+        att.bytes_done = 0
         db.commit()
-        att_id, name, project_id = att.id, att.filename, project.id
+        att_id, name, project_id = att.id, item.name, project.id
 
     last = [0.0]
 
@@ -187,7 +266,11 @@ def run_download(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
 
     writer = stored_files.HashingWriter(settings)
     try:
-        adapter.download(item, writer, progress)  # type: ignore[arg-type]
+        if split and not _download_parts(settings, adapter, name, files, writer, progress):
+            # The .zip is complete, and only that one was downloaded.
+            made_of = []
+        elif not split:
+            adapter.download(files[0], writer, progress)  # type: ignore[arg-type]
         writer.close()
     except LoginRefused as exc:
         writer.discard()
@@ -206,10 +289,89 @@ def run_download(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
         if att is None:
             return
         att.sha256 = stored.sha256
+        att.parts = made_of
         att.bytes_done = writer.size
-        if att.size is None:
+        if att.size is None and not made_of:
             att.size = writer.size
         att.download_status = DownloadStatus.ready
         att.downloaded_at = datetime.now(UTC)
         db.commit()
     jobs.wake()
+
+
+def _data(att: TicketAttachment) -> AttachmentData:
+    return AttachmentData(
+        id=att.external_id,
+        filename=att.filename,
+        size=att.size,
+        mime_type=att.mime_type,
+        content_url=att.content_url,
+    )
+
+
+def _download_parts(
+    settings: Settings,
+    adapter: TrackerAdapter,
+    name: str,
+    files: list[AttachmentData],
+    out: stored_files.HashingWriter,
+    progress: Callable[[int], None],
+) -> bool:
+    """Download the parts of a split zip and write the whole zip to ``out``. The .zip comes first,
+    because it says how many parts there are: if one isn't on the ticket, nobody waits for the
+    others. False: the .zip is complete without them, and ``out`` has just that one."""
+    pieces: list[split_zip.Piece] = []
+    done = 0
+
+    def get(item: AttachmentData) -> split_zip.Piece:
+        nonlocal done
+        piece = _download_part(settings, adapter, item, lambda n: progress(done + n))
+        pieces.append(piece)
+        done += piece.size
+        return piece
+
+    try:
+        before = None
+        for item in files:
+            if split_zip.number_of(item.filename) is None:
+                last = get(item)
+                try:
+                    before = split_zip.parts_before(last)
+                except split_zip.NotSplit:
+                    split_zip.copy(last, out)
+                    return False
+        for item in split_zip.needed(files, before, lambda f: f.filename):
+            get(item)
+        # Each part goes as soon as it is copied, so that the disk never holds all of it twice.
+        split_zip.join(name, pieces, out, done=lambda p: p.path.unlink(missing_ok=True))
+        return True
+    except split_zip.PartMissing as exc:
+        raise split_zip.SplitError(f"{exc} {split_zip.ALL_NEEDED}") from exc
+    finally:
+        for piece in pieces:
+            with suppress(OSError):
+                piece.path.unlink(missing_ok=True)
+
+
+def _download_part(
+    settings: Settings,
+    adapter: TrackerAdapter,
+    item: AttachmentData,
+    progress: Callable[[int], None],
+) -> split_zip.Piece:
+    for attempt in range(1, PART_TRIES + 1):
+        writer = stored_files.HashingWriter(settings)
+        try:
+            adapter.download(item, writer, progress)  # type: ignore[arg-type]
+            writer.close()
+            return split_zip.Piece(item.filename, writer.path, writer.size)
+        except TrackerError as exc:
+            writer.discard()
+            if attempt == PART_TRIES or not isinstance(exc.__cause__, httpx.HTTPError):
+                raise  # the server said no, and will say it again
+            log.warning("%s: %s Trying again.", item.filename, exc)
+            time.sleep(PART_WAIT_SECONDS * attempt)
+        except BaseException:
+            writer.discard()
+            raise
+    raise AssertionError("unreachable")

@@ -57,7 +57,7 @@ from lumina.models import (
     TurnKind,
     Upload,
 )
-from lumina.services import flow, good_runs, people, starting, stored_files
+from lumina.services import flow, good_runs, people, starting, stored_files, tickets
 from lumina.services.people import Caller
 from lumina.trackers.comments import by_lumina
 
@@ -261,9 +261,12 @@ def _resolve(
         att = db.get(TicketAttachment, pick.id)
         if att is None or ticket is None or att.ticket_id != ticket.id:
             raise Invalid("A picked attachment is not on this ticket.")
+        item = tickets.shown_as(att)
+        if item.att.id != att.id:
+            raise Invalid(f"{att.filename} is a part of {item.name}. Pick files inside that one.")
         if att.download_status != DownloadStatus.ready or att.stored is None:
-            raise Invalid(f"{att.filename} is not downloaded yet.")
-        stored, name = att.stored, att.filename
+            raise Invalid(f"{item.name} is not downloaded yet.")
+        stored, name = att.stored, item.name
     elif pick.source == "upload":
         upload = db.get(Upload, pick.id)
         if upload is None or upload.project_id != project.id or upload.status == "removed":
@@ -289,6 +292,8 @@ def _resolve(
         openable = inv["kind"] == "archive" and (inv.get("entries") or not inv.get("error"))
         if openable:
             raise Invalid(f"Pick files inside {name}, not the whole archive.")
+        if inv.get("one_part"):
+            raise Invalid(f"{name}: {inv['error']}")
         sniff = inv.get("sniff") or {}
         size = int(inv.get("size") or stored.size)
         verdict = classifier.classify(name, size, sniff)

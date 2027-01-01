@@ -144,7 +144,7 @@ export function NewInvestigation() {
         out.push({
           key: u.localId,
           name: u.name,
-          from: "Your file",
+          from: u.parts ? `Your split zip, ${u.parts} parts` : "Your file",
           size: u.size,
           status: uploadStatus(u),
           remove: () => removeUpload(u),
