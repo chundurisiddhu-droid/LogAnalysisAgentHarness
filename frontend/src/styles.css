@@ -120,7 +120,6 @@ h2 { margin: 0; font-size: 15px; }
 .tile-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .tile-h b { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .tile-h .chip { flex: 0 0 auto; }
-.tag-ag { display: inline-block; font: 500 12px var(--mono); border: 1px solid #cfcfcf; border-radius: 2px; padding: 1px 6px; white-space: nowrap; color: var(--ink); background: #fff; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .chip.ok { background: var(--ok-bg); color: var(--ok); }
 .chip.warn { background: var(--warn-bg); color: var(--warn); }
@@ -439,7 +438,6 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .et th, .et td { padding: 8px 12px; border-bottom: 1px solid #ececec; text-align: left; font-size: 13.5px; vertical-align: middle; }
 .et thead th { font-size: 12px; color: var(--muted-2); font-weight: 600; background: var(--panel); position: sticky; top: 0; z-index: 1; }
 .et tbody th { font-weight: 400; }
-.et .num { text-align: right; white-space: nowrap; }
 .inv-link { display: flex; flex-direction: column; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
 .inv-link .mono { font-size: 12.5px; color: var(--red); font-weight: 500; }
 .inv-link:hover span:last-child { text-decoration: underline; }
@@ -758,8 +756,7 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .rcard-rc { display: flex; gap: 10px; align-items: baseline; font-size: 14px; font-weight: 500; }
 .rcard-sum .md { font-size: 13.5px; color: var(--muted-2); }
 
-/* lists: root cause column, filters, paging */
-.rc-cell { max-width: clamp(170px, 15vw, 240px); white-space: nowrap; }
+/* lists: filters, paging */
 .et .inv-link { min-width: 190px; }
 /* A narrower window (a laptop, or a 1920 x 1080 screen at 150 %): the list of investigations gets the room. */
 @media (max-width: 1535px) {
@@ -768,14 +765,7 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
   .et .inv-link { min-width: 170px; }
   .et .long { min-width: 84px; }
   .et .when { white-space: normal; }
-  .et .tag-ag { white-space: normal; min-width: 54px; }
-  .rc-cell { max-width: 150px; }
-  .rc-link { flex-wrap: wrap; gap: 2px 8px; }
-  .rc-link span:nth-child(2) { order: 1; flex: 1 0 100%; }
 }
-.rc-link { display: flex; align-items: center; gap: 8px; color: var(--ink); text-decoration: none; min-width: 0; }
-.rc-link span:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-size: 13px; }
-.rc-link:hover span:nth-child(2) { text-decoration: underline; }
 .filters { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .filters select, .filters input { border: 1px solid #bdbdbd; border-radius: 2px; background: #fff; min-height: 38px; padding: 0 10px; font: 400 13.5px "IBM Plex Sans", sans-serif; }
 .filters select:focus, .filters input:focus { outline: 2px solid var(--red); outline-offset: -1px; }
@@ -1120,7 +1110,6 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .del-note { margin: 0; font-size: 13px; color: var(--a-muted); }
 .del-skipped { font-size: 13px; color: #6b3400; background: #fff8ec; border: 1px solid #f1d4a6; border-radius: 6px; padding: 8px 12px; }
 .del-skipped ul { margin: 4px 0 0; padding-left: 18px; }
-.et .num .elk { display: block; margin: 2px 0 0 auto; min-height: 24px; }
 .composer-off { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; }
 .sto-facts { flex: 0 0 auto; flex-direction: row; flex-wrap: wrap; gap: 10px 36px; margin: 0; font-size: 13.5px; }
 .sto-facts dt { color: var(--a-muted); font-size: 12.5px; }

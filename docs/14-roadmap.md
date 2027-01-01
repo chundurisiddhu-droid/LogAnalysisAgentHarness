@@ -127,9 +127,11 @@ Since 0.42.0 the guides for users, Graph Managers and Project Admins are inside 
 Since 0.43.0 there is one page *Admin login* for everybody who looks after something, and a button to one's own project, with and without company sign-in ([below](#admin-login-between-phases-8-and-9)).
 Since 0.44.0 everyone can make their own key for an AI assistant once company sign-in is on, and the MCP tools are tidied up ([below](#mcp-for-everyone-between-phases-8-and-9)).
 Since 0.45.0 the dashboard shows the projects as buttons with only their names, without numbers and states (Siddhu, 31 Dec: "in projects dont show numbers just give project names as buttons").
-The dashboard, *Investigations* and *Active runs* have no line under the title any more, and their lists no root cause, agent and inputs, and no filters for agent and root cause. A project's page still has them.
+The dashboard, *Investigations* and *Active runs* have no line under the title any more, and their lists no root cause, agent and inputs, and no filters for agent and root cause. Since 0.46.1 a project's page is the same.
 *Contact* at the bottom of the sidebar shows whom to ask about LUMINA. LUMINA Admins enter the names and a text on the page *Contact* (F-60, no migration), because this repository is public. Until then the window says that there are no contacts yet.
 Since 0.46.0 the page *Home* takes the place of the dashboard, and *Active runs* is a status on the page *Investigations* ([below](#home-between-phases-8-and-9)).
+Since 0.46.1 a project's page has the short list of *Investigations* too (Siddhu, 1 Jan: "go to any project page you will still see the old format"), without the lines with the key, the tracker, the model and the code graph under its name.
+The line about the code graph is on *New investigation*, below the project. What an admin wrote as the project's description stays. *Delete* is in the list on the left and in the investigation.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of

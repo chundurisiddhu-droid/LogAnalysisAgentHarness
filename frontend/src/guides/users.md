@@ -383,7 +383,7 @@ An assistant can open the same projects as its user. It cannot answer questions 
 - **Select the logs that cover this time.** Logs from other days do not improve the result.
 - **State what is already known,** including causes that have been ruled out, and why.
 - **Add a good run,** if available.
-- **Check the software version.** The code graph belongs to one version, which is shown on the project page.
+- **Check the software version.** The code graph belongs to one version, which is shown below the project on the page **New investigation**.
 - **Add missing logs.** A Hypothesis often becomes Confirmed with the one log that the report asks for.
 
 ## Troubleshooting {#help}
@@ -396,7 +396,7 @@ An assistant can open the same projects as its user. It cannot answer questions 
 | The investigation has been waiting for a long time | Check the status. **Waiting for answer** requires an answer from a user. **Queued** starts when another investigation has ended. |
 | The status is Failed | Click **Try again**. The same files are used. If it fails again, send the link to a LUMINA Admin. |
 | The root cause is wrong | Click **Review** and state what is wrong. Answer **Was this right?** when the actual cause is known. |
-| The report contains little about the code | The project may have no code graph, or an outdated one. The project page shows its date. Contact the Graph Manager of the project. |
+| The report contains little about the code | The project may have no code graph, or an outdated one. The page **New investigation** shows its date below the project. Contact the Graph Manager of the project. |
 | The investigation cannot be redirected or stopped | This is limited to the person who started it and to admins. Other messages are read after the turn. |
 | A project or report cannot be opened | A LUMINA Admin has restricted the access. The page contains a button to request access. |
 

@@ -10,7 +10,7 @@ export function InvestigationsPage() {
       <div className="page-head">
         <h1>Investigations</h1>
       </div>
-      <InvestigationSearch key={query.toString()} initial={initial} short />
+      <InvestigationSearch key={query.toString()} initial={initial} />
     </main>
   );
 }

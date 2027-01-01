@@ -265,23 +265,3 @@ export function useDeleteInvestigation(
   );
   return { why: whyNotDelete(inv, admin, ofOneRun ? inv.status : undefined), ask: () => setOpen(true), dialog };
 }
-
-/** Delete in a list: a small link, and nothing for investigations this person can't delete. */
-export function DeleteInvestigation({
-  inv,
-  onDeleted,
-}: {
-  inv: InvestigationBrief;
-  onDeleted: (mode: DeleteMode) => void;
-}) {
-  const { why, ask, dialog } = useDeleteInvestigation(inv, onDeleted);
-  if (why) return null;
-  return (
-    <>
-      <button className="elk" aria-label={`Delete ${inv.ticket_key ?? "Local"} ${inv.title}`} onClick={ask}>
-        Delete
-      </button>
-      {dialog}
-    </>
-  );
-}

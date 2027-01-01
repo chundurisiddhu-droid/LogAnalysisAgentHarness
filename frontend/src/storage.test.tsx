@@ -5,13 +5,13 @@ import {
   adminApi,
   api,
   storageApi,
+  type DeleteMode,
   type DeletePlan,
   type InvestigationBrief,
   type StorageInvestigation,
 } from "./api";
 import { AppShell, useShell } from "./components/AppShell";
-import { DeleteInvestigation, whyNotDelete } from "./components/DeleteInvestigation";
-import { InvestigationsTable } from "./components/InvestigationsTable";
+import { useDeleteInvestigation, whyNotDelete } from "./components/DeleteInvestigation";
 import { setLogin, setUserName } from "./identity";
 import { AdminStorage } from "./pages/admin/AdminStorage";
 import { aLogin } from "./testing";
@@ -63,6 +63,16 @@ const plan = (over: Partial<DeletePlan> = {}): DeletePlan => ({
   ...over,
 });
 
+function Delete({ inv, onDeleted }: { inv: InvestigationBrief; onDeleted: (mode: DeleteMode, onlyRun: boolean) => void }) {
+  const { ask, dialog } = useDeleteInvestigation(inv, onDeleted);
+  return (
+    <>
+      <button onClick={ask}>Delete {inv.ticket_key}</button>
+      {dialog}
+    </>
+  );
+}
+
 describe("Delete on an investigation", () => {
   it("is for who started it and the LUMINA Admin, once it no longer works", () => {
     expect(whyNotDelete(brief(), false)).toBeNull();
@@ -78,7 +88,7 @@ describe("Delete on an investigation", () => {
       .spyOn(api, "deleteInvestigation")
       .mockResolvedValue({ investigations: 1, test_runs: 0, freed_bytes: 48 * MB, skipped: [] });
     const onDeleted = vi.fn();
-    render(<DeleteInvestigation inv={brief()} onDeleted={onDeleted} />);
+    render(<Delete inv={brief()} onDeleted={onDeleted} />);
     fireEvent.click(screen.getByRole("button", { name: /^Delete BRK-12/ }));
     expect(await screen.findByText(/frees 48 MB/)).toBeTruthy();
     expect(screen.getByText(/2 reports go too, and links to them stop working/)).toBeTruthy();
@@ -94,7 +104,7 @@ describe("Delete on an investigation", () => {
     const remove = vi.spyOn(api, "deleteInvestigation").mockRejectedValue(new Error("Brakes is locked."));
     const onDeleted = vi.fn();
     render(
-      <DeleteInvestigation
+      <Delete
         inv={brief({ files_deleted_at: "2026-12-01T10:00:00Z", files_deleted_by: "Admin" })}
         onDeleted={onDeleted}
       />,
@@ -108,25 +118,6 @@ describe("Delete on an investigation", () => {
     expect(onDeleted).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Keep" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("is in the list for your own investigations only", () => {
-    render(
-      <MemoryRouter>
-        <InvestigationsTable
-          items={[
-            brief(),
-            brief({ id: "i2", ticket_key: "BRK-13", started_by: "Ravi K", mine: false }),
-            brief({ id: "i3", ticket_key: "BRK-14", files_deleted_at: "2026-12-01T10:00:00Z" }),
-          ]}
-          empty=""
-          onDeleted={() => undefined}
-        />
-      </MemoryRouter>,
-    );
-    expect(screen.getByRole("button", { name: /Delete BRK-12/ })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Delete BRK-13/ })).toBeNull();
-    expect(screen.getByText("deleted").title).toMatch(/Log files deleted .* by/);
   });
 
   it("is told in the conversation", () => {

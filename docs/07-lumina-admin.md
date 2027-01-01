@@ -1,6 +1,6 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.46.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.46.1.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages

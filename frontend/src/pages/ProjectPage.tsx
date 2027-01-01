@@ -1,10 +1,8 @@
 import { Link, useParams } from "react-router-dom";
 import { useAccess } from "../access";
-import { TRACKER_LABELS } from "../api";
 import { useIsAdmin, useMyProjects } from "../identity";
 import { pageOf } from "../roles";
 import { useShell } from "../components/AppShell";
-import { graphText } from "../components/GraphLine";
 import { InvestigationSearch } from "../components/InvestigationSearch";
 import { AskHere } from "./AskForAccess";
 
@@ -46,16 +44,7 @@ export function ProjectPage() {
   return (
     <main className="page">
       <div className="page-head">
-        <div>
-          <h1>{p.name}</h1>
-          <p>
-            <span className="mono">{p.key}</span> · {TRACKER_LABELS[p.tracker_type]}
-            {p.default_model && <> · runs with {p.default_model.name}</>}
-          </p>
-          <p title={p.graph?.label}>
-            {graphText(p.graph, "No code graph yet: investigations work from the logs only")}
-          </p>
-        </div>
+        <h1>{p.name}</h1>
         <div className="inv-actions">
           {(admin || role) && (
             <Link className="ebtn" to={pageOf(p.key, admin ? "lumina_admin" : role!)}>
