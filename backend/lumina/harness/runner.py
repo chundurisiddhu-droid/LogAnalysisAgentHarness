@@ -57,7 +57,8 @@ from lumina.harness import (
 from lumina.harness import config as hconfig
 from lumina.harness.code_tools import make_code_tools
 from lumina.harness.compaction import LuminaCompaction
-from lumina.harness.config import ProxyConfig
+from lumina.harness.config import EndpointConfig
+from lumina.harness.endpoints import Endpoints
 from lumina.harness.fta_tools import make_fta_tools
 from lumina.harness.graph_tools import make_graph_tools
 from lumina.harness.middleware import (
@@ -134,11 +135,11 @@ register_harness_profile(
     ),
 )
 
-ModelFactory = Callable[[LlmModel, ProxyConfig, str | None], BaseChatModel]
+ModelFactory = Callable[[LlmModel, EndpointConfig, str | None], BaseChatModel]
 # Tests put a scripted model here.
 model_factory: ModelFactory = llm.make_model
 # The same for the decision model, which also gets its time limit in seconds.
-decision_factory: Callable[[LlmModel, ProxyConfig, str | None, int], BaseChatModel] = (
+decision_factory: Callable[[LlmModel, EndpointConfig, str | None, int], BaseChatModel] = (
     llm.make_decision_model
 )
 # Remind the agent once if its first turn ends without a report (tests of other parts
@@ -503,7 +504,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             return
         inv = db.get(Investigation, turn.investigation_id)
         model = db.get(LlmModel, turn.model_id) if turn.model_id else None
-        proxy = hconfig.get_proxy(db)
+        endpoints = Endpoints(db, settings)
         harness = hconfig.get_harness(db)
         if inv is None:
             return
@@ -613,14 +614,13 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             st.event("status", {"text": graph_note})
         start.step("agent", "Building the agent.", **found)
         ui = channel == "ui"
-        key = hconfig.proxy_key(settings, proxy) if proxy.key_encrypted else None
-        chat = model_factory(model, proxy, key)
+        chat = model_factory(model, *endpoints.of(model))
         agent_setup.materialize(root, setup)
         decision_setup = decision.make_setup(
             decision_cfg,
             decision_mode,
             decision_model,
-            lambda m, timeout: decision_factory(m, proxy, key, timeout),
+            lambda m, timeout: decision_factory(m, *endpoints.of(m), timeout),
         )
         if decision_setup.note:
             st.event("status", {"text": decision_setup.note})
@@ -655,20 +655,20 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         )
 
         def model_for(name: str | None) -> tuple[BaseChatModel | None, str | None, str]:
-            """A sub-agent's own model, if its header names one that is enabled."""
+            """A sub-agent's own model, if its header names one that is enabled and whose
+            endpoint is set up."""
             if not name or name == model_name:
                 return None, None, ""
-            m = sub_models.get(name)
-            if m is None:
-                return (
-                    None,
-                    None,
-                    (
-                        f"The model {name} of a sub-agent isn't available; it runs with "
-                        f"{model_name}."
-                    ),
-                )
-            return model_factory(m, proxy, key), m.name, ""
+            try:
+                if (m := sub_models.get(name)) is not None:
+                    return model_factory(m, *endpoints.of(m)), m.name, ""
+            except llm.EndpointNotReady as exc:
+                log.warning("A sub-agent can't use its own model: %s", exc)
+            return (
+                None,
+                None,
+                f"The model {name} of a sub-agent isn't available; it runs with {model_name}.",
+            )
 
         fta = st.fault_tree
         path_lines = PathLines(
@@ -935,7 +935,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
         )
     except TurnCancelled as exc:
         _finish(sessions, turn_id, TurnStatus.cancelled, error=f"Cancelled by {exc.by}.")
-    except (llm.ProxyNotConfigured, DiskFull, added_files.CantAdd) as exc:
+    except (llm.EndpointNotReady, DiskFull, added_files.CantAdd) as exc:
         _finish(sessions, turn_id, TurnStatus.failed, error=str(exc))
     except Exception as exc:
         log.exception("Turn %s failed", number)

@@ -19,6 +19,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import Text, and_, cast, exists, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from lumina.harness.config import SET_UP
 from lumina.models import (
     Event,
     Investigation,
@@ -42,11 +43,11 @@ INDEXED = re.compile(r"^Indexed .* \((\d+\.\d) s\)")  # what runner.py writes wh
 
 # Why something failed. The web app has the words for each.
 REASONS = (
-    "model",  # no answer: it took too long, no connection, or an error of the proxy
+    "model",  # no answer: it took too long, no connection, or an error of the endpoint
     "limit",  # too many requests (429)
-    "key",  # the proxy refused LUMINA (401, 403)
-    "request",  # the proxy or the model refused this request
-    "setup",  # the proxy isn't set up, or the model was switched off
+    "key",  # the endpoint refused LUMINA (401, 403)
+    "request",  # the endpoint or the model refused this request
+    "setup",  # the model's endpoint isn't set up, or the model was switched off
     "files",  # a file couldn't be unpacked
     "disk",
     "stopped",  # LUMINA itself was stopped, more than twice
@@ -94,7 +95,8 @@ class Work:
             return "disk"
         if said.startswith("LUMINA stopped while"):
             return "stopped"
-        if said.startswith("The LLM proxy") or "is no longer available" in said:
+        # Until 0.47 there was one endpoint, the LLM proxy.
+        if SET_UP in said or said.startswith("The LLM proxy") or "is no longer available" in said:
             return "setup"
         if self.model_error and said == self.model_error:
             status = self.model_status or 0

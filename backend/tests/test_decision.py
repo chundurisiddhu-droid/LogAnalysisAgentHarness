@@ -545,7 +545,7 @@ def test_off_means_no_model_call(
 # --- through the proxy, and with the demo -----------------------------------------------------
 
 
-def test_the_proxy_is_asked_once_with_a_short_time_limit(monkeypatch):
+def test_the_endpoint_is_asked_once_with_a_short_time_limit(monkeypatch):
     calls: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -553,7 +553,7 @@ def test_the_proxy_is_asked_once_with_a_short_time_limit(monkeypatch):
         return httpx.Response(500, json={"error": {"message": "busy"}})
 
     monkeypatch.setattr(llm, "transport", httpx.MockTransport(handler))
-    cfg = hconfig.ProxyConfig(base_url="https://llm.example.internal", timeout_seconds=600)
+    cfg = hconfig.EndpointConfig(base_url="https://llm.example.internal", timeout_seconds=600)
     model = LlmModel(name="Small", deployment="gpt-small", context_window=100_000, provider="proxy")
     chat = llm.make_decision_model(model, cfg, "key", 20)
     with pytest.raises(Exception, match="busy"):

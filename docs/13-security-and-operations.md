@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.46.1. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.48.0. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -25,7 +25,7 @@ How LUMINA protects data and how to run it, as built in release 0.46.1. Setting 
 - **What people say about a root cause** ([07](07-lumina-admin.md#root-cause-feedback)) is the one thing that not everyone can read:
   only LUMINA Admins, the Project Admins of that project, and each person their own answer.
 - **Documents for the [skill builder](20-skill-builder.md)**, such as a SWAD, stay on the server. Everyone can read what a skill cites and look at the cited pictures. The
-  model of the chat gets the chapters and pictures that its agent reads, through the LLM proxy, the same way as log lines.
+  model of the chat gets the chapters and pictures that its agent reads, at its LLM endpoint, the same way as log lines.
 - **Source code** ([21](21-source-code.md)): off for each project until a LUMINA Admin turns it on. Then everyone can read the lines that the agent read, in the investigation
   and in the report; nobody can browse the rest. Files with keys and certificates never get into LUMINA's copy; a password inside an ordinary source file does.
 - **MCP** needs a key per person, which the LUMINA Admin makes and can revoke. Only its SHA-256 is stored. With
@@ -40,18 +40,18 @@ How LUMINA protects data and how to run it, as built in release 0.46.1. Setting 
 
 | Secret | Where it is | Who sees it again |
 |--------|-------------|-------------------|
-| LLM proxy key, tracker tokens and passwords | In the database, encrypted with `config/secret.key` | nobody: LUMINA Admin only shows that there is one |
+| Keys of the LLM endpoints, tracker tokens and passwords | In the database, encrypted with `config/secret.key` | nobody: LUMINA Admin only shows that there is one |
 | Database password | `config/lumina.env`, readable only by the user `lumina` | root |
 | Client secret or certificate of company sign-in | In the database, encrypted with `config/secret.key` | nobody |
 | Passwords of people, MCP keys, sign-ins | In the database, hashed | nobody |
 | TLS key | nginx, `/etc/pki/tls/private` | root |
 
-- To replace the LLM key or a tracker secret, enter the new one in LUMINA Admin (*Models*, *LLM proxy*, and *Jira and RTC*). A
+- To replace an LLM key or a tracker secret, enter the new one in LUMINA Admin (*Models*, *Endpoints*, and *Jira and RTC*). A
   Jira or RTC login is there once and counts for all projects that use it. No restart.
 - **Keep `config/secret.key` with every database backup, and protect both.** A backup with the key can be read; a
   backup without it needs all secrets entered again.
 - Secrets never go into the log, the audit log or an answer of the API. The names and values of *extra headers* of
-  the LLM proxy do, so no key belongs there.
+  an LLM endpoint do, so no key belongs there.
 
 ## Company sign-in (SSO)
 
@@ -157,8 +157,8 @@ Admin and a Delete button for users).
 
 - Siddhu's answer (S-1, S-2): the logs contain no personal data, so LUMINA **doesn't redact** anything, neither
   before the LLM nor in reports. If a project's logs do, that has to be solved before it uses LUMINA.
-- Log lines, ticket text and code names, and the lines of [source code](21-source-code.md) that the agent reads, go to the company's LLM proxy, and to the AI assistant of anyone with an MCP
-  key who asks for them. LUMINA sends them nowhere else.
+- Log lines, ticket text and code names, and the lines of [source code](21-source-code.md) that the agent reads, go to the LLM endpoint of the model that reads them, and to the AI assistant of anyone with an MCP
+  key who asks for them. LUMINA sends them nowhere else. Which endpoints there are is up to the LUMINA Admins: add only those that the company allows for such data ([07](07-lumina-admin.md#llm-endpoints)).
 
 ### Freeing the disk
 
@@ -232,7 +232,7 @@ and where each one stopped. Two places have the details, used together:
 
 | Place | Holds |
 |-------|-------|
-| **The investigation page** (trace, table `events`) | Every step of the agent: messages, model calls, **failed model calls** (time, HTTP status, the proxy's request id), tool calls and results, questions, the turn's error. The full result of tool call *n* is in Files, `history/tool-results/<n>.txt` |
+| **The investigation page** (trace, table `events`) | Every step of the agent: messages, model calls, **failed model calls** (time, HTTP status, the endpoint's request id), tool calls and results, questions, the turn's error. The full result of tool call *n* is in Files, `history/tool-results/<n>.txt` |
 | **LUMINA's own log**, `$LUMINA_HOME/logs/lumina.log` (the same lines go to systemd's journal) | Starts and stops, one line per request, job and turn, and the **traceback** of everything that crashed: a turn, a tool, a job, a request, an MCP tool |
 
 Every line has the time with its UTC offset, the level, the part of LUMINA, and the ids of
@@ -252,13 +252,15 @@ what it was doing. A traceback is indented under its line:
   failed before. The warning "The model refused its earlier thinking" in the log says what changed
   ([09](09-analysis-engine.md#the-models-own-thinking)).
 - **"Function tools with reasoning_effort are not supported"** (an OpenAI model, status 400): the model takes tools only over the
-  Responses API. Since 0.32.1 LUMINA goes there by itself, and *Try again* helps an investigation that failed before. If the turn says that the proxy
-  doesn't let LUMINA in there, the people who run the proxy have to open the address it names
+  Responses API. Since 0.32.1 LUMINA goes there by itself, and *Try again* helps an investigation that failed before. If the turn says that the endpoint
+  doesn't let LUMINA in there, the people who run it have to open the address it names
   ([09](09-analysis-engine.md#chat-completions-and-the-responses-api)).
 - **"Unsupported value: 'reasoning_effort'"** or another 400 that names the effort, since 0.33.0: the model doesn't have the level that is set
   for it. In LUMINA Admin, *Models*, *Edit* it, choose another and press *Test* ([09](09-analysis-engine.md#effort-level)).
+- **One model fails, others work:** look at *Models*, *Endpoints* in LUMINA Admin. Each endpoint says if it works and since when, and *Test* asks its models again. Until it
+  works again, choose a model of another endpoint in the investigation, or give the model another endpoint.
 - **A document can't be read, in the skill builder:** the file itself and *Files* say why. "damaged" and "has a password" are about the file. A PDF whose pages "were
-  not read" is from a scanner, and the model or the LLM proxy takes no pictures: choose a model that does below the chat, then remove the document and add it again
+  not read" is from a scanner, and the model or its LLM endpoint takes no pictures: choose a model that does below the chat, then remove the document and add it again
   ([20](20-skill-builder.md#what-lumina-reads)).
 - **A page showed "Something went wrong in LUMINA":** the message has the request id;
   search the log for it. Every answer also has it in the `X-Request-Id` header.
@@ -288,7 +290,7 @@ what it was doing. A traceback is indented under its line:
 | **Backups** | `lumina backup` dumps the database; the nightly job and the restore are in [17, step 14](17-setup-guide.md#14-backups-and-proof-that-they-work). LUMINA makes a dump by itself only before a schema change |
 | **Upgrade, roll back** | [INSTALL.md](../deploy/release/INSTALL.md). One release at a time; the database is backed up first |
 | **Restart** | `systemctl restart lumina`. Running investigations and downloads continue afterwards |
-| **More work at once** | `LUMINA_AGENT_WORKERS` (6) and `LUMINA_JOB_WORKERS` (3), as far as the server and the LLM proxy allow |
+| **More work at once** | `LUMINA_AGENT_WORKERS` (6) and `LUMINA_JOB_WORKERS` (3), as far as the server and the LLM endpoints allow |
 | **Forgotten password** | A LUMINA Admin gives a new one on the page *People* |
 | **No LUMINA Admin can sign in** | On the server: `sudo -u lumina LUMINA_HOME=/srv/lumina /opt/lumina/current/venv/bin/lumina set-admin-password`. It sets a new password for the ID `admin`, or makes that ID again, and it opens LUMINA Admin whatever was changed before. `--id meera.iyer --name "Meera Iyer"` does it for one person's ID |
 | **Cost** | On each investigation, per model call. There is no report over all of them yet |

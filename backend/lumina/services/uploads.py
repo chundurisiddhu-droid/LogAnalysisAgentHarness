@@ -1,8 +1,11 @@
 """Files users upload from their PC. Resumable: the browser sends chunks at an offset and,
-after a network error, asks where to continue (docs/06, NF-3)."""
+after a network error, asks where to continue (docs/06, NF-3).
+
+A zip that was split into parts is one upload: its parts come one after the other, and LUMINA makes
+one zip of them at the end (files/split_zip.py)."""
 
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -12,6 +15,7 @@ from sqlalchemy.orm import Session
 from lumina import jobs, secret_box
 from lumina.config import Settings
 from lumina.errors import Conflict, Invalid, NotFound
+from lumina.files import split_zip
 from lumina.models import Project, Upload
 from lumina.services import people, stored_files
 
@@ -52,15 +56,31 @@ def link_fits(settings: Settings, upload_id: str, key: str | None) -> bool:
 
 
 def create(
-    db: Session, settings: Settings, project: Project, filename: str, size: int, user: str
+    db: Session,
+    settings: Settings,
+    project: Project,
+    filename: str,
+    size: int,
+    user: str,
+    parts: Sequence[tuple[str, int]] = (),
 ) -> Upload:
+    """``parts``: the names and sizes of the parts of a split zip, in the order in which they
+    come."""
     if size < 0:
         raise Invalid("The file size can't be negative.")
     if size > settings.max_upload_bytes:
         gb = settings.max_upload_bytes / 1024**3
         raise Invalid(f"Files up to {gb:.0f} GB can be uploaded.")
+    if parts:
+        filename = _whole_name([clean_filename(name) for name, _ in parts])
+        if sum(n for _, n in parts) != size:
+            raise Invalid("The sizes of the parts don't add up to the size of the upload.")
     upload = Upload(
-        project_id=project.id, filename=clean_filename(filename), size=size, uploaded_by=user
+        project_id=project.id,
+        filename=clean_filename(filename),
+        size=size,
+        uploaded_by=user,
+        parts=[{"name": clean_filename(name), "size": n} for name, n in parts] or None,
     )
     db.add(upload)
     db.flush()
@@ -68,6 +88,13 @@ def create(
     path.parent.mkdir(parents=True, exist_ok=True)
     path.touch()
     return upload
+
+
+def _whole_name(names: list[str]) -> str:
+    groups = split_zip.groups(names)
+    if len(groups) != 1 or len(groups[0].parts) != len(names):
+        raise Invalid("These files are not the parts of one split zip.")
+    return groups[0].name
 
 
 async def append_chunk(
@@ -122,6 +149,8 @@ def _finish_failed(ctx: jobs.JobContext, payload: dict[str, Any], error: str) ->
         upload = db.get(Upload, payload["upload_id"])
         if upload is not None:
             upload.status = "failed"
+            if upload.parts:
+                upload.error = error
             db.commit()
 
 
@@ -133,10 +162,37 @@ def run_finish_upload(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
         if upload is None or upload.status != "processing":
             return
         path = part_path(settings, upload.id)
-        sha = stored_files.sha256_of(path)
-        stored = stored_files.store(db, settings, path, sha, upload.filename)
+        if upload.parts:
+            whole = _join(settings, upload, path)
+            stored = stored_files.store(db, settings, whole.path, whole.sha256, upload.filename)
+        else:
+            sha = stored_files.sha256_of(path)
+            stored = stored_files.store(db, settings, path, sha, upload.filename)
         upload.sha256 = stored.sha256
         upload.status = "ready"
         upload.completed_at = datetime.now(UTC)
         db.commit()
+        if upload.parts:
+            path.unlink(missing_ok=True)
     jobs.wake()
+
+
+def _join(settings: Settings, upload: Upload, path: Path) -> stored_files.HashingWriter:
+    pieces, start = [], 0
+    for part in upload.parts or []:
+        pieces.append(split_zip.Piece(part["name"], path, part["size"], start))
+        start += part["size"]
+    out = stored_files.HashingWriter(settings)
+    try:
+        split_zip.join(upload.filename, pieces, out)
+        out.close()
+    except split_zip.SplitError as exc:
+        out.discard()
+        path.unlink(missing_ok=True)  # it will never be a zip
+        if isinstance(exc, split_zip.PartMissing):
+            raise split_zip.SplitError(f"{exc} Add all parts at once.") from exc
+        raise
+    except BaseException:
+        out.discard()
+        raise
+    return out

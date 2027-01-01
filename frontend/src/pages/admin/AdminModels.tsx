@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { Navigate, useParams } from "react-router-dom";
-import { adminApi, type LlmModel, type ModelEffort, type ModelProvider } from "../../api";
+import { adminApi, endpointsApi, type LlmEndpoint, type LlmModel, type ModelEffort } from "../../api";
 import { Dialog } from "../../components/Dialog";
 import { Tabs } from "../../components/Tabs";
 import { useAsync } from "../../useAsync";
 import { AdminDecision } from "./AdminDecision";
+import { Endpoints } from "./AdminEndpoints";
 import { useAdminHome } from "./AdminLayout";
 
 const fmt = (n: number) => n.toLocaleString("en-US");
@@ -19,24 +20,36 @@ const EFFORTS: { value: ModelEffort; text: string }[] = [
   { value: "max", text: "max: slowest and most expensive" },
 ];
 
+/** In the form, a model that is called nowhere. */
+const DEMO = "demo";
+
 function ModelForm({
   model,
+  endpoints,
   onDone,
   onClose,
 }: {
   model?: LlmModel;
+  endpoints: LlmEndpoint[];
   onDone: () => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState(model?.name ?? "");
   const [deployment, setDeployment] = useState(model?.deployment ?? "");
-  const [provider, setProvider] = useState<ModelProvider>(model?.provider ?? "proxy");
+  // Where logs go is a choice: nothing is chosen in advance when there are several.
+  const [where, setWhere] = useState(
+    model?.provider === "demo" ? DEMO : (model?.endpoint_id ?? (!model && endpoints.length === 1 ? endpoints[0].id : "")),
+  );
+  const provider = where === DEMO ? ("demo" as const) : ("proxy" as const);
+  const endpoint_id = where === DEMO ? null : where || null;
   const [windowSize, setWindowSize] = useState(String(model?.context_window ?? 400000));
   const [soft, setSoft] = useState(String(model?.soft_limit_tokens ?? 250000));
   const [hard, setHard] = useState(String(model?.hard_limit_tokens ?? 275000));
   const [enabled, setEnabled] = useState(model?.enabled ?? true);
   const [notes, setNotes] = useState(model?.notes ?? "");
-  const [effort, setEffort] = useState<ModelEffort>(model?.effort ?? "");
+  const [chosen, setChosen] = useState<ModelEffort>(model?.effort ?? "");
+  const claude = endpoints.find((e) => e.id === where)?.api_style === "anthropic";
+  const effort = claude && chosen === "none" ? "" : chosen;
   const [tried, setTried] = useState<{ ok: boolean; message: string; of: string } | null>(null);
   const [trying, setTrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +63,7 @@ function ModelForm({
       name,
       deployment,
       provider,
+      endpoint_id,
       context_window: Number(windowSize),
       soft_limit_tokens: Number(soft),
       hard_limit_tokens: Number(hard),
@@ -69,13 +83,13 @@ function ModelForm({
   }
 
   // An answer counts only for what was tried.
-  const now = JSON.stringify([deployment.trim(), effort]);
+  const now = JSON.stringify([where, deployment.trim(), effort]);
 
   async function tryIt() {
     setTrying(true);
     setTried(null);
     try {
-      const r = await adminApi.tryModel({ deployment: deployment.trim(), provider, effort });
+      const r = await adminApi.tryModel({ deployment: deployment.trim(), provider, endpoint_id, effort });
       setTried({ ...r, of: now });
     } catch (err) {
       setTried({ ok: false, message: (err as Error).message, of: now });
@@ -87,13 +101,28 @@ function ModelForm({
   return (
     <Dialog title={model ? `Edit ${model.name}` : "Add a model"} onClose={onClose}>
       <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <label className="field">
+          Name shown to users
+          <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} />
+        </label>
         <div className="row">
           <label className="field">
-            Name shown to users
-            <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} />
+            Endpoint
+            <select value={where} onChange={(e) => setWhere(e.target.value)} required>
+              {(where === "" || endpoints.length === 0) && <option value="">Choose one</option>}
+              {endpoints.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.name}
+                </option>
+              ))}
+              <option value={DEMO}>Demo: scripted steps, no LLM</option>
+            </select>
+            {endpoints.length === 0 && (
+              <span className="hint">There is none yet. Add one first, on the tab Endpoints.</span>
+            )}
           </label>
           <label className="field">
-            Deployment at the LLM proxy
+            Deployment there
             <input
               value={deployment}
               onChange={(e) => setDeployment(e.target.value)}
@@ -103,27 +132,20 @@ function ModelForm({
             />
           </label>
         </div>
-        <label className="field">
-          Where it runs
-          <select value={provider} onChange={(e) => setProvider(e.target.value as ModelProvider)}>
-            <option value="proxy">The company's LLM proxy</option>
-            <option value="demo">Demo: scripted steps, no LLM (to try LUMINA)</option>
-          </select>
-        </label>
         {provider === "proxy" && (
           <div className="effort">
             <div className="effort-pick">
               <label className="field">
                 Effort level
-                <select value={effort} onChange={(e) => setEffort(e.target.value as ModelEffort)}>
-                  {EFFORTS.map((o) => (
+                <select value={effort} onChange={(e) => setChosen(e.target.value as ModelEffort)}>
+                  {EFFORTS.filter((o) => !claude || o.value !== "none").map((o) => (
                     <option key={o.value} value={o.value}>
                       {o.text}
                     </option>
                   ))}
                 </select>
               </label>
-              <button type="button" className="btn" onClick={tryIt} disabled={trying || !deployment.trim()}>
+              <button type="button" className="btn" onClick={tryIt} disabled={trying || !where || !deployment.trim()}>
                 {trying ? "Testing…" : "Test"}
               </button>
             </div>
@@ -185,7 +207,7 @@ function ModelForm({
 
 const PARTS = [
   { part: "", name: "Models" },
-  { part: "proxy", name: "LLM proxy" },
+  { part: "endpoints", name: "Endpoints" },
   { part: "limits", name: "Long investigations" },
   { part: "decision", name: "Decision model" },
 ];
@@ -194,14 +216,19 @@ const PARTS = [
 export function AdminModels() {
   const { part = "" } = useParams();
   const models = useAsync(adminApi.models);
+  const endpoints = useAsync(endpointsApi.list);
+  const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<{ model?: LlmModel } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { reload } = useAdminHome();
   const changed = () => {
     models.reload();
+    endpoints.reload();
     reload();
   };
 
+  // Until 0.47 there was one endpoint, the LLM proxy.
+  if (part === "proxy") return <Navigate to="/admin/models/endpoints" replace />;
   if (!PARTS.some((p) => p.part === part)) return <Navigate to="/admin/models" replace />;
   return (
     <>
@@ -209,13 +236,19 @@ export function AdminModels() {
         <div>
           <h1>Models</h1>
           <p>
-            Models behind the company's LLM proxy. Each project has one that it starts with; people can
-            switch to any model that is enabled.
+            {part === "endpoints"
+              ? "Where LUMINA reaches the models. Enter each address and its key once here. Each model then belongs to one endpoint."
+              : "The models that LUMINA can use. Each project has one that it starts with; people can switch to any model that is enabled."}
           </p>
         </div>
         {part === "" && (
-          <button className="btn pri" onClick={() => setOpen({})}>
+          <button className="btn pri" onClick={() => setOpen({})} disabled={!endpoints.data}>
             Add a model
+          </button>
+        )}
+        {part === "endpoints" && (
+          <button className="btn pri" onClick={() => setAdding(true)} disabled={!endpoints.data}>
+            Add an endpoint
           </button>
         )}
       </div>
@@ -223,8 +256,17 @@ export function AdminModels() {
         label="Parts of this page"
         tabs={PARTS.map((p) => ({ to: `/admin/models${p.part && `/${p.part}`}`, name: p.name }))}
       />
-      {(models.error || error) && <div className="error">{models.error || error}</div>}
-      {part === "proxy" && models.data && <ProxyCard models={models.data} onSaved={reload} />}
+      {(models.error || endpoints.error || error) && (
+        <div className="error">{models.error || endpoints.error || error}</div>
+      )}
+      {part === "endpoints" && endpoints.data && (
+        <Endpoints
+          endpoints={endpoints.data}
+          adding={adding}
+          closeAdding={() => setAdding(false)}
+          changed={changed}
+        />
+      )}
       {part === "limits" && <HarnessCard />}
       {part === "decision" && <AdminDecision />}
       {part === "" && (
@@ -233,6 +275,7 @@ export function AdminModels() {
             <thead>
               <tr>
                 <th scope="col">Model</th>
+                <th scope="col">Endpoint</th>
                 <th scope="col">Deployment</th>
                 <th scope="col">Effort</th>
                 <th scope="col" className="num">
@@ -261,14 +304,16 @@ export function AdminModels() {
                       </div>
                     )}
                   </th>
-                  <td className="mono long wide">
-                    {m.deployment}
-                    {m.provider === "demo" && (
-                      <span className="tag warn" style={{ marginLeft: 8 }}>
-                        Demo
-                      </span>
+                  <td className="long">
+                    {m.provider === "demo" ? (
+                      <span className="tag warn">Demo</span>
+                    ) : m.endpoint_id ? (
+                      endpoints.data?.find((e) => e.id === m.endpoint_id)?.name
+                    ) : (
+                      <span className="tag fail">None yet</span>
                     )}
                   </td>
+                  <td className="mono long wide">{m.deployment}</td>
                   <td>
                     {m.effort ? <span className="tag level">{m.effort}</span> : <span className="muted">Default</span>}
                   </td>
@@ -284,7 +329,7 @@ export function AdminModels() {
                   </td>
                   <td>
                     <div className="row-acts">
-                      <button className="lk" onClick={() => setOpen({ model: m })}>
+                      <button className="lk" onClick={() => setOpen({ model: m })} disabled={!endpoints.data}>
                         Edit
                       </button>
                       <button
@@ -303,8 +348,10 @@ export function AdminModels() {
               ))}
               {models.data?.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="muted" style={{ padding: 24, textAlign: "center" }}>
-                    No models yet. Add the models the LLM proxy offers.
+                  <td colSpan={9} className="muted" style={{ padding: 24, textAlign: "center" }}>
+                    {endpoints.data?.length === 0
+                      ? "No models yet. Add the endpoint first that offers them, on the tab Endpoints."
+                      : "No models yet. Add the models that your endpoints offer."}
                   </td>
                 </tr>
               )}
@@ -312,9 +359,10 @@ export function AdminModels() {
           </table>
         </section>
       )}
-      {open && (
+      {open && endpoints.data && (
         <ModelForm
           model={open.model}
+          endpoints={endpoints.data}
           onDone={() => {
             setOpen(null);
             changed();
@@ -323,139 +371,6 @@ export function AdminModels() {
         />
       )}
     </>
-  );
-}
-
-/** How LUMINA reaches the LLM proxy (F-26: confirmed with the sample request). */
-function ProxyCard({ models, onSaved }: { models: LlmModel[]; onSaved: () => void }) {
-  const proxy = useAsync(adminApi.proxy);
-  const [form, setForm] = useState<Record<string, string | boolean>>({});
-  const [key, setKey] = useState("");
-  const [testModel, setTestModel] = useState("");
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const p = proxy.data;
-  const val = (k: string): string => String(form[k] ?? (p ? (p as unknown as Record<string, unknown>)[k] : "") ?? "");
-  const set = (k: string) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
-
-  async function save(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setMsg(null);
-    try {
-      await adminApi.saveProxy({
-        api_style: val("api_style") as "azure" | "openai",
-        base_url: val("base_url"),
-        api_version: val("api_version"),
-        cost_field: val("cost_field"),
-        cost_header: val("cost_header"),
-        ca_bundle: val("ca_bundle"),
-        timeout_seconds: Number(val("timeout_seconds")) || 300,
-        key: key || null,
-      });
-      setKey("");
-      setForm({});
-      proxy.reload();
-      onSaved();
-      setMsg({ ok: true, text: "Saved." });
-    } catch (err) {
-      setMsg({ ok: false, text: (err as Error).message });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function test() {
-    const id = testModel || models.find((m) => m.enabled)?.id;
-    if (!id) return setMsg({ ok: false, text: "Add a model first." });
-    setBusy(true);
-    setMsg(null);
-    try {
-      const r = await adminApi.testProxy(id);
-      setMsg({ ok: r.ok, text: r.message });
-    } catch (err) {
-      setMsg({ ok: false, text: (err as Error).message });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section className="card proxy-card" aria-labelledby="h-proxy">
-      <h2 id="h-proxy">How LUMINA reaches the models</h2>
-      <form onSubmit={save} className="proxy-form">
-        <label className="field">
-          API style
-          <select value={val("api_style")} onChange={set("api_style")}>
-            <option value="azure">Azure OpenAI (api-key header)</option>
-            <option value="openai">OpenAI (Bearer token)</option>
-          </select>
-        </label>
-        <label className="field">
-          API version
-          <input className="mono" value={val("api_version")} onChange={set("api_version")} />
-        </label>
-        <label className="field wide">
-          Address
-          <input
-            className="mono"
-            value={val("base_url")}
-            onChange={set("base_url")}
-            placeholder="https://llm-proxy.example.internal"
-          />
-        </label>
-        <label className="field wide">
-          Key
-          <input
-            type="password"
-            autoComplete="new-password"
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-            placeholder={p?.has_key ? "Set (stays hidden). Type to replace." : "Not set"}
-          />
-        </label>
-        <label className="field">
-          Cost field in the response
-          <input className="mono" value={val("cost_field")} onChange={set("cost_field")} />
-          <span className="hint">Looked up in usage, then at the top. Dots for nesting.</span>
-        </label>
-        <label className="field">
-          Cost header (optional)
-          <input className="mono" value={val("cost_header")} onChange={set("cost_header")} />
-        </label>
-        <label className="field">
-          Company CA bundle (optional)
-          <input className="mono" value={val("ca_bundle")} onChange={set("ca_bundle")} />
-        </label>
-        <label className="field">
-          Timeout (seconds)
-          <input type="number" value={val("timeout_seconds")} onChange={set("timeout_seconds")} />
-        </label>
-        <div className="proxy-actions wide">
-          {msg && <span className={msg.ok ? "tag ok" : "error"}>{msg.text}</span>}
-          <select
-            aria-label="Model to test"
-            value={testModel}
-            onChange={(e) => setTestModel(e.target.value)}
-            className="proxy-test"
-          >
-            {models
-              .filter((m) => m.enabled)
-              .map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-          </select>
-          <button type="button" className="btn" onClick={test} disabled={busy}>
-            Test
-          </button>
-          <button type="submit" className="btn pri" disabled={busy}>
-            Save
-          </button>
-        </div>
-      </form>
-    </section>
   );
 }
 
@@ -520,7 +435,7 @@ function HarnessCard() {
             onChange={(e) => setGrace(e.target.value)}
           />
         </label>
-        <div className="proxy-actions">
+        <div className="card-acts">
           {msg && <span className={msg.ok ? "tag ok" : "error"}>{msg.text}</span>}
           <button type="submit" className="btn pri">
             Save

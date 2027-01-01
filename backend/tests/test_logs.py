@@ -99,11 +99,6 @@ def test_a_failed_model_call_is_in_the_trace_and_the_log(
         )
 
     monkeypatch.setattr(llm, "transport", httpx.MockTransport(refuse))
-    client.put(
-        "/api/v1/admin/llm-proxy",
-        json={"base_url": "https://llm.example.internal", "key": "s3cret-key"},
-        headers=admin_headers,
-    )
     inv = start(client, run_jobs)
     run_turns(settings)
     evts = events(client, inv["id"])

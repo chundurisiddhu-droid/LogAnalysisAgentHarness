@@ -29,8 +29,8 @@ from lumina.errors import Conflict, Forbidden, Invalid, LuminaError, NotFound
 from lumina.graphs import service as graphs
 from lumina.graphs.overview import Overview
 from lumina.graphs.query import GraphIndex
-from lumina.harness import config as hconfig
 from lumina.harness import llm, output, skill_builder
+from lumina.harness.endpoints import Endpoints
 from lumina.harness.skill_sources import Sources, person
 from lumina.models import (
     AppSetting,
@@ -983,8 +983,7 @@ def answer(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
         row = model_of(chat)
         if row is None:
             raise RuntimeError(f"{chat.project.name} has no default model any more.")
-        proxy = hconfig.get_proxy(db)
-        key = hconfig.proxy_key(ctx.settings, proxy) if proxy.key_encrypted else None
+        endpoints = Endpoints(db, ctx.settings)
         chat.model_name = row.name
         usage_id = _begin(db, chat, row)
         db.commit()
@@ -997,20 +996,21 @@ def answer(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
 
             chat_model: Any = DemoSkillBuilder(model_name=row.name)
         else:
-            chat_model = model_factory(row, proxy, key)
+            chat_model = model_factory(row, *endpoints.of(row))
         model = skill_builder.Model(
             chat_model,
             row.deployment,
             row.context_window,
             lambda used: _count(ctx.sessions, usage_id, used),
             lambda ms, problem: _measured(ctx.sessions, row.name, ms, problem),
+            endpoint=str(row.endpoint_id or ""),
         )
         _answer(ctx, chat_id, model)
     except skill_builder.Stopped:
         stopped = True
-    except (skill_builder.Failed, llm.ProxyNotConfigured, llm.ResponsesNotServed) as exc:
+    except (skill_builder.Failed, llm.EndpointNotReady, llm.ResponsesNotServed) as exc:
         error = str(exc)
-    except Exception as exc:  # what the proxy says is the useful part
+    except Exception as exc:  # what the endpoint says is the useful part
         log.warning("An answer of the skill builder failed (%s)", row.name, exc_info=True)
         error = f"The answer failed: {type(exc).__name__}: {exc}"
     _end(ctx.sessions, chat_id, error, stopped)

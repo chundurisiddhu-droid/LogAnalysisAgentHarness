@@ -275,7 +275,7 @@ function Settings({ now, onChange }: { now: SignInSettings; onChange: (s: SignIn
             </label>
           </div>
         </details>
-        <div className="proxy-actions">
+        <div className="card-acts">
           {msg && <span className={msg.ok ? "tag ok" : "error"}>{msg.text}</span>}
           <button type="submit" className="btn pri" disabled={busy}>
             Save

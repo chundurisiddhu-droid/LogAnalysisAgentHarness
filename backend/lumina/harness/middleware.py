@@ -144,7 +144,7 @@ def record_call(
     model_name: str | None = None,
     text: str | None = None,
 ) -> None:
-    """Store one model call: tokens, cost (from the response or the proxy), duration.
+    """Store one model call: tokens, cost (from the response's body or a header), duration.
     ``text`` replaces the message's own text in the trace."""
     reported = (message.response_metadata or {}).get("lumina_cost")
     cost: Decimal | None = Decimal(str(reported)) if reported is not None else llm.take_cost()

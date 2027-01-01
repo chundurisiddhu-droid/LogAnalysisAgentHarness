@@ -52,11 +52,11 @@
 >   logs are listed but not indexed yet (they need the sandbox decoders, H5).
 > - Deep Agents' general-purpose sub-agent and `execute` (shell) are off. The
 >   agent can write only under `/notes/`; `.lumina/` is hidden from it.
-> - The cost of each call is read from the proxy's response (a field, looked up
+> - The cost of each call is read from the endpoint's response (a field, looked up
 >   in `usage` first, or a header); the place is an Admin setting until the
 >   F-26 sample shows where it is.
 > - A **Demo** model provider runs scripted steps with the real tools (and one
->   question in UI turns), so the whole flow can be tried without the proxy.
+>   question in UI turns), so the whole flow can be tried without an LLM.
 > - Compaction (H3), sandbox and scripts (H5), agent files, skills and
 >   sub-agents (H6) came with phase 6 (note below). Files can be added to an
 >   investigation after it has started since 0.23.0 ([06](06-ticket-sources.md#adding-files-later)).
@@ -169,7 +169,7 @@ atype = load_analysis_type(project, turn.analysis_type)   # RCA | RCA+FTA | FTA,
 ui    = turn.channel == "ui"                               # False for MCP turns
 
 agent = create_deep_agent(
-    model=proxy_model(turn.model),                         # Azure OpenAI-style proxy (M-1, F-26)
+    model=endpoint_model(turn.model),                      # at the model's LLM endpoint (M-1, F-26, F-64)
     system_prompt=LUMINA_PROMPT + atype.method_prompt + (ASK_RULES if ui else NO_USER_RULES),
     memory=["/config/AGENTS.global.md", "/config/AGENTS.md"],
     skills=["/skills/global/", "/skills/project/"],
@@ -456,7 +456,7 @@ the full result; the Cost panel shows the model's calls under *decision model*.
 Code: `backend/lumina/harness/decision.py` (checks, note, measuring),
 `backend/lumina/services/decisions.py` (numbers per project, turning it on), table
 `output_checks`. With the provider *Demo* the model only looks for a few words, to try the
-screens without the LLM proxy. No real model has answered yet (F-26, F-35).
+screens without an LLM. No real model has answered yet (F-26, F-35).
 
 **Next (not built):** for results over 5,000 tokens the model could pick the lines worth
 showing, and code would copy them word for word into the preview, instead of the first and
@@ -644,7 +644,7 @@ from the **session**.
 | Grace calls | 5 | Model calls the agent gets between the two |
 
 Admin checks that the hard limit plus room for the answer fits the model's
-context window. Token counts come from the usage the proxy reports on every call.
+context window. Token counts come from the usage that the endpoint reports on every call.
 
 ### How it works
 
@@ -668,7 +668,7 @@ context window. Token counts come from the usage the proxy reports on every call
 
 | Part | Content | Written by |
 |------|---------|------------|
-| System prompt, `AGENTS.md`, skill list, pinned skills | Unchanged, at the start so the proxy's prompt cache still matches | Config |
+| System prompt, `AGENTS.md`, skill list, pinned skills | Unchanged, at the start so the provider's prompt cache still matches | Config |
 | Inputs | Ticket, user's extra info, **every user message and every answer to `ask_user`, word for word** | Session |
 | Notes | All of `/notes/` | Agent |
 | Pinned evidence | The exact log lines cited in `/notes/findings.md`, copied from the files (not retyped) | Harness |
@@ -717,7 +717,7 @@ already made, and whether it reaches the same root cause.
 ## The model's own thinking
 
 *Since release 0.32.1* (`harness/thinking.py`). This is about Claude models that LUMINA calls through Anthropic's own
-Messages API. LUMINA itself has no client for that API ([17](17-setup-guide.md)), a server can have one of its own.
+Messages API: that is the API style *Anthropic* of an [LLM endpoint](#llm-endpoints), since 0.48.0.
 
 Such a model sends its thinking along with each answer, sealed, and gets it back with every later call. The seal of the newer models
 (Fable and Mythos 5.1 and 5.2, Opus, Sonnet and Haiku 5.5, Opus and Sonnet 5.6) covers everything before it: the system prompt, the tools and all earlier
@@ -739,7 +739,7 @@ call once more.** That also gets an investigation going again that failed with t
 - **What is lost** is only what the model thought to itself before the change. Its texts, tool calls, results and notes stay, and so does the thinking from after it.
 - **It stays out,** also in later turns: thinking may be left out from the start on, but not put back or left out in between.
 - **OpenAI's models** over the [Responses API](#chat-completions-and-the-responses-api) send their reasoning along encrypted. When another account or
-  region behind the proxy encrypted it, the call fails with `invalid_encrypted_content`, and LUMINA goes on in the same way.
+  region behind the endpoint encrypted it, the call fails with `invalid_encrypted_content`, and LUMINA goes on in the same way.
 - **It can be seen:** a line in the trace, and a warning in LUMINA's own log with the API's text, which often names what changed.
 - **Not with the API's own switch** (`prefix_mismatch_behavior: "drop_block"`): it needs a beta header, and a proxy may not pass that on.
 - **Within a turn nothing sent may change.** Whoever adds a message for the agent puts it at the end and leaves it there. `tests/claude_api.py` stands
@@ -753,9 +753,9 @@ also refuses the effort `none` that this error suggests
 ([Microsoft's table](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning)).
 
 - **The model says it itself.** When it refuses in this way, LUMINA sends the same call over the Responses API, and all later calls to this model
-  go there right away, until LUMINA restarts. There is nothing to set. Models that work today are called as before.
+  go there right away, until LUMINA restarts. It counts for the model at this endpoint, not at others. There is nothing to set. Models that work today are called as before.
 - **The address** is `{address}/responses` for the *OpenAI* style, and `{address}/openai/v1/responses` for *Azure*: one address for all deployments, without
-  an API version, with the same `api-key` header. The proxy has to let LUMINA in there. If it doesn't, the turn says so and names the address.
+  an API version, with the same `api-key` header. The endpoint has to let LUMINA in there. If it doesn't, the turn says so and names the address.
 - **Nothing stays with the provider.** The Responses API keeps every answer for 30 days unless told not to; LUMINA always sends `store: false`. The model's reasoning
   therefore comes along encrypted and goes back with the next call.
 - **People can change the model** in the middle of an investigation, in both directions. Texts, tool calls and results go along; reasoning goes only to a model that can read it.
@@ -768,15 +768,15 @@ also refuses the effort `none` that this error suggests
 
 - **Model's own default** is the value of every model until someone changes it: LUMINA sends no level, as before. What the model does then differs
   between models. Otherwise one of `none`, `low`, `medium`, `high`, `xhigh`, `max`. `harness/llm.py` sends it as `reasoning_effort` over Chat Completions
-  and as `reasoning.effort` over the Responses API.
+  and as `reasoning.effort` over the Responses API, and as `output_config.effort` to an *Anthropic* endpoint.
 - **It goes with every call** to that model: the agent, sub-agents that use it, compaction, and the decision model if it uses this one. A change
   counts from the next turn or call on, also for investigations that are under way.
 - **Not every model has every level**, and `none` is for GPT models only. *Test* next to the list sends one call with the level and a tool, before
   anything is saved, and shows the answer or the model's refusal. LUMINA itself keeps no list of which model has which level.
 - **Two levels of one model:** add it twice, under two names. People choose by the name.
-- **GPT-5.6** takes tools over Chat Completions only without a level, so with one it moves to the Responses API, and the proxy has to serve that
+- **GPT-5.6** takes tools over Chat Completions only without a level, so with one it moves to the Responses API, and the endpoint has to serve that
   ([above](#chat-completions-and-the-responses-api)).
-- **Higher levels** think longer, and thinking is paid for. A level that thinks for minutes also needs the proxy's *timeout* and the gateways in
+- **Higher levels** think longer, and thinking is paid for. A level that thinks for minutes also needs the endpoint's *timeout* and the gateways in
   between to wait that long.
 
 ## Asking the user (UI only)
@@ -900,21 +900,40 @@ the note that the findings of the earlier investigation are left out on purpose.
 
 ## Model, tokens and cost
 
-- All model calls go through the company's **LLM proxy** (Azure OpenAI-style
-  API, streaming and tool calling, Azure AI Foundry behind it; M-1, F-26). The
-  client is `AzureChatOpenAI` or `ChatOpenAI` with the proxy's URL, depending
-  on the sample request (⏳ F-26).
+- Every model is called at its [LLM endpoint](#llm-endpoints). The first one is the company's LLM proxy
+  (Azure OpenAI-style API, tool calling, Azure AI Foundry behind it; M-1, F-26).
 - Models are managed centrally by the LUMINA Admin. Each project has a default;
   the user can switch between allowed models (AD-5, F-24). A sub-agent can use
   its own model.
 - **After every model call**, from the main agent and from sub-agents, a
   middleware records: model, agent name, input tokens, cached tokens, output
-  tokens, reasoning tokens, and the **cost returned by the proxy**. Tokens come
-  from the response's usage data; where the proxy puts the cost (a response
+  tokens, reasoning tokens, and the **cost that the endpoint returns**. Tokens come
+  from the response's usage data; where an endpoint puts the cost (a response
   field or a header) is confirmed with the sample.
 - The API pushes the running totals to the UI over SSE. The session shows
   total cost and tokens, broken down per turn, per agent and per model, and the
   numbers change after every call.
+
+### LLM endpoints
+
+*Since release 0.48.0* (F-64; table `llm_endpoints`). An endpoint is an address where models are called, with its own key, API style, CA bundle, timeout and
+place of the cost. Each model belongs to one (`llm_models.endpoint_id`), so one investigation can use several: the agent's model at one, a sub-agent's or the
+decision model at another. `harness/endpoints.py` says for each model where it is called, `harness/llm.py` builds the client.
+
+| API style | Called at | The key goes along as | Client |
+|---|---|---|---|
+| Azure OpenAI (`azure`) | `{address}/openai/deployments/{deployment}/chat/completions?api-version=…` | `api-key` | `AzureChatOpenAI` |
+| OpenAI (`openai`) | `{address}/chat/completions` | `Authorization: Bearer` | `ChatOpenAI` |
+| Anthropic (`anthropic`) | `{address}/v1/messages` | `x-api-key` | `ChatAnthropic` |
+
+- **All endpoints are read at the start of a turn.** A change counts from the next turn or call on, also for investigations that are under way.
+- **Another endpoint in the middle of an investigation works:** texts, tool calls, results and notes go along. What the model thought to itself is left out when the other side can't read it
+  ([above](#the-models-own-thinking)).
+- **No switch by itself.** When an endpoint fails, the turn fails and says why, and *Try again* or another model goes on. A sub-agent whose endpoint isn't set up uses the agent's model, and the trace says so.
+- **Messages name the model,** not the endpoint, because everyone can read an investigation and only LUMINA Admins see endpoints.
+- **Claude over *Anthropic*:** the answer may have up to 64,000 tokens, or what the model allows if that is less; 32,000 when LUMINA doesn't know the deployment's name. Prompt caching is on: the marks go inside
+  the messages, which Anthropic's API and the clouds both take. No beta headers, because a gateway may not pass them on. When Claude declines an answer (`stop_reason: refusal`), the turn fails and says so.
+  There is no effort level `none`.
 
 ## Trace (internal only)
 
@@ -1029,7 +1048,7 @@ these sections in the design; [10](10-reports-and-sharing.md#report-sections) ha
 | H-1 | Who can answer the agent's question: anyone who can see the session, or only the person whose message started the turn? | Anyone; their name is recorded |
 | H-2 | Default limits per script run: 10 minutes, 4 GB RAM, 2 CPUs? | Yes, changeable by the LUMINA Admin |
 | H-3 | Libraries in the sandbox image: `pandas`, `numpy`, `regex`, `python-dateutil`, `pyyaml`, `python-can` (CAN `.asc`/`.blf`), plus a DLT reader if one fits. Anything else your teams use? | Start with these |
-| H-4 | Soft and hard limits: 250k and 275k tokens? They must fit the context window of the models behind the proxy (F-26). | Set per model in Admin; 250k / 275k where the window allows |
+| H-4 | Soft and hard limits: 250k and 275k tokens? They must fit the context window of the models that LUMINA uses (F-26). | Set per model in Admin; 250k / 275k where the window allows |
 | H-5 | May the agent compact on its own before the soft limit (for example after a big sub-task)? | Yes |
 | H-6 | Size limit before a tool result goes to a file? | ✅ **Answered (18 Dec): over 5,000 tokens goes to a file.** Preview 3,000 tokens (up to about 4,000), both LUMINA Admin settings |
 | H-7 | Code deep dive and IPC edges need **source files**. Should the Graph Manager upload a source snapshot (same commit as the graph) with each graph version, used only for short, bounded snippets? | ✅ **Answered (29 Dec): yes, per project,** switched on by the LUMINA Admin. Nobody uploads it: LUMINA takes it from a folder on its server with each graph version (F-54, [21](21-source-code.md)) |

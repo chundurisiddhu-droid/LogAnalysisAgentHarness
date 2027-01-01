@@ -85,7 +85,7 @@ def model(monkeypatch) -> type[Scripted]:
 
 
 @pytest.fixture
-def project(client, admin_headers):
+def project(client, admin_headers, endpoint):
     m = client.post(
         "/api/v1/admin/models",
         json={"name": "Model A", "deployment": "gpt-a", "context_window": 400_000},

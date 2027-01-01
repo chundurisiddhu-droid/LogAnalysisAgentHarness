@@ -78,12 +78,12 @@ export interface PartText {
 }
 
 /** Why a model gave no answer: ``problem`` is the HTTP status or the kind of error. */
-function noAnswer(problem: string): string {
-  if (problem === "401" || problem === "403") return `the LLM proxy refused LUMINA's key (${problem})`;
-  if (problem === "429") return "the LLM proxy says there are too many requests (429)";
-  if (/^\d+$/.test(problem)) return `the LLM proxy answered with an error (${problem})`;
+export function noAnswer(problem: string): string {
+  if (problem === "401" || problem === "403") return `the endpoint refused LUMINA's key (${problem})`;
+  if (problem === "429") return "the endpoint says there are too many requests (429)";
+  if (/^\d+$/.test(problem)) return `the endpoint answered with an error (${problem})`;
   if (/timeout/i.test(problem)) return "no answer in time";
-  if (/connect/i.test(problem)) return "LUMINA can't reach the LLM proxy";
+  if (/connect/i.test(problem)) return "LUMINA can't reach the endpoint";
   return `an error (${problem})`;
 }
 
@@ -129,6 +129,7 @@ const WORDS: Record<string, (p: HealthPart) => PartText> = {
     const f = p.facts;
     const fail = p.state === "fail";
     const refused = fail && ["401", "403"].includes(f.problem);
+    const endpoint = f.endpoint ? `the endpoint ${f.endpoint}` : "its endpoint";
     const usual = f.usual_ms != null ? `, usually ${inWords(f.usual_ms)}` : "";
     return {
       name: p.name,
@@ -153,9 +154,9 @@ const WORDS: Record<string, (p: HealthPart) => PartText> = {
         ? "Investigations with this model stop and fail, after LUMINA has tried several times."
         : "Nothing. Investigations with this model only take longer.",
       todo: refused
-        ? "Enter a new key for the LLM proxy, or ask the people who run the proxy if LUMINA may use this model."
-        : `Tell the people who run the LLM proxy.${f.others ? " Until it is all right again you can switch this model off, so that new investigations use another one." : ""}`,
-      fix: refused ? { text: "Open the LLM proxy", to: "/admin/models/proxy" } : { text: "Open Models", to: "/admin/models" },
+        ? `Enter a new key for ${endpoint}, or ask the people who run it if LUMINA may use this model.`
+        : `Tell the people who run ${endpoint}.${f.others ? " Until it is all right again you can switch this model off, so that new investigations use another one." : ""}`,
+      fix: refused ? { text: "Open Endpoints", to: "/admin/models/endpoints" } : { text: "Open Models", to: "/admin/models" },
       bad: fail ? "gave no answer" : "was slow",
     };
   },
@@ -279,7 +280,7 @@ const WORDS: Record<string, (p: HealthPart) => PartText> = {
       text: `The longest for ${count(Math.round(f.minutes), "minute")}. ${f.places} can work at once.`,
       lead: `${count(f.count, "investigation waits", "investigations wait")}, the longest for ${count(Math.round(f.minutes), "minute")}. LUMINA works on ${f.places} at once.`,
       stops: "They start as soon as another one is done.",
-      todo: "Stop one that nobody needs any more. If this happens often and the server and the LLM proxy have room, allow more at once: LUMINA_AGENT_WORKERS in the env file.",
+      todo: "Stop one that nobody needs any more. If this happens often and the server and the LLM endpoints have room, allow more at once: LUMINA_AGENT_WORKERS in the env file.",
       fix: { text: "See what is running", to: "/investigations?status=active" },
       bad: "some waited long",
     };
@@ -350,10 +351,10 @@ export const STEP_WORDS: Record<string, string> = {
 /** Why something failed. ``by`` a model: each model is a reason of its own. */
 export const REASONS: Record<string, { title: (model: string) => string; text: string; fix?: string }> = {
   model: { title: (m) => `${m} gave no answer`, text: "LUMINA waited, and tried it several times" },
-  limit: { title: (m) => `Too many requests for ${m}`, text: "The LLM proxy allows only so many at a time (429)" },
-  key: { title: (m) => `The LLM proxy refused LUMINA for ${m}`, text: "The key isn't valid, or not for this model", fix: "/admin/models/proxy" },
+  limit: { title: (m) => `Too many requests for ${m}`, text: "Its endpoint allows only so many at a time (429)" },
+  key: { title: (m) => `The endpoint refused LUMINA for ${m}`, text: "The key isn't valid, or not for this model", fix: "/admin/models/endpoints" },
   request: { title: (m) => `${m} refused a request`, text: "Something in it was not allowed, for example it was too long" },
-  setup: { title: () => "The model couldn't be used", text: "It was switched off, or the LLM proxy isn't set up", fix: "/admin/models" },
+  setup: { title: () => "The model couldn't be used", text: "It was switched off, or its endpoint isn't set up", fix: "/admin/models" },
   files: { title: () => "A file couldn't be opened", text: "It is damaged, has a password, or is something LUMINA can't unpack" },
   disk: { title: () => "The disk was full", text: "There was no room for the files", fix: "/admin/storage" },
   stopped: { title: () => "LUMINA was stopped while it worked", text: "It was restarted several times during the same investigation" },

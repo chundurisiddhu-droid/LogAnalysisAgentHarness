@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 const attachment = (id: string, over: Partial<Attachment> = {}): Attachment => ({
-  id, filename: `${id}.zip`, size: 10, mime_type: "", author: "", created: null, present: true,
+  id, filename: `${id}.zip`, parts: [], size: 10, mime_type: "", author: "", created: null, present: true,
   tag: "Archive", tag_why: "archive", suggested: true, locked: false, download_status: "ready",
   bytes_done: 10, download_error: "", inventory_status: "ready", inventory_error: "", kind: "archive",
   entry_count: 1, unpacked_size: 20, ...over,

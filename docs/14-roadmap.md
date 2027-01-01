@@ -133,6 +133,7 @@ Since 0.46.0 the page *Home* takes the place of the dashboard, and *Active runs*
 Since 0.46.1 a project's page has the short list of *Investigations* too (Siddhu, 1 Jan: "go to any project page you will still see the old format"), without the lines with the key, the tracker, the model and the code graph under its name.
 The line about the code graph is on *New investigation*, below the project. What an admin wrote as the project's description stays. *Delete* is in the list on the left and in the investigation.
 *New investigation* shows only the number and the date of the code graph, not what was typed as its software version (Siddhu, 1 Jan: "comments of that graph version, which is not required").
+Since 0.46.2 the agent's questions keep their height below a long conversation (Siddhu, 1 Jan: "lumina is asking me questions but unable to view them"). Before, the longer the conversation, the less of them could be seen, down to nothing, and the buttons were covered.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of
@@ -1170,3 +1171,31 @@ investigation button only, and some other details", "my investigations are good 
   `guide.test.tsx`, `access.test.tsx`; `test_reports.py`, `test_people.py`, `test_report_layouts.py`.
 - **Going back to an older release works:** nothing in the database changed. A template with `data-guide` works there too.
 - Proposed here, not confirmed by Siddhu one by one: an investigation stands only once on the page, so one's own that waits is in *My investigations* with *Answer*; the six parts of the guides; the newest 20, and *Show all* for more.
+
+### Split zips (between phases 8 and 9)
+
+**As built (1 Jan 2027, release 0.47.0, migration `0035`).** Siddhu, 1 Jan: "if there are zip files with extension .001, 0.002, ...0.00N, its because a zip file is split in to 20MB sizes, all the zip files have to be
+downloaded and only file with .zip extension needs to be extracted" (F-63). How it works: [06](06-ticket-sources.md#split-zips).
+
+- **On a ticket** the parts are one attachment with the name of the zip. One tick downloads all of them, and LUMINA makes one zip of them. If a part isn't on the ticket, the message names it, before the others are downloaded.
+- **From the PC** the parts are chosen together and go up as one file. **Over MCP** too, with `parts` of `create_upload`.
+- Where it is: `files/split_zip.py` (names, order, one zip out of the parts), `services/tickets.py` (`shown`, `_download_parts`), `services/uploads.py` (`_join`); `frontend/src/splitZip.ts`. Tests: `test_split_zips.py`, `splitZip.test.tsx`.
+- **After the update** nothing has to be set. A ticket whose split zip was downloaded before is fetched and downloaded once more.
+- **Going back to an older release works** with `LUMINA_ALLOW_NEWER_SCHEMA=true`: it shows each part as a file of its own again, and zips that were put together stay usable.
+- **Tried:** in a browser with a demo ticket and with parts from the PC, also with one missing; parts made by the program Info-ZIP, also a zip of 4.4 GB. **Not tried:** a real ticket with a split zip, the zip program that the team uses.
+- Proposed here, not confirmed by Siddhu: one line for all parts; the endings `.z01` and `.zip.001`; only the whole zip is kept; three tries for a part. Left out: a split zip inside another archive, split RAR files.
+
+### Several LLM endpoints (between phases 8 and 9)
+
+**As built (1 Jan 2027, release 0.48.0, migration `0036`).** Siddhu, 1 Jan: "currently we can add only one endpoint for llm models right. can we change that?", and after clickable screens "okay implement it" (F-64).
+How it works: [09](09-analysis-engine.md#llm-endpoints); the page: [07](07-lumina-admin.md#llm-endpoints).
+
+- **LUMINA Admin, *Models*** has the tab *Endpoints* in place of *LLM proxy*. Each model has an endpoint, and a third API style, *Anthropic*, calls Claude over the Messages API.
+- Where it is: table `llm_endpoints`, `llm_models.endpoint_id`; `harness/endpoints.py` (which endpoint and key a model has), `harness/llm.py` (`endpoint_model`, `ProxyChatAnthropic`), `services/llm_endpoints.py`;
+  `frontend/src/pages/admin/AdminEndpoints.tsx`. Tests: `test_llm_endpoints.py`, `admin.test.tsx`; `tests/claude_api.py` (`MessagesApi`) stands in for Anthropic's API.
+- **After the update** nothing has to be set: the proxy from before is the first endpoint, *Company LLM proxy*, with its key, and all models belong to it. **Scripts** that used `/admin/llm-proxy` need the new addresses ([12](12-api.md)).
+- **Fixed on the way:** *New investigation* took the first model of the list in place of the project's own when the list came first. With models at several endpoints that can be one at another endpoint.
+- **Going back to an older release works** with `LUMINA_ALLOW_NEWER_SCHEMA=true`: it uses the one proxy with the settings from before the update. If its key was replaced meanwhile, it has to be entered there again. Models of other endpoints don't work there.
+- **Not tried:** a real second gateway, the company's proxy, a real Claude model over the *Anthropic* style, where a gateway for Claude puts the cost.
+- Proposed here, not confirmed by Siddhu one by one: no switch to another endpoint by itself; an endpoint can be deleted only once no model belongs to it; only LUMINA Admins see endpoints; the longest answer of a Claude model
+  (64,000 tokens, 32,000 when LUMINA doesn't know the deployment's name); without a choice of the admin, a model belongs to the only endpoint.

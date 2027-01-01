@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import { api, type FileTree, type Upload } from "./api";
 import { defaultTicks, parsePickKey, pickKey } from "./components/FileTree";
+import { toUpload } from "./splitZip";
 import { uploadFile } from "./uploader";
 
 /** A file from this computer on its way to LUMINA. */
 export interface LocalUpload {
   localId: string;
   name: string;
+  /** Of a split zip: how many parts it has. */
+  parts?: number;
   size: number;
   sent: number;
   state: "uploading" | "processing" | "ready" | "failed";
@@ -52,7 +55,7 @@ export function useUploads(projectKey: string | undefined) {
                   upload: up,
                   tree,
                   state: tree?.state === "ready" ? "ready" : "failed",
-                  error: tree?.error || up.inventory_error || (up.status === "failed" ? "Upload failed" : ""),
+                  error: tree?.error || up.error || up.inventory_error || (up.status === "failed" ? "Upload failed" : ""),
                 }
               : u,
           ),
@@ -75,15 +78,15 @@ export function useUploads(projectKey: string | undefined) {
 
   function add(files: FileList | File[], gap?: string, good = false) {
     if (!projectKey) return;
-    for (const file of Array.from(files)) {
+    for (const { file, parts } of toUpload(Array.from(files))) {
       const localId = `l${nextLocal++}`;
       setItems((all) => [
         ...all,
-        { localId, name: file.name, size: file.size, sent: 0, state: "uploading", error: "", gap, good },
+        { localId, name: file.name, parts: parts?.length, size: file.size, sent: 0, state: "uploading", error: "", gap, good },
       ]);
       const update = (patch: Partial<LocalUpload>) =>
         setItems((all) => all.map((u) => (u.localId === localId ? { ...u, ...patch } : u)));
-      uploadFile(projectKey, file, (p) => update({ sent: p.sent })).then(
+      uploadFile(projectKey, file, (p) => update({ sent: p.sent }), undefined, parts).then(
         (up) => update({ upload: up, state: "processing" }),
         (err: Error) => update({ state: "failed", error: err.message }),
       );

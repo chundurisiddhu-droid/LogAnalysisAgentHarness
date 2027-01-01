@@ -21,7 +21,7 @@ from lumina.models import RequestTime
 
 WEB, MCP, DATABASE = "web", "mcp", "db"
 TRACKER = "tracker:"  # with the id of the connection behind it
-LIMITED = "limited:"  # with the name of a model: the proxy answered 429, too many requests
+LIMITED = "limited:"  # with the name of a model: its endpoint answered 429, too many requests
 
 QUARTER = timedelta(minutes=15)
 FIRST = 0.1  # milliseconds; everything faster is in the first range

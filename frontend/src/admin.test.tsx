@@ -59,6 +59,7 @@ beforeEach(() => {
     "GET /admin/trackers": [],
     "GET /admin/people": { people: [], total: 0, typed_names: [], sign_in_on: false },
     "GET /admin/models": [],
+    "GET /admin/llm-endpoints": [],
     "GET /admin/audit": { events: [{ id: "e1", at: "2026-12-24T09:00:00Z", actor: "Asha Rao", summary: "Added the skill gaps" }], total: 1 },
     "GET /agent-setup/global": setup(null),
     "GET /agent-setup/SUZ": setup("SUZ"),
@@ -160,7 +161,7 @@ describe("what needs someone", () => {
 
   it("has words for every kind, on Home and on the project's page", () => {
     const kinds = [
-      "no_model", "no_proxy", "no_proxy_key", "scripts", "graph_waiting", "graph_stopped", "graph_problem",
+      "no_model", "no_endpoint", "no_endpoint_address", "no_endpoint_key", "scripts", "graph_waiting", "graph_stopped", "graph_problem",
       "graph_quiet", "graph_checked", "no_graph", "no_tracker", "not_live",
     ];
     for (const kind of kinds) {
@@ -255,6 +256,7 @@ describe("the addresses from before release 0.26", () => {
     ["/admin/agent-setup", "/admin/skills"],
     ["/admin/sandbox", "/admin/scripts/sandbox"],
     ["/admin/decision-model", "/admin/models/decision"],
+    ["/admin/models/proxy", "/admin/models/endpoints"],
     ["/admin/projects/x1", "/admin/projects/SUZ"], // the project's ID
     ["/admin/projects/suz/skills?show=doc", "/admin/projects/SUZ/skills?show=doc"],
     ["/admin/projects/SUZ/nothing", "/admin/projects/SUZ"],
@@ -266,12 +268,115 @@ describe("the addresses from before release 0.26", () => {
   });
 });
 
-describe("the effort level of a model", () => {
-  const model = (id: string, name: string, deployment: string, effort: string) => ({
-    id, name, deployment, provider: "proxy", context_window: 400_000, soft_limit_tokens: 250_000,
-    hard_limit_tokens: 275_000, enabled: true, notes: "", effort, created_at: "", updated_at: "",
+const model = (id: string, name: string, deployment: string, effort: string) => ({
+  id, name, deployment, provider: "proxy", endpoint_id: "e1", context_window: 400_000, soft_limit_tokens: 250_000,
+  hard_limit_tokens: 275_000, enabled: true, notes: "", effort, created_at: "", updated_at: "",
+});
+const endpoint = (id: string, name: string, more = {}) => ({
+  id, name, api_style: "azure", base_url: `https://${id}.example`, api_version: "2024-10-21", has_key: true,
+  cost_field: "cost", cost_header: "", verify_tls: true, ca_bundle: "", timeout_seconds: 300, extra_headers: {},
+  updated_by: "", updated_at: "2026-12-24T09:00:00Z", models: [], state: null, ...more,
+});
+const sent = (what: string) => JSON.parse(String(calls.filter((c) => c.what === what).at(-1)!.body));
+
+describe("LLM endpoints", () => {
+  const works = { ok: true, at: "2026-12-24T09:00:00Z", since: "2026-12-24T09:00:00Z", message: "", model: "", problem: "" };
+  const broken = { ...works, ok: false, model: "Sol", problem: "401" };
+  const opus = { id: "m1", name: "Opus", enabled: true };
+  const row = async (name: string) => within((await screen.findByRole("rowheader", { name })).closest("tr")!);
+  const change = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  it("says what each one is and if it works", async () => {
+    server["GET /admin/llm-endpoints"] = [
+      endpoint("e1", "Company LLM proxy", { state: broken, models: [{ ...opus, name: "Sol" }] }),
+      endpoint("e2", "Claude gateway", { api_style: "anthropic", has_key: false }),
+    ];
+    open("/admin/models/endpoints");
+    const first = await row("Company LLM proxy");
+    expect(first.getByText("Azure OpenAI")).toBeTruthy();
+    expect(first.getByText("Doesn't work")).toBeTruthy();
+    expect(first.getByText(/Sol, the endpoint refused LUMINA's key \(401\)/)).toBeTruthy();
+    expect(first.getByRole("button", { name: "Delete" })).toHaveProperty("disabled", true);
+    const second = await row("Claude gateway");
+    expect(second.getByText("No key stored")).toBeTruthy();
+    expect(second.getByText("Not tested yet")).toBeTruthy();
+    expect(second.getByText("None yet")).toBeTruthy();
+    server["DELETE /admin/llm-endpoints/e2"] = {};
+    fireEvent.click(second.getByRole("button", { name: "Delete" }));
+    fireEvent.click(second.getByRole("button", { name: "Delete for good" }));
+    expect(await screen.findByText("Claude gateway is deleted.")).toBeTruthy();
   });
+
+  it("is added, after a try", async () => {
+    open("/admin/models/endpoints");
+    await screen.findByText(/No endpoints yet/);
+    fireEvent.click(screen.getByRole("button", { name: "Add an endpoint" }));
+    expect(screen.getByText(/Add only endpoints that your company allows/)).toBeTruthy();
+    expect(screen.getByLabelText("API version")).toBeTruthy();
+    change(/^Name/, "Claude gateway");
+    change(/^API style/, "anthropic");
+    expect(screen.queryByLabelText("API version")).toBeNull();
+    expect(screen.getByText("What comes before /v1/messages.")).toBeTruthy();
+    change(/^Address/, "https://claude.example/anthropic ");
+    change(/^Key/, "made-up");
+    change("Try it with a deployment", "claude-opus-5-6");
+    server["POST /admin/llm-endpoints/test"] = { ok: true, message: "claude-opus-5-6 answered: 'OK'." };
+    fireEvent.click(screen.getByRole("button", { name: "Test" }));
+    expect((await screen.findByRole("status")).textContent).toContain("answered");
+    expect(sent("POST /admin/llm-endpoints/test")).toMatchObject({
+      api_style: "anthropic", base_url: "https://claude.example/anthropic", key: "made-up", deployment: "claude-opus-5-6",
+    });
+    server["POST /admin/llm-endpoints"] = endpoint("e2", "Claude gateway");
+    server["POST /admin/llm-endpoints/e2/test"] = { ok: true, message: "x" };
+    fireEvent.click(screen.getByRole("button", { name: "Add endpoint" }));
+    expect(await screen.findByText("Claude gateway is added. Now add its models on the tab Models.")).toBeTruthy();
+    // What was tried counts as its first test.
+    await waitFor(() => expect(sent("POST /admin/llm-endpoints/e2/test")).toEqual({ deployment: "claude-opus-5-6" }));
+  });
+
+  it("asks its models again after a change", async () => {
+    const e = endpoint("e1", "Gateway", { state: works, models: [opus] });
+    server["GET /admin/llm-endpoints"] = [e];
+    open("/admin/models/endpoints");
+    fireEvent.click((await row("Gateway")).getByRole("button", { name: "Edit" }));
+    expect(screen.getByText(/One model belongs to this endpoint/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Key/)).toHaveProperty("placeholder", "Stored. Type to replace it");
+    change(/^Address/, "https://new.example");
+    server["PATCH /admin/llm-endpoints/e1"] = { ...e, state: null };
+    server["POST /admin/llm-endpoints/e1/test"] = { ok: false, message: "Opus didn't answer." };
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Gateway: Opus didn't answer.")).toBeTruthy();
+    expect(sent("PATCH /admin/llm-endpoints/e1")).toMatchObject({ base_url: "https://new.example", key: null });
+  });
+
+  it("is chosen for each model", async () => {
+    server["GET /admin/models"] = [model("m1", "Sol", "gpt-x", "none"), { ...model("m2", "Old", "gpt-y", ""), endpoint_id: null }];
+    server["GET /admin/llm-endpoints"] = [endpoint("e1", "Proxy"), endpoint("e2", "Claude gateway", { api_style: "anthropic" })];
+    server["PATCH /admin/models/m1"] = {};
+    server["POST /admin/models"] = {};
+    open("/admin/models");
+    expect((await row("Sol")).getByText("Proxy")).toBeTruthy();
+    expect((await row("Old")).getByText("None yet")).toBeTruthy();
+    fireEvent.click((await row("Sol")).getByRole("button", { name: "Edit" }));
+    expect(screen.getByLabelText("Endpoint")).toHaveProperty("value", "e1");
+    expect(screen.getByLabelText("Effort level")).toHaveProperty("value", "none");
+    change("Endpoint", "e2"); // Claude has no level "none"
+    expect(screen.getByLabelText("Effort level")).toHaveProperty("value", "");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.some((c) => c.what === "PATCH /admin/models/m1")).toBe(true));
+    expect(sent("PATCH /admin/models/m1")).toMatchObject({ endpoint_id: "e2", provider: "proxy", effort: "" });
+    // With several, nobody is sent to one without having chosen it.
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Add a model" }));
+    expect(screen.getByLabelText("Endpoint")).toHaveProperty("value", "");
+    change("Endpoint", "demo");
+    expect(screen.queryByLabelText("Effort level")).toBeNull();
+  });
+});
+
+describe("the effort level of a model", () => {
   beforeEach(() => {
+    server["GET /admin/llm-endpoints"] = [endpoint("e1", "Proxy")];
     server["GET /admin/models"] = [model("m1", "Opus", "claude-x", "high"), model("m2", "Sol", "gpt-x", "")];
     server["PATCH /admin/models/m2"] = model("m2", "Sol", "gpt-x", "xhigh");
   });
@@ -289,8 +394,7 @@ describe("the effort level of a model", () => {
     fireEvent.change(level, { target: { value: "xhigh" } });
     fireEvent.click(screen.getByRole("button", { name: "Test" }));
     expect((await screen.findByRole("status")).textContent).toContain("answered with xhigh effort");
-    const sent = calls.find((c) => c.what === "POST /admin/models/test")!;
-    expect(JSON.parse(String(sent.body))).toEqual({ deployment: "gpt-x", provider: "proxy", effort: "xhigh" });
+    expect(sent("POST /admin/models/test")).toEqual({ deployment: "gpt-x", provider: "proxy", endpoint_id: "e1", effort: "xhigh" });
 
     // An answer is only about what was tried.
     fireEvent.change(level, { target: { value: "max" } });

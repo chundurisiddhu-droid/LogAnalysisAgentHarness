@@ -11,5 +11,6 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    css: { include: [/styles\.css\?raw/] }, // otherwise a test that reads the rules gets an empty text
   },
 });

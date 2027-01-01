@@ -1,6 +1,5 @@
 """Phase 3: agent turns with a scripted model, the trace, questions, cancel, recovery, cost."""
 
-import json
 import uuid
 from decimal import Decimal
 
@@ -20,7 +19,7 @@ from sqlalchemy import select, update
 
 from lumina.db import get_sessionmaker
 from lumina.harness import llm, runner, turns
-from lumina.models import AuditEvent, Investigation, Turn
+from lumina.models import Investigation, Turn
 from lumina.services.people import Caller
 
 
@@ -348,8 +347,8 @@ def test_the_demo_model_runs_a_whole_investigation(client, admin_headers, run_jo
     assert "skipped the questions" in notes[0]["content"]
 
 
-def test_proxy_settings_and_a_real_turn_through_a_fake_proxy(
-    client, admin_headers, project, run_jobs, settings, monkeypatch, db
+def test_a_real_turn_at_a_made_up_endpoint(
+    client, admin_headers, endpoint, project, run_jobs, settings, monkeypatch
 ):
     monkeypatch.setattr(runner, "remind_report", False)
     calls: list[httpx.Request] = []
@@ -378,21 +377,8 @@ def test_proxy_settings_and_a_real_turn_through_a_fake_proxy(
         return httpx.Response(200, json=body, headers={"x-request-cost": "0.5"})
 
     monkeypatch.setattr(llm, "transport", httpx.MockTransport(handler))
-    r = client.put(
-        "/api/v1/admin/llm-proxy",
-        json={"base_url": "https://llm.example.internal/", "key": "s3cret-key"},
-        headers=admin_headers,
-    )
-    assert r.status_code == 200, r.text
-    assert r.json()["has_key"] is True and "key" not in r.json()
-    assert r.json()["base_url"] == "https://llm.example.internal"
-    audit = db.scalars(select(AuditEvent).where(AuditEvent.action == "llm_proxy.update")).one()
-    assert "s3cret-key" not in json.dumps(audit.after) and audit.after["key_changed"] is True
-
     test = client.post(
-        "/api/v1/admin/llm-proxy/test",
-        json={"model_id": project["model"]["id"]},
-        headers=admin_headers,
+        f"/api/v1/admin/models/{project['model']['id']}/test", headers=admin_headers
     ).json()
     assert test["ok"] is True and "Cost reported: 0.0123" in test["message"]
     assert calls[0].url.path == "/openai/deployments/gpt-a/chat/completions"
@@ -405,9 +391,9 @@ def test_proxy_settings_and_a_real_turn_through_a_fake_proxy(
     assert got["input_tokens"] == 1200 and got["cost"] == pytest.approx(0.0123)
 
     # The cost can come from a header instead.
-    client.put(
-        "/api/v1/admin/llm-proxy",
-        json={"base_url": "https://llm.example.internal", "cost_header": "X-Request-Cost"},
+    client.patch(
+        f"/api/v1/admin/llm-endpoints/{endpoint['id']}",
+        json={"cost_header": "X-Request-Cost"},
         headers=admin_headers,
     )
     client.post(f"/api/v1/investigations/{inv['id']}/messages", json={"text": "more"}, headers=USER)
@@ -416,11 +402,19 @@ def test_proxy_settings_and_a_real_turn_through_a_fake_proxy(
     assert got["cost"] == pytest.approx(0.5123)
 
 
-def test_a_turn_fails_clearly_without_a_proxy(client, project, run_jobs, settings):
+def test_a_turn_fails_clearly_without_a_key(
+    client, admin_headers, endpoint, project, run_jobs, settings
+):
+    client.patch(
+        f"/api/v1/admin/llm-endpoints/{endpoint['id']}",
+        json={"clear_key": True},
+        headers=admin_headers,
+    )
     inv = start(client, run_jobs)
     run_turns(settings)
     got = client.get(f"/api/v1/investigations/{inv['id']}").json()
-    assert got["status"] == "failed" and "LLM proxy is not set up" in got["status_detail"]
+    assert got["status"] == "failed"
+    assert got["status_detail"].startswith("The endpoint of Model A has no key yet.")
 
 
 def test_harness_size_settings(client, admin_headers):
@@ -451,10 +445,10 @@ def test_harness_size_settings(client, admin_headers):
 
 
 def test_cost_lookup():
-    from lumina.harness.config import ProxyConfig
+    from lumina.harness.config import EndpointConfig
 
-    cfg = ProxyConfig(cost_field="billing.total")
+    cfg = EndpointConfig(cost_field="billing.total")
     assert llm.find_cost({"billing": {"total": 1.5}}, {}, cfg) == Decimal("1.5")
     assert llm.find_cost({"usage": {"billing": {"total": "2"}}}, {}, cfg) == Decimal("2")
-    assert llm.find_cost({}, {"X-Cost": "3"}, ProxyConfig(cost_header="x-cost")) == Decimal("3")
-    assert llm.find_cost({"usage": {}}, {}, ProxyConfig()) is None
+    assert llm.find_cost({}, {"X-Cost": "3"}, EndpointConfig(cost_header="x-cost")) == Decimal("3")
+    assert llm.find_cost({"usage": {}}, {}, EndpointConfig()) is None

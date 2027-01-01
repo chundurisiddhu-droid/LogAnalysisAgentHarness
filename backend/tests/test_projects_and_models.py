@@ -1,4 +1,7 @@
+import pytest
 from conftest import USER
+
+pytestmark = pytest.mark.usefixtures("endpoint")
 
 
 def _model(client, headers, **overrides):

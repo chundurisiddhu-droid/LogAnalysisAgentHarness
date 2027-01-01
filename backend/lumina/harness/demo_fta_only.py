@@ -125,8 +125,8 @@ def step(tool_names: list[str], title: str, turn: list[BaseMessage], n: int) -> 
             f"tree from the ticket{where}, had branch-checker label the first cause and the "
             f"reviewer look at it.{report}\n\nThe report names event {leading} as the cause to "
             "check first. A real model would now walk the expected path in the code, ask how each "
-            "stage can fail, and say which log line decides each cause. Choose a model behind the "
-            "LLM proxy for a real investigation."
+            "stage can fail, and say which log line decides each cause. Choose a model behind an "
+            "LLM endpoint for a real investigation."
         )
     )
 
@@ -306,7 +306,7 @@ def _report(title: str, code: list[tuple[str, str]], leading: str) -> dict[str, 
                 }
             ],
             "evidence_against": [],
-            "how_to_confirm": "Run the investigation with a model behind the LLM proxy, or "
+            "how_to_confirm": "Run the investigation with a model behind an LLM endpoint, or "
             "collect a log of the failure.",
         },
         "gaps": [

@@ -30,6 +30,7 @@ from lumina import __version__, jobs, links, logs
 from lumina import db as dbmod
 from lumina.config import Settings
 from lumina.errors import Invalid, LuminaError, NoAccess
+from lumina.files import split_zip
 from lumina.files.archives import SEPARATOR
 from lumina.files.rules import Classifier, FileRules, attachment_hint
 from lumina.graphs import choice
@@ -340,12 +341,14 @@ def _files_deleted(inv: Investigation) -> dict[str, Any]:
     }
 
 
-def _attachment(att: TicketAttachment, rules: FileRules) -> dict[str, Any]:
-    hint = attachment_hint(att.filename, rules)
+def _attachment(item: tickets.Shown, rules: FileRules) -> dict[str, Any]:
+    hint = attachment_hint(item.name, rules)
     return {
-        "id": str(att.id),
-        "filename": att.filename,
-        "size": att.size,
+        "id": str(item.att.id),
+        "filename": item.name,
+        # LUMINA downloads all parts and puts them together: nobody has to name them.
+        **({"split_into": [p.filename for p in item.parts]} if item.parts else {}),
+        "size": item.size,
         "kind": hint.tag,
         "suggested": hint.suggested,
         "usable": not hint.locked,
@@ -443,7 +446,8 @@ def _sources(
     used: dict[str, set[str]] = {"ticket": set(), "uploads": set()}
     out = []
     for att in attachments:
-        src = _Source("attachment", att.id, att.filename, _unique(att.filename, used["ticket"]))
+        name = tickets.shown_as(att).name
+        src = _Source("attachment", att.id, name, _unique(name, used["ticket"]))
         if att.download_status == DownloadStatus.failed:
             src.state, src.error = "failed", att.download_error
         elif att.download_status == DownloadStatus.ready:
@@ -456,7 +460,7 @@ def _sources(
         if up.status == "ready":
             src.load(settings, up.stored, rules)
         elif up.status in ("failed", "removed"):
-            src.state, src.error = "failed", "The upload failed or was removed."
+            src.state, src.error = "failed", up.error or "The upload failed or was removed."
         else:
             src.state = "uploading" if up.status == "receiving" else "processing"
         out.append(src)
@@ -466,25 +470,34 @@ def _sources(
 def _attachments(
     db: Session, project: Project, ticket: Ticket | None, wanted: list[str] | None
 ) -> list[TicketAttachment]:
-    """The ticket's attachments by id or file name; by default the suggested ones."""
+    """The ticket's attachments by id or file name; by default the suggested ones. A split zip has
+    the name and id of any of its parts."""
     if ticket is None:
         if wanted:
             raise ToolError("Attachments need a ticket: pass `ticket` too.")
         return []
-    present = [a for a in ticket.attachments if a.present]
+    present = tickets.shown(ticket)
     if not wanted:
         rules = FileRules.from_json(project.file_rules)
-        return [a for a in present if attachment_hint(a.filename, rules).suggested]
+        return [i.att for i in present if attachment_hint(i.name, rules).suggested]
     out = []
     for raw in wanted:
         raw = str(raw).strip()
-        match = [a for a in present if str(a.id) == raw] or [
-            a for a in present if a.filename.lower() == raw.lower()
+        match = [i.att for i in present if raw in _ids(i)] or [
+            i.att for i in present if raw.lower() in _names(i)
         ]
         if not match:
             raise ToolError(f"{raw!r} is not an attachment of {ticket.key}.")
         out.extend(m for m in match if m not in out)
     return out
+
+
+def _ids(item: tickets.Shown) -> set[str]:
+    return {str(a.id) for a in (item.att, *item.parts)}
+
+
+def _names(item: tickets.Shown) -> set[str]:
+    return {item.name.lower(), *(p.filename.lower() for p in item.parts)}
 
 
 def _uploads(db: Session, project: Project, wanted: list[str] | None) -> list[Upload]:
@@ -516,9 +529,9 @@ def _with_good_runs(
             if up not in ups:
                 ups.append(up)
             continue
-        for a in ticket.attachments if ticket else []:
-            if a.present and name.lower() in (str(a.id), a.filename.lower()) and a not in atts:
-                atts.append(a)
+        for item in tickets.shown(ticket) if ticket else []:
+            if name.lower() in _ids(item) | _names(item) and item.att not in atts:
+                atts.append(item.att)
 
 
 def _good(
@@ -879,7 +892,7 @@ def build(settings: Settings) -> MCPServer:
                     }
                     for c in (t.comments or [])
                 ],
-                "attachments": [_attachment(a, rules) for a in t.attachments if a.present],
+                "attachments": [_attachment(i, rules) for i in tickets.shown(t)],
                 "earlier_investigations": [_brief(base, i) for i in previous],
             }
 
@@ -962,13 +975,25 @@ def build(settings: Settings) -> MCPServer:
         project: Annotated[str, Field(description="Project key")],
         filename: Annotated[str, Field(description="File name as it should appear")],
         size: Annotated[int, Field(ge=0, description="Exact size in bytes")],
+        parts: Annotated[
+            dict[str, int] | None,
+            Field(
+                description="Only for a zip split into parts (x.001, x.002, x.zip or x.z01, "
+                "x.zip): the name and exact size of every part. filename is then x.zip, size the "
+                "sum"
+            ),
+        ] = None,
     ) -> dict[str, Any]:
         """Start an upload of a local file (any size, archives too). Run the returned curl
         commands, `on_windows` those for Windows. Then use the upload id in start_investigation, or
         in send_message to add the file to an investigation that exists."""
         with _session(settings, ctx) as (db, user):
             proj = _project(db, project)
-            up = uploads.create(db, settings, proj, filename, size, user.name)
+            names = split_zip.in_order(list(parts or {}))
+            if len(names) != len(parts or {}):
+                raise ToolError("`parts` has files that are not parts of the split zip.")
+            pieces = [(n, (parts or {})[n]) for n in names]
+            up = uploads.create(db, settings, proj, filename, size, user.name, pieces)
             db.commit()
             base = _base_url(settings, ctx)
             url = f"{base}/api/v1/uploads/{up.id}"
@@ -976,7 +1001,10 @@ def build(settings: Settings) -> MCPServer:
             key = ""
             if people.sign_in_required(db):
                 key = f"key={uploads.link_key(settings, up.id)}"
-            put = f"{url}?offset=0" + (f"&{key}" if key else "")
+            puts, offset = [], 0
+            for name, n in pieces or [(filename, size)]:
+                puts.append((name, f"{url}?offset={offset}" + (f"&{key}" if key else "")))
+                offset += n
             done = f"{url}/complete" + (f"?{key}" if key else "")
             look = url + (f"?{key}" if key else "")
             return {
@@ -984,13 +1012,14 @@ def build(settings: Settings) -> MCPServer:
                 # -T sends the file while it reads it; --data-binary loads all of it into memory.
                 **{
                     system: [
-                        f'{curl} -sf -T "<path to {filename}>" "{put}"',
+                        *(f'{curl} -sf -T "<path to {name}>" "{put}"' for name, put in puts),
                         f'{curl} -sf -X POST "{done}"',
                     ]
                     for system, curl in (("commands", "curl"), ("on_windows", "curl.exe"))
                 },
-                "note": f'If the first one is cut off, GET "{look}" to see `received`, and send '
-                "the rest from there: with offset=<received>.",
+                "note": f'If one is cut off, GET "{look}" to see `received`, and send '
+                "the rest from there: with offset=<received>."
+                + (" The parts have to arrive in this order, one after the other." * bool(pieces)),
             }
 
     @mcp.tool(title="Start an investigation", annotations=ADDS)

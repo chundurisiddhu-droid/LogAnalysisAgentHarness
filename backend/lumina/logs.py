@@ -122,7 +122,8 @@ def setup(settings: Settings) -> Path | None:
     root.setLevel(logging.WARNING)
     logging.getLogger("lumina").setLevel(settings.log_level)
     logging.getLogger("uvicorn").setLevel(logging.INFO)  # started, stopped, crashed requests
-    logging.getLogger("openai").setLevel(logging.INFO)  # retries of a proxy call
+    for client in ("openai", "anthropic"):  # retries of a model call
+        logging.getLogger(client).setLevel(logging.INFO)
     _add(root, logging.StreamHandler())
     path = file_path(settings)
     try:

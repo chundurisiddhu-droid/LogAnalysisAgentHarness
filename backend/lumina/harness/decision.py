@@ -284,7 +284,7 @@ def make_setup(
         return setup
     try:
         setup.chat = factory(model, cfg.timeout_seconds)
-    except llm.ProxyNotConfigured as exc:
+    except llm.EndpointNotReady as exc:
         setup.note = f"Tool results aren't checked by the decision model: {exc}"
         return setup
     setup.mode = mode

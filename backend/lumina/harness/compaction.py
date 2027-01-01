@@ -138,7 +138,7 @@ def effective(messages: list[AnyMessage], event: dict[str, Any] | None) -> list[
 
 
 def estimate(messages: list[AnyMessage], system: Any = None, tools: Any = None) -> int:
-    """The context size: the usage the proxy reported for the last model call, plus an
+    """The context size: the usage the endpoint reported for the last model call, plus an
     estimate for what came after it; without a reported call, an estimate of it all."""
     for i in range(len(messages) - 1, -1, -1):
         m = messages[i]

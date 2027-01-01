@@ -584,7 +584,7 @@ def test_an_answer_that_a_stop_of_lumina_cut_off(client, run_jobs, camera, db):
 
 # -- the model -----------------------------------------------------------------------------
 @pytest.fixture
-def scripted(model, camera, client, admin_headers, monkeypatch):
+def scripted(model, camera, client, admin_headers, endpoint, monkeypatch):
     """The project uses a model that answers from a script."""
     made = client.post(
         f"{API}/admin/models",

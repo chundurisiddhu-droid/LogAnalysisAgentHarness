@@ -40,7 +40,7 @@ export const MENU: { head?: string; pages: AdminPage[] }[] = [
         name: "New code graphs",
         needs: ["graph_waiting", "graph_stopped", "graph_problem", "graph_quiet"],
       },
-      { to: "/admin/models", name: "Models", needs: ["no_model", "no_proxy", "no_proxy_key"] },
+      { to: "/admin/models", name: "Models", needs: ["no_model", "no_endpoint", "no_endpoint_address", "no_endpoint_key"] },
     ],
   },
   {
@@ -103,7 +103,7 @@ const PAGES: Findable[] = [
   { name: "New code graphs by themselves", where: "Connections", to: "/admin/graph-updates", words: "jenkins graphify folder automatic update" },
   { name: "Several versions of a code graph", where: "New code graphs", to: "/admin/graph-updates", words: "software version choose dropdown list release live at the same time turn on off" },
   { name: "Models", where: "Connections", to: "/admin/models", words: "llm model context window limits" },
-  { name: "LLM proxy and its key", where: "Models", to: "/admin/models/proxy", words: "proxy api key address timeout certificate cost" },
+  { name: "LLM endpoints and their keys", where: "Models", to: "/admin/models/endpoints", words: "llm proxy gateway azure openai anthropic claude api key address url timeout certificate cost" },
   { name: "Long investigations", where: "Models", to: "/admin/models/limits", words: "limits compaction tokens tool results preview harness" },
   { name: "Decision model", where: "Models", to: "/admin/models/decision", words: "small model filter leave out watch only" },
   { name: "People", where: "Access", to: "/admin/people", words: "person id password role lumina admin project admin graph manager forgot block" },

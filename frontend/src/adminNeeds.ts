@@ -26,19 +26,20 @@ export function needText(n: AdminNeed, here = false): NeedText {
         button: "Add a model",
         to: "/admin/models",
       };
-    case "no_proxy":
+    case "no_endpoint":
       return {
-        title: "The address of the LLM proxy is missing",
-        text: "LUMINA reaches the models through your company's proxy.",
-        button: "Enter it",
-        to: "/admin/models/proxy",
+        title: `The model ${n.name} has no endpoint`,
+        text: "LUMINA doesn't know where to call it.",
+        button: "Choose one",
+        to: "/admin/models",
       };
-    case "no_proxy_key":
+    case "no_endpoint_address":
+    case "no_endpoint_key":
       return {
-        title: "There is no key for the LLM proxy",
-        text: "The proxy most likely refuses LUMINA without one.",
+        title: `The endpoint ${n.name} has no ${n.kind === "no_endpoint_key" ? "key" : "address"}`,
+        text: `${count(n.count, "model")} can't be called without it.`,
         button: "Enter it",
-        to: "/admin/models/proxy",
+        to: "/admin/models/endpoints",
       };
     case "scripts":
       return {

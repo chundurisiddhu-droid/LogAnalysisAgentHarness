@@ -184,12 +184,12 @@ class Used:
     input_tokens: int
     cached_tokens: int
     output_tokens: int
-    cost: Decimal | None  # None: the proxy didn't say
+    cost: Decimal | None  # None: the endpoint didn't say
 
 
 # -- pictures ------------------------------------------------------------------------------
-# Deployments that refused a picture, until LUMINA restarts.
-_blind: set[str] = set()
+# Deployments (endpoint and name) that refused a picture, until LUMINA restarts.
+_blind: set[tuple[str, str]] = set()
 CANT_SEE = "This model can't see pictures, so nobody has looked at them. Go on with the text."
 
 
@@ -209,7 +209,7 @@ def _without_pictures(m: BaseMessage) -> BaseMessage:
 
 
 def refuses_pictures(exc: Exception) -> bool:
-    """Did the proxy or the model say no to the call itself, and not for a while or for a key?"""
+    """Did the endpoint or the model say no to the call itself, and not for a while or for a key?"""
     return getattr(exc, "status_code", None) in (400, 404, 413, 415, 422)
 
 
@@ -224,10 +224,11 @@ class Model:
     used: Callable[[Used], None] = lambda used: None
     # For the Health page: how long a call took, and why it got no answer (empty when it did).
     measured: Callable[[int, str], None] = lambda ms, problem: None
+    endpoint: str = ""  # its id: another endpoint can have a deployment of the same name
 
     @property
     def blind(self) -> bool:
-        return self.name in _blind
+        return (self.endpoint, self.name) in _blind
 
     def call(self, bound: Any, messages: list[BaseMessage]) -> AIMessage:
         """Call it. ``messages`` changes when it can't read something that is in there."""
@@ -258,7 +259,7 @@ class Model:
             elif refuses_pictures(exc) and any(_has_picture(m) for m in messages):
                 log.warning("%s takes no pictures; it goes on without: %s", self.name, exc)
                 messages[:] = [_without_pictures(m) for m in messages]
-                _blind.add(self.name)
+                _blind.add((self.endpoint, self.name))
             else:
                 raise
             return bound.invoke(messages)

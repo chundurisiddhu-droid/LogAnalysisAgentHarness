@@ -28,6 +28,9 @@ ARCHIVE_SUFFIXES = {
     ".xz": "xz",
 }
 
+# A zip that was made in parts has a mark before its first file (files/split_zip.py).
+SPLIT_ZIP_STARTS = (b"PK\x07\x08PK\x03\x04", b"PK00PK\x03\x04")
+
 MEDIA_SUFFIXES = {
     **dict.fromkeys(
         (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".heic"), "image"
@@ -98,7 +101,7 @@ def _is_tar(block: bytes) -> bool:
 def archive_kind(name: str, head: bytes) -> str | None:
     """zip, tar, tar.gz, tar.bz2, tar.xz, gz, bz2, xz, 7z or rar; None if not an archive."""
     by_name = archive_kind_from_name(name)
-    if head.startswith((b"PK\x03\x04", b"PK\x05\x06")):
+    if head.startswith((b"PK\x03\x04", b"PK\x05\x06", *SPLIT_ZIP_STARTS)):
         return "zip"
     if head.startswith(b"7z\xbc\xaf\x27\x1c"):
         return "7z"

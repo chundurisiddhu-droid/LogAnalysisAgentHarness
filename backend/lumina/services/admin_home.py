@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 
 from lumina.config import Settings
 from lumina.graphs import service as graphs
-from lumina.harness import config as hconfig
 from lumina.models import (
     AgentConfig,
     AgentConfigVersion,
@@ -20,6 +19,7 @@ from lumina.models import (
     GraphStatus,
     GraphVersion,
     Investigation,
+    LlmEndpoint,
     LlmModel,
     ModelProvider,
     Project,
@@ -220,16 +220,26 @@ def _not_live_yet(db: Session) -> dict[str, tuple[str, datetime | None]]:
 
 # -- what needs someone --------------------------------------------------------------------
 def _models(db: Session) -> list[Need]:
-    providers = set(db.scalars(select(LlmModel.provider).where(LlmModel.enabled.is_(True))))
-    if not providers:
+    """An endpoint that models can't be called at is named once, with the number of its models."""
+    rows = db.execute(
+        select(LlmModel, LlmEndpoint)
+        .outerjoin(LlmEndpoint, LlmEndpoint.id == LlmModel.endpoint_id)
+        .where(LlmModel.enabled.is_(True))
+        .order_by(func.lower(LlmEndpoint.name), func.lower(LlmModel.name))
+    ).all()
+    if not rows:
         return [Need("no_model", "fail")]
-    if ModelProvider.proxy in providers:
-        proxy = hconfig.get_proxy(db)
-        if not proxy.base_url:
-            return [Need("no_proxy", "fail")]
-        if proxy.key_encrypted is None:
-            return [Need("no_proxy_key", "warn")]
-    return []
+    out: dict[Any, Need] = {}
+    for model, endpoint in rows:
+        if model.provider == ModelProvider.demo:
+            continue
+        if endpoint is None:
+            out[model.id] = Need("no_endpoint", "fail", name=model.name)
+        elif not endpoint.base_url or not endpoint.has_key:
+            kind = "no_endpoint_key" if endpoint.base_url else "no_endpoint_address"
+            need = out.setdefault(endpoint.id, Need(kind, "fail", name=endpoint.name))
+            need.count += 1
+    return list(out.values())
 
 
 def _scripts(db: Session, projects: list[Project]) -> list[Need]:

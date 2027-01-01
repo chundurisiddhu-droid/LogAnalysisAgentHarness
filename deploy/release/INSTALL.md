@@ -8,8 +8,8 @@ never moves data.
 /opt/lumina/
   releases/
     lumina-0.10.0/       one folder per release (code + its own venv)
-    lumina-0.46.1/
-  current -> releases/lumina-0.46.1    the release that runs (a symlink)
+    lumina-0.48.0/
+  current -> releases/lumina-0.48.0    the release that runs (a symlink)
 
 /srv/lumina/             the central folder (LUMINA_HOME)
   config/lumina.env      database address and settings, kept across releases
@@ -81,7 +81,7 @@ before. It is for RHEL 9.4 or newer on x86_64; run it as root (`sudo -i`).
 3. **Unpack and install the release** (`V` is the version in the name of the zip):
 
    ```bash
-   V=0.46.1
+   V=0.48.0
    install -d /opt/lumina/releases
    unzip lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
    /opt/lumina/releases/lumina-$V/install.sh
@@ -120,8 +120,8 @@ before. It is for RHEL 9.4 or newer on x86_64; run it as root (`sudo -i`).
    buffering, without a limit on the body size, with a read timeout of an hour, or uploads, live steps and MCP
    break. SELinux needs `setsebool -P httpd_can_network_connect 1`.
 
-7. **Sign in** at `/admin` with the ID `admin` and the password of step 4, and **connect the LLM proxy** under *Models*, *LLM proxy*: address, key, API
-   style and where the cost is in each response, then **Test** with a model. The key
+7. **Sign in** at `/admin` with the ID `admin` and the password of step 4, and **add the LLM endpoint**, for example the company's LLM proxy, under *Models*, *Endpoints*: address, key, API
+   style and where the cost is in each response, then its models under *Models*, and **Test**. The key
    is stored encrypted with `config/secret.key`. Until then, a model with the
    provider **Demo** shows the agent's steps without an LLM.
    Then remove `LUMINA_ADMIN_PASSWORD` from the config file; it was only for the first start.
@@ -149,7 +149,7 @@ Read the notes of the new release first. LUMINA is down for a minute or two; inv
 running continue afterwards from their last step.
 
 ```bash
-NEW=0.46.1                                      # the version of the new zip
+NEW=0.48.0                                      # the version of the new zip
 unzip lumina-$NEW-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$NEW/install.sh
 restorecon -R /opt/lumina
@@ -218,6 +218,8 @@ and would let nobody in.
 
 **From 0.17 or newer back to 0.16, with company sign-in on:** people keep signing in, but roles by name don't exist there, so the passwords of
 the LUMINA Admin and of the projects count again. Whoever you blocked can get in again if the backup below is older than that.
+
+**From 0.47 or newer back to 0.46:** it starts on the newer database with `LUMINA_ALLOW_NEWER_SCHEMA=true` in the config file. A zip that was split into parts is a list of single files there again; one that was put together before stays usable.
 
 **From 0.40 or newer back to 0.39:** it starts on the newer database with `LUMINA_ALLOW_NEWER_SCHEMA=true` in the config file. There, everyone opens every project again.
 If project access was ever on, take away the role *User* first, while LUMINA is stopped. 0.39 doesn't know it, and its page *People* fails:

@@ -32,11 +32,99 @@ class ModelRef(Orm):
 Effort = Literal["", "none", "low", "medium", "high", "xhigh", "max"]
 
 
+class LlmEndpointFields(BaseModel):
+    api_style: Literal["azure", "openai", "anthropic"] = "azure"
+    base_url: str = Field(min_length=1, max_length=500)
+    api_version: str = Field(default="2024-10-21", max_length=40)  # only for azure
+    cost_field: str = Field(default="cost", max_length=100)
+    cost_header: str = Field(default="", max_length=100)
+    verify_tls: bool = True
+    ca_bundle: str = Field(default="", max_length=500)
+    timeout_seconds: int = 300
+    extra_headers: dict[str, str] = {}
+
+    _strip_all = field_validator(
+        "base_url", "api_version", "cost_field", "cost_header", "ca_bundle", mode="before"
+    )(_strip)
+
+
+class LlmEndpointCreate(LlmEndpointFields):
+    name: str = Field(min_length=1, max_length=80)
+    key: str | None = Field(default=None, max_length=2_000)  # write-only
+
+    _strip_name = field_validator("name", "key", mode="before")(_strip)
+
+
+class LlmEndpointUpdate(LlmEndpointFields):
+    """Fields that are left out stay as they are."""
+
+    name: str = Field(default="", min_length=1, max_length=80)
+    base_url: str = Field(default="", min_length=1, max_length=500)
+    key: str | None = Field(default=None, max_length=2_000)
+    clear_key: bool = False
+
+    _strip_name = field_validator("name", "key", mode="before")(_strip)
+
+
+class LlmEndpointTry(LlmEndpointFields):
+    """An endpoint to try before it is saved, with one of its deployments."""
+
+    id: uuid.UUID | None = None  # of one that is there already, whose key is used if none is given
+    name: str = Field(default="", max_length=80)
+    key: str | None = Field(default=None, max_length=2_000)
+    deployment: str = Field(min_length=1, max_length=200)
+
+    _strip_name = field_validator("name", "key", "deployment", mode="before")(_strip)
+
+
+class LlmEndpointTest(BaseModel):
+    deployment: str = Field(default="", max_length=200)  # empty: each model that people can pick
+
+    _strip_name = field_validator("deployment", mode="before")(_strip)
+
+
+class LlmEndpointState(Orm):
+    """Whether it answered the last time, in a test or in real work."""
+
+    ok: bool
+    at: datetime
+    since: datetime  # when it began to be like this
+    message: str  # what the test said
+    model: str  # whose call in real work failed, and why
+    problem: str
+
+
+class LlmModelRef(Orm):
+    id: uuid.UUID
+    name: str
+    enabled: bool
+
+
+class LlmEndpointOut(Orm):
+    id: uuid.UUID
+    name: str
+    api_style: str
+    base_url: str
+    api_version: str
+    has_key: bool
+    cost_field: str
+    cost_header: str
+    verify_tls: bool
+    ca_bundle: str
+    timeout_seconds: int
+    extra_headers: dict[str, str]
+    updated_by: str
+    updated_at: datetime
+    models: list[LlmModelRef] = []  # those that belong to it
+    state: LlmEndpointState | None = None  # None: nobody tested or used it since it changed
+
+
 class LlmModelOut(Orm):
     id: uuid.UUID
     name: str
     deployment: str
     provider: str
+    endpoint_id: uuid.UUID | None
     context_window: int
     soft_limit_tokens: int
     hard_limit_tokens: int
@@ -50,7 +138,8 @@ class LlmModelOut(Orm):
 class LlmModelCreate(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     deployment: str = Field(min_length=1, max_length=200)
-    provider: Literal["proxy", "demo"] = "proxy"
+    provider: Literal["proxy", "demo"] = "proxy"  # proxy: behind an endpoint
+    endpoint_id: uuid.UUID | None = None  # may be left out while there is only one
     context_window: int = Field(ge=8_000, le=10_000_000)
     soft_limit_tokens: int | None = Field(default=None, ge=4_000)
     hard_limit_tokens: int | None = Field(default=None, ge=4_000)
@@ -65,6 +154,7 @@ class LlmModelUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     deployment: str | None = Field(default=None, min_length=1, max_length=200)
     provider: Literal["proxy", "demo"] | None = None
+    endpoint_id: uuid.UUID | None = None
     context_window: int | None = Field(default=None, ge=8_000, le=10_000_000)
     soft_limit_tokens: int | None = Field(default=None, ge=4_000)
     hard_limit_tokens: int | None = Field(default=None, ge=4_000)
@@ -76,10 +166,11 @@ class LlmModelUpdate(BaseModel):
 
 
 class LlmModelTry(BaseModel):
-    """A deployment and an effort level to try before saving them."""
+    """A deployment of an endpoint and an effort level to try before saving them."""
 
     deployment: str = Field(min_length=1, max_length=200)
     provider: Literal["proxy", "demo"] = "proxy"
+    endpoint_id: uuid.UUID | None = None
     effort: Effort = ""
 
     _strip_name = field_validator("deployment", mode="before")(_strip)
@@ -640,8 +731,11 @@ class CommentOut(BaseModel):
 
 
 class AttachmentOut(BaseModel):
+    """A file on the ticket. A split zip is one of them, with the size of all its parts."""
+
     id: uuid.UUID
     filename: str
+    parts: list[str]  # of a split zip: the names of its parts in order. Empty for other files
     size: int | None
     mime_type: str
     author: str
@@ -761,10 +855,17 @@ class FileTreeOut(BaseModel):
     tree: dict[str, Any] | None
 
 
+class UploadPart(BaseModel):
+    name: str = Field(min_length=1, max_length=500)
+    size: int = Field(ge=0)
+
+
 class UploadCreate(BaseModel):
     project_key: str = Field(min_length=1, max_length=16)
     filename: str = Field(min_length=1, max_length=500)
     size: int = Field(ge=0)
+    # A split zip is sent as one upload: its parts one after the other, in the order given here.
+    parts: list[UploadPart] = Field(default_factory=list, max_length=2_000)
 
 
 class UploadOut(BaseModel):
@@ -774,6 +875,7 @@ class UploadOut(BaseModel):
     received: int
     status: str
     uploaded_by: str
+    error: str  # why it failed
     inventory_status: str | None
     inventory_error: str
     kind: str | None
@@ -1429,37 +1531,6 @@ class LogFound(Orm):
 
 class LogPlace(BaseModel):
     line: int
-
-
-class ProxyIn(BaseModel):
-    api_style: Literal["azure", "openai"] = "azure"
-    base_url: str = Field(default="", max_length=500)
-    api_version: str = Field(default="2024-10-21", max_length=40)
-    key: str | None = Field(default=None, max_length=2000)
-    clear_key: bool = False
-    cost_field: str = Field(default="cost", max_length=100)
-    cost_header: str = Field(default="", max_length=100)
-    verify_tls: bool = True
-    ca_bundle: str = Field(default="", max_length=500)
-    timeout_seconds: int = 300
-    extra_headers: dict[str, str] = {}
-
-
-class ProxyOut(BaseModel):
-    api_style: str
-    base_url: str
-    api_version: str
-    has_key: bool
-    cost_field: str
-    cost_header: str
-    verify_tls: bool
-    ca_bundle: str
-    timeout_seconds: int
-    extra_headers: dict[str, str]
-
-
-class ProxyTestIn(BaseModel):
-    model_id: uuid.UUID
 
 
 class HarnessSettings(BaseModel):
@@ -2804,7 +2875,7 @@ class SkillSum(Orm):
     cached_tokens: int
     output_tokens: int
     cost: float
-    cost_missing: bool  # the proxy didn't report a cost for some calls
+    cost_missing: bool  # the endpoint didn't report a cost for some calls
 
 
 class SkillStep(SkillSum):
