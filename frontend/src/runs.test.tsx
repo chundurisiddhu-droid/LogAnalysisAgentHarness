@@ -242,19 +242,15 @@ describe("Lists", () => {
     expect(row.getByText("Running")).toBeTruthy();
     expect(row.getByText("Ravi K")).toBeTruthy();
     expect(row.getByRole("link", { name: /Pedal feels soft/ }).getAttribute("href")).toBe("/investigations/i2");
-    const cause = row.getByRole("link", { name: /Air in the line/ });
-    expect(cause.getAttribute("href")).toBe("/investigations/i1/report/1");
-    expect(cause.textContent).toContain("run 1");
     expect(within(screen.getAllByRole("row")[2]).queryByText(/runs/)).toBeNull();
   });
 
-  it("have fewer columns, but not on the page of a project", () => {
+  it("have few columns, and no project on its own page", () => {
     const titles = () => screen.getAllByRole("columnheader").map((h) => h.textContent);
     const { rerender } = render(<MemoryRouter><InvestigationsTable items={[brief()]} empty="" /></MemoryRouter>);
-    expect(titles()).toEqual(["Investigation", "Status", "Root cause", "Project", "Started by", "Started", "Agent", "Inputs"]);
-    rerender(<MemoryRouter><InvestigationsTable items={[brief()]} short empty="" onDeleted={() => undefined} /></MemoryRouter>);
     expect(titles()).toEqual(["Investigation", "Status", "Project", "Started by", "Started"]);
-    expect(within(screen.getAllByRole("row")[1]).getAllByRole("cell")).toHaveLength(4);
+    rerender(<MemoryRouter><InvestigationsTable items={[brief()]} showProject={false} empty="" /></MemoryRouter>);
+    expect(titles()).toEqual(["Investigation", "Status", "Started by", "Started"]);
   });
 });
 

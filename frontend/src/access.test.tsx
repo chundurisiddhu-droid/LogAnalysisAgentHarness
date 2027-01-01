@@ -262,12 +262,12 @@ describe("while project access is off", () => {
     expect(screen.queryByText("Access requests")).toBeNull();
   });
 
-  it.each([["/investigations", false], ["/active", false], ["/projects/INF", true]])("has the filters of its list on %s", async (path, all) => {
+  it.each(["/investigations", "/active", "/projects/INF"])("has few filters on %s", async (path) => {
     server.limited = false;
     server.state = { ...server.state, on: false, everything: true, projects: [project("INF", "Infotainment", { open: true })] };
     open(path);
     const names = within(await screen.findByRole("search")).getAllByRole("combobox").map((s) => s.getAttribute("aria-label"));
-    expect(names).toEqual(all ? ["Agent", "Status", "Root cause", "Started"] : ["Project", "Status", "Started"]);
+    expect(names).toEqual(path === "/projects/INF" ? ["Status", "Started"] : ["Project", "Status", "Started"]);
   });
 
   it("notices when a LUMINA Admin switches it on", async () => {

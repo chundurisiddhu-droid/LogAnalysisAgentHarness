@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AGENT_LABELS, api, type AgentType, type SearchParams } from "../api";
+import { api, type SearchParams } from "../api";
 import { useAsync } from "../useAsync";
 import { useShell } from "./AppShell";
 import { InvestigationsTable, STATUS_LABELS } from "./InvestigationsTable";
@@ -11,15 +11,12 @@ export function InvestigationSearch({
   initial = {},
   showProject = true,
   lockProject,
-  short = false,
 }: {
   initial?: SearchParams;
   showProject?: boolean;
   lockProject?: string;
-  /** Fewer columns, and no filters for agent and root cause: everywhere but on a project's page. */
-  short?: boolean;
 }) {
-  const { projects, investigations, reloadInvestigations } = useShell();
+  const { projects, investigations } = useShell();
   const [f, setF] = useState<SearchParams>({ ...initial, project: lockProject ?? initial.project });
   const [q, setQ] = useState(initial.q ?? "");
   const [offset, setOffset] = useState(0);
@@ -44,7 +41,7 @@ export function InvestigationSearch({
   };
   const total = result.data?.total ?? 0;
   const filtered = Boolean(
-    f.q || (!lockProject && f.project) || f.agent || f.status || f.label || f.started_by || f.days,
+    f.q || (!lockProject && f.project) || f.status || f.started_by || f.days,
   );
 
   return (
@@ -68,20 +65,6 @@ export function InvestigationSearch({
             ))}
           </select>
         )}
-        {!short && (
-          <select
-            aria-label="Agent"
-            value={f.agent ?? ""}
-            onChange={(e) => set({ agent: e.target.value as AgentType | "" })}
-          >
-            <option value="">Any agent</option>
-            {(Object.keys(AGENT_LABELS) as AgentType[]).map((a) => (
-              <option key={a} value={a}>
-                {AGENT_LABELS[a]}
-              </option>
-            ))}
-          </select>
-        )}
         <select aria-label="Status" value={f.status ?? ""} onChange={(e) => set({ status: e.target.value })}>
           <option value="">Any status</option>
           <option value="active">Active</option>
@@ -91,18 +74,6 @@ export function InvestigationSearch({
             </option>
           ))}
         </select>
-        {!short && (
-          <select
-            aria-label="Root cause"
-            value={f.label ?? ""}
-            onChange={(e) => set({ label: e.target.value as SearchParams["label"] })}
-          >
-            <option value="">Any root cause</option>
-            <option value="confirmed">Confirmed</option>
-            <option value="hypothesis">Hypothesis</option>
-            <option value="none">No report yet</option>
-          </select>
-        )}
         <select
           aria-label="Started"
           value={f.days ?? ""}
@@ -138,11 +109,6 @@ export function InvestigationSearch({
       <InvestigationsTable
         items={result.data?.items ?? []}
         showProject={showProject}
-        short={short}
-        onDeleted={() => {
-          result.reload();
-          reloadInvestigations();
-        }}
         empty={
           result.loading && !result.data
             ? "Loading…"
