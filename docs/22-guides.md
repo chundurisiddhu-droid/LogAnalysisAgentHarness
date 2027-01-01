@@ -1,6 +1,6 @@
 # 22 – The guides
 
-**As built, release 0.42.0; the login part changed in 0.43.0, the part about AI assistants in 0.44.0, the dashboard in 0.45.0.** Three guides with pictures, inside LUMINA, for the people who use it. They say how to do things, step by step. How LUMINA works
+**As built, release 0.42.0; the login part changed in 0.43.0, the part about AI assistants in 0.44.0, the first page and the example report in 0.46.0.** Three guides with pictures, inside LUMINA, for the people who use it. They say how to do things, step by step. How LUMINA works
 inside is in these docs instead.
 
 | Guide | For | Where people find it |
@@ -21,10 +21,12 @@ The user guide is open to everyone who can open LUMINA. The two others need the 
 | The pictures | `frontend/src/assets/guides/*.webp`, and their sizes in `guides/pictures.json` |
 | What reads a text | `guides/read.tsx` |
 | What shows it: the list of sections, the pictures that open large | `guides/Guide.tsx`, `guides/Pic.tsx` |
+| The example report in the user guide, and its numbered boxes | `guides/ExampleReport.tsx`, `guides/reportMarks.ts` |
 | The pages | `pages/UserGuidePage.tsx`, `pages/RoleGuidePage.tsx`, `pages/admin/AdminGuides.tsx`; `guides/roles.tsx` says where each guide is |
 | Tests | `src/guide.test.tsx` |
 
-Texts and pictures are part of the web app, so a guide always belongs to the release that runs. Nothing is stored, and nothing comes from the internet. The texts load with the app; a
+Texts and pictures are part of the web app, so a guide always belongs to the release that runs. Nothing is stored, and nothing comes from the internet. Only the example report comes from the server, because it is drawn in the template of that LUMINA
+([19](19-report-template.md#boxes-in-the-user-guide)): a team's own template can't be in this repository. The texts load with the app; a
 picture loads when someone comes near it.
 
 ## When a screen changes
@@ -53,6 +55,7 @@ Markdown, but only what is in this list. The tests say when something else is le
 | `{confirmed}`, `{hypothesis}`, `{ruled_out}`, `{no_data}` | The label as it looks in a report |
 | `{ok:Live}`, `{warn:Warning}`, `{fail:Failed}`, `{old:Checked}` | The small tags of the page *Code graph* |
 | `![What it shows](name)` | A picture. Right below it, without an empty line: one line of text, then a numbered list that explains the numbers in the picture |
+| `[example report]` | A made-up report in the template of this LUMINA |
 
 Blocks have an empty line between them. A table, a list and a picture with its explanations are one block each.
 

@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.45.0**. Where this page and the code differ, the code is right: fix the
+It describes release **0.46.0**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -162,6 +162,7 @@ frontend/src/
   health.ts   the words of the Health page; components/health/ has its tabs, pages/admin/AdminHealthWork.tsx the timeline
   components/Feedback.tsx   the question before a new investigation, and the button in a report. FeedbackResults.tsx is for admins
   pages/SkillBuilder.tsx, SkillChatPage.tsx, components/skills/   the skill builder, and All skills for admins
+  pages/Home.tsx   the first page: one's own investigations, those that wait for an answer, the guides
   guides/         the guides for users, Graph Managers and Project Admins: the texts (.md) and what shows them (docs/22)
   mcpTools.ts, mcpClients.ts   the MCP guide's tools and connection steps (pages/McpGuide.tsx)
   opening/        the animation on the first visit, over any page; when.ts says when it plays

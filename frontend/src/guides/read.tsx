@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { EVENT_LABEL_TEXT, type EventLabel } from "../api";
 import { LabelChip } from "../components/LabelChip";
+import { ExampleReport } from "./ExampleReport";
 import { Pic, type Picture } from "./Pic";
 
 export interface GuideSection {
@@ -98,6 +99,7 @@ function Table({ rows }: { rows: string[] }) {
 /** Blocks are apart by an empty line. */
 function block(lines: string[], key: number): ReactNode {
   const [first, ...rest] = lines;
+  if (first === "[example report]") return <ExampleReport key={key} />;
   const picture = PICTURE.exec(first);
   if (picture) {
     // Under a picture: a line of text, and what the numbers in it are.

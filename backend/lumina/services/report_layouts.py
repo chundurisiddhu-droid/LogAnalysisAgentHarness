@@ -218,6 +218,16 @@ def preview(db: Session, number: int | None, agent: str, small: bool) -> Drawn:
     return Drawn(page, row.scripts, row.id, label(row))
 
 
+def example(db: Session) -> Drawn:
+    """A made-up report as this LUMINA's reports look now, for the user guide."""
+    layout_id = live_ids(db)["rca_fta"]
+    row = db.get(ReportLayout, layout_id) if layout_id else None
+    try:
+        return preview(db, row.number if row else None, "rca_fta", False)
+    except Conflict:
+        return preview(db, None, "rca_fta", False)
+
+
 def _known(agent: str) -> None:
     if agent not in layout.AGENTS:
         raise Invalid(f"The agent is one of: {', '.join(layout.AGENTS)}.")

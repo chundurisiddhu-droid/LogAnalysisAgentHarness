@@ -6,6 +6,7 @@ import { App } from "./App";
 import { find } from "./adminPages";
 import sizes from "./guides/pictures.json";
 import { readGuide } from "./guides/read";
+import { markReport } from "./guides/reportMarks";
 import { setCompany, setLogin, setUserName } from "./identity";
 import { aLogin } from "./testing";
 
@@ -13,6 +14,7 @@ const TEXTS = import.meta.glob<string>("./guides/*.md", { eager: true, query: "?
 const FILES = Object.keys(import.meta.glob("./assets/guides/*.webp", { query: "?url" }));
 const picturesIn = (text: string) => [...text.matchAll(/^!\[[^\]]+\]\(([^)]+)\)$/gm)].map((m) => m[1]);
 
+const PAGE = `<html><head></head><body><b data-guide="The label of the root cause.">Confirmed</b><p data-guide="The cited lines.">a.log:4</p></body></html>`;
 let role = "graph_manager";
 let server: Record<string, unknown>;
 
@@ -24,6 +26,8 @@ beforeEach(() => {
     "GET /admin/home": { health: [], needs: [], projects: [], this_week: 0, running: 0 },
     "GET /projects": [],
     "GET /investigations": [],
+    "GET /investigations/search": { items: [], total: 0 },
+    "GET /report-example": { html: PAGE, scripts: false, custom: true },
   };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     const what = `${init?.method ?? "GET"} ${new URL(String(url), "http://lumina.test").pathname.replace("/api/v1", "")}`;
@@ -108,6 +112,39 @@ describe("the user guide", () => {
     const large = await screen.findByRole("dialog", { name: "The empty page New investigation" });
     fireEvent.click(within(large).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("shows a report in the template of this LUMINA, with numbered boxes that the template asks for", async () => {
+    open("/guide#report");
+    const frame = await screen.findByTitle<HTMLIFrameElement>("Example report");
+    expect(frame.srcdoc).toContain("Confirmed");
+    const boxes = frame.closest(".gd-rep")!.nextElementSibling!;
+    expect(within(boxes as HTMLElement).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "The label of the root cause.",
+      "The cited lines.",
+    ]);
+    // As it looks in real use: without the boxes and their script.
+    fireEvent.click(screen.getByRole("button", { name: "Open in full size" }));
+    const full = within(await screen.findByRole("dialog", { name: "Example report" }));
+    expect(full.getByTitle<HTMLIFrameElement>("Example report in full size").srcdoc).not.toContain("<script");
+  });
+});
+
+describe("the boxes on the example report", () => {
+  it("lets only its own script run in a template without scripts", () => {
+    const { html, texts } = markReport({ html: PAGE, scripts: false, custom: true });
+    expect(texts).toHaveLength(2);
+    const nonce = /script-src 'nonce-(\w+)'/.exec(html)![1];
+    expect(html).toContain(`<script nonce="${nonce}">`);
+  });
+
+  it("knows LUMINA's own layout, and changes nothing in a template that asks for no boxes", () => {
+    const own = `<html><head></head><body><span class="rc-badge">Confirmed</span><section id="s-summary">It hangs.</section></body></html>`;
+    expect(markReport({ html: own, scripts: false, custom: false }).texts).toEqual([
+      "The label of the root cause: Confirmed, Hypothesis or Ruled out.",
+      "The course of events in three sentences.",
+    ]);
+    expect(markReport({ html: own, scripts: false, custom: true })).toEqual({ html: own, texts: [] });
   });
 });
 

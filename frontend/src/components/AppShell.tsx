@@ -35,9 +35,8 @@ export function useShell() {
 }
 
 const TITLES: Record<string, string> = {
-  "/": "Dashboard",
+  "/": "Home",
   "/investigations": "Investigations",
-  "/active": "Active runs",
   "/new": "New investigation",
   "/skill-builder": "Skill builder",
   "/guide": "User guide",
@@ -148,14 +147,10 @@ export function AppShell() {
         </Link>
         <nav className="ps-nav" aria-label="Main">
           <NavLink className="ps-link" to="/" end>
-            <span>Dashboard</span>
+            <span>Home</span>
           </NavLink>
           <NavLink className="ps-link" to="/investigations">
             <span>Investigations</span>
-          </NavLink>
-          <NavLink className="ps-link" to="/active">
-            <span>Active runs</span>
-            <span className="ps-n">{active.length}</span>
           </NavLink>
           {builder.data?.on && (
             <NavLink className="ps-link" to="/skill-builder">

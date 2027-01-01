@@ -88,7 +88,7 @@ export function ComparePage() {
     setError(null);
     try {
       await api.pickRun(side.id);
-      setToast(`Run ${side.run} now stands for this investigation: lists and the dashboard show its root cause.`);
+      setToast(`Run ${side.run} now stands for this investigation: the lists show its root cause.`);
       got.reload();
       inv.reload();
     } catch (e) {
@@ -242,7 +242,7 @@ function SideHead({
               <button
                 type="button"
                 className="ebtn sm"
-                title="Lists and the dashboard then show the root cause of this run"
+                title="The lists then show the root cause of this run"
                 onClick={() => use(side)}
               >
                 Use this report

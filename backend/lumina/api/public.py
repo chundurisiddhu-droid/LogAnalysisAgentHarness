@@ -8,8 +8,8 @@ from lumina.graphs import choice
 from lumina.graphs import service as graphs
 from lumina.identity import Db, OpenDb, OptionalCaller
 from lumina.models import GraphVersion, Project
-from lumina.schemas import Contact, GraphBrief, Health, Me, ModelRef, ProjectOut
-from lumina.services import contact, llm_models, projects, source_code
+from lumina.schemas import Contact, GraphBrief, Health, Me, ModelRef, ProjectOut, ReportExample
+from lumina.services import contact, llm_models, projects, report_layouts, source_code
 
 router = APIRouter(prefix="/api/v1", tags=["public"])
 # Not behind identity.caller: these answer whoever asks (see main.py).
@@ -52,6 +52,13 @@ def health(db: OpenDb) -> Health:
 @router.get("/me", response_model=Me)
 def me(who: OptionalCaller) -> Me:
     return Me(name=who.name if who else None)
+
+
+@router.get("/report-example", response_model=ReportExample)
+def report_example(db: Db) -> ReportExample:
+    """A made-up report in the template that new reports use, for the user guide."""
+    drawn = report_layouts.example(db)
+    return ReportExample(html=drawn.page, scripts=drawn.scripts, custom=drawn.layout_id is not None)
 
 
 @router.get("/contact", response_model=Contact)

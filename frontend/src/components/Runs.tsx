@@ -12,7 +12,7 @@ import { Icon } from "./Icon";
 import { STATUS_LABELS } from "./InvestigationsTable";
 import { Menu } from "./Menu";
 
-/** The run that the lists and the dashboard show. */
+/** The run that the lists show. */
 export function Used({ children = "Used" }: { children?: string }) {
   return (
     <span className="ra-used">

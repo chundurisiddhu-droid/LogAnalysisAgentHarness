@@ -392,7 +392,7 @@ describe("Words", () => {
   it("tells in the conversation who chose the report", () => {
     const { items } = buildFeed([event(1, "run_used", { number: 2, by: "Asha Rao" }, null)]);
     expect(items).toMatchObject([
-      { type: "note", text: "Asha Rao chose the report of this run: the lists and the dashboard show its root cause." },
+      { type: "note", text: "Asha Rao chose the report of this run: the lists show its root cause." },
     ]);
   });
 });

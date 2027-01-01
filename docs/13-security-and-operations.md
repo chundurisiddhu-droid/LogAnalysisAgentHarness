@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.45.0. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.46.0. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -128,7 +128,7 @@ The page only says that it didn't work; the reason is in LUMINA's log (`grep ser
 
 - **It needs company sign-in.** A typed name proves nothing, so the switch counts only while company sign-in is on, and turns itself back on with it. A Project Admin's
   ID and password open nothing then, as before.
-- **What is checked:** everything that belongs to a project, at each request: pages, searches, counts on the dashboard, reports and their files, share links, log lines, code graph, source code, tickets,
+- **What is checked:** everything that belongs to a project, at each request: pages, searches, counts in the sidebar, reports and their files, share links, log lines, code graph, source code, tickets,
   uploads, live steps (they end within 20 seconds), the skill builder and all MCP tools. The answer names the project and nothing else.
 - **What everyone who signed in can see:** the names of all projects and who their Project Admins are, because people have to choose. The e-mail addresses of
   those who decide show only after asking. Skills and instructions for *all* projects are used in every project, so nothing secret belongs there.
@@ -167,7 +167,7 @@ Admin and a Delete button for users).
 | | Goes | Stays |
 |--|------|-------|
 | **Delete the log files, keep the report** | input files, log index, agent state | reports and their links, conversation, steps with their saved results, notes, costs. The investigation can be read, but not continued |
-| **Delete everything** | all of it, also reports; links to them stop working, and the dashboard no longer counts it | one line in the audit log: what it was, who deleted it, how much it freed. Lines about it in LUMINA's own log stay until newer ones replace them. Comments that someone posted to the ticket stay there too; their link stops working |
+| **Delete everything** | all of it, also reports; links to them stop working, and the lists no longer show it | one line in the audit log: what it was, who deleted it, how much it freed. Lines about it in LUMINA's own log stay until newer ones replace them. Comments that someone posted to the ticket stay there too; their link stops working |
 
 - **Where:** users have *Delete* in the "…" menu of an investigation's page, next to it in the lists, and as a bin on each of their
   own investigations under *Recent* in the sidebar (a LUMINA Admin on all of them).

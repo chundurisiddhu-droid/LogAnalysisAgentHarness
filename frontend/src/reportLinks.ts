@@ -40,7 +40,11 @@ const HEAD = /<head(\s[^>]*)?>/i;
  * policy lets only this one run, by a number that is new each time. */
 export function withLogLinks(html: string, scripts: boolean, links: LogLinks): string {
   const settings = JSON.stringify(links).replace(/</g, "\\u003c");
-  const code = `(${inFrame.toString()})(${settings});`;
+  return withScript(html, scripts, `(${inFrame.toString()})(${settings});`);
+}
+
+/** A page with a script of LUMINA's in it. ``scripts``: whether the page may run its own. */
+export function withScript(html: string, scripts: boolean, code: string): string {
   const add = (page: string, tag: string) => page.replace(HEAD, (head) => head + tag);
   if (scripts) return add(html, `<script>${code}</script>`);
   const bytes = crypto.getRandomValues(new Uint8Array(16));

@@ -36,7 +36,7 @@ export function ProjectPage() {
           <p className="muted">Loading…</p>
         ) : (
           <div className="empty">
-            No project with key {key}. <Link to="/">Back to the dashboard</Link>
+            No project with key {key}. <Link to="/">Back to Home</Link>
           </div>
         )}
       </main>

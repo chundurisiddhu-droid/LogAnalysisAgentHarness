@@ -466,6 +466,12 @@ def test_search_filters_and_project_stats(client, project, model, run_jobs, sett
     assert search(q="upload token", project="SUZ") == [b["id"], a["id"]]
     assert search(started_by="test user", agent="rca", days=1) == [b["id"], a["id"]]
     assert search(agent="rca_fta") == []
+    # What the person who asks started. A request without a name asks for nobody.
+    path = "/api/v1/investigations/search?mine=true"
+    own = client.get(path, headers=USER).json()["items"]
+    assert [i["id"] for i in own] == [b["id"], a["id"]]
+    for headers in ({}, {"X-Lumina-User": "Somebody Else"}):
+        assert client.get(path, headers=headers).json() == {"items": [], "total": 0}
     assert client.get("/api/v1/investigations/search", params={"label": "maybe"}).status_code == 422
     one = client.get("/api/v1/investigations/search", params={"limit": 1, "offset": 1}).json()
     assert one["total"] == 2 and [i["id"] for i in one["items"]] == [a["id"]]

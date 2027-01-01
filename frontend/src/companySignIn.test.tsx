@@ -148,7 +148,7 @@ describe("company sign-in on", () => {
     const sent = vi.fn();
     act(() => void api.sendMessage("i1", "Is it the token?", null).then(sent));
     expect(await screen.findByRole("dialog", { name: "Please sign in again" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Dashboard", hidden: true })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Home", hidden: true })).toBeTruthy();
 
     // A page that asks every few seconds waits once.
     calls = [];
@@ -171,7 +171,7 @@ describe("company sign-in on", () => {
     server.company = false;
     setUserName("Ana M");
     open("/");
-    expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Home" })).toBeTruthy();
     await act(() => askCompany());
     server.company = true;
     const list = api.projects();
@@ -219,7 +219,7 @@ describe("someone who looks after projects, with company sign-in on", () => {
     cleanup();
     server.roles = [role("SUZ", "Suzuka"), role("CLU", "Cluster", "graph_manager")];
     setCompany(undefined);
-    open("/active");
+    open("/investigations");
     fireEvent.click(await screen.findByRole("button", { name: /^Manage my projects/ }));
     expect(screen.getByRole("link", { name: /^Suzuka/ }).getAttribute("href")).toBe("/manage/SUZ");
     expect(screen.getByRole("link", { name: /^Cluster/ }).getAttribute("href")).toBe("/graphs/CLU");

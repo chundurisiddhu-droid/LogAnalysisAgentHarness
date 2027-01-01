@@ -177,6 +177,28 @@ def test_upload_preview_make_live_and_go_back(client, admin_headers):
     assert "House style" not in str(mine)  # the file itself isn't in the audit log
 
 
+def test_the_guide_shows_a_made_up_report_in_the_live_template(client, admin_headers, db):
+    def example():
+        r = client.get("/api/v1/report-example", headers=USER)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    own = example()
+    assert not own["custom"] and not own["scripts"] and "DEMO-482" in own["html"]
+    marked = GOOD.replace("<h1", '<h1 data-guide="The ticket."', 1)
+    assert upload(client, admin_headers, marked).json()["errors"] == []
+    assert example() == own  # not before it is live
+    live = {"agent": "rca_fta", "number": 1}
+    assert client.put(f"{API}/live", json=live, headers=admin_headers).status_code == 200
+    page = example()
+    assert page["custom"] and page["scripts"]
+    assert "House style" in page["html"] and 'data-guide="The ticket."' in page["html"]
+    # One that LUMINA can't fill any more never costs the guide.
+    db.execute(update(ReportLayout).values(html=in_body("{{ nope.nope }}")))
+    db.commit()
+    assert example() == own
+
+
 def test_a_template_from_before_fta_still_works_for_the_others(client, admin_headers):
     """It may use the failure point without asking whether there is one: FTA has none."""
     old = in_body("{{ failure_point.component }}")

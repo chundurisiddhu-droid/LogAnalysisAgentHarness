@@ -238,6 +238,7 @@ def test_no_route_shows_a_project_without_access(client, full, switched, admin):
             ("GET", f"{API}/me"),
             ("GET", f"{API}/models"),
             ("GET", f"{API}/projects"),
+            ("GET", f"{API}/report-example"),
             ("GET", f"{API}/skill-builder"),
             ("GET", f"{API}/skill-builder/news"),
             ("GET", f"{API}/stats"),
