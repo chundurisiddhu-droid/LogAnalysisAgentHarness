@@ -130,6 +130,7 @@ Since 0.45.0 the dashboard shows the projects as buttons with only their names, 
 The dashboard, *Investigations* and *Active runs* have no line under the title any more, and their lists no root cause, agent and inputs, and no filters for agent and root cause. A project's page still has them.
 *Contact* at the bottom of the sidebar shows whom to ask about LUMINA. LUMINA Admins enter the names and a text on the page *Contact* (F-60, no migration), because this repository is public. Until then the window says that there are no contacts yet.
 Since 0.46.0 the page *Home* takes the place of the dashboard, and *Active runs* is a status on the page *Investigations* ([below](#home-between-phases-8-and-9)).
+Since 0.46.2 the agent's questions keep their height below a long conversation (Siddhu, 1 Jan: "lumina is asking me questions but unable to view them"). Before, the longer the conversation, the less of them could be seen, down to nothing, and the buttons were covered.
 
 **Next is the setup on the company server**, done by an AI model inside the company from the
 [setup guide](17-setup-guide.md): env file, LLM key, hosting. It is also the first try of

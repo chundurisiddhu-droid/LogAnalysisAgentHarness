@@ -5,6 +5,7 @@ import { api, type Investigation } from "./api";
 import { AppShell } from "./components/AppShell";
 import { getLogin, setLogin, setUserName } from "./identity";
 import { InvestigationPage } from "./pages/InvestigationPage";
+import css from "./styles.css?raw";
 import { aLogin } from "./testing";
 
 beforeEach(() => {
@@ -177,5 +178,17 @@ describe("Under the conversation", () => {
     expect(screen.getByText(/can't be continued/)).toBeTruthy();
     expect(screen.getByText("log files deleted")).toBeTruthy();
     expect(button(/^Cost 1\.5/)).toBeTruthy();
+  });
+
+  it("leaves the questions their height, however long the conversation is", async () => {
+    // jsdom has no layout. With a height of its own the feed took the room, and the questions could not be seen.
+    const style = document.head.appendChild(document.createElement("style"));
+    style.textContent = css;
+    const question = { id: "q1", questions: [{ text: "Every time?", why: "", options: ["Yes"], allow_text: false }] };
+    await open({ status: "waiting", question: question as unknown as Investigation["question"] });
+    const feed = getComputedStyle(document.querySelector(".convo-feed")!);
+    expect([feed.flexGrow, parseFloat(feed.flexBasis)]).toEqual(["1", 0]);
+    expect(getComputedStyle(document.querySelector(".qcard")!).flexBasis).toBe("auto");
+    style.remove();
   });
 });
