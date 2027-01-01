@@ -113,6 +113,7 @@ def build_tree(name: str, inv: dict[str, Any] | None, c: Classifier) -> dict[str
     if not children and inv.get("error"):
         node = _file_node("", name, int(inv.get("size") or 0), name, {}, c)
         node.update(why="none", why_text=inv["error"], ticked=False)
+        node["locked"] = bool(inv.get("one_part"))  # of a split zip: no use without the others
         return node
     node = {
         "id": "arc:",

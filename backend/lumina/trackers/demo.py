@@ -3,7 +3,8 @@
 Choose "Demo" as the tracker mode of a project in LUMINA Admin. Every key of the
 project (``ABC-123``, or a number for RTC projects) gives the same made-up ticket each
 time, with a log file, a bugreport zip that holds a nested tar.gz, a CAN trace, a binary
-dump, an image and a PDF. Key number 0 is "not found". Nothing here is real data.
+dump, an image and a PDF. In tickets whose number ends with 9, one zip is split into parts. Key
+number 0 is "not found". Nothing here is real data.
 """
 
 import hashlib
@@ -166,6 +167,15 @@ def _zip(files: dict[str, bytes]) -> bytes:
     return buf.getvalue()
 
 
+def _split(name: str, data: bytes) -> list[tuple[str, bytes]]:
+    """A zip in five parts: name.001 to name.004, and name.zip at the end."""
+    size = len(data) // 5 + 1
+    parts = [data[i : i + size] for i in range(0, len(data), size)]
+    stem = name.removesuffix(".zip")
+    numbered = [(f"{stem}.{i:03d}", part) for i, part in enumerate(parts[:-1], start=1)]
+    return [*numbered, (name, parts[-1])]
+
+
 @lru_cache(maxsize=16)
 def _attachments(key: str) -> tuple[tuple[str, bytes], ...]:
     rng = _rng(key, "files")
@@ -196,10 +206,13 @@ def _attachments(key: str) -> tuple[tuple[str, bytes], ...]:
     }
     for i in range(6):
         uplink[f"worker_{i}.log"] = _logcat(key, f"worker{i}", 300, start)
+    uplink_zip = [("uplink_debug.zip", _zip(uplink))]
+    if key.endswith("9"):
+        uplink_zip = _split(*uplink_zip[0])
     return (
         (f"main_{day}.log", _logcat(key, "top", 3000, start)),
         (f"bugreport_{day}.zip", _zip(bugreport)),
-        ("uplink_debug.zip", _zip(uplink)),
+        *uplink_zip,
         ("can_trace.txt", _can_trace(key, start)),
         ("diag_dump.bin", bytes(rng.randrange(256) for _ in range(150_000))),
         ("screenshot_dashboard.png", _png()),

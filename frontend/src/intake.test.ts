@@ -42,7 +42,7 @@ describe("resumable upload", () => {
   it("asks where to continue after a network error", async () => {
     const base: Upload = {
       id: "u1", filename: "big.log", size: 10, received: 0, status: "receiving", uploaded_by: "x",
-      inventory_status: null, inventory_error: "", kind: null, unpacked_size: 0, chunk_size: 4,
+      inventory_status: null, error: "", inventory_error: "", kind: null, unpacked_size: 0, chunk_size: 4,
     };
     vi.spyOn(api, "createUpload").mockResolvedValue(base);
     let calls = 0;

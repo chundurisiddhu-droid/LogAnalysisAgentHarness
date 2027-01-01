@@ -1170,3 +1170,16 @@ investigation button only, and some other details", "my investigations are good 
   `guide.test.tsx`, `access.test.tsx`; `test_reports.py`, `test_people.py`, `test_report_layouts.py`.
 - **Going back to an older release works:** nothing in the database changed. A template with `data-guide` works there too.
 - Proposed here, not confirmed by Siddhu one by one: an investigation stands only once on the page, so one's own that waits is in *My investigations* with *Answer*; the six parts of the guides; the newest 20, and *Show all* for more.
+
+### Split zips (between phases 8 and 9)
+
+**As built (1 Jan 2027, release 0.47.0, migration `0035`).** Siddhu, 1 Jan: "if there are zip files with extension .001, 0.002, ...0.00N, its because a zip file is split in to 20MB sizes, all the zip files have to be
+downloaded and only file with .zip extension needs to be extracted" (F-63). How it works: [06](06-ticket-sources.md#split-zips).
+
+- **On a ticket** the parts are one attachment with the name of the zip. One tick downloads all of them, and LUMINA makes one zip of them. If a part isn't on the ticket, the message names it, before the others are downloaded.
+- **From the PC** the parts are chosen together and go up as one file. **Over MCP** too, with `parts` of `create_upload`.
+- Where it is: `files/split_zip.py` (names, order, one zip out of the parts), `services/tickets.py` (`shown`, `_download_parts`), `services/uploads.py` (`_join`); `frontend/src/splitZip.ts`. Tests: `test_split_zips.py`, `splitZip.test.tsx`.
+- **After the update** nothing has to be set. A ticket whose split zip was downloaded before is fetched and downloaded once more.
+- **Going back to an older release works** with `LUMINA_ALLOW_NEWER_SCHEMA=true`: it shows each part as a file of its own again, and zips that were put together stay usable.
+- **Tried:** in a browser with a demo ticket and with parts from the PC, also with one missing; parts made by the program Info-ZIP, also a zip of 4.4 GB. **Not tried:** a real ticket with a split zip, the zip program that the team uses.
+- Proposed here, not confirmed by Siddhu: one line for all parts; the endings `.z01` and `.zip.001`; only the whole zip is kept; three tries for a part. Left out: a split zip inside another archive, split RAR files.

@@ -1,6 +1,6 @@
 # 12 – REST API
 
-**As built, release 0.46.1.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
+**As built, release 0.47.0.** The web app and scripts use it; AI assistants use [MCP](11-mcp-server.md).
 A running LUMINA describes itself: every route with its fields is at `/openapi.json`. (`/docs` shows the
 same as a page, but loads its viewer from the internet, so it stays empty on a closed network.)
 
@@ -72,10 +72,10 @@ Off at first ([13](13-security-and-operations.md#project-access)). While it is o
 | Method | Path | Purpose |
 |--------|------|---------|
 | POST | `/projects/{key}/tickets/fetch` | `{ref, refresh}`: fetch a ticket by key or link. `versions` are the software versions it names, and `graph_version_id` the code graph of one of them; both are empty while [people can't choose](08-graphify.md#several-versions-at-the-same-time) |
-| GET | `/tickets/{id}` | The ticket again, with the state of its downloads |
+| GET | `/tickets/{id}` | The ticket again, with the state of its downloads. A [split zip](06-ticket-sources.md#split-zips) is one attachment: `parts` has the names of its parts, `size` is that of all |
 | POST | `/tickets/{id}/downloads` | Download attachments (a background job) |
 | GET | `/attachments/{id}/tree` | The files inside an attachment, archives opened |
-| POST | `/uploads` | Start an upload: `{project_key, filename, size}` |
+| POST | `/uploads` | Start an upload: `{project_key, filename, size, parts}`. `parts`, only for a [split zip](06-ticket-sources.md#split-zips): `[{name, size}]` in the order in which their bytes come, one part after the other. If it fails, `error` says why |
 | PUT | `/uploads/{id}?offset=` | Send a piece, from this position. `GET` says how far it is |
 | POST | `/uploads/{id}/complete` | All sent. With company sign-in on, `PUT`, `GET` and `complete` also take the `key` from the commands of the MCP tool `create_upload` |
 | GET, DELETE | `/uploads/{id}/tree`, `/uploads/{id}` | The files inside; take it back |

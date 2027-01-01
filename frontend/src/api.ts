@@ -160,6 +160,8 @@ export type InventoryStatus = "pending" | "working" | "ready" | "failed";
 export interface Attachment {
   id: string;
   filename: string;
+  /** Of a split zip: the names of its parts in order. It is one attachment, with the size of all. */
+  parts: string[];
   size: number | null;
   mime_type: string;
   author: string;
@@ -822,6 +824,12 @@ export interface FileTree {
   tree: TreeNode | null;
 }
 
+/** A part of a split zip, which goes up as one file. */
+export interface UploadPart {
+  name: string;
+  size: number;
+}
+
 export interface Upload {
   id: string;
   filename: string;
@@ -829,6 +837,7 @@ export interface Upload {
   received: number;
   status: "receiving" | "processing" | "ready" | "failed" | "removed";
   uploaded_by: string;
+  error: string;
   inventory_status: InventoryStatus | null;
   inventory_error: string;
   kind: "file" | "archive" | null;
@@ -1275,8 +1284,8 @@ export const api = {
     request<Ticket>("POST", `/tickets/${ticketId}/downloads`, { attachment_ids: attachmentIds }),
   attachmentTree: (id: string) => request<FileTree>("GET", `/attachments/${id}/tree`),
 
-  createUpload: (projectKey: string, filename: string, size: number) =>
-    request<Upload>("POST", "/uploads", { project_key: projectKey, filename, size }),
+  createUpload: (projectKey: string, filename: string, size: number, parts?: UploadPart[]) =>
+    request<Upload>("POST", "/uploads", { project_key: projectKey, filename, size, parts: parts ?? [] }),
   upload: (id: string) => request<Upload>("GET", `/uploads/${id}`),
   putChunk: (id: string, offset: number, data: Blob) =>
     putBytes<Upload>(`/uploads/${id}?offset=${offset}`, data),

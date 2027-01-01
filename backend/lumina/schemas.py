@@ -640,8 +640,11 @@ class CommentOut(BaseModel):
 
 
 class AttachmentOut(BaseModel):
+    """A file on the ticket. A split zip is one of them, with the size of all its parts."""
+
     id: uuid.UUID
     filename: str
+    parts: list[str]  # of a split zip: the names of its parts in order. Empty for other files
     size: int | None
     mime_type: str
     author: str
@@ -761,10 +764,17 @@ class FileTreeOut(BaseModel):
     tree: dict[str, Any] | None
 
 
+class UploadPart(BaseModel):
+    name: str = Field(min_length=1, max_length=500)
+    size: int = Field(ge=0)
+
+
 class UploadCreate(BaseModel):
     project_key: str = Field(min_length=1, max_length=16)
     filename: str = Field(min_length=1, max_length=500)
     size: int = Field(ge=0)
+    # A split zip is sent as one upload: its parts one after the other, in the order given here.
+    parts: list[UploadPart] = Field(default_factory=list, max_length=2_000)
 
 
 class UploadOut(BaseModel):
@@ -774,6 +784,7 @@ class UploadOut(BaseModel):
     received: int
     status: str
     uploaded_by: str
+    error: str  # why it failed
     inventory_status: str | None
     inventory_error: str
     kind: str | None

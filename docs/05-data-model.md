@@ -1,6 +1,6 @@
 # 05 – Data model
 
-**As built, release 0.46.1** (migration `0034`). The tables are in
+**As built, release 0.47.0** (migration `0035`). The tables are in
 `backend/lumina/models.py`, which has the full list of columns; this page says what each is for. A new
 table or column: [18](18-adding-a-feature.md#a-new-table-or-column).
 
@@ -66,8 +66,8 @@ Project 1─* CodeQuestion *─0..1 GraphVersion, Investigation
 
 | Table | What it holds |
 |-------|---------------|
-| `tickets`, `ticket_attachments` | The last fetched state of a ticket, with the software `versions` that it names (null: never asked, because choosing is switched off); each attachment and its download |
-| `uploads` | Files from someone's PC, sent in pieces |
+| `tickets`, `ticket_attachments` | The last fetched state of a ticket, with the software `versions` that it names (null: never asked, because choosing is switched off); each attachment and its download. `parts`, on the one that stands for a [split zip](06-ticket-sources.md#split-zips): what its download was put together from (`[]`: looked at, and it is complete alone) |
+| `uploads` | Files from someone's PC, sent in pieces. `parts`: names and sizes of the parts of a [split zip](06-ticket-sources.md#split-zips), which is one upload. `error`: why those are no zip |
 | `stored_files` | One row per different file in `data/files`, and whether LUMINA has looked inside |
 | `investigations` | Ticket or description, extra request, agent (`rca`, `rca_fta`, `fta`), model, status, who started it and how (web or MCP), totals of cost and tokens, last root cause and label, graph version, the software that its logs are from (`logs_versions`, null when nobody could choose), how far its start is (`start_progress`, null before 0.18.0 and for test runs), who deleted its log files and when. When it was [run again](09-analysis-engine.md#run-again): `run_group_id` (the id of the first run; empty as long as there is only one), `run_number`, `run_stands` (exactly one run of a group stands for it in lists and on the dashboard), and `run_from` (what a later run got from the one it was started from: its id and number, the ticket's text, what people had written) |
 | `investigation_files` | Each input: where it came from, the path inside its archive, the path the agent sees, why it was suggested. For a file that was added later also: the turn it came with (`turn_id`), who added it and when, the missing item it is for (`gap`), and the turn in which the agent heard of it (`told_turn_id`; empty: the next turn takes care of it). All of this is empty for the files of the start. `good_run`: a log of a run that worked, and `told_good_run`: what the agent heard last about that ([06](06-ticket-sources.md#good-runs)) |

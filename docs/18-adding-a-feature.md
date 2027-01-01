@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.46.1**. Where this page and the code differ, the code is right: fix the
+It describes release **0.47.0**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -142,7 +142,8 @@ backend/lumina/
                   services/project_skills.py (what admins do), skill_numbers.py (the sums), harness/skill_builder.py (its agent)
                   The Health page: services/health.py (what works), health_numbers.py (percentiles), work_times.py (where
                   the time of a turn went), meter.py (requests, counted in memory)
-  trackers/       Jira, RTC, demo             files/   archives, file rules, lines of a big text file (lines.py)
+  trackers/       Jira, RTC, demo             files/   archives, zips split into parts (split_zip.py), file rules,
+                  lines of a big text file (lines.py)
                   The log view: services/log_view.py
   agentsetup/     AGENTS.md, skills, sub-agents, scripts    builtin/   LUMINA's own ones
                   items.py finds out what an uploaded file is, and changes one skill without the rest of the draft

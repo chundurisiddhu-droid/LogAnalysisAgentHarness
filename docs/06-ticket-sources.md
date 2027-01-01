@@ -142,6 +142,42 @@ because a log was missing.
 Over MCP: `send_message` with `uploads` or `attachments` ([11](11-mcp-server.md#adding-files-to-an-investigation)). Where it is:
 `services/added_files.py`, `harness/logindex.py` (`grow`), `frontend/src/useAddFiles.tsx`, `components/AddedFiles.tsx`.
 
+## Split zips
+
+*As built in release 0.47.0.* Siddhu, 1 Jan 2027: "if there are zip files with extension .001, 0.002, ...0.00N, its because a zip file is split in to 20MB sizes, all the zip files have to be
+downloaded and only file with .zip extension needs to be extracted". People split a big zip because the tracker takes only small files.
+
+**What people see:** one attachment, `logs.zip`, with *Split zip, all 6 parts are downloaded together* and the size of all parts. One tick downloads them all. From the PC, all parts are chosen or dropped
+at once and are one file in the list. After that it is a zip like any other.
+
+**Which files belong together** (`files/split_zip.py`, `groups`; the web app has the same rule in `splitZip.ts`):
+
+| Names | Which one is the last part |
+|-------|----------------------------|
+| `logs.001`, `logs.002`, `logs.zip` | `logs.zip` |
+| `logs.z01`, `logs.z02`, `logs.zip` | `logs.zip` |
+| `logs.zip.001`, `logs.zip.002`; also `.7z.001`, `.tar.gz.001` | the highest number |
+
+`trace.001` without a `trace.zip` is not a part: old logs are numbered like this. Of two files with the same name the newer one counts.
+
+**How they are put together:** the names don't say how the zip was split, so LUMINA looks at the end of the `.zip`. A zip program that makes parts writes there how many there are, and for each file the part it
+begins in. LUMINA copies the parts into one file and writes this list anew, with places that count from the start of the whole zip. A zip that was only cut needs just the copying. Nothing is unpacked for it, and
+what comes out is an ordinary zip: looking inside, ticking, unpacking and deleting work as before.
+
+**Rules:**
+
+- **The `.zip` is downloaded first.** If it says that a part is missing on the ticket, the download stops there and names the part (`logs.003 is missing`), before anyone waits for the others.
+- A part whose download breaks off is tried up to three times.
+- The parts are not kept, only the whole zip. During the download the disk needs room for the zip and one part; for parts from a PC, twice for the zip.
+- **A complete `.zip` next to numbered files:** LUMINA downloads only the `.zip`, sees that nothing is missing in it, and from then on shows the numbered files as attachments of their own.
+- **When the ticket gets other parts,** also the one that was missing, the zip is downloaded again. The same happens once to a `.zip` that a release before 0.47.0 took for the whole file.
+- One part that somebody uploads alone says what it is, and can't be used.
+- **Not covered:** a split zip inside another archive, and split RAR files.
+
+Which parts a download was made from is in `ticket_attachments.parts`, and the parts of an upload in `uploads.parts`. Over MCP: `split_into` in `fetch_ticket`, and `parts` of `create_upload`
+([11](11-mcp-server.md#tools)). Without a real ticket: in the *Demo* tracker, tickets whose number ends with 9 have one. **Not tried** with parts from a real Jira or RTC, nor with the zip program that the
+team uses; tried with parts made by Info-ZIP, also of 4.4 GB.
+
 ## Good runs
 
 *As built in release 0.29.0.* A **good run** is a log of the same steps from a run that worked. People mark it, and the agent looks for

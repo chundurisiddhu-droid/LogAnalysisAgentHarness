@@ -238,7 +238,8 @@ it("shows files that are dragged over the conversation where they go", async () 
 
 // -- attachments of the ticket ----------------------------------------------------------------
 const attachment = (id: string, over: Partial<Attachment> = {}): Attachment => ({
-  id, filename: `${id}.log`, size: 100, mime_type: "text/plain", author: "Ravi K", created: "2026-08-30T10:00:00Z",
+  id, filename: `${id}.log`, parts: [], size: 100, mime_type: "text/plain", author: "Ravi K",
+  created: "2026-08-30T10:00:00Z",
   present: true, tag: "Log", tag_why: "name", suggested: true, locked: false, download_status: "ready", bytes_done: 0,
   download_error: "", inventory_status: "ready", inventory_error: "", kind: "file", entry_count: 1, unpacked_size: 100,
   ...over,
