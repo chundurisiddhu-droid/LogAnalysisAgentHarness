@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.48.1. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.48.2. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -264,6 +264,8 @@ what it was doing. A traceback is indented under its line:
 - **A document can't be read, in the skill builder:** the file itself and *Files* say why. "damaged" and "has a password" are about the file. A PDF whose pages "were
   not read" is from a scanner, and the model or its LLM endpoint takes no pictures: choose a model that does below the chat, then remove the document and add it again
   ([20](20-skill-builder.md#what-lumina-reads)).
+- **A skill that waits for approval doesn't open:** search the log for `/skills/<name of the skill>`. The line says how long it took. Before 0.48.2 a big code graph with a big SWAD could take very long, with an empty page
+  meanwhile. "The names in the skill … can't be compared" (since 0.48.2) means that the code graph or a document can't be read; the reason follows it.
 - **A page showed "Something went wrong in LUMINA":** the message has the request id;
   search the log for it. Every answer also has it in the `X-Request-Id` header.
 - **LUMINA is slow:** *Health*, *How long it takes* says which step takes longer than before, *All numbers* has p50, p95 and p99 of each model,
