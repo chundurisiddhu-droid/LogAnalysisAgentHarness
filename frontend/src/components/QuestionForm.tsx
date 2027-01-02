@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, type Answer, type QuestionCard } from "../api";
 import type { AddFiles } from "../useAddFiles";
 import { AddButton, FilesToSend } from "./AddedFiles";
+import type { Cancel } from "./Redirect";
 
 /** The agent's questions (ask_user): choices, a text box, Send, or Skip to use the
  * agent's assumptions. Anyone who can see the investigation may answer (H-1). */
@@ -9,12 +10,15 @@ export function QuestionForm({
   investigationId,
   card,
   add,
+  cancel,
   onDone,
 }: {
   investigationId: string;
   card: QuestionCard;
   /** Files can be the answer too. */
   add: AddFiles;
+  /** The message box with its Cancel isn't there while a question is open. */
+  cancel: Cancel;
   onDone: () => void;
 }) {
   const [answers, setAnswers] = useState<Answer[]>(card.questions.map(() => ({ choices: [], text: "" })));
@@ -58,6 +62,17 @@ export function QuestionForm({
           LUMINA asks {card.questions.length === 1 ? "a question" : `${card.questions.length} questions`}
         </strong>
         <span className="muted">The investigation waits for an answer. Anyone can answer.</span>
+        {cancel.can && (
+          <button
+            type="button"
+            className="ebtn"
+            title="Ends this turn without a report"
+            onClick={cancel.ask}
+            disabled={busy || cancel.busy}
+          >
+            Cancel turn
+          </button>
+        )}
       </div>
       <div className="qcard-body">
         {card.questions.map((q, qi) => (
@@ -104,7 +119,7 @@ export function QuestionForm({
           <AddButton add={add} />
           {add.possible && <span className="muted">Add files, if they answer it</span>}
         </span>
-        {error && <span className="error">{error}</span>}
+        {(error ?? cancel.error) && <span className="error">{error ?? cancel.error}</span>}
         <button type="button" className="ebtn" onClick={() => send(true)} disabled={busy}>
           Skip (use the assumptions)
         </button>

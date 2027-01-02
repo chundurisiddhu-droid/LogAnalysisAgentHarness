@@ -162,7 +162,7 @@ Every step of the agent is shown as it happens. Continuous monitoring is not nec
 2. The steps of the agent. Click a step to see the search and its result.
 3. Sends the agent a new instruction. See "Redirecting the agent" below.
 4. **Stop and write report** ends the search and creates a report from the results so far.
-5. **Cancel turn** stops immediately. **No** report is created.
+5. **Cancel** ends the work after the current step. **No** report is created. As soon as text is entered, this button is **Send**.
 6. The side panel: plan, fault tree, good run, notes, files and cost.
 
 Every investigation follows the same stages. Stages for which there is no file are left out:
@@ -186,10 +186,13 @@ The status at the top shows **Waiting for answer**.
 3. The assumption that LUMINA makes if the question is skipped.
 4. **Skip** if the answer is not known. LUMINA continues with its assumption, and the report states this.
 5. Sends the answer. The investigation continues.
+6. **Cancel turn** ends the work without a report.
 
 ### Redirecting the agent
 
 If the agent is examining the wrong area, enter an instruction in the message box while it works. The agent reads the message after its current step and changes its plan. The message can be withdrawn until then.
+
+While LUMINA works, the button at the end of the message box has two functions: **Cancel** while the box is empty, and **Send** as soon as it contains text or a file. To cancel, clear the text first. LUMINA asks for confirmation before it cancels.
 
 ![The agent has read the message and changed its plan](redirect)
 LUMINA has read the message, and the plan on the right has changed.

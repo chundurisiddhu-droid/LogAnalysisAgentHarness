@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.48.3**. Where this page and the code differ, the code is right: fix the
+It describes release **0.48.4**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -160,7 +160,7 @@ frontend/src/
   logPlace.ts     citations: /inputs/<file>:<line>, and the addresses made from them. components/LogView.tsx shows a log,
                   LogLink.tsx makes links of citations, reportLinks.ts does it inside a report
   components/GoodRun.tsx   the mark, the card and the panel; pages/GoodRunPage.tsx, goodRunRows.ts   both logs side by side
-  components/Redirect.tsx   a message or Stop that waits for the working agent, and the question before a cancel
+  components/Redirect.tsx   a message or Stop that waits for the working agent, and Cancel with its question
   sourceTree.ts, pages/admin/project/SourceCode.tsx   the tab Source code; codeWay.ts, components/CodeTab.tsx   the tab Code of an investigation
   runs.ts, components/Runs.tsx   more runs of an investigation: the menu, the dialog, the note. pages/ComparePage.tsx compares
   health.ts   the words of the Health page; components/health/ has its tabs, pages/admin/AdminHealthWork.tsx the timeline
