@@ -7,6 +7,7 @@ Also how a model's endpoint is reached (:class:`EndpointConfig`). Those are rows
 
 from dataclasses import asdict, dataclass, field
 from typing import Any
+from urllib.parse import quote
 
 from sqlalchemy.orm import Session
 
@@ -18,6 +19,8 @@ HARNESS_KEY = "harness"
 DECISION_KEY = "decision_model"
 
 API_STYLES = ("azure", "openai", "anthropic")
+# In an address, where a gateway wants the name of the deployment.
+DEPLOYMENT = "{deployment}"
 # Ends what LUMINA says when a model can't be called before an admin has done something. The Health
 # page knows such a failure by it (services/work_times.py).
 SET_UP = "A LUMINA Admin sets it up under Models, Endpoints."
@@ -28,10 +31,13 @@ class EndpointConfig:
     """How LUMINA reaches an LLM endpoint (M-1, F-26, F-64), without its key.
 
     ``azure``: Azure OpenAI style, ``{base_url}/openai/deployments/{deployment}/chat/
-    completions?api-version=...`` with an ``api-key`` header. ``openai``: OpenAI style,
-    ``{base_url}/chat/completions`` with ``Authorization: Bearer`` and the deployment as
-    the model name. ``anthropic``: Anthropic's Messages API, ``{base_url}/v1/messages`` with an
+    completions?api-version=...`` with an ``api-key`` header; without ``api_version``, nothing
+    follows after ``completions``. ``openai``: OpenAI style, ``{base_url}/chat/completions`` with
+    ``Authorization: Bearer`` and the deployment as the model name; Gemini and others are offered
+    that way too. ``anthropic``: Anthropic's Messages API, ``{base_url}/v1/messages`` with an
     ``x-api-key`` header and the deployment as the model name.
+
+    ``base_url`` may have ``{deployment}`` in it, for a gateway with an address for each model.
     """
 
     api_style: str = "azure"
@@ -45,6 +51,10 @@ class EndpointConfig:
     ca_bundle: str = ""
     timeout_seconds: int = 300
     extra_headers: dict[str, str] = field(default_factory=dict)
+
+    def address(self, deployment: str) -> str:
+        """``base_url`` for this deployment."""
+        return self.base_url.replace(DEPLOYMENT, quote(deployment, safe="/:@"))
 
 
 @dataclass

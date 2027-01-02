@@ -4,7 +4,7 @@ For whoever puts LUMINA on the company server for the first time: a person, or a
 model working for one. It assumes you have never seen this project. Follow it from top to
 bottom; every step says how to check it and what to do when the check fails.
 
-It covers release **0.48.0** on **RHEL 9.4 or newer, x86_64**. The release's own
+It covers release **0.48.1** on **RHEL 9.4 or newer, x86_64**. The release's own
 [INSTALL.md](../deploy/release/INSTALL.md) is the short version, and the one to use for
 **upgrades and rollbacks**. To change LUMINA's code, read [18](18-adding-a-feature.md).
 
@@ -145,7 +145,7 @@ useradd --system --home-dir /srv/lumina --shell /sbin/nologin lumina
 install -d -o lumina -g lumina -m 755 /srv/lumina
 install -d /opt/lumina/releases
 
-V=0.48.0                                   # the version in the zip's name
+V=0.48.1                                   # the version in the zip's name
 unzip -q lumina-$V-linux-x86_64.zip -d /opt/lumina/releases/
 /opt/lumina/releases/lumina-$V/install.sh
 restorecon -R /opt/lumina
@@ -490,7 +490,10 @@ grep -i cost llm-answer-headers
 ```
 
 For the *OpenAI* style, the address is `$LLM/chat/completions` and the header is
-`Authorization: Bearer <key>` instead of `api-key: <key>`.
+`Authorization: Bearer <key>` instead of `api-key: <key>`. For an address that needs no API version, leave out `?api-version=$VERSION`.
+
+**Gemini and others** are often offered in the *OpenAI* style at an address that has the model's name in it, such as
+`https://llm.example.com/google/v1/endpoints/the-deployment-name/openapi`. Take all of it as `LLM` for this check. In LUMINA, `{deployment}` stands for the name.
 
 Three things must be right: `HTTP 200`, a `tool_calls` entry named `log_search`, and `usage`
 with token numbers. Then look for the cost.
@@ -501,6 +504,7 @@ with token numbers. Then look for the cost.
 | `Could not resolve host`, `Connection refused`, a timeout | Address, DNS, firewall or web proxy. Not a LUMINA problem |
 | 401 or 403 | The key, or the header it goes in |
 | 404 | The deployment name, the API version, or the part of the address before `/openai` |
+| 200 from Gemini 3 or later, but no `extra_content` in `tool_calls` | The gateway drops Gemini's signature. LUMINA then sends a value that Google names for this. If investigations still fail with `thought_signature`, the gateway drops that too, and the people who run it have to pass it on |
 | 400 that names `/v1/responses` | The model takes tools only over the Responses API. LUMINA goes there by itself; see below whether the endpoint serves it |
 | Another 400 that mentions `tools` | This model or gateway has no tool calling. LUMINA can't work with it |
 | 200, but text instead of `tool_calls` | Try once more; if it stays, the gateway drops `tools` |
@@ -534,7 +538,7 @@ curl -sS --cacert $CA -H @llm-headers -H 'Content-Type: application/json' -d @ll
 jq '{content: [.content[] | {type, name}], usage}' llm-answer.json            # one is a tool_use
 ```
 
-A 401 although the key is right: the gateway may want it in another header. LUMINA sends `x-api-key` only, so that needs a code change (`endpoint_model` in
+A 401 although the key is right: the gateway may want it in another header. LUMINA sends `x-api-key` only (`Authorization: Bearer` for *OpenAI*, `api-key` for *Azure OpenAI*), so that needs a code change (`endpoint_model` in
 `backend/lumina/harness/llm.py`), and so does an endpoint that speaks none of the three styles (Bedrock, its own format). Tell the person; don't put a key into
 *extra headers*, whose values are shown in LUMINA Admin and in the audit log.
 
@@ -556,8 +560,8 @@ The answer has `has_key: true`, never the key. To change one, send only what cha
 |-------|---------------|
 | `name` | What LUMINA Admins call it. Nobody else sees it |
 | `api_style` | `azure`, `openai` or `anthropic` |
-| `api_version` | For `azure` only |
-| `base_url` | The part before `/openai/deployments/…` (azure) before `/chat/completions` (openai) or before `/v1/messages` (anthropic) |
+| `api_version` | For `azure` only. `""` if the address works without one |
+| `base_url` | The part before `/openai/deployments/…` (azure), before `/chat/completions` (openai) or before `/v1/messages` (anthropic). If the model's name is in it, `{deployment}` in its place: one endpoint then serves all models there |
 | `cost_field` | Name of the field with the cost of the call, looked for in `usage` and then at the top of the answer. Dots for deeper ones: `billing.total` |
 | `cost_header` | If the cost is in a header instead: its name |
 | `ca_bundle` | A file the user `lumina` can read. LUMINA doesn't use RHEL's list by itself, so with a company CA enter `/etc/pki/tls/certs/ca-bundle.crt` |

@@ -947,7 +947,9 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 /* Jira and RTC connections */
 .lk:disabled { color: #a3abb9; cursor: default; }
 .ep-note { margin: 0; border-radius: 8px; padding: 9px 12px; background: #f1f3f9; font-size: 13px; line-height: 1.45; }
+.ep-note .lk { min-height: 0; padding: 0; }
 .ep-said { scroll-margin-bottom: 80px; }
+.ep-url { margin: -6px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--a-muted); overflow-wrap: anywhere; }
 .ep-more { display: inline-flex; align-items: center; gap: 6px; }
 .ep-rest { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px 14px; margin-top: 8px; }
 .trk-at { overflow-wrap: anywhere; }

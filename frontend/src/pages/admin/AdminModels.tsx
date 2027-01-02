@@ -3,6 +3,7 @@ import { Navigate, useParams } from "react-router-dom";
 import { adminApi, endpointsApi, type LlmEndpoint, type LlmModel, type ModelEffort } from "../../api";
 import { Dialog } from "../../components/Dialog";
 import { Tabs } from "../../components/Tabs";
+import { calledAt } from "../../llmAddress";
 import { useAsync } from "../../useAsync";
 import { AdminDecision } from "./AdminDecision";
 import { Endpoints } from "./AdminEndpoints";
@@ -48,7 +49,9 @@ function ModelForm({
   const [enabled, setEnabled] = useState(model?.enabled ?? true);
   const [notes, setNotes] = useState(model?.notes ?? "");
   const [chosen, setChosen] = useState<ModelEffort>(model?.effort ?? "");
-  const claude = endpoints.find((e) => e.id === where)?.api_style === "anthropic";
+  const at = endpoints.find((e) => e.id === where);
+  const claude = at?.api_style === "anthropic";
+  const url = at && calledAt(at.api_style, at.base_url, at.api_version, deployment);
   const effort = claude && chosen === "none" ? "" : chosen;
   const [tried, setTried] = useState<{ ok: boolean; message: string; of: string } | null>(null);
   const [trying, setTrying] = useState(false);
@@ -132,6 +135,11 @@ function ModelForm({
             />
           </label>
         </div>
+        {url && (
+          <p className="ep-url">
+            LUMINA calls <span className="mono">{url}</span>
+          </p>
+        )}
         {provider === "proxy" && (
           <div className="effort">
             <div className="effort-pick">

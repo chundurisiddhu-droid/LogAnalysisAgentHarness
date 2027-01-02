@@ -47,6 +47,15 @@ NEEDS_RESPONSES = ("v1/responses", "operation does not work with the specified m
 # (address, deployment, effort) of the models that answered there, until LUMINA restarts.
 _over_responses: set[tuple[str, str, str]] = set()
 
+# Gemini (3 and later) seals what it thought in a signature on its tool calls, and refuses them when
+# it doesn't come back. LangChain drops it, so LUMINA keeps it with the message, under this name.
+SIGNED = "lumina_signed"
+# What Google says to send for a tool call of another model, which has none:
+# https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures
+UNSIGNED = {"google": {"thought_signature": "skip_thought_signature_validator"}}
+# Those that refused a tool call for that, until LUMINA restarts.
+_want_signatures: set[tuple[str, str, str]] = set()
+
 
 def _reset_cost() -> None:
     _last.cost = None
@@ -145,6 +154,14 @@ class _LuminaProvider:
         try:
             return super()._generate(messages, *args, **kwargs)  # type: ignore[misc]
         except openai.APIStatusError as exc:
+            text = str(exc).lower().replace("_", " ")
+            if "thought signature" in text:
+                # It is missing on the tool call of another model. Otherwise it isn't valid, for
+                # example because it came from another account.
+                log.info("%s wants a signature on each tool call: %s", key[1], exc)
+                _want_signatures.add(key)
+                kwargs["lumina_unsigned"] = "missing" not in text
+                return super()._generate(messages, *args, **kwargs)  # type: ignore[misc]
             if not any(said in str(exc) for said in NEEDS_RESPONSES):
                 raise
             log.info("%s asks to be called over the Responses API: %s", key[1], exc)
@@ -162,12 +179,51 @@ class _LuminaProvider:
         return result
 
 
-class ProxyChatOpenAI(_LuminaProvider, ChatOpenAI):
+class _Signatures:
+    """Gives Gemini the signatures of its tool calls back (``SIGNED``)."""
+
+    responses: ChatOpenAI | None
+
+    def _create_chat_result(self, response: Any, *args: Any, **kwargs: Any) -> ChatResult:
+        result = super()._create_chat_result(response, *args, **kwargs)  # type: ignore[misc]
+        body = response if isinstance(response, dict) else response.model_dump(warnings=False)
+        for generation, choice in zip(result.generations, body.get("choices") or [], strict=False):
+            calls = (choice.get("message") or {}).get("tool_calls") or []
+            signed = {c.get("id"): c["extra_content"] for c in calls if c.get("extra_content")}
+            if signed and self.responses is not None:
+                at = list(_place(self.responses)[:2])
+                generation.message.additional_kwargs[SIGNED] = {"at": at, "calls": signed}
+        return result
+
+    def _get_request_payload(
+        self, input_: Any, *, lumina_unsigned: bool = False, **kwargs: Any
+    ) -> dict:
+        payload = super()._get_request_payload(input_, **kwargs)  # type: ignore[misc]
+        if self.responses is None or "messages" not in payload:
+            return payload
+        place = _place(self.responses)
+        messages = self._convert_input(input_).to_messages()  # type: ignore[attr-defined]
+        for message, sent in zip(messages, payload["messages"], strict=True):
+            if not (calls := sent.get("tool_calls")):
+                continue
+            kept = message.additional_kwargs.get(SIGNED) or {}
+            # Other models refuse what they don't know, and can't read each other's.
+            own = kept.get("calls", {}) if kept.get("at") == list(place[:2]) else {}
+            if own and not lumina_unsigned:
+                for call in calls:
+                    if call["id"] in own:
+                        call["extra_content"] = own[call["id"]]
+            elif place in _want_signatures:
+                calls[0]["extra_content"] = UNSIGNED  # one for all calls of an answer
+        return payload
+
+
+class ProxyChatOpenAI(_Signatures, _LuminaProvider, ChatOpenAI):
     # The same model over the Responses API.
     responses: ChatOpenAI | None = Field(default=None, exclude=True, repr=False)
 
 
-class ProxyAzureChatOpenAI(_LuminaProvider, AzureChatOpenAI):
+class ProxyAzureChatOpenAI(_Signatures, _LuminaProvider, AzureChatOpenAI):
     responses: ChatOpenAI | None = Field(default=None, exclude=True, repr=False)
 
 
@@ -246,7 +302,7 @@ def endpoint_model(
         raise EndpointNotReady(f"The endpoint of {model.name} has no key yet. {SET_UP}")
     if cfg.api_style == "anthropic":
         return _claude(model, cfg, key, retries)
-    azure = cfg.api_style == "azure"
+    azure, address = cfg.api_style == "azure", cfg.address(model.deployment)
     common: dict[str, Any] = {
         # Nothing is sent when none is set, so that the model's own default applies.
         "reasoning_effort": model.effort or None,
@@ -260,7 +316,7 @@ def endpoint_model(
     # the model's reasoning comes along with the answer, encrypted, and goes back with the next
     # call.
     responses = ChatOpenAI(
-        base_url=f"{cfg.base_url}/openai/v1" if azure else cfg.base_url,
+        base_url=f"{address}/openai/v1" if azure else address,
         model=model.deployment,
         use_responses_api=True,
         store=False,
@@ -268,13 +324,16 @@ def endpoint_model(
         http_client=http_client(cfg, transport, key if azure else None, model.name),
         **common,
     )
+    versioned = azure and bool(cfg.api_version)  # only then there is a client of its own
     common |= {
-        "http_client": http_client(cfg, transport, model_name=model.name),
+        "http_client": http_client(
+            cfg, transport, key if azure and not versioned else None, model.name
+        ),
         "responses": responses,
     }
-    if azure:
+    if versioned:
         chat: BaseChatModel = ProxyAzureChatOpenAI(
-            azure_endpoint=cfg.base_url,
+            azure_endpoint=address,
             azure_deployment=model.deployment,
             api_version=cfg.api_version,
             model=model.deployment,
@@ -283,7 +342,7 @@ def endpoint_model(
         )
     else:
         chat = ProxyChatOpenAI(
-            base_url=cfg.base_url,
+            base_url=f"{address}/openai/deployments/{model.deployment}" if azure else address,
             model=model.deployment,
             use_responses_api=False,
             **common,
@@ -299,7 +358,7 @@ MAX_ANSWER, UNKNOWN_MAX_ANSWER = 64_000, 32_000
 
 def _claude(model: LlmModel, cfg: EndpointConfig, key: str, retries: int) -> ProxyChatAnthropic:
     chat = ProxyChatAnthropic(
-        base_url=cfg.base_url,
+        base_url=cfg.address(model.deployment),
         model=model.deployment,
         api_key=key,
         # Nothing is sent when none is set. "none" is a level of GPT models only.

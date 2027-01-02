@@ -35,7 +35,7 @@ Effort = Literal["", "none", "low", "medium", "high", "xhigh", "max"]
 class LlmEndpointFields(BaseModel):
     api_style: Literal["azure", "openai", "anthropic"] = "azure"
     base_url: str = Field(min_length=1, max_length=500)
-    api_version: str = Field(default="2024-10-21", max_length=40)  # only for azure
+    api_version: str = Field(default="2024-10-21", max_length=40)  # only azure, may be empty
     cost_field: str = Field(default="cost", max_length=100)
     cost_header: str = Field(default="", max_length=100)
     verify_tls: bool = True

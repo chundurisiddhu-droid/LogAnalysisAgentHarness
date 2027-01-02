@@ -922,10 +922,17 @@ decision model at another. `harness/endpoints.py` says for each model where it i
 
 | API style | Called at | The key goes along as | Client |
 |---|---|---|---|
-| Azure OpenAI (`azure`) | `{address}/openai/deployments/{deployment}/chat/completions?api-version=…` | `api-key` | `AzureChatOpenAI` |
+| Azure OpenAI (`azure`) | `{address}/openai/deployments/{deployment}/chat/completions?api-version=…` | `api-key` | `AzureChatOpenAI`; without an API version `ChatOpenAI` |
 | OpenAI (`openai`) | `{address}/chat/completions` | `Authorization: Bearer` | `ChatOpenAI` |
 | Anthropic (`anthropic`) | `{address}/v1/messages` | `x-api-key` | `ChatAnthropic` |
 
+- **No API version** (since 0.48.1): when it is empty, the *Azure OpenAI* style calls the same address without `?api-version=…`.
+- **An address with the model's name in it** (since 0.48.1), as gateways have them for Google's models: `{deployment}` in the address stands for the model's deployment, in every API style. With
+  `https://llm.example.com/google/v1/endpoints/{deployment}/openapi`, one endpoint serves all models there.
+- **Gemini** is called over the *OpenAI* style ([Google's description](https://ai.google.dev/gemini-api/docs/openai)). From Gemini 3 on it puts a *thought signature* on its tool calls and
+  [refuses them](https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures) when it doesn't come back with the next call. LUMINA keeps it with the answer and sends it back, but only to the same model at the
+  same address, because other models refuse what they don't know. A tool call of another model has none: when Gemini refuses such a call, LUMINA sends the value that Google names for this, and goes on. A gateway in
+  between has to pass on `extra_content`, the field it is in, at least to Gemini.
 - **All endpoints are read at the start of a turn.** A change counts from the next turn or call on, also for investigations that are under way.
 - **Another endpoint in the middle of an investigation works:** texts, tool calls, results and notes go along. What the model thought to itself is left out when the other side can't read it
   ([above](#the-models-own-thinking)).
