@@ -572,7 +572,7 @@ export function TicketDialog({
             <div className="tdlg-foot">
               <div className="sel">
                 <span style={{ fontSize: 14 }}>
-                  <strong>{selected.length} files ticked</strong> · {fmtBytes(selBytes)} after
+                  <strong>{selected.length === 1 ? "1 file" : `${selected.length} files`} ticked</strong> · {fmtBytes(selBytes)} after
                   unpacking
                   {ownBytes > 0 && <> · {fmtBytes(ownBytes)} of your own files</>}
                   {adding && adding.bytes > 0 && <> · {fmtBytes(adding.bytes)} in the investigation already</>}

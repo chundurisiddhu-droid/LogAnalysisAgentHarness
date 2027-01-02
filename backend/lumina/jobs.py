@@ -118,7 +118,7 @@ def run_one(
             return False
         job_id, kind, payload = job.id, job.kind, dict(job.payload or {})
     ctx = JobContext(settings=settings, sessions=sessions, job_id=job_id)
-    fn, on_failure = _handlers.get(kind, (None, None))
+    fn, _ = _handlers.get(kind, (None, None))
     if fn is None:
         _finish(sessions, job_id, f"No handler for job kind {kind!r}")
         return True
@@ -129,16 +129,22 @@ def run_one(
         except Exception as exc:
             message = str(exc) or type(exc).__name__
             log.warning("Job %s (%s) failed: %s", job_id, kind, message, exc_info=True)
-            if on_failure is not None:
-                try:
-                    on_failure(ctx, payload, message)
-                except Exception:
-                    log.exception("Failure hook of job %s failed", job_id)
+            _tell_failed(ctx, kind, payload, message)
             _finish(sessions, job_id, message)
             return True
         _finish(sessions, job_id)
         log.info("Job %s (%s) done in %.1f s", job_id, kind, time.monotonic() - started)
         return True
+
+
+def _tell_failed(ctx: JobContext, kind: str, payload: dict[str, Any], message: str) -> None:
+    """So that a person sees it, and nothing waits for this job any more."""
+    _, on_failure = _handlers.get(kind, (None, None))
+    if on_failure is not None:
+        try:
+            on_failure(ctx, payload, message)
+        except Exception:
+            log.exception("Failure hook of job %s failed", ctx.job_id)
 
 
 def run_all(sessions: sessionmaker[Session], settings: Settings, limit: int = 1000) -> int:
@@ -149,23 +155,28 @@ def run_all(sessions: sessionmaker[Session], settings: Settings, limit: int = 10
     return count
 
 
-def recover(db: Session, live_workers: set[str]) -> int:
-    """Queue again the jobs that were running in a process that has stopped."""
-    stuck = db.scalars(select(Job).where(Job.status == JobStatus.running)).all()
-    count = 0
-    for job in stuck:
-        if job.worker in live_workers:
-            continue
-        if job.attempts >= MAX_ATTEMPTS:
-            job.status = JobStatus.failed
-            job.error = f"LUMINA stopped while this job ran, {job.attempts} times. Not retried."
-            job.finished_at = datetime.now(UTC)
-        else:
-            job.status = JobStatus.queued
-            job.worker = ""
-        count += 1
-    db.commit()
-    return count
+def recover(sessions: sessionmaker[Session], settings: Settings) -> int:
+    """Queue again the jobs that were running when LUMINA stopped. At start-up, before any worker
+    runs: a name can't tell whose job it was, because in a container each process has the same."""
+    given_up = []
+    with sessions() as db:
+        stuck = db.scalars(select(Job).where(Job.status == JobStatus.running)).all()
+        for job in stuck:
+            if job.attempts >= MAX_ATTEMPTS:
+                job.status = JobStatus.failed
+                job.error = f"LUMINA stopped while this job ran, {job.attempts} times. Not retried."
+                job.finished_at = datetime.now(UTC)
+                given_up.append((job.id, job.kind, dict(job.payload or {}), job.error))
+            else:
+                job.status = JobStatus.queued
+                job.worker = ""
+        db.commit()
+    for job_id, kind, payload, error in given_up:
+        ctx = JobContext(settings=settings, sessions=sessions, job_id=job_id)
+        with logs.bind(investigation=payload.get("investigation_id"), job=job_id):
+            log.warning("Job %s (%s) is given up: %s", job_id, kind, error)
+            _tell_failed(ctx, kind, payload, error)
+    return len(stuck)
 
 
 class Workers:

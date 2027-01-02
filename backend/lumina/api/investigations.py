@@ -200,14 +200,12 @@ async def stream(
             return _inv(db, investigation_id).id
 
     inv_id = await anyio.to_thread.run_sync(check, who)
-    last = int(request.headers.get("last-event-id") or after or 0)
+    sent = request.headers.get("last-event-id", "")
+    steps = trace.Follower(inv_id, int(sent[:18]) if sent.isdecimal() else after)
 
-    def fetch(since: int) -> list[dict[str, Any]]:
+    def fetch() -> list[dict[str, Any]]:
         with sessions() as db:
-            return [
-                EventOut.model_validate(e).model_dump(mode="json")
-                for e in trace.events_after(db, inv_id, since, 500)
-            ]
+            return [EventOut.model_validate(e).model_dump(mode="json") for e in steps.new(db)]
 
     def still_allowed() -> bool:
         """The answer stays open for half an hour. Someone who signed out, was blocked, lost
@@ -220,7 +218,6 @@ async def stream(
         return True
 
     async def gen() -> AsyncIterator[str]:
-        nonlocal last
         started = anyio.current_time()
         seen = trace.current_version()
         pinged = asked = anyio.current_time()
@@ -232,16 +229,15 @@ async def stream(
                 asked = anyio.current_time()
                 if not await anyio.to_thread.run_sync(still_allowed):
                     return
-            rows = await anyio.to_thread.run_sync(fetch, last)
+            rows = await anyio.to_thread.run_sync(fetch)
             for row in rows:
-                last = row["id"]
                 yield f"id: {row['id']}\ndata: {json.dumps(row)}\n\n"
             if rows:
                 continue
             if anyio.current_time() - pinged > PING_SECONDS:
                 pinged = anyio.current_time()
                 yield ": ping\n\n"
-            seen = await anyio.to_thread.run_sync(trace.wait_for_change, seen, 2.0)
+            seen = await trace.wait_for_change(seen, 2.0)
 
     return StreamingResponse(
         gen(),
@@ -303,7 +299,10 @@ def workspace_list(
     for child in sorted(target.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
         if child.name in investigations.HIDDEN or child.is_symlink():
             continue
-        st = child.stat()
+        try:
+            st = child.stat()
+        except FileNotFoundError:  # the agent works in there: it was taken away just now
+            continue
         rel = "/" + str(child.relative_to(root)).replace("\\", "/")
         out.append(
             WorkspaceEntry(

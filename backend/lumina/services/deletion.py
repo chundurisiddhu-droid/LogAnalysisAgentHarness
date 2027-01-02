@@ -749,12 +749,11 @@ def search(
     if f.older_than_days is not None:
         where.append(last < datetime.now(UTC) - timedelta(days=f.older_than_days))
     for word in f.q.split()[:8]:
-        like = f"%{word.replace('%', '').replace('_', '')}%"
         where.append(
             or_(
-                Investigation.ticket_key.ilike(like),
-                Investigation.title.ilike(like),
-                Investigation.started_by.ilike(like),
+                Investigation.ticket_key.icontains(word, autoescape=True),
+                Investigation.title.icontains(word, autoescape=True),
+                Investigation.started_by.icontains(word, autoescape=True),
             )
         )
     order = (

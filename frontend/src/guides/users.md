@@ -402,6 +402,8 @@ An assistant can open the same projects as its user. It cannot answer questions 
 | The root cause is wrong | Click **Review** and state what is wrong. Answer **Was this right?** when the actual cause is known. |
 | The report contains little about the code | The project may have no code graph, or an outdated one. The page **New investigation** shows its date below the project. Contact the Graph Manager of the project. |
 | The investigation cannot be redirected or stopped | This is limited to the person who started it and to admins. Other messages are read after the turn. |
+| A page shows **Still loading…** | LUMINA needs longer than usual. The page appears by itself. If this happens regularly, inform a LUMINA Admin. |
+| A page shows **This page can't be shown** | Click **Load again**. If the message returns, send its text and the address of the page to a LUMINA Admin. |
 | A project or report cannot be opened | A LUMINA Admin has restricted the access. The page contains a button to request access. |
 
 ### Contacts

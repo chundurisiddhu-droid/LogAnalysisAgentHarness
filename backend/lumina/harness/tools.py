@@ -38,6 +38,7 @@ MAX_MATCHES = 20_000
 MAX_SLICE = 50_000
 MAX_LINES_CALL = 500
 MAX_CONTEXT_MATCHES = 200
+MAX_TRACES = 20_000
 
 
 @dataclass
@@ -469,12 +470,17 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
             left = _left_out(ctx, files, None, None) if ctx.aside else ""
         except LogQueryError as exc:
             return _err(exc)
+        capped = (
+            f" (only the first {MAX_TRACES:,}: name fewer files)"
+            if len(blocks) == MAX_TRACES
+            else ""
+        )
         if contains:
             blocks = [
                 b for b in blocks if contains.lower() in "\n".join(ln.text for ln in b).lower()
             ]
         if not blocks:
-            return "No stack traces found." + left
+            return f"No stack traces found{capped}." + left
         by_sig: dict[str, list[list[Line]]] = defaultdict(list)
         for b in blocks:
             by_sig["|".join(kind_of_line(ln.text) for ln in b[:4])].append(b)
@@ -498,7 +504,7 @@ def make_log_tools(ctx: ToolContext) -> list[BaseTool]:
         return ctx.fit(
             tool_call_id,
             out,
-            title=f"{len(blocks):,} stack traces, {len(by_sig):,} different" + left,
+            title=f"{len(blocks):,} stack traces, {len(by_sig):,} different" + capped + left,
             narrow="fewer files, or contains",
         )
 
@@ -571,32 +577,48 @@ _TRACE_CONT = re.compile(
 
 
 def _stacktraces(index: LogIndex, files: list[str] | None) -> list[list[Line]]:
+    """Every stack trace, each with its lines; at most ``MAX_TRACES`` of them."""
     starts = index.candidates(
         files,
         ["exception", "error:", "*** *** ***", "backtrace:", "fatal signal", "process crashed"],
-        limit=5000,
     )
     blocks: list[list[Line]] = []
-    covered: set[tuple[str, int]] = set()
+    path, covered = "", 0  # the last line of this file that is in a trace already
     for s in starts:
-        if (s.path, s.line_no) in covered or not _TRACE_START.search(_message(s.text)):
+        if s.path != path:
+            path, covered = s.path, 0
+        if s.line_no <= covered or not _TRACE_START.search(_message(s.text)):
             continue
-        following = index.around(s, 0, 120)
-        block = [following[0]]
-        for ln in following[1:]:
-            if (
-                _TRACE_CONT.search(_message(ln.text))
-                or _TRACE_START.search(_message(ln.text))
-                and len(block) < 3
-            ):
-                block.append(ln)
-            else:
-                break
-        if len(block) < 2 and "FATAL EXCEPTION" not in s.text:
+        # Most of these lines stand alone, so look at one more line before reading on.
+        block = [s]
+        fatal = "FATAL EXCEPTION" in s.text
+        for ln in index.around(s, 0, 1)[1:]:
+            if _goes_on(ln, block):
+                block = _block(index.around(s, 0, 120))
+        if len(block) < 2 and not fatal:
             continue
-        covered.update((ln.path, ln.line_no) for ln in block)
+        covered = block[-1].line_no
         blocks.append(block)
+        if len(blocks) == MAX_TRACES:
+            break
     return blocks
+
+
+def _block(following: list[Line]) -> list[Line]:
+    block = [following[0]]
+    for ln in following[1:]:
+        if not _goes_on(ln, block):
+            break
+        block.append(ln)
+    return block
+
+
+def _goes_on(line: Line, block: list[Line]) -> bool:
+    """Is this line, right after the block, a part of the same trace?"""
+    text = _message(line.text)
+    if _TRACE_CONT.search(text):
+        return True
+    return len(block) < 3 and _TRACE_START.search(text) is not None
 
 
 class Question(BaseModel):

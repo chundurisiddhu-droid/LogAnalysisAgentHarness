@@ -5,12 +5,14 @@ from collections.abc import Sequence
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Request, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import func, select
 
 from lumina import jobs
 from lumina.api.investigations import start_out
 from lumina.api.public import graph_brief
 from lumina.config import Settings
+from lumina.db import let_go
 from lumina.errors import Conflict
 from lumina.files.rules import Classifier, FileRules, attachment_hint
 from lumina.graphs import choice
@@ -223,12 +225,12 @@ def get_ticket(ticket_id: uuid.UUID, db: Db) -> TicketOut:
 
 @router.post("/tickets/{ticket_id}/downloads", response_model=TicketOut)
 def download_attachments(
-    ticket_id: uuid.UUID, body: DownloadRequest, _: UserName, db: Db
+    ticket_id: uuid.UUID, body: DownloadRequest, _: UserName, db: Db, settings: AppSettings
 ) -> TicketOut:
     """Download and look inside these attachments. Downloads are kept per ticket."""
     ticket = tickets.get_ticket(db, ticket_id)
     _usable_project(db, projects.get_project(db, ticket.project_id).key)
-    tickets.request_downloads(db, ticket, list(body.attachment_ids))
+    tickets.request_downloads(db, settings, ticket, list(body.attachment_ids))
     db.commit()
     jobs.wake()
     return _ticket_out(db, ticket)
@@ -331,10 +333,11 @@ async def put_upload_chunk(
 ) -> UploadOut:
     """Send the next chunk (raw bytes) at ``offset``. After an error, GET the upload to see
     where to continue."""
-    upload = uploads.get_upload(db, upload_id)
-    await uploads.write_chunk(db, settings, upload, offset, request.stream())
-    db.commit()
-    return _upload_out(upload)
+    upload = await run_in_threadpool(uploads.get_upload, db, upload_id)
+    await let_go(db)
+    await uploads.write_chunk(settings, upload, offset, request.stream())
+    await run_in_threadpool(db.commit)
+    return await run_in_threadpool(_upload_out, upload)
 
 
 @router.post("/uploads/{upload_id}/complete", response_model=UploadOut)

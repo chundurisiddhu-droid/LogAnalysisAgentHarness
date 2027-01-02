@@ -5,11 +5,13 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import func, select
 
 from lumina import jobs
 from lumina.api.public import graph_brief, graph_briefs
+from lumina.db import let_go
 from lumina.graphs import checks, choice
 from lumina.graphs import service as graphs
 from lumina.identity import (
@@ -240,12 +242,17 @@ async def put_chunk(
 ) -> GraphVersionOut:
     """Send the next chunk (raw bytes) at ``offset``. After an error, GET the version to see
     where to continue."""
-    project = _project(db, key)
-    access(db, project, ctx)
-    version = graphs.get(db, project, version_id)
+
+    def find() -> GraphVersion:
+        project = _project(db, key)
+        access(db, project, ctx)
+        return graphs.get(db, project, version_id)
+
+    version = await run_in_threadpool(find)
+    await let_go(db)
     await graphs.write_chunk(settings, version, offset, request.stream())
-    db.commit()
-    return version_out(db, version)
+    await run_in_threadpool(db.commit)
+    return await run_in_threadpool(version_out, db, version)
 
 
 @router.post("/projects/{key}/graphs/{version_id}/complete", response_model=GraphVersionOut)

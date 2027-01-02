@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from lumina import jobs
@@ -129,6 +129,7 @@ def fetch(
         return ticket
 
     adapter = trackers.adapter_for(settings, project)
+    db.commit()  # the tracker can take long, and there are only a few connections to the database
     try:
         data = adapter.fetch_ticket(key)
         versions = _versions(adapter, key) if with_versions else None
@@ -143,6 +144,16 @@ def fetch(
         adapter.close()
     trackers.login_worked(db, project)
 
+    # Someone else may have fetched it at the same moment. And an issue that was moved in Jira
+    # answers to its old key too, with its new one.
+    db.execute(
+        select(func.pg_advisory_xact_lock(func.hashtextextended(f"{project.id} {data.key}", 0)))
+    )
+    ticket = db.scalar(
+        select(Ticket)
+        .where(Ticket.project_id == project.id, Ticket.key == data.key)
+        .execution_options(populate_existing=True)
+    )
     if ticket is None:
         ticket = Ticket(project_id=project.id, key=data.key)
         db.add(ticket)
@@ -199,7 +210,9 @@ def _versions(adapter: TrackerAdapter, key: str) -> list[str]:
         return []
 
 
-def request_downloads(db: Session, ticket: Ticket, attachment_ids: list[Any]) -> list[str]:
+def request_downloads(
+    db: Session, settings: Settings, ticket: Ticket, attachment_ids: list[Any]
+) -> list[str]:
     """Queue downloads for these attachments. Already downloaded ones are reused (F-17). Any part of
     a split zip stands for all of it."""
     by_id = {str(a.id): a for a in ticket.attachments}
@@ -210,10 +223,13 @@ def request_downloads(db: Session, ticket: Ticket, attachment_ids: list[Any]) ->
             raise NotFound("That attachment is not on this ticket.")
         if not att.present:
             raise Invalid(f"{att.filename} is no longer on the ticket.")
-        att = shown_as(att).att
+        item = shown_as(att)
+        att = item.att
         if att.download_status in (DownloadStatus.queued, DownloadStatus.downloading):
             continue
         if att.download_status == DownloadStatus.ready and att.stored is not None:
+            if stored_files.look_again(db, settings, att.stored, item.name):
+                queued.append(str(att.id))
             continue
         att.download_status = DownloadStatus.queued
         att.bytes_done = 0

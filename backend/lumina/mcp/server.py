@@ -600,7 +600,7 @@ def _collect(
         not in (DownloadStatus.ready, DownloadStatus.queued, DownloadStatus.downloading)
     ]
     if ticket is not None and missing:
-        tickets.request_downloads(db, ticket, missing)
+        tickets.request_downloads(db, settings, ticket, missing)
         db.commit()
         jobs.wake()
     return _sources(db, settings, project, ticket, attachments, ups)

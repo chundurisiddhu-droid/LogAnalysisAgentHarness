@@ -1,12 +1,13 @@
 """The log index and the log tools, without a database."""
 
+import re
 from pathlib import Path
 
 import pytest
 
 from lumina.harness import logindex as li
 from lumina.harness.config import HarnessConfig
-from lumina.harness.tools import ToolContext, make_log_tools
+from lumina.harness.tools import ToolContext, _stacktraces, make_log_tools
 
 MAIN = """\
 12-10 08:02:11.402  1234  1250 I UPLINK  : session start id=42
@@ -110,6 +111,68 @@ def test_slice_merges_files_by_time(index):
         ("main.log", 7),
         ("syslog", 2),
     ]
+
+
+def test_a_search_finds_what_the_pattern_matches(tmp_path):
+    """The index looks for a word of the pattern first. A word that a match can do without would
+    hide lines, and the agent would read "No line matches"."""
+    lines = [
+        "write failed at 0xDEADBEEF",
+        "imei 35693803564",
+        "state changed",
+        "foobarstate changed",
+        "Gerät verbunden",
+        "crash in module",
+        "HTTP 401 token expired",
+        "colour red",
+        "session 12: closed",
+        "tab\there",
+    ]
+    (tmp_path / "inputs").mkdir()
+    (tmp_path / "inputs" / "a.log").write_text("\n".join(lines) + "\n")
+    li.build(tmp_path / "inputs", tmp_path / "logs.sqlite")
+    index = li.LogIndex(tmp_path / "logs.sqlite")
+    for pattern in [
+        r"0x[0-9a-fA-F]+",
+        r"\d{10,12}",
+        r"(foobar)?state",
+        r"(?:foobar)*state",
+        r"gerät",
+        r"GERÄT",
+        r"\x63rash",
+        r"HTTP 40[13] token",
+        r"colou?r",
+        r"session \d+: (open|closed)",
+        r"(?=session)sess",
+        r"(?<!foobar)state",
+        r"(?!crash)c\w+",
+        r"tab\there",
+        r"(st)ate|(cr)ash",
+        r"(?i:CRASH)",
+        r"^state",
+    ]:
+        want = [n for n, ln in enumerate(lines, 1) if re.search(pattern, ln, re.IGNORECASE)]
+        assert want, pattern
+        assert [h.line_no for h in index.search(pattern)] == want, pattern
+
+
+def test_a_byte_order_mark_does_not_hide_the_first_line(tmp_path):
+    (tmp_path / "inputs").mkdir()
+    (tmp_path / "inputs" / "a.log").write_bytes(b"\xef\xbb\xbf" + MAIN.encode())
+    li.build(tmp_path / "inputs", tmp_path / "logs.sqlite")
+    (first, *_) = li.LogIndex(tmp_path / "logs.sqlite").search("session start")
+    assert (first.line_no, first.level, first.when()) == (1, "I", "12-10 08:02:11.402")
+    assert first.text.startswith("12-10")
+
+
+def test_a_crash_after_thousands_of_error_lines_is_found(tmp_path):
+    (tmp_path / "inputs").mkdir()
+    noise = "12-10 08:02:12.000  1234  1250 W WIFI    : error: scan failed\n" * 6000
+    (tmp_path / "inputs" / "a.log").write_text(noise + MAIN)
+    li.build(tmp_path / "inputs", tmp_path / "logs.sqlite")
+    index = li.LogIndex(tmp_path / "logs.sqlite")
+    (trace,) = _stacktraces(index, None)
+    assert [ln.line_no for ln in trace] == [6004, 6005, 6006, 6007]
 
 
 def test_helpers():

@@ -2,6 +2,7 @@
 
 import gzip
 import io
+import json
 import os
 import tarfile
 import zipfile
@@ -207,6 +208,45 @@ def test_inventory_lists_nested_archives_and_skips_unsafe_paths(tmp_path):
     assert files["old.log.gz!/old.log"]["size"] == len(LOGCAT)
     assert files["inner.7z!/deep/radio.log"]["sniff"]["log"] is True
     assert inv["unpacked_size"] > 3 * len(LOGCAT)
+
+
+def test_names_in_an_old_encoding_can_be_read_and_picked(tmp_path):
+    raw = io.BytesIO()
+    with tarfile.open(
+        fileobj=raw, mode="w:gz", encoding="shift_jis", format=tarfile.GNU_FORMAT
+    ) as tf:
+        for name in ("ログ/メイン.log", "ログ/ラジオ.log", "ok.log"):
+            info = tarfile.TarInfo(name)
+            info.size = len(LOGCAT)
+            tf.addfile(info, io.BytesIO(LOGCAT))
+    path = _write(tmp_path, "pc.tar.gz", raw.getvalue())
+    inv = archives.inventory(path, "pc.tar.gz", tmp_path / "cache", LIMITS)
+    names = [name for name, _ in archives.iter_files(inv["entries"])]
+    assert len(set(names)) == 3 and "ok.log" in names
+    json.dumps(names, ensure_ascii=False).encode()  # no half characters: a page can show them
+    wanted = {name: tmp_path / "out" / str(n) for n, name in enumerate(names)}
+    written = archives.extract_members(path, "pc.tar.gz", inv, tmp_path / "cache", wanted, LIMITS)
+    assert written == dict.fromkeys(names, len(LOGCAT))
+
+
+@pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be"])
+def test_a_log_in_utf_16_becomes_utf_8(tmp_path, encoding):
+    text = LOGCAT.decode().replace("\n", "\r\n") + "gerät ☃\r\n"
+    stored = _write(tmp_path, "stored", ("\ufeff" + text).encode(encoding))
+    before = stored.read_bytes()
+    assert detect.sniff("log.txt", before[:4096], True).log
+    path = tmp_path / "log.txt"
+    archives.link_or_copy(stored, path)
+    pieces = []
+    assert archives.to_utf8(path, lambda: pieces.append(1))
+    assert path.read_bytes() == text.encode() and pieces
+    assert stored.read_bytes() == before  # the same file on the disk until now
+    assert not archives.to_utf8(path)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["log.txt", "stored"]
+    for other in (b"\xff\xfe\x00\x00a\x00\x00\x00", b"\xff\xfe" + bytes(range(256)) * 20, b""):
+        path.write_bytes(other)
+        assert not archives.to_utf8(path)
+        assert path.read_bytes() == other
 
 
 def test_tree_marks_why_files_are_ticked(tmp_path):

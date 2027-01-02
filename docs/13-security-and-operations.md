@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.48.2. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.48.3. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -268,6 +268,9 @@ what it was doing. A traceback is indented under its line:
   meanwhile. "The names in the skill … can't be compared" (since 0.48.2) means that the code graph or a document can't be read; the reason follows it.
 - **A page showed "Something went wrong in LUMINA":** the message has the request id;
   search the log for it. Every answer also has it in the `X-Request-Id` header.
+- **A page says "This page can't be shown"** (since 0.48.3; before, the window stayed empty): a fault in the web app itself, so `lumina.log` has nothing about it. The text in the red box says
+  which; in the browser, F12, *Console* says where. Send both to the people who develop LUMINA.
+- **"Still loading…"** on a page (since 0.48.3) means that LUMINA has not answered for about a second. The lines of the requests in the log say which one takes long.
 - **LUMINA is slow:** *Health*, *How long it takes* says which step takes longer than before, *All numbers* has p50, p95 and p99 of each model,
   tool, Jira and RTC, the pages and the database, and a click on an investigation shows where its time went.
 - **A page opens slowly:** the line of a request says how long LUMINA worked on it (`in 45 ms`), without the way to
@@ -275,6 +278,8 @@ what it was doing. A traceback is indented under its line:
   *Waiting* or *Queueing* before a short answer, or a long *Content download*. Since 0.20.1 LUMINA sends text
   compressed: `curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' <address>/openapi.json` shows `content-encoding: gzip`.
   If it does on the server and not through a proxy, the proxy unpacks it.
+- **Everybody waits while somebody sends or downloads a big file:** fixed in 0.48.3. Before, each slow transfer and each open investigation held a connection to the database or a thread, and with some of
+  them nobody else got one.
 - **Size:** at 20 MB the file becomes `lumina.log.1`, and 20 older files stay, about
   400 MB in all. Change it in `config/lumina.env`: `LUMINA_LOG_FILE_MB`,
   `LUMINA_LOG_FILES_KEPT`, and `LUMINA_LOG_LEVEL` (`DEBUG`, `INFO`, `WARNING`, `ERROR`).

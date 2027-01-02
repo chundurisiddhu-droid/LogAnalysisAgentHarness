@@ -80,10 +80,18 @@ def sync_status(db: Session, inv: Investigation) -> None:
 
 
 def model_for(db: Session, inv: Investigation, model_id: uuid.UUID | None) -> LlmModel:
-    model = db.get(LlmModel, model_id or inv.model_id) if (model_id or inv.model_id) else None
-    if model is None or not model.enabled:
-        raise Invalid("Pick a model: the one this investigation used is no longer available.")
-    return model
+    """The model that was picked. Without a pick: the one the investigation used, or the project's
+    default if an admin switched that one off since."""
+    if model_id is not None:
+        picked = db.get(LlmModel, model_id)
+        if picked is None or not picked.enabled:
+            raise Invalid("This model is no longer available. Pick another one.")
+        return picked
+    for known in (inv.model_id, inv.project.default_model_id):
+        model = db.get(LlmModel, known) if known is not None else None
+        if model is not None and model.enabled:
+            return model
+    raise Invalid("Pick a model: the one this investigation used is no longer available.")
 
 
 def enqueue(
@@ -259,6 +267,7 @@ def answer(
     q.answered_by, q.answered_by_id = by.name, by.person_id
     q.answered_at = datetime.now(UTC)
     turn.status = TurnStatus.queued
+    turn.attempts = 0  # they count restarts in the middle of the work, and this is no restart
     turn.resume = {"question_id": str(q.id), "answer": q.answer}
     said = {"id": str(q.id), "by": by.name, "skipped": skipped, "answers": clean}
     if attach is not None:
@@ -424,9 +433,11 @@ def run_one(sessions: sessionmaker[Session], settings: Settings, worker: str = "
         )
         try:
             runner.run_turn(sessions, settings, turn_id)
-        except Exception:
+        except Exception as exc:
+            # Without an end the page would say "The agent is working" until the next restart.
             log.exception("Turn %s stopped before the agent could run", turn.number)
-            raise
+            problem = f"The agent couldn't start. {type(exc).__name__}: {exc}"
+            runner.finish(sessions, turn_id, TurnStatus.failed, error=problem[:2000])
     return True
 
 
@@ -438,26 +449,26 @@ def run_all(sessions: sessionmaker[Session], settings: Settings, limit: int = 10
     return count
 
 
-def recover(db: Session, live_workers: set[str]) -> int:
-    """Queue again the turns that were running in a process that has stopped."""
+def recover(db: Session) -> int:
+    """Queue again the turns that were running when LUMINA stopped. At start-up, before any worker
+    runs."""
     count = 0
     for turn in db.scalars(select(Turn).where(Turn.status == TurnStatus.running)).all():
-        if turn.worker in live_workers:
-            continue
+        kind: str = "status"
+        data: dict[str, Any] = {
+            "text": "LUMINA restarted during this turn; it continues from its last step."
+        }
         if turn.attempts >= MAX_ATTEMPTS:
             turn.status = TurnStatus.failed
             turn.error = f"LUMINA stopped while this turn ran, {turn.attempts} times. Try again."
             turn.finished_at = datetime.now(UTC)
+            turn.resume = None
+            kind = "turn_finished"
+            data = {"number": turn.number, "status": turn.status, "error": turn.error}
         else:
             turn.status = TurnStatus.queued
             turn.worker = ""
-        trace.add(
-            db,
-            turn.investigation_id,
-            turn.id,
-            "status",
-            {"text": "LUMINA restarted during this turn; it continues from its last step."},
-        )
+        trace.add(db, turn.investigation_id, turn.id, kind, data)
         inv = db.get(Investigation, turn.investigation_id)
         if inv is not None:
             sync_status(db, inv)

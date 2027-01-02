@@ -225,7 +225,7 @@ def test_a_restart_loses_no_message_and_repeats_none(
     assert [len(told(seen)) for seen in model.seen] == [0, 1, 1]
     db.execute(update(Turn).values(status="running", worker="old-host:1"))
     db.commit()
-    assert turns.recover(db, live_workers={"new-host:2"}) == 1
+    assert turns.recover(db) == 1
     model.script = [AIMessage(content="Done.")]
     run_turns(settings)
     assert len(told(model.seen[-1])) == 1 and get(client, inv)["status"] == "completed"

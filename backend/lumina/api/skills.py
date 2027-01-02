@@ -13,6 +13,7 @@ from lumina.agentsetup import bundle as bb
 from lumina.agentsetup import items as setup_items
 from lumina.agentsetup import service as setup
 from lumina.agentsetup import skill_text
+from lumina.db import let_go
 from lumina.errors import NotFound
 from lumina.graphs import service as graphs
 from lumina.harness import agent_setup, turns
@@ -431,6 +432,7 @@ async def add_document(
     """Add a document (raw bytes), such as the SWAD, for the skills of this project."""
     project = await run_in_threadpool(projects.get_live_project_by_key, db, key)
     documents.check_name(filename)
+    await let_go(db)
     part, _ = await documents.receive(settings, request.stream())
     try:
         doc = await run_in_threadpool(
@@ -438,7 +440,7 @@ async def add_document(
         )
     finally:
         part.unlink(missing_ok=True)
-    return _document_out(doc, user)
+    return await run_in_threadpool(_document_out, doc, user)
 
 
 @router.delete("/projects/{key}/documents/{document_id}", status_code=NO_CONTENT)

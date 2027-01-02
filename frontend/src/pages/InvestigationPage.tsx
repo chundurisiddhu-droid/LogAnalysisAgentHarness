@@ -956,10 +956,14 @@ function Composer({
   back: { text: string } | null;
 }) {
   const [text, setText] = useState("");
-  const [model, setModel] = useState(inv.model_id ?? "");
+  const [picked, setModel] = useState(inv.model_id ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => setModel(inv.model_id ?? ""), [inv.model_id]);
+  // An admin may have switched off the model it used: what the box shows is what is sent.
+  const standard = useShell().projects.data?.find((p) => p.key === inv.project_key)?.default_model?.id;
+  const first = models.find((m) => m.id === standard) ?? models[0];
+  const model = !models.length || models.some((m) => m.id === picked) ? picked : first.id;
   // One row, and more as the message grows; from the max-height in styles.css on it scrolls.
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -1003,7 +1007,8 @@ function Composer({
     try {
       if (live) await api.redirect(inv.id, text.trim());
       else await api.sendMessage(inv.id, text.trim(), model || null, add.files);
-      setText("");
+      // What was typed in the meantime stays.
+      setText((t) => (t.startsWith(text) ? t.slice(text.length).trimStart() : t));
       add.clear();
       sent();
     } catch (err) {

@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -96,10 +97,12 @@ def _remember(
     was = row.value if row is not None else None
     since = was["since"] if was and was["ok"] == ok else now
     value = {"ok": ok, "message": message[:1000], "at": now, "since": since, "refused": refused}
-    if row is None:
-        db.add(AppSetting(key=f"{STATE}{tracker_id}", value=value))
-    else:
+    if row is not None:
         row.value = value
+        return
+    # Not add(): someone else may use it for the first time at the same moment.
+    new = insert(AppSetting).values(key=f"{STATE}{tracker_id}", value=value)
+    db.execute(new.on_conflict_do_update(index_elements=[AppSetting.key], set_={"value": value}))
 
 
 def _forget_state(db: Session, tracker_id: uuid.UUID) -> None:

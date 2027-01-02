@@ -9,12 +9,61 @@ function wait(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** The line broke, or a proxy in between had no answer from LUMINA, for example while it restarts. */
+const passes = (err: unknown) =>
+  err instanceof TypeError || (err instanceof ApiError && [502, 503, 504].includes(err.status));
+
+const pause = (failures: number) => wait(Math.min(30_000, 1000 * 2 ** failures));
+
+/** Ask until there is an answer: the line can stay away longer than one pause. */
+async function patiently<T>(ask: () => Promise<T>): Promise<T> {
+  for (let failures = 1; ; failures++) {
+    try {
+      return await ask();
+    } catch (err) {
+      if (!passes(err) || failures > RETRIES) throw err;
+      await pause(failures);
+    }
+  }
+}
+
 export interface UploadProgress {
   sent: number;
   size: number;
 }
 
-/** ``parts``: what the file consists of, when it is a split zip (splitZip.ts). */
+/** Send the rest of ``file``, chunk after chunk, and say how far it is. */
+async function sendRest<T extends { received: number }>(
+  file: File,
+  chunk: number,
+  from: number,
+  put: (offset: number, data: Blob) => Promise<T>,
+  ask: () => Promise<T>,
+  onProgress: (p: UploadProgress) => void,
+  isCancelled: () => boolean,
+) {
+  let offset = from;
+  let failures = 0;
+  onProgress({ sent: offset, size: file.size });
+  while (offset < file.size) {
+    if (isCancelled()) throw new Error("Cancelled");
+    try {
+      offset = (await put(offset, file.slice(offset, offset + chunk))).received;
+      failures = 0;
+    } catch (err) {
+      const conflict = err instanceof ApiError && err.status === 409;
+      if (!(conflict || passes(err)) || ++failures > RETRIES) throw err;
+      if (!conflict) await pause(failures);
+      // Ask where to continue: some bytes may have arrived before the error.
+      offset = (await patiently(ask)).received;
+    }
+    onProgress({ sent: offset, size: file.size });
+  }
+  if (isCancelled()) throw new Error("Cancelled");
+}
+
+/** ``parts``: what the file consists of, when it is a split zip (splitZip.ts). One that is cancelled
+ * is taken away from the server too. */
 export async function uploadFile(
   projectKey: string,
   file: File,
@@ -22,29 +71,14 @@ export async function uploadFile(
   isCancelled: () => boolean = () => false,
   parts?: UploadPart[],
 ): Promise<Upload> {
-  let upload = await api.createUpload(projectKey, file.name, file.size, parts);
-  const chunk = upload.chunk_size;
-  let offset = 0;
-  let failures = 0;
-  onProgress({ sent: 0, size: file.size });
-  while (offset < file.size) {
-    if (isCancelled()) throw new Error("Cancelled");
-    try {
-      upload = await api.putChunk(upload.id, offset, file.slice(offset, offset + chunk));
-      offset = upload.received;
-      failures = 0;
-      onProgress({ sent: offset, size: file.size });
-    } catch (err) {
-      const conflict = err instanceof ApiError && err.status === 409;
-      const network = err instanceof TypeError;
-      if (!(conflict || network) || ++failures > RETRIES) throw err;
-      if (network) await wait(Math.min(30_000, 1000 * 2 ** failures));
-      // Ask where to continue: some bytes may have arrived before the error.
-      upload = await api.upload(upload.id);
-      offset = upload.received;
-    }
+  const { id, chunk_size } = await api.createUpload(projectKey, file.name, file.size, parts);
+  try {
+    await sendRest(file, chunk_size, 0, (at, data) => api.putChunk(id, at, data), () => api.upload(id), onProgress, isCancelled);
+    return await patiently(() => api.completeUpload(id));
+  } catch (err) {
+    if (isCancelled()) api.removeUpload(id).catch(() => undefined);
+    throw err;
   }
-  return api.completeUpload(upload.id);
 }
 
 /** Send a code graph (zip or graph.json) for a version that was just created, or continue
@@ -57,30 +91,15 @@ export async function uploadGraph(
   onProgress: (p: UploadProgress) => void,
   isCancelled: () => boolean = () => false,
 ): Promise<GraphVersion> {
-  let version = start;
-  let offset = version.received;
-  let failures = 0;
-  onProgress({ sent: offset, size: file.size });
-  while (offset < file.size) {
-    if (isCancelled()) throw new Error("Cancelled");
-    try {
-      version = await graphApi.putChunk(
-        projectKey,
-        version.id,
-        offset,
-        file.slice(offset, offset + chunk),
-      );
-      offset = version.received;
-      failures = 0;
-      onProgress({ sent: offset, size: file.size });
-    } catch (err) {
-      const conflict = err instanceof ApiError && err.status === 409;
-      const network = err instanceof TypeError;
-      if (!(conflict || network) || ++failures > RETRIES) throw err;
-      if (network) await wait(Math.min(30_000, 1000 * 2 ** failures));
-      version = await graphApi.version(projectKey, version.id);
-      offset = version.received;
-    }
-  }
-  return graphApi.complete(projectKey, version.id);
+  const { id } = start;
+  await sendRest(
+    file,
+    chunk,
+    start.received,
+    (at, data) => graphApi.putChunk(projectKey, id, at, data),
+    () => graphApi.version(projectKey, id),
+    onProgress,
+    isCancelled,
+  );
+  return patiently(() => graphApi.complete(projectKey, id));
 }

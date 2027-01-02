@@ -28,6 +28,10 @@
 > - **Storage:** every file once by SHA-256 in `data/files/`; the archive
 >   listing and unpacked inner archives are cached next to it. Picked files are
 >   copied (hard-linked where possible) into the investigation's `inputs/`.
+> - **Text in UTF-16** (since 0.48.3): a log that Windows PowerShell wrote with
+>   `>` has two bytes per character. The investigation gets it as UTF-8, with
+>   the same lines, because the agent's tools read UTF-8. The file as it came
+>   stays in `data/files/`.
 > - **RTC downloads** send a `Referer` header. Without it Jazz answers 400 with "You have
 >   followed a direct link to content hosted in a Jazz server" (fixed in 0.11.4). When RTC
 >   refuses something, LUMINA shows what RTC says.

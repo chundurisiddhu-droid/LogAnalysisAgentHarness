@@ -170,7 +170,7 @@ def compare(
         raise LogQueryError(f"Compare up to {MAX_SECONDS:.0f} seconds before and after the step.")
     try:
         wanted = re.compile(only, re.I) if only else None
-    except re.error as exc:
+    except (re.error, OverflowError, RecursionError) as exc:
         raise LogQueryError(f"only is not a valid regular expression: {exc}") from exc
     sides = [_side(index, place, before, after) for place in (good, problem)]
     until = _common_end(sides, after)

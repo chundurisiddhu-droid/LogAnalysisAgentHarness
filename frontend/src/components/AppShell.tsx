@@ -43,11 +43,16 @@ const TITLES: Record<string, string> = {
   "/guide/mcp": "MCP guide",
 };
 
+const NEWEST = 200;
+
 /** Sidebar + header of the engineer screens, in the prototype's layout. */
 export function AppShell() {
   const projects = useAsync(api.projects);
-  const investigations = useAsync(() => api.investigations({ limit: 200 }));
+  const investigations = useAsync(() => api.investigations({ limit: NEWEST }));
   const location = useLocation();
+  // Only the newest ones are in the list: when there are more, LUMINA counts them.
+  const more = (investigations.data?.length ?? 0) >= NEWEST;
+  const counts = useAsync(() => (more ? api.stats() : Promise.resolve([])), [more, location.pathname]);
   const navigate = useNavigate();
   const admin = useIsAdmin();
   const [sidebar, setSidebar] = useStoredFlag("lumina.sidebar", true);
@@ -106,7 +111,7 @@ export function AppShell() {
     if (p.status === "locked") return "locked";
     const n = active.filter((i) => i.project_key === p.key).length;
     if (n) return `${n} active`;
-    return String(all.filter((i) => i.project_key === p.key).length);
+    return String(counts.data?.find((c) => c.key === p.key)?.total ?? all.filter((i) => i.project_key === p.key).length);
   }
 
   function deleted(inv: InvestigationBrief, mode: DeleteMode, onlyRun: boolean) {

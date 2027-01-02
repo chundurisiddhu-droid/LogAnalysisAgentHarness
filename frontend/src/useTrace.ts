@@ -3,6 +3,8 @@ import { api, type TraceEvent } from "./api";
 import { signedInAgain } from "./companySignIn";
 
 const RETRY_MS = 5_000;
+/** The most steps in one answer of the server. */
+const PAGE = 5_000;
 
 /** The investigation's trace: loaded once, then followed live (Server-Sent Events) while the page can
  * be seen. A browser keeps at most six connections to LUMINA for all of its tabs together, and
@@ -23,12 +25,26 @@ export function useTrace(id: string, onEvent?: (e: TraceEvent) => void) {
     let source: EventSource | null = null;
     let last = 0;
     let again = 0;
+    let had = new Set<number>();
+    /** Following gives the last steps once more when it starts again, and a step that was written at the
+     * same moment as another one can come after it. */
     function add(some: TraceEvent[]) {
-      const more = some.filter((e) => e.id > last);
+      const more = some.filter((e) => !had.has(e.id));
       if (!live || !more.length) return;
-      last = more[more.length - 1].id;
-      setEvents((prev) => [...prev, ...more]);
+      for (const e of more) had.add(e.id);
+      const late = more[0].id < last;
+      last = Math.max(last, more[more.length - 1].id);
+      setEvents((prev) => (late ? [...prev, ...more].sort((a, b) => a.id - b.id) : [...prev, ...more]));
       for (const e of more) handler.current?.(e);
+    }
+    /** All there are after this step: one answer has at most a few thousand. */
+    async function rest(after: number) {
+      const all: TraceEvent[] = [];
+      for (;;) {
+        const { events: some, last_id } = await api.events(id, all.at(-1)?.id ?? after);
+        all.push(...some);
+        if (some.length < PAGE || last_id <= after) return all;
+      }
     }
     function follow() {
       if (!live || source || document.hidden) return;
@@ -51,7 +67,7 @@ export function useTrace(id: string, onEvent?: (e: TraceEvent) => void) {
       if (document.hidden || !loaded) return;
       try {
         // All that was missed in one piece: the live steps come one by one, each drawn for itself.
-        add((await api.events(id, last)).events);
+        add(await rest(last));
       } catch {
         // Following asks for the same steps, and goes on trying.
       }
@@ -59,13 +75,13 @@ export function useTrace(id: string, onEvent?: (e: TraceEvent) => void) {
     }
     setEvents([]);
     setError(null);
-    api
-      .events(id)
-      .then((r) => {
+    rest(0)
+      .then((all) => {
         if (!live) return;
         loaded = true;
-        last = r.last_id;
-        setEvents(r.events);
+        last = all.at(-1)?.id ?? 0;
+        had = new Set(all.map((e) => e.id));
+        setEvents(all);
         follow();
       })
       .catch((e: Error) => live && setError(e.message));

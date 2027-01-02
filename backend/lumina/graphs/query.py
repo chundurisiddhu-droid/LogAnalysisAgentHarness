@@ -249,27 +249,18 @@ class GraphIndex:
         if not terms:
             return []
         marks = ",".join("?" * len(terms))
-        kind_sql = " AND x.kind = ?" if kind else " AND x.kind NOT IN ('log')"
-        args: list[Any] = [*terms]
-        if kind:
-            args.append(kind)
-        rows = self._all(
-            f"SELECT {', '.join('x.' + c.strip() for c in NODE_COLS.split(','))}, t.hits "
-            f"FROM (SELECT n, count(DISTINCT token) AS hits FROM node_tokens "
-            f"WHERE token IN ({marks}) GROUP BY n ORDER BY hits DESC LIMIT 2000) t "
-            f"JOIN nodes x ON x.n = t.n WHERE 1 = 1{kind_sql}",
-            args,
-        )
         q = query.strip().lower()
-
-        def score(row: tuple[Any, ...]) -> tuple[int, int, int, int]:
-            node = self._node(row[:-1])
-            exact = int(node.name.lower() == q or (node.qual or "").lower() == q)
-            rank = {"function": 3, "class": 2, "file": 1}.get(node.kind, 0)
-            return (exact, int(row[-1]), rank, -len(node.name))
-
-        rows.sort(key=score, reverse=True)
-        return [self._node(r[:-1]) for r in rows[:limit]]
+        rows = self._all(
+            f"SELECT {', '.join('x.' + c.strip() for c in NODE_COLS.split(','))} "
+            f"FROM (SELECT n, count(DISTINCT token) AS hits FROM node_tokens "
+            f"WHERE token IN ({marks}) GROUP BY n) t JOIN nodes x ON x.n = t.n "
+            f"WHERE {'x.kind = ?' if kind else "x.kind <> 'log'"} "
+            "ORDER BY lower(x.name) = ? OR lower(coalesce(x.qual, '')) = ? DESC, t.hits DESC, "
+            "CASE x.kind WHEN 'function' THEN 3 WHEN 'class' THEN 2 WHEN 'file' THEN 1 ELSE 0 END "
+            "DESC, length(x.name), x.n LIMIT ?",
+            [*terms, *([kind] if kind else []), q, q, limit],
+        )
+        return [self._node(r) for r in rows]
 
     def by_name(self, name: str, limit: int = 10) -> list[Node]:
         if "." in name.strip("."):
@@ -291,6 +282,30 @@ class GraphIndex:
             (path, "%/" + path.replace("%", "\\%").replace("_", "\\_"), limit),
         )
         return [r[0] for r in rows]
+
+    def _files_of(self, path: str, folders: list[str]) -> tuple[str | None, str]:
+        """The file that a line of a stack trace means, and a note when it isn't sure. Several
+        files can have one name: the best is the one whose folders fit the package or the path."""
+        named = self.files_named(path, 500)
+        name = path.replace("\\", "/").rsplit("/", 1)[-1]
+        anywhere = not named and name != path
+        if anywhere:  # the folder of the build machine stands before the one of the repository
+            named = self.files_named(name, 500)
+
+        def fit(file: str) -> int:
+            n = 0
+            for a, b in zip(reversed(file.split("/")[:-1]), reversed(folders), strict=False):
+                if a != b:
+                    break
+                n += 1
+            return n
+
+        fits = {file: fit(file) for file in named}
+        best = max(fits.values(), default=0)
+        if not named or (anywhere and best == 0):
+            return None, ""
+        same = [file for file in named if fits[file] == best]
+        return same[0], f"{len(same)} files are named {name}" if len(same) > 1 else ""
 
     def function_at(self, file: str, line: int, name: str | None = None) -> Node | None:
         """The function in ``file`` that starts at or before ``line`` (nearest first)."""
@@ -326,9 +341,8 @@ class GraphIndex:
             if ("f", f"{file}:{line}") in seen:
                 continue
             seen.add(("f", f"{file}:{line}"))
-            files = self.files_named(file)
-            node = self.function_at(files[0], line, method) if files else None
-            note = f"{len(files)} files are named {file}" if len(files) > 1 else ""
+            found, note = self._files_of(file, m[1].split(".")[:-1])
+            node = self.function_at(found, line, method) if found else None
             out.frames.append((f"{m[1]}.{method} ({file}:{line})", node, note))
         for m in FILE_LINE.finditer(text):
             file, line = m[1], int(m[2])
@@ -338,9 +352,8 @@ class GraphIndex:
             ) in seen:
                 continue
             seen.add(("f", f"{file}:{line}"))
-            files = self.files_named(file)
-            node = self.function_at(files[0], line) if files else None
-            note = f"{len(files)} files are named {file}" if len(files) > 1 else ""
+            found, note = self._files_of(file, file.replace("\\", "/").split("/")[:-1])
+            node = self.function_at(found, line) if found else None
             out.frames.append((f"{file}:{line}", node, note))
         out.statements = self.match_statements(text, limit)
         names: list[str] = []

@@ -60,6 +60,44 @@ describe("resumable upload", () => {
     expect(put.mock.calls.map((c) => c[1])).toEqual([0, 4, 4, 8]);
   });
 
+  /** A server that takes the chunks of one file. */
+  function server() {
+    const up = { id: "u1", received: 0, chunk_size: 4, status: "receiving" } as Upload;
+    vi.spyOn(api, "createUpload").mockImplementation(async () => ({ ...up }));
+    vi.spyOn(api, "upload").mockImplementation(async () => ({ ...up }));
+    const put = vi.spyOn(api, "putChunk").mockImplementation(async (_id, offset, data) => {
+      up.received = offset + data.size;
+      return { ...up };
+    });
+    const complete = vi.spyOn(api, "completeUpload").mockImplementation(async () => ({ ...up, status: "processing" }));
+    return { up, put, complete, ask: vi.mocked(api.upload), remove: vi.spyOn(api, "removeUpload").mockResolvedValue() };
+  }
+  const file = () => new File(["0123456789"], "big.log");
+
+  it("waits while the line is gone for longer, and while LUMINA restarts", async () => {
+    const { put, ask, complete } = server();
+    const gone = new TypeError("Failed to fetch");
+    const restarts = new ApiError(502, "Bad gateway");
+    put.mockRejectedValueOnce(gone).mockRejectedValueOnce(restarts);
+    ask.mockRejectedValueOnce(gone).mockRejectedValueOnce(gone).mockRejectedValueOnce(restarts);
+    complete.mockRejectedValueOnce(restarts);
+    vi.useFakeTimers();
+    const done = uploadFile("SUZ", file(), () => undefined);
+    await vi.advanceTimersByTimeAsync(120_000);
+    vi.useRealTimers();
+    expect((await done).status).toBe("processing");
+  });
+
+  it("stops when the file is taken out, and takes it away from the server", async () => {
+    const { put, complete, remove } = server();
+    let sent = 0;
+    const stopped = uploadFile("SUZ", file(), (p) => (sent = p.sent), () => sent >= 4);
+    await expect(stopped).rejects.toThrow("Cancelled");
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(complete).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledWith("u1");
+  });
+
   it("gives up on errors that a retry won't fix", async () => {
     vi.spyOn(api, "createUpload").mockRejectedValue(new ApiError(422, "Files up to 20 GB"));
     await expect(uploadFile("SUZ", new File(["x"], "x.log"), () => undefined)).rejects.toThrow("20 GB");

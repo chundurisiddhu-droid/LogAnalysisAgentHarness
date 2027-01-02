@@ -1,6 +1,7 @@
 """Recognise archives, media and log files from their name and first bytes."""
 
 import bz2
+import codecs
 import lzma
 import re
 import zlib
@@ -147,18 +148,31 @@ class Sniff:
         return data
 
 
+def utf16_text(head: bytes) -> str | None:
+    """The first characters of a text in UTF-16, which Windows PowerShell writes for
+    ``adb logcat > log.txt``. None: something else, also when it only begins like one."""
+    if not head.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return None
+    text = head[: len(head) // 2 * 2].decode("utf-16", errors="replace")
+    # Almost any bytes are characters in UTF-16, but only a text has digits, spaces and lines.
+    latin = sum(1 for c in text if c < "\x7f")
+    return None if "\x00" in text or latin < len(text) / 10 or _mostly_odd(text) else text
+
+
+def _mostly_odd(text: str) -> bool:
+    odd = sum(1 for c in text if c == "\ufffd" or (ord(c) < 32 and c not in "\t\r\n\f\x1b"))
+    return bool(text) and odd / len(text) > 0.1
+
+
 def _decode(head: bytes) -> str | None:
-    if head.startswith((b"\xff\xfe", b"\xfe\xff")):
-        return head.decode("utf-16", errors="replace")
+    if (text := utf16_text(head)) is not None:
+        return text
     if head.startswith(b"\xef\xbb\xbf"):
         head = head[3:]
     if b"\x00" in head:
         return None
     text = head.decode("utf-8", errors="replace")
-    if not text:
-        return ""
-    odd = sum(1 for c in text if c == "\ufffd" or (ord(c) < 32 and c not in "\t\r\n\f\x1b"))
-    return None if odd / len(text) > 0.1 else text
+    return None if _mostly_odd(text) else text
 
 
 def head_lines(text: str, truncated: bool) -> list[str]:

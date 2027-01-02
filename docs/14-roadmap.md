@@ -1207,3 +1207,23 @@ How it works: [09](09-analysis-engine.md#llm-endpoints); the page: [07](07-lumin
   fails at the second call. Not tried: a real Gemini model, and whether a gateway passes the signatures on and takes the key as `Authorization: Bearer`.
 - Proposed here, not confirmed by Siddhu one by one: no switch to another endpoint by itself; an endpoint can be deleted only once no model belongs to it; only LUMINA Admins see endpoints; the longest answer of a Claude model
   (64,000 tokens, 32,000 when LUMINA doesn't know the deployment's name); without a choice of the admin, a model belongs to the only endpoint.
+
+### A search for faults (between phases 8 and 9)
+
+**As built (2 Jan 2027, release 0.48.3, no migration).** Siddhu, after the skill that did not open: "check for any other bugs like this", "any kind of bugs". Claude opened every page with slow and failing answers, had several
+people do the same thing at the same moment, stopped LUMINA in the middle of its work, and read the code. 53 faults, all fixed; pull request #68 lists each. Those that count most:
+
+- **The agent missed what was in the log.** `log_search` said "No line matches" for some patterns although lines did match, such as `0x[0-9a-f]+` or `(modem )?reset`: the piece of text that it looks for first was not always
+  in every match. `stacktraces` stopped after the first thousands of lines with "error:" and missed a crash behind them. Logs in UTF-16, which Windows PowerShell writes with `>`, were "not text" for the agent
+  ([06](06-ticket-sources.md)). Files with the same name as a folder, very long names and old encodings in a tar were left out or stopped the start.
+- **The code graph tools** put other functions in front of the one with exactly that name, and could open a file of the same name in another folder.
+- **Slow transfers stopped everybody.** Measured with made-up data: while 16 slow uploads or downloads were running, every other request waited 23 to 27 seconds, now 0.01. With 60 open investigations 2 to 4 seconds, now 0.01.
+- **Steps were missing in an open investigation** until the page was loaded again, when two parts of the agent wrote at the same moment (11 of 1,200 in a test, now none).
+- **After a stop or a restart** some investigations, uploads, downloads and skills stayed "running" or "checking" for ever. They now end as failed and can be tried again.
+- **Two people at the same moment:** fetching a ticket or opening a file could end with an error 500. A Jira issue that was moved to another project did so every time.
+- **The web app:** pages stayed empty while LUMINA was slow, or after an error; now they say *Still loading…* or what is wrong. Going from one project or investigation to another could show things of the one before. An upload stopped for good when
+  LUMINA was away for a moment; now it goes on. A removed upload came back. Searches with `_` or `%`, such as `can_gateway`, found nothing. The tag *Not matched* was far too large.
+- Where it is: `harness/logindex.py` (`literal_hint`), `harness/trace.py` (`Follower`), `identity.py` (`Db`), `jobs.py` and `harness/turns.py` (`recover`), `files/archives.py` (`to_utf8`); `frontend/src/waiting.ts`, `components/StillLoading.tsx`,
+  `components/PageProblem.tsx`, `uploader.ts`. Tests: `test_same_moment.py`, `test_investigation_files.py`, `slowServer.test.tsx`. Rules that came out of it: [18](18-adding-a-feature.md#something-that-can-break-or-be-slow).
+- **After the update** nothing has to be set. Investigations from before keep their files as they are: one with a UTF-16 log has to be started again to get it as text. **Going back works:** nothing in the database changed.
+- **Tried:** in a browser with made-up projects and the demo model. **Not tried:** a real model, real Jira or RTC, Siddhu's server, company sign-in with a real sign-in service.

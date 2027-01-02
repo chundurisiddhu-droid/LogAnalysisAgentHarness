@@ -30,8 +30,14 @@ export function ProjectPage() {
   if (!p) {
     return (
       <main className="page">
-        {projects.loading ? (
-          <p className="muted">Loading…</p>
+        {!projects.data ? (
+          projects.error ? (
+            <div className="error" role="alert">
+              {projects.error}
+            </div>
+          ) : (
+            <p className="muted">Loading…</p>
+          )
         ) : (
           <div className="empty">
             No project with key {key}. <Link to="/">Back to Home</Link>

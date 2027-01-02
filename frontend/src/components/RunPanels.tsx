@@ -450,7 +450,15 @@ function FilesTab({
       return;
     }
     setError(null);
-    api.workspaceFile(id, openFile).then(setFile, (e: Error) => setError(e.message));
+    setFile(null);
+    let live = true; // someone may open another file before this one is there
+    api.workspaceFile(id, openFile).then(
+      (f) => live && setFile(f),
+      (e: Error) => live && setError(e.message),
+    );
+    return () => {
+      live = false;
+    };
   }, [id, openFile]);
 
   if (openFile) {
@@ -469,6 +477,7 @@ function FilesTab({
           <a href={api.workspaceDownloadUrl(id, openFile)}>Download</a>
         </div>
         {error && <p className="error">{error}</p>}
+        {!file && !error && <p className="muted">Loading…</p>}
         {file && (
           <>
             {file.truncated && (

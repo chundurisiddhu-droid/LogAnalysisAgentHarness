@@ -290,7 +290,7 @@ def test_turns_cut_off_by_a_restart_continue(client, project, run_jobs, settings
     with get_sessionmaker()() as s:
         turn_id = turns.claim(s, "old-host:1")
     assert turn_id is not None
-    assert turns.recover(db, live_workers={"new-host:2"}) == 1
+    assert turns.recover(db) == 1
     turn = db.get(Turn, turn_id)
     assert turn.status == "queued"
     model.script = [AIMessage(content="Done after restart.")]
