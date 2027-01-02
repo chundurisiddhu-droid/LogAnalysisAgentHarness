@@ -1237,6 +1237,8 @@ people do the same thing at the same moment, stopped LUMINA in the middle of its
   have a word now, not only a picture, and the same width, so nothing moves.
 - **The button at the top is gone**, also from the "…" menu.
 - **The start screen** keeps its own *Cancel*.
+- **Smaller text** in and under the message box, on the same day: "can reduce the font size". Claude read it as the message box, not all of LUMINA. What is typed has 13 px (14 before), the buttons 12.5 (13.5), the line below 12 (12.5), and the
+  box is 4 px lower.
 - **It always asks first**, because it is where *Send* was a moment ago. The second click of a double click on *Send* does nothing. *Stop and write report* is offered only while there is something to stop.
 - **While a question of LUMINA is open** there is no message box. *Cancel turn* is then at the top right of the card with the question.
 - **Whoever may not cancel** sees *Send* as before. Until now they had the button, and got an error when they pressed it.
