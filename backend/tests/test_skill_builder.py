@@ -17,6 +17,7 @@ from sqlalchemy import select
 from lumina import jobs, migrate
 from lumina.agentsetup import service as setup
 from lumina.db import get_engine, get_sessionmaker
+from lumina.graphs.query import GraphIndex
 from lumina.harness import skill_builder
 from lumina.models import Investigation, SkillChat, SkillUsage
 from lumina.services import investigations, projects, skill_chats
@@ -422,6 +423,44 @@ def test_an_admin_approves_only_the_text_they_read(client, admin_headers, run_jo
     assert live(db) == {}
     new = {"number": 1, "read": admin(client, admin_headers)["skill"]["changed_at"]}
     assert admin(client, admin_headers, "/approve", "post", **new)["in_use"] == 1
+
+
+def test_names_are_looked_up_in_one_go(client, admin_headers, run_jobs, camera, monkeypatch):
+    """An admin waits for this page, and a graph can have a million log messages."""
+    chat = built(client, run_jobs)
+    chat.do("send")
+    skill = admin(client, admin_headers)["skill"]
+    known = ["NPU: infer timeout after <value> ms", "INFER DONE in %d ms", "TrackTask::update()"]
+    known += ["NPU", "object list", "perception/detect/", "ring.cpp", "overflow, dropped {id}"]
+    lost = ["NPU: infer gave up after <value> ms", "kNoSuchLimit", "track_taks.cpp", "<value> ms"]
+    lost += [f"kNotThere{i}" for i in range(20)]
+    text = skill["body"] + "".join(f"\n- Look at `{w}`." for w in [*known, *lost])
+    reads, rows = [], GraphIndex.rows
+
+    def counted(self, sql, args=()):
+        reads.append(sql)
+        return rows(self, sql, args)
+
+    monkeypatch.setattr(GraphIndex, "rows", counted)
+    page = admin(
+        client, admin_headers, "/text", "put", number=1, use_when=skill["use_when"], text=text
+    )
+    look = next(x for x in page["look"] if x["kind"] == "unknown")
+    assert (look["names"], look["count"]) == (lost[:12], len(lost))
+    assert len([sql for sql in reads if "FROM logs" in sql]) < 6
+
+
+def test_a_skill_opens_when_the_graph_cannot_be_read(
+    client, admin_headers, run_jobs, camera, settings
+):
+    chat = built(client, run_jobs)
+    chat.do("send")
+    (index,) = settings.home.rglob("graph.sqlite")
+    index.write_bytes(b"not a database" * 100)
+    page = admin(client, admin_headers)
+    assert page["skill"]["status"] == "waiting"
+    assert [x["kind"] for x in page["look"]] == ["not_compared"]
+    assert approve(client, admin_headers)["in_use"] == 1
 
 
 def test_a_change_in_the_setup_is_seen_in_the_chat(client, admin_headers, run_jobs, camera, db):

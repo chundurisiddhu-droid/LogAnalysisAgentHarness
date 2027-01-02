@@ -5,6 +5,7 @@ An approved skill becomes part of the project's setup, like one that an admin up
 skill goes live; other changes that wait in the setup go on waiting.
 """
 
+import logging
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -31,6 +32,8 @@ from lumina.models import (
     SkillVersion,
 )
 from lumina.services import documents, skill_chats
+
+log = logging.getLogger("lumina.project_skills")
 
 
 @dataclass
@@ -330,7 +333,8 @@ def try_it(
 class Look:
     """Something worth a second look. The web app has the words for each ``kind``."""
 
-    kind: str  # person | answer | unknown | no_document | no_graph | by_hand | gone
+    # person | answer | unknown | not_compared | no_document | no_graph | by_hand | gone
+    kind: str
     text: str = ""
     detail: str = ""
     count: int = 0
@@ -363,23 +367,30 @@ def worth_a_look(
     by_hand = skill_chats.changed_by_hand(db, chat, used) if used is not v else None
     if by_hand:
         out.append(Look("by_hand"))
-    graph = skill_chats.open_graph(db, settings, chat.project_id)
+    docs = documents.of_project(db, chat.project_id)
+    has_graph = skill_chats.has_graph(db, settings, chat.project_id)
+    said_by = {
+        i.id: (i.by, i.data["text"]) for i in skill_chats.items_of(db, chat) if i.kind == "user"
+    }
+    words = skill_text.code_words([{"lines": lines}])
+    graph = None
     try:
-        docs = documents.of_project(db, chat.project_id)
+        graph = skill_chats.open_graph(db, settings, chat.project_id)
         library = documents.library(settings, docs)
-        said_by = {
-            i.id: (i.by, i.data["text"]) for i in skill_chats.items_of(db, chat) if i.kind == "user"
-        }
-        sources = Sources(graph, library, said_by)
-        words = skill_text.code_words([{"lines": lines}])
-        unknown = sources.unknown(words, Overview(graph) if graph else None)
+        unknown = Sources(graph, library, said_by).unknown(
+            words, Overview(graph) if graph else None
+        )
         if unknown and (graph or library.texts):
             out.append(Look("unknown", names=unknown[:12], count=len(unknown)))
+    except Exception:
+        # A graph or a document that can't be read must not keep the skill from being opened.
+        log.warning("The names in the skill %s can't be compared", chat.skill_name, exc_info=True)
+        out.append(Look("not_compared"))
     finally:
         if graph:
             graph.close()
     if not before:
-        if graph is None:
+        if not has_graph:
             out.append(Look("no_graph"))
         if not any(d.status == DocumentStatus.ready for d in docs):
             out.append(Look("no_document"))

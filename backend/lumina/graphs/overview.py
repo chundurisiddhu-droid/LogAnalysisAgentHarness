@@ -2,6 +2,7 @@
 
 import re
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from lumina.graphs.query import GraphIndex, Statement
@@ -9,6 +10,7 @@ from lumina.graphs.query import GraphIndex, Statement
 SEVERITY = ("F", "E", "W", "I", "D", "V")
 TAGS = 6  # named for one folder
 FOLDERS = 150  # listed at once
+STATEMENTS = 20_000  # read at once, to look for texts in all of them
 # The name of a constant: the graph doesn't say which tag it stands for.
 CONSTANTS = ("TAG", "LOG_TAG", "LOGTAG", "mTag", "tag")
 # Folders that say how code is stored and not what it is about.
@@ -193,6 +195,24 @@ class Overview:
             [*args, limit],
         )
         return [self.graph._stmt(r) for r in rows], int(total)
+
+    def in_messages(self, texts: Iterable[str]) -> set[str]:
+        """Which of these texts are in a log statement or its tag, in capitals or not. Reads the
+        statements once, however many texts there are."""
+        left = {t: t.lower() for t in texts}
+        found: set[str] = set()
+        last = -1
+        while left:
+            rows = self.graph.rows(
+                "SELECT s, tag, text FROM logs WHERE s > ? ORDER BY s LIMIT ?", (last, STATEMENTS)
+            )
+            if not rows:
+                break
+            last = rows[-1][0]
+            here = "\n".join(f"{tag}\n{text}" for _, tag, text in rows).lower()
+            found |= {t for t, plain in left.items() if plain in here}
+            left = {t: plain for t, plain in left.items() if t not in found}
+        return found
 
 
 def _escaped(text: str) -> str:

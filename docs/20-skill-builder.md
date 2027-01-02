@@ -1,6 +1,6 @@
 # 20 – Skill builder
 
-**As built, release 0.48.1** (migrations `0028` and `0030`, F-49 and F-51). A chat in which the people of a project build a skill for the agent, from the code
+**As built, release 0.48.2** (migrations `0028` and `0030`, F-49 and F-51). A chat in which the people of a project build a skill for the agent, from the code
 graph and their documents, such as the SWAD (the software architecture document). An admin approves each skill before the agent gets it. What a skill is, and the other ways to
 add one: [07](07-lumina-admin.md#skills-and-instructions).
 
@@ -69,7 +69,8 @@ A line without a source is refused, except *Not known yet.* So is a line with a 
 stay keep their sources, and the others get that person as their source. Sources are not in the file that the agent gets.
 
 **Worth a second look**, on the admin's page, lists what the sources can't show by themselves: lines that only a person said, what people answered, lines that a change takes out, names in the
-text that are neither in the code nor in a document, and that the text in use was changed by hand since.
+text that are neither in the code nor in a document, and that the text in use was changed by hand since. LUMINA looks the names up each time the page is opened, in one go for all of them. When the code graph or a document
+can't be read, the skill opens all the same, and the list says that LUMINA couldn't look up the names.
 
 ## Components
 

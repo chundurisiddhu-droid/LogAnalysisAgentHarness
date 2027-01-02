@@ -566,6 +566,10 @@ def _graph_of(db: Session, settings: Settings, project_id: uuid.UUID) -> GraphVe
     return version
 
 
+def has_graph(db: Session, settings: Settings, project_id: uuid.UUID) -> bool:
+    return _graph_of(db, settings, project_id) is not None
+
+
 def open_graph(db: Session, settings: Settings, project_id: uuid.UUID) -> GraphIndex | None:
     version = _graph_of(db, settings, project_id)
     return GraphIndex(graphs.index_path(settings, version)) if version else None

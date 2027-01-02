@@ -77,7 +77,7 @@ beforeEach(() => {
     const what = `${init?.method ?? "GET"} ${at.pathname.replace("/api/v1", "")}`;
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body;
     calls.push({ what, body });
-    const said = server[what]?.(body);
+    const said = await server[what]?.(body);
     return new Response(JSON.stringify(said ?? { detail: `Not in the test: ${what}` }), { status: said ? 200 : 404 });
   });
 });
@@ -400,6 +400,22 @@ describe("All skills, for an admin", () => {
     expect(sent("POST /projects/CAM/skills/tracking/approve")).toEqual([{ number: 1, read: AT, on: false }]);
   });
 
+  it("says that it opens the skill, or why it can't", async () => {
+    let answer = (_: unknown) => {};
+    server["GET /projects/CAM/skills/tracking"] = () => new Promise((done) => (answer = done));
+    show("/admin/all-skills/CAM/tracking");
+    expect(screen.getByText("Opening the skill…")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "All skills" })).toBeTruthy();
+    await waitFor(() => expect(calls.length).toBeGreaterThan(0));
+    answer(check());
+    expect(await screen.findByRole("button", { name: "Approve" })).toBeTruthy();
+    expect(screen.queryByText("Opening the skill…")).toBeNull();
+    cleanup();
+    show("/admin/all-skills/CAM/gone");
+    expect((await screen.findByRole("alert")).textContent).toContain("Not in the test");
+    expect(screen.getByRole("link", { name: "All skills" }).getAttribute("href")).toBe("/admin/all-skills");
+  });
+
   it("rejects only with a reason", async () => {
     server["GET /projects/CAM/skills/tracking"] = () => check();
     server["POST /projects/CAM/skills/tracking/reject"] = () => check();
@@ -500,5 +516,6 @@ describe("the words", () => {
       "1 name that LUMINA can't find",
       "Not in the code graph, not in a document: DETEKT. Check the spelling.",
     ]);
+    expect(look("not_compared")[0]).toBe("LUMINA couldn't look up the names");
   });
 });

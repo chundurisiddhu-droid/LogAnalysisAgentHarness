@@ -3009,7 +3009,9 @@ class SkillNumbers(BaseModel):
 
 
 class SkillLook(BaseModel):
-    kind: str  # person | more_person | answer | gone | by_hand | unknown | no_graph | no_document
+    # person | more_person | answer | gone | by_hand | unknown | not_compared | no_graph |
+    # no_document
+    kind: str
     text: str
     detail: str
     count: int

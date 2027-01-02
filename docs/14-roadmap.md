@@ -996,6 +996,11 @@ design: "good in admin or in users or both we have to see the numbers, calls, to
 - **Not tried:** a real model, a real SWAD, a real code graph, scanned pages and pictures through the company's proxy, and if the proxy reports the cost of these calls.
 - Proposed here, not confirmed by Siddhu one by one: everyone sees the cost of a skill; everyone may choose among all models that are turned on; *Models and cost* is only for LUMINA Admins, not for Project Admins; its numbers
   are only those of the skill builder; skills that were thrown away count; the files that someone adds are used for all skills of the project.
+- **0.48.2 (2 Jan 2027, no migration).** Siddhu: "when creating skills through that and sending to admin for approval, i think there is a bug, the skill is not opening in admin for review". The page for the admin stayed
+  empty while LUMINA looked up the names in the skill one by one, each in all documents and all log messages of the code graph. Now it goes through them once for all names, and the page says *Opening the skill…*
+  meanwhile. Measured with a made-up graph of 155,000 nodes and 90,000 log messages, a made-up document of 1 MB and a skill with 150 names: 10 seconds before, 1 second now, and the same names found. When the graph or a
+  document can't be read, the skill opens all the same and says so. C++ functions with their class in front, such as `DetectTask::onFrame()`, are found now too. **Not known:** if that was all of it on Siddhu's server; the line of the request in the log says how long it took
+  ([13](13-security-and-operations.md#finding-out-what-went-wrong)).
 
 ### The Health page (between phases 8 and 9)
 

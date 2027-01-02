@@ -35,7 +35,29 @@ export function SkillCheck({
   const [error, setError] = useState("");
   const [on, setOn] = useState<boolean | null>(null);
   const page = now ?? loaded.data;
-  if (!page) return loaded.error ? <div className="error">{loaded.error}</div> : null;
+  if (!page)
+    return (
+      <>
+        <div className="adm-head">
+          <div>
+            <Link className="back" to={back}>
+              <Icon name="back" size={15} />
+              All skills
+            </Link>
+            <h1 className="mono">{name}</h1>
+          </div>
+        </div>
+        {loaded.error ? (
+          <div className="error" role="alert">
+            {loaded.error}
+          </div>
+        ) : (
+          <p className="muted" role="status">
+            Opening the skill…
+          </p>
+        )}
+      </>
+    );
 
   const { row, skill } = page;
   const waits = skill.status === "waiting";
@@ -289,6 +311,11 @@ export function lookText(x: Check["look"][number]): [string, string] {
       return [
         `${count(x.count, "name")} that LUMINA can't find`,
         `Not in the code graph, not in a document: ${x.names.join(", ")}. Check the spelling.`,
+      ];
+    case "not_compared":
+      return [
+        "LUMINA couldn't look up the names",
+        "So it doesn't say which ones are neither in the code graph nor in a document. The server log has the reason.",
       ];
     case "no_graph":
       return ["Written without a code graph", "So nothing in it was compared with the code."];
