@@ -1,6 +1,6 @@
 # 07 – LUMINA Admin
 
-**As built, release 0.48.0.** The admin area of the web app, at `/admin`. Setting everything up in order:
+**As built, release 0.48.1.** The admin area of the web app, at `/admin`. Setting everything up in order:
 [17](17-setup-guide.md).
 
 ## Pages
@@ -221,6 +221,9 @@ names of the models. How LUMINA uses them: [09](09-analysis-engine.md#llm-endpoi
 - **Adding one:** name, API style (*Azure OpenAI*, *OpenAI* or *Anthropic*), address and key. Certificate, timeout and the place of the cost are under
   *Certificate, timeout and cost*. *Test* calls one deployment there before anything is saved. **LUMINA sends parts of logs, tickets and code to this address,**
   so add only what the company allows for that.
+- **The address:** below it, LUMINA shows what it will call. When the address looks like one of another API style, one click takes that style. *API version* may be empty. When the model's name is a part of the address,
+  as with many gateways for Gemini, write `{deployment}` in its place, for example `https://llm.example.com/google/v1/endpoints/{deployment}/openapi` with the API style *OpenAI*: then all models there share one
+  endpoint (since 0.48.1).
 - **Then its models,** on the tab *Models*: *Endpoint* and *Deployment there*. With one endpoint it is chosen already; with several, the admin has to choose.
 - **State:** *Works*, *Doesn't work* or *Not tested yet*, and since when. It comes from the last test and from real calls of its models. *Test* in the list asks
   each of its models that people can pick. After a change, LUMINA asks them by itself.

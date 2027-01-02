@@ -51,6 +51,7 @@ def gpt(monkeypatch) -> OpenAi:
     api = OpenAi()
     monkeypatch.setattr(llm, "transport", httpx.MockTransport(api))
     monkeypatch.setattr(llm, "_over_responses", set())
+    monkeypatch.setattr(llm, "_want_signatures", set())
     monkeypatch.setattr(runner, "remind_report", False)
     return api
 
@@ -105,7 +106,7 @@ def test_add_change_and_delete(client, ask, db, settings):
         {"base_url": " "},
         {"timeout_seconds": 1},
         {"api_style": "bedrock"},
-        {"api_style": "azure", "api_version": ""},
+        {"base_url": "https://claude.example/{model}"},
         {"name": ""},
     ):
         ask("PATCH", url, bad, 422)
@@ -419,3 +420,124 @@ def test_without_a_proxy_there_is_no_endpoint(ask, db):
     command.downgrade(script, "0035")
     command.upgrade(script, "head")
     assert ask("GET", API) == []
+
+
+# -- other addresses ---------------------------------------------------------------------------
+
+
+def called(gpt, ask, **endpoint) -> tuple[str, httpx.Headers]:
+    """Where a model is called at such an endpoint."""
+    gpt.script, before = ["OK"], len(gpt.requests)
+    body = {"name": "X", "key": "k", "deployment": "gemini-4-argon", **endpoint}
+    said = ask("POST", f"{API}/test", body)
+    assert said["ok"] and len(gpt.requests) == before + 1, said
+    return str(gpt.requests[-1].url), gpt.requests[-1].headers
+
+
+def test_azure_without_an_api_version(ask, gpt, endpoint):
+    azure = {"api_style": "azure", "base_url": "https://llm.example/azure"}
+    url, _ = called(gpt, ask, **azure)
+    at = "https://llm.example/azure/openai/deployments/gemini-4-argon/chat/completions"
+    assert url == f"{at}?api-version=2024-10-21"
+    url, headers = called(gpt, ask, **azure, api_version="")
+    assert url == at and headers["api-key"] == "k" and "authorization" not in headers
+    # The whole address that somebody copied from a description.
+    url, _ = called(gpt, ask, api_style="azure", base_url=f"{at}?api-version=2025-01-01")
+    assert url == f"{at}?api-version=2024-10-21"
+    changed = ask("PATCH", f"{API}/{endpoint['id']}", {"api_version": ""})
+    assert changed["api_version"] == ""
+
+
+def test_an_address_with_the_model_in_it(ask, gpt, endpoint, db):
+    google = "https://llm.example/google/v1/endpoints/{deployment}/openapi"
+    at = google.replace("{deployment}", "gemini-4-argon") + "/chat/completions"
+    for typed in (google, f"{google}/chat/completions", at):
+        url, headers = called(gpt, ask, api_style="openai", base_url=typed)
+        assert url == at and headers["authorization"] == "Bearer k"
+    made = ask("POST", API, {**CLAUDE, "api_style": "openai", "base_url": google}, 201)
+    assert made["base_url"] == google
+    for bad in ("https://llm.example/{model}/openapi", "https://llm.example/v1?x=1"):
+        said = ask("PATCH", f"{API}/{made['id']}", {"base_url": bad}, 422)["detail"]
+        assert "address" in said
+    # One endpoint, several models, each at its own address.
+    for name in ("gemini-4-argon", "gemini-4-neon"):
+        add_model(ask, name, name, endpoint_id=made["id"])
+    gpt.requests.clear()
+    gpt.script = ["OK", "OK"]
+    assert ask("POST", f"{API}/{made['id']}/test", {})["ok"]
+    assert sorted(r.url.path.split("/")[4] for r in gpt.requests) == [
+        "gemini-4-argon",
+        "gemini-4-neon",
+    ]
+
+
+@pytest.fixture
+def gemini(ask, endpoint, project, gpt) -> str:
+    """Another model at an endpoint of its own. Model A is a GPT model."""
+    ask("PATCH", f"{API}/{endpoint['id']}", {"api_style": "openai"})
+    google = "https://llm.example/google/v1/endpoints/{deployment}/openapi"
+    made = {**CLAUDE, "name": "Google", "api_style": "openai", "base_url": google}
+    other = ask("POST", API, made, 201)["id"]
+    return add_model(ask, "Gemini", "gemini-4-argon", endpoint_id=other)
+
+
+def signatures(body: dict) -> list[str | None]:
+    """Of each answer with tool calls."""
+    calls = [m["tool_calls"][0] for m in body["messages"] if m.get("tool_calls")]
+    extras = [c.get("extra_content") or {"google": {}} for c in calls]
+    return [e["google"].get("thought_signature") for e in extras]
+
+
+def test_gemini_gets_its_signatures_back(client, run_jobs, settings, gpt, gemini, project):
+    inv = start(client, run_jobs, model_id=gemini)
+    look = ("log_search", {"pattern": "401"})
+    gpt.script = [[("log_inventory", {}), look], [look], "The token expired."]
+    run_turns(settings)
+    assert turns(client, inv) == [("done", "")] and gpt.refused == []
+    assert signatures(gpt.bodies()[-1]) == ["gemini-4-argon-1:1", "gemini-4-argon-1:2"]
+    # Another model doesn't get them: it would refuse what it doesn't know.
+    gpt.script = [[look], "Yes."]
+    say(client, settings, inv, "Sure?", model_id=project["model"]["id"])
+    gpt.script = [[look], "Really."]
+    say(client, settings, inv, "Really?", model_id=gemini)
+    assert turns(client, inv) == [("done", "")] * 3 and gpt.refused == []
+    assert signatures(gpt.bodies()[-1])[2:] == [None, "gemini-4-argon-1:6"]
+
+
+def test_gemini_goes_on_with_the_tool_calls_of_another(
+    client, run_jobs, settings, gpt, gemini, monkeypatch
+):
+    """The first model stopped in the middle of a turn, and somebody tries again with Gemini."""
+    inv = start(client, run_jobs)
+    look = ("log_search", {"pattern": "401"})
+    real = gpt._chat
+    monkeypatch.setattr(
+        gpt, "_chat", lambda b: real(b) if len(b["messages"]) < 4 else ("Out of order", {})
+    )
+    gpt.script = [[look]]
+    run_turns(settings)
+    assert turns(client, inv)[0][0] == "failed"
+    monkeypatch.setattr(gpt, "_chat", real)
+    gpt.refused.clear()
+    gpt.script = [[look], "The token expired."]
+    url = f"/api/v1/investigations/{inv['id']}"
+    r = client.post(f"{url}/retry", json={"model_id": gemini}, headers=USER)
+    assert r.status_code in (200, 201), r.text
+    run_turns(settings)
+    assert turns(client, inv)[-1] == ("done", "")
+    # Refused once. Then the call of the other model goes along with what Google says to send.
+    assert len(gpt.refused) == 1 and "missing a thought_signature" in gpt.refused[0]
+    sent = signatures(gpt.bodies()[-1])
+    assert sent[0] == "skip_thought_signature_validator" and sent[1].startswith("gemini-4-argon-1:")
+
+
+def test_signatures_of_another_account(client, run_jobs, settings, gpt, gemini):
+    inv = start(client, run_jobs, model_id=gemini)
+    look = ("log_search", {"pattern": "401"})
+    gpt.script = [[look], "The token expired."]
+    run_turns(settings)
+    gpt.key = 2
+    gpt.script = ["Yes."]
+    say(client, settings, inv, "Sure?")
+    assert turns(client, inv) == [("done", "")] * 2
+    assert gpt.refused == ["Thought signature is not valid."]

@@ -17,6 +17,12 @@ ONLY_RESPONSES = (
     "Function tools with reasoning_effort are not supported for {model} in /v1/chat/completions. "
     "To use function tools, use /v1/responses or set reasoning_effort to 'none'."
 )
+# Gemini behind the same API: https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures
+MISSING = (
+    "Function call is missing a thought_signature in functionCall parts. This is required for "
+    "tools to work correctly. status: INVALID_ARGUMENT"
+)
+SKIP = "skip_thought_signature_validator"
 NO_SUCH_LEVEL = "Unsupported value: 'reasoning_effort' does not support '{level}' with this model."
 Tool = tuple[str, dict[str, Any]]
 
@@ -32,6 +38,7 @@ class OpenAi:
         self.only_responses_with_effort = {"gpt-5.6-sol"}  # these once an effort level is set
         self.without_level = {"gpt-6.1-sol": {"none"}}  # effort levels that a model hasn't
         self.serves_responses = True
+        self.gemini = {"gemini-4-argon", "gemini-4-neon"}  # these sign their tool calls
         self.key = 1  # what reasoning is encrypted with; another one can't read it
         self.n = 0
 
@@ -85,6 +92,8 @@ class OpenAi:
             open_calls |= {c["id"] for c in m.get("tool_calls") or []}
             if m["role"] == "tool" and m["tool_call_id"] not in open_calls:
                 return "messages with role 'tool' must follow 'tool_calls'", {}
+        if error := self._unsigned(model, body["messages"]):
+            return error, {}
         text, calls = self._step()
         message: dict[str, Any] = {"role": "assistant", "content": text}
         if calls:
@@ -96,6 +105,9 @@ class OpenAi:
                 }
                 for c in calls
             ]
+            if model in self.gemini:  # on the first of calls that go together
+                signature = {"google": {"thought_signature": f"{model}-{self.key}:{self.n}"}}
+                message["tool_calls"][0]["extra_content"] = signature
         return "", {
             "id": f"chatcmpl-{self.n}",
             "object": "chat.completion",
@@ -104,6 +116,23 @@ class OpenAi:
             "choices": [{"index": 0, "finish_reason": "stop", "message": message}],
             "usage": {"prompt_tokens": 1000, "completion_tokens": 50, "total_tokens": 1050},
         }
+
+    def _unsigned(self, model: str, messages: list[dict[str, Any]]) -> str:
+        """Gemini looks at the tool calls since the last message of the user."""
+        since = max((i for i, m in enumerate(messages) if m["role"] == "user"), default=0)
+        for i, m in enumerate(messages):
+            for n, call in enumerate(m.get("tool_calls") or []):
+                extra = call.get("extra_content")
+                if model not in self.gemini:
+                    if extra:
+                        return "Unknown parameter: 'messages[].tool_calls[].extra_content'."
+                    continue
+                signature = ((extra or {}).get("google") or {}).get("thought_signature")
+                if signature and not signature.startswith((SKIP, f"{model}-{self.key}:")):
+                    return "Thought signature is not valid."
+                if n == 0 and i > since and not signature:
+                    return MISSING
+        return ""
 
     def _responses(self, body: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         if body.get("store") is not False:

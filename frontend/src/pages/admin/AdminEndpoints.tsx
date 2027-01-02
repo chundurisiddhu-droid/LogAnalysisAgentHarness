@@ -4,6 +4,7 @@ import { Dialog } from "../../components/Dialog";
 import { Icon } from "../../components/Icon";
 import { fmtWhen, inText } from "../../format";
 import { noAnswer } from "../../health";
+import { calledAt, DEPLOYMENT, styleOf, withDeployment } from "../../llmAddress";
 
 /** What an admin has to know about each kind of API (docs/17, step 7). */
 const STYLES: Record<ApiStyle, { name: string; key: string; address: string; example: string; deployment: string }> = {
@@ -16,8 +17,8 @@ const STYLES: Record<ApiStyle, { name: string; key: string; address: string; exa
   },
   openai: {
     name: "OpenAI",
-    key: "The key goes along as Bearer token.",
-    address: "What comes before /chat/completions. It often ends in /v1.",
+    key: "Also for Gemini and others. The key goes along as Bearer token.",
+    address: "What comes before /chat/completions. It often ends in /v1 or /openapi.",
     example: "https://llm.example.com/v1",
     deployment: "gpt-6.1-sol",
   },
@@ -46,7 +47,7 @@ function EndpointForm({
   const [style, setStyle] = useState<ApiStyle>(endpoint?.api_style ?? "azure");
   const [address, setAddress] = useState(endpoint?.base_url ?? "");
   const [key, setKey] = useState("");
-  const [version, setVersion] = useState(endpoint?.api_version || "2024-10-21");
+  const [version, setVersion] = useState(endpoint ? endpoint.api_version : "2024-10-21");
   const [caBundle, setCaBundle] = useState(endpoint?.ca_bundle ?? "");
   const [timeout, setTimeoutS] = useState(String(endpoint?.timeout_seconds ?? 300));
   const [costField, setCostField] = useState(endpoint?.cost_field ?? "cost");
@@ -58,6 +59,9 @@ function EndpointForm({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const words = STYLES[style];
+  const url = calledAt(style, address, version, deployment);
+  const fits = styleOf(address);
+  const shared = withDeployment(address, deployment);
   const used = endpoint?.models.length ?? 0;
 
   const body = {
@@ -152,8 +156,24 @@ function EndpointForm({
             required
             maxLength={500}
           />
-          <span className="hint">{words.address}</span>
+          <span className="hint">
+            {words.address}
+            {style !== "azure" && ` If the model's name is in the address, write ${DEPLOYMENT} in its place.`}
+          </span>
         </label>
+        {url && (
+          <p className="ep-url">
+            LUMINA calls <span className="mono">{url}</span>
+          </p>
+        )}
+        {fits && fits !== style && (
+          <p className="ep-note">
+            This looks like an address of the API style {STYLES[fits].name}.{" "}
+            <button type="button" className="lk" onClick={() => setStyle(fits)}>
+              Use {STYLES[fits].name}
+            </button>
+          </p>
+        )}
         <div className={style === "azure" ? "row" : undefined}>
           <label className="field">
             Key
@@ -169,7 +189,8 @@ function EndpointForm({
           {style === "azure" && (
             <label className="field">
               API version
-              <input className="mono" value={version} onChange={(e) => setVersion(e.target.value)} required maxLength={40} />
+              <input className="mono" value={version} onChange={(e) => setVersion(e.target.value)} maxLength={40} />
+              <span className="hint">Leave it empty if the address works without one.</span>
             </label>
           )}
         </div>
@@ -236,6 +257,15 @@ function EndpointForm({
               {trying ? "Testing…" : "Test"}
             </button>
           </div>
+          {shared && (
+            <p className="ep-note">
+              The address has the name of this model in it. With {DEPLOYMENT} in its place, other models can use this
+              endpoint too.{" "}
+              <button type="button" className="lk" onClick={() => setAddress(shared)}>
+                Use {DEPLOYMENT}
+              </button>
+            </p>
+          )}
           {answer && (
             <div
               className={`effort-tried ep-said ${answer.ok ? "ok" : "fail"}`}

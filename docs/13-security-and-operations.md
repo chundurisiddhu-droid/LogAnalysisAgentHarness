@@ -1,6 +1,6 @@
 # 13 – Security & operations
 
-How LUMINA protects data and how to run it, as built in release 0.48.0. Setting it up:
+How LUMINA protects data and how to run it, as built in release 0.48.1. Setting it up:
 [17](17-setup-guide.md).
 
 ## Who can do what
@@ -255,6 +255,8 @@ what it was doing. A traceback is indented under its line:
   Responses API. Since 0.32.1 LUMINA goes there by itself, and *Try again* helps an investigation that failed before. If the turn says that the endpoint
   doesn't let LUMINA in there, the people who run it have to open the address it names
   ([09](09-analysis-engine.md#chat-completions-and-the-responses-api)).
+- **"Function call is missing a thought_signature"** (a Gemini model, status 400): Gemini wants something back that came with its tool calls. Since 0.48.1 LUMINA sends it, and *Try again* helps an
+  investigation that failed before. If the error stays, the gateway drops the field `extra_content` from what LUMINA sends; the people who run it have to pass it on ([09](09-analysis-engine.md#llm-endpoints)).
 - **"Unsupported value: 'reasoning_effort'"** or another 400 that names the effort, since 0.33.0: the model doesn't have the level that is set
   for it. In LUMINA Admin, *Models*, *Edit* it, choose another and press *Test* ([09](09-analysis-engine.md#effort-level)).
 - **One model fails, others work:** look at *Models*, *Endpoints* in LUMINA Admin. Each endpoint says if it works and since when, and *Test* asks its models again. Until it

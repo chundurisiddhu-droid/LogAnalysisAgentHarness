@@ -334,7 +334,7 @@ class LlmEndpoint(Base):
     # azure, openai or anthropic (harness/config.py, API_STYLES).
     api_style: Mapped[str] = mapped_column(String(16), nullable=False)
     base_url: Mapped[str] = mapped_column(Text, nullable=False)
-    api_version: Mapped[str] = mapped_column(String(40), nullable=False, default="")  # only azure
+    api_version: Mapped[str] = mapped_column(String(40), nullable=False, default="")  # azure
     key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Where it reports the cost of a call: a field of the response, or a header. Empty: nowhere.
     cost_field: Mapped[str] = mapped_column(String(100), nullable=False, default="")

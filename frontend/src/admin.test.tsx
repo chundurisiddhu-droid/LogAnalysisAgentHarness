@@ -312,11 +312,11 @@ describe("LLM endpoints", () => {
     await screen.findByText(/No endpoints yet/);
     fireEvent.click(screen.getByRole("button", { name: "Add an endpoint" }));
     expect(screen.getByText(/Add only endpoints that your company allows/)).toBeTruthy();
-    expect(screen.getByLabelText("API version")).toBeTruthy();
+    expect(screen.getByLabelText(/^API version/)).toBeTruthy();
     change(/^Name/, "Claude gateway");
     change(/^API style/, "anthropic");
-    expect(screen.queryByLabelText("API version")).toBeNull();
-    expect(screen.getByText("What comes before /v1/messages.")).toBeTruthy();
+    expect(screen.queryByLabelText(/^API version/)).toBeNull();
+    expect(screen.getByText(/^What comes before \/v1\/messages\./)).toBeTruthy();
     change(/^Address/, "https://claude.example/anthropic ");
     change(/^Key/, "made-up");
     change("Try it with a deployment", "claude-opus-5-6");
@@ -332,6 +332,46 @@ describe("LLM endpoints", () => {
     expect(await screen.findByText("Claude gateway is added. Now add its models on the tab Models.")).toBeTruthy();
     // What was tried counts as its first test.
     await waitFor(() => expect(sent("POST /admin/llm-endpoints/e2/test")).toEqual({ deployment: "claude-opus-5-6" }));
+  });
+
+  it("takes an address with the model's name in it", async () => {
+    open("/admin/models/endpoints");
+    await screen.findByText(/No endpoints yet/);
+    fireEvent.click(screen.getByRole("button", { name: "Add an endpoint" }));
+    expect(screen.queryByText(/LUMINA calls/)).toBeNull();
+    change(/^Name/, "Google gateway");
+    change(/^Address/, "https://llm.example/google/v1/endpoints/gemini-4-argon/openapi");
+    fireEvent.click(screen.getByRole("button", { name: "Use OpenAI" }));
+    expect(screen.getByLabelText(/^API style/)).toHaveProperty("value", "openai");
+    expect(screen.queryByRole("button", { name: /^Use / })).toBeNull();
+    const calls = () => screen.getByText(/^LUMINA calls/).textContent;
+    expect(calls()).toBe("LUMINA calls https://llm.example/google/v1/endpoints/gemini-4-argon/openapi/chat/completions");
+    change("Try it with a deployment", "gemini-4-argon");
+    fireEvent.click(screen.getByRole("button", { name: "Use {deployment}" }));
+    expect(screen.queryByRole("button", { name: "Use {deployment}" })).toBeNull();
+    change("Try it with a deployment", "gemini-4-neon");
+    expect(calls()).toBe("LUMINA calls https://llm.example/google/v1/endpoints/gemini-4-neon/openapi/chat/completions");
+    server["POST /admin/llm-endpoints/test"] = { ok: true, message: "gemini-4-neon answered: 'OK'." };
+    fireEvent.click(screen.getByRole("button", { name: "Test" }));
+    await screen.findByRole("status");
+    expect(sent("POST /admin/llm-endpoints/test")).toMatchObject({
+      api_style: "openai", base_url: "https://llm.example/google/v1/endpoints/{deployment}/openapi",
+    });
+  });
+
+  it("needs no API version", async () => {
+    const e = endpoint("e1", "Gateway", { api_version: "" });
+    server["GET /admin/llm-endpoints"] = [e];
+    server["PATCH /admin/llm-endpoints/e1"] = e;
+    open("/admin/models/endpoints");
+    fireEvent.click((await row("Gateway")).getByRole("button", { name: "Edit" }));
+    const version = screen.getByLabelText(/^API version/);
+    expect(version).toHaveProperty("value", "");
+    expect(version).toHaveProperty("required", false);
+    expect(screen.getByText("https://e1.example/openai/deployments/{deployment}/chat/completions")).toBeTruthy();
+    change(/^Address/, "https://other.example");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent("PATCH /admin/llm-endpoints/e1")).toMatchObject({ api_version: "" }));
   });
 
   it("asks its models again after a change", async () => {
@@ -360,7 +400,9 @@ describe("LLM endpoints", () => {
     fireEvent.click((await row("Sol")).getByRole("button", { name: "Edit" }));
     expect(screen.getByLabelText("Endpoint")).toHaveProperty("value", "e1");
     expect(screen.getByLabelText("Effort level")).toHaveProperty("value", "none");
+    expect(screen.getByText(/^https:\/\/e1\.example\/openai\/deployments\/gpt-x\//)).toBeTruthy();
     change("Endpoint", "e2"); // Claude has no level "none"
+    expect(screen.getByText("https://e2.example/v1/messages")).toBeTruthy();
     expect(screen.getByLabelText("Effort level")).toHaveProperty("value", "");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.some((c) => c.what === "PATCH /admin/models/m1")).toBe(true));

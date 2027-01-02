@@ -20,7 +20,7 @@ from lumina import audit, secret_box
 from lumina.config import Settings
 from lumina.errors import Conflict, Invalid, NotFound
 from lumina.harness import llm
-from lumina.harness.config import API_STYLES, EndpointConfig
+from lumina.harness.config import API_STYLES, DEPLOYMENT, EndpointConfig
 from lumina.harness.endpoints import Endpoints, config_of
 from lumina.identity import AdminContext
 from lumina.models import AppSetting, LlmEndpoint, LlmModel, ModelProvider, StepTime
@@ -105,13 +105,17 @@ def _clean(values: dict[str, Any]) -> None:
     if values["api_style"] not in API_STYLES:
         raise Invalid(f"API style: one of {', '.join(API_STYLES)}.")
     url = values["base_url"].strip().rstrip("/")
+    if values["api_style"] == "azure":
+        url = url.partition("/openai/deployments/")[0]
     for ending in NOT_PART[values["api_style"]]:
         url = url.removesuffix(ending).rstrip("/")
     if not url.startswith(("https://", "http://")):
         raise Invalid("The address must start with https:// (or http://).")
+    if "?" in url or "#" in url:
+        raise Invalid("Leave out what comes after the ? or # in the address.")
+    if set("{}") & set(url.replace(DEPLOYMENT, "")):
+        raise Invalid(f"Only {DEPLOYMENT} can stand for a part of the address.")
     values["base_url"] = url
-    if values["api_style"] == "azure" and not values["api_version"]:
-        raise Invalid("The Azure OpenAI style needs an API version, for example 2024-10-21.")
     if not 5 <= values["timeout_seconds"] <= 3600:
         raise Invalid("The timeout is between 5 and 3,600 seconds.")
 

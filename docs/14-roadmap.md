@@ -1197,5 +1197,8 @@ How it works: [09](09-analysis-engine.md#llm-endpoints); the page: [07](07-lumin
 - **Fixed on the way:** *New investigation* took the first model of the list in place of the project's own when the list came first. With models at several endpoints that can be one at another endpoint.
 - **Going back to an older release works** with `LUMINA_ALLOW_NEWER_SCHEMA=true`: it uses the one proxy with the settings from before the update. If its key was replaced meanwhile, it has to be entered there again. Models of other endpoints don't work there.
 - **Not tried:** a real second gateway, the company's proxy, a real Claude model over the *Anthropic* style, where a gateway for Claude puts the cost.
+- **0.48.1 (2 Jan 2027, no migration).** Siddhu: "some endpoints dont need api version and some are like this", with the address of a Gemini model whose name is in the middle. The API version may be empty, `{deployment}` may stand in
+  the address, the form shows the address that LUMINA calls, and Gemini gets the signatures of its tool calls back ([09](09-analysis-engine.md#llm-endpoints)): without them, *Test* passes and every investigation
+  fails at the second call. Not tried: a real Gemini model, and whether a gateway passes the signatures on and takes the key as `Authorization: Bearer`.
 - Proposed here, not confirmed by Siddhu one by one: no switch to another endpoint by itself; an endpoint can be deleted only once no model belongs to it; only LUMINA Admins see endpoints; the longest answer of a Claude model
   (64,000 tokens, 32,000 when LUMINA doesn't know the deployment's name); without a choice of the admin, a model belongs to the only endpoint.
