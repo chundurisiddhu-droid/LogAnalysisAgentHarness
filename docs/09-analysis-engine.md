@@ -855,6 +855,9 @@ report**. Neither ends the turn. The agent keeps its context, its notes and ever
 | Then | the agent says what it changes, updates its plan and goes on | no more searches; it writes the report with what it has | the turn ends |
 | Report | as always | yes, with a list of what wasn't checked and who stopped it | none |
 
+- **Where the buttons are** (since 0.48.4): all in the message box. The button at its end is *Cancel* while LUMINA works, and *Send* as soon as something is typed or a file is added. So a turn
+  can't be cancelled while there is text in the box: empty it first. While a question of LUMINA is open there is no message box, and *Cancel turn* is in the card with the question. Both ask
+  *Cancel this turn?* first. Whoever may not cancel always sees *Send*. The start screen has a *Cancel* of its own.
 - **After the current step** means before the next call of the model: a tool or a model call that runs can't be broken off. The page shows
   the step and how long it has taken. Until the agent has read it, it can be taken back.
 - **A sub-agent at work:** the main agent waits for it, and that can take minutes. *Don't wait* tells the sub-agents to stop searching and

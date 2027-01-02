@@ -783,7 +783,7 @@ It is number 11 of the ideas. How it works: [09](09-analysis-engine.md#redirecti
 - **A message reaches the working agent** after its current step. Until then the page shows what LUMINA does right now, and the message can be
   taken back. After it, LUMINA says what it changes, and the plan shows what it dropped and what is new.
 - **Stop and write report** beside *Send*: no more searches, and a report with what is there. It lists what wasn't checked, and who stopped it.
-- **Cancel turn** still gives no report. It asks first now, and offers the report instead.
+- **Cancel turn** still gives no report. It asks first now, and offers the report instead. Since 0.48.4 it is [in the message box](#one-button-to-send-and-to-cancel-between-phases-8-and-9).
 - **A sub-agent at work** doesn't hold it up: *Don't wait*.
 - **Over MCP:** `send_message` with `now=true`, and `stop_and_report` ([11](11-mcp-server.md#redirecting-the-working-agent)).
 - Where it is: `harness/redirects.py`, `harness/middleware.py` (`LuminaRedirect`, `LuminaHurry`), `harness/prompt.py`, `reports/service.py`
@@ -1227,3 +1227,20 @@ people do the same thing at the same moment, stopped LUMINA in the middle of its
   `components/PageProblem.tsx`, `uploader.ts`. Tests: `test_same_moment.py`, `test_investigation_files.py`, `slowServer.test.tsx`. Rules that came out of it: [18](18-adding-a-feature.md#something-that-can-break-or-be-slow).
 - **After the update** nothing has to be set. Investigations from before keep their files as they are: one with a UTF-16 log has to be started again to get it as text. **Going back works:** nothing in the database changed.
 - **Tried:** in a browser with made-up projects and the demo model. **Not tried:** a real model, real Jira or RTC, Siddhu's server, company sign-in with a real sign-in service.
+
+### One button to send and to cancel (between phases 8 and 9)
+
+**As built (2 Jan 2027, release 0.48.4, no migration).** *Cancel turn* was at the top of the page, far from the message box with *Stop and write report*. Siddhu: "user may not see cancel turn", "one button 2 type of actions",
+"if running it show as cancel, if user typing then send button", "remove the cancel button on the top".
+
+- **The button at the end of the message box** is a black *Cancel* while LUMINA works, waits for a free slot or prepares the files. As soon as something is typed, or a file is added, it is the red *Send*. Both
+  have a word now, not only a picture, and the same width, so nothing moves.
+- **The button at the top is gone**, also from the "…" menu.
+- **The start screen** keeps its own *Cancel*.
+- **It always asks first**, because it is where *Send* was a moment ago. The second click of a double click on *Send* does nothing. *Stop and write report* is offered only while there is something to stop.
+- **While a question of LUMINA is open** there is no message box. *Cancel turn* is then at the top right of the card with the question.
+- **Whoever may not cancel** sees *Send* as before. Until now they had the button, and got an error when they pressed it.
+- Where it is: `useCancel` in `frontend/src/components/Redirect.tsx`, `Composer` in `pages/InvestigationPage.tsx`, `components/QuestionForm.tsx`. No change in the backend. Tests: `redirect.test.tsx`, `investigation.test.tsx`.
+- **Tried:** in a browser with made-up data and a scripted model. Cancel while it works, and while it waits for an answer up to the question, a message with the same button, a double click on *Send*, a second person,
+  and windows from 1024 x 600 to 1920 x 950. In a conversation narrower than about 560 px the button shows only its picture.
+- Proposed here, not confirmed by Siddhu yet: the colour, the words on the button, and the place in the card with the question.

@@ -104,6 +104,7 @@ describe("The investigation page's header", () => {
     await open({ status: "waiting" });
     expect(screen.queryByRole("button", { name: "Add FTA" })).toBeNull();
     fireEvent.click(button("Cancel turn"));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Cancel this turn?" })).getByRole("button", { name: "Cancel turn" }));
     await waitFor(() => expect(cancel).toHaveBeenCalledWith("i1"));
     expect((await screen.findByRole("alert")).textContent).toBe("It has ended already.");
     cleanup();

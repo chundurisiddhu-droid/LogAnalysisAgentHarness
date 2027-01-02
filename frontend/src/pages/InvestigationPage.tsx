@@ -20,7 +20,17 @@ import { LogText } from "../components/LogLink";
 import { Md } from "../components/Md";
 import { PostToTicket } from "../components/PostToTicket";
 import { QuestionForm } from "../components/QuestionForm";
-import { Clock, RedirectHint, RedirectMessage, Since, StopIcon, useMayRedirect } from "../components/Redirect";
+import {
+  Clock,
+  Cross,
+  RedirectHint,
+  RedirectMessage,
+  Since,
+  StopIcon,
+  useCancel,
+  useMayRedirect,
+  type Cancel,
+} from "../components/Redirect";
 import { ReportLink } from "../components/ReportLink";
 import { RunNote, SameAs } from "../components/Runs";
 import { money, RunPanels, type PanelTab } from "../components/RunPanels";
@@ -167,7 +177,6 @@ export function InvestigationPage() {
     <>
       <InvestigationHeader
         inv={i}
-        run={feed.run}
         reload={inv.reload}
         starting={start.on && !start.leaving}
         panel={panel}
@@ -361,6 +370,7 @@ function Conversation({
     stick.current = true;
     reload();
   };
+  const cancel = useCancel(inv, run, sent);
   return (
     <section className="ecard convo" aria-label="Conversation with LUMINA" {...dropArea}>
       {over && <div className="convo-drop">Drop log files or archives to add them to this investigation</div>}
@@ -406,7 +416,7 @@ function Conversation({
         <Working inv={inv} run={run} />
       </div>
       {inv.question && !inv.files_deleted_at && (
-        <QuestionForm investigationId={inv.id} card={inv.question} add={add} onDone={reload} />
+        <QuestionForm investigationId={inv.id} card={inv.question} add={add} cancel={cancel} onDone={reload} />
       )}
       <div className="dock">
         {inv.files_deleted_at ? (
@@ -427,12 +437,14 @@ function Conversation({
               sent={sent}
               run={run}
               mayRedirect={mayRedirect}
+              cancel={cancel}
               back={back}
             />
           )
         )}
         {footer}
       </div>
+      {cancel.dialog}
     </section>
   );
 }
@@ -944,6 +956,7 @@ function Composer({
   sent,
   run,
   mayRedirect,
+  cancel,
   back,
 }: {
   inv: Investigation;
@@ -952,6 +965,7 @@ function Composer({
   sent: () => void;
   run: Run;
   mayRedirect: boolean;
+  cancel: Cancel;
   /** A message that was taken back: its text goes before what is in the box. */
   back: { text: string } | null;
 }) {
@@ -988,6 +1002,9 @@ function Composer({
   const live = working && mayRedirect && !withFiles;
   const blocked = inv.status === "preparing";
   const nothing = !text.trim() && !add.files.length;
+  // One button, two actions (Siddhu, 2 Jan 2027): while LUMINA works it cancels the turn, and as soon as
+  // there is something to send it sends. Whoever may not cancel always has Send.
+  const cancels = cancel.can && !text.trim() && !withFiles;
   // "Ask about these lines" in a log comes here with the lines in the address.
   const [params, setParams] = useSearchParams();
   const asked = params.getAll("ask").join("\n");
@@ -1032,9 +1049,9 @@ function Composer({
   return (
     <form className="composer" onSubmit={send}>
       {working && !mayRedirect && <RedirectHint by={inv.started_by} />}
-      {error && (
+      {(error ?? cancel.error) && (
         <div className="error" role="alert">
-          {error}
+          {error ?? cancel.error}
         </div>
       )}
       <FilesToSend add={add} />
@@ -1087,16 +1104,32 @@ function Composer({
             ))}
           </select>
         )}
-        <button
-          className="btn-red"
-          aria-label="Send"
-          title={add.wait || "Send (Ctrl+Enter)"}
-          disabled={busy || blocked || nothing || !!add.wait}
-        >
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <path d="M22 2 11 13M22 2l-7 20-4-9-9-4z" />
-          </svg>
-        </button>
+        {cancels ? (
+          <button
+            type="button"
+            className="btn-red cancels"
+            aria-label={cancel.cancelling ? "Cancelling…" : "Cancel turn"}
+            title="Ends this turn without a report. To send a message instead, write it in the box."
+            disabled={busy || cancel.busy || cancel.cancelling}
+            // The second click of a double click on Send isn't meant for Cancel.
+            onClick={(e) => e.detail < 2 && cancel.ask()}
+          >
+            <Cross />
+            <span>{cancel.cancelling ? "Cancelling…" : "Cancel"}</span>
+          </button>
+        ) : (
+          <button
+            className="btn-red"
+            aria-label="Send"
+            title={add.wait || "Send (Ctrl+Enter)"}
+            disabled={busy || blocked || nothing || !!add.wait}
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M22 2 11 13M22 2l-7 20-4-9-9-4z" />
+            </svg>
+            <span>Send</span>
+          </button>
+        )}
       </div>
     </form>
   );

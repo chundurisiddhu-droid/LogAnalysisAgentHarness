@@ -523,7 +523,15 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .composer textarea { flex: 1 1 auto; min-width: 0; min-height: 36px; max-height: min(168px, 30vh); border: 0; outline: 0; background: transparent; padding: 7px 8px; font-size: 14px; line-height: 22px; resize: none; overflow-y: auto; }
 .composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .composer select { flex: 0 1 auto; max-width: min(220px, 34%); height: 36px; border: 0; border-radius: 2px; background: #fff; padding: 0 4px; font-size: 13px; color: var(--muted); cursor: pointer; }
-.composer .btn-red { flex: 0 0 36px; width: 36px; min-height: 36px; padding: 0; justify-content: center; }
+/* One button: Send, or Cancel while LUMINA works. Both are equally wide, so that nothing moves when someone begins to write. */
+.composer .btn-red { flex: 0 0 auto; min-width: 96px; min-height: 36px; padding: 0 12px; justify-content: center; font-size: 13.5px; gap: 7px; }
+.composer .btn-red.cancels { background: var(--ink); }
+.composer .btn-red.cancels:hover { background: #000; }
+.composer .btn-red.cancels[disabled] { background: #8d8d8d; }
+@container (max-width: 560px) {
+  .composer .btn-red { flex-basis: 36px; min-width: 36px; padding: 0; }
+  .composer .btn-red > span { display: none; }
+}
 /* Files that go with the next message or answer, or came with an earlier one. */
 .plus { flex: 0 0 36px; width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 2px; background: transparent; color: var(--ink); cursor: pointer; }
 .plus:hover, .plus[aria-expanded="true"] { background: #efefef; }
@@ -601,6 +609,7 @@ textarea.fld { padding: 10px 12px; line-height: 1.5; resize: none; }
 .qcard { flex: 0 1 auto; max-height: max(72%, min(85%, 340px)); min-height: 0; display: flex; flex-direction: column; border-top: 3px solid var(--warn); background: #fffaf2; }
 .qcard-h { flex: 0 0 auto; display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; padding: 10px max(18px, calc((100% - 960px) / 2)) 4px; font-size: 14.5px; }
 .qcard-h .muted { font-size: 12.5px; }
+.qcard-h .ebtn { margin-left: auto; min-height: 28px; padding: 0 10px; font-size: 13px; }
 .qcard-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px max(18px, calc((100% - 960px) / 2)); display: flex; flex-direction: column; gap: 10px; }
 .qitem { min-width: 0; border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .qitem legend { font-weight: 600; font-size: 14px; padding: 0; margin-bottom: 4px; }

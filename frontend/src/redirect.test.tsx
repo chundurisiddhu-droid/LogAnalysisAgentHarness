@@ -178,6 +178,57 @@ describe("While LUMINA works, who started it", () => {
     expect(button("Take back")).toBeTruthy();
   });
 
+  it("has one button: Cancel, and Send as soon as there is something to send", async () => {
+    const redirect = vi.spyOn(api, "redirect").mockResolvedValue({ redirect: done, turn: null });
+    await open(atWork());
+    expect(screen.getAllByRole("button", { name: "Cancel turn" })).toHaveLength(1); // not on top as well
+    expect(button("Cancel turn").textContent).toBe("Cancel");
+    no("Send");
+    fireEvent.change(box(), { target: { value: "  " } });
+    no("Send");
+    fireEvent.change(box(), { target: { value: "Look at audio" } });
+    no("Cancel turn");
+    fireEvent.click(button("Send"));
+    await waitFor(() => expect(box().value).toBe(""));
+    expect(redirect).toHaveBeenCalledTimes(1);
+    // The second click of a double click on Send lands on Cancel.
+    fireEvent.click(button("Cancel turn"), { detail: 2 });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(button("Cancel turn"), { detail: 1 });
+    expect(screen.getByRole("dialog", { name: "Cancel this turn?" })).toBeTruthy();
+  });
+
+  it("doesn't ask about the next turn when this one ends before the answer", async () => {
+    const live = await open(atWork());
+    fireEvent.click(button("Cancel turn"));
+    expect(screen.getByRole("dialog", { name: "Cancel this turn?" })).toBeTruthy();
+    vi.mocked(api.investigation).mockResolvedValue(investigation({ status: "completed" }));
+    live(ev("turn_finished", { number: 1, status: "done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(button("Send").disabled).toBe(true);
+    vi.mocked(api.investigation).mockResolvedValue(investigation({ status: "running" }));
+    live(ev("turn_started", { number: 2, model: "m", kind: "message" }, 2));
+    await waitFor(() => expect(button("Cancel turn")).toBeTruthy());
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("can cancel while LUMINA waits for an answer", async () => {
+    const cancel = vi.spyOn(api, "cancel").mockRejectedValueOnce(new Error("Nothing is running.")).mockResolvedValue({ turns: 1 });
+    const question = { id: "q1", questions: [{ text: "Was it asleep?", why: "", options: ["Yes"], multi_select: false, allow_text: true, assumption: "Yes" }] };
+    await open(atWork(), { status: "waiting", question } as unknown as Partial<Investigation>);
+    expect(screen.queryByLabelText("Message to LUMINA")).toBeNull();
+    fireEvent.click(button("Cancel turn"));
+    const dialog = () => within(screen.getByRole("dialog", { name: "Cancel this turn?" }));
+    // Nothing has to be stopped, so there is no report to offer.
+    expect(dialog().queryByRole("button", { name: "Stop and write report" })).toBeNull();
+    fireEvent.click(dialog().getByRole("button", { name: "Don't cancel" }));
+    expect(cancel).not.toHaveBeenCalled();
+    fireEvent.click(button("Cancel turn"));
+    fireEvent.click(dialog().getByRole("button", { name: "Cancel turn" }));
+    expect(await screen.findByText("Nothing is running.")).toBeTruthy();
+    expect(cancel).toHaveBeenCalledWith("i1");
+  });
+
   it("is asked before a cancel, and can take the report instead", async () => {
     const cancel = vi.spyOn(api, "cancel").mockResolvedValue({ turns: 1 });
     const stop = vi.spyOn(api, "stopAndReport").mockResolvedValue(done);
@@ -208,7 +259,6 @@ describe("Everyone else", () => {
   it("reads along, and their message waits for the end of the turn", async () => {
     setUserName("Ben");
     const send = vi.spyOn(api, "sendMessage").mockResolvedValue({} as Awaited<ReturnType<typeof api.sendMessage>>);
-    const cancel = vi.spyOn(api, "cancel").mockRejectedValue(new Error("Only Ana can cancel it."));
     await open(
       [...atWork(), message(), ev("message", { role: "user", author: "Ben", text: "Also after a missed call", turn: 2 }, 2)],
       { mine: false },
@@ -216,15 +266,13 @@ describe("Everyone else", () => {
     expect(screen.getByText(/Only Ana and admins can redirect LUMINA or stop it while it works\./)).toBeTruthy();
     expect(screen.getAllByText("Not read yet.")).toHaveLength(2);
     expect(screen.getByText(/LUMINA reads this when this turn is finished\./)).toBeTruthy();
-    for (const name of ["Take back", "Stop and write report"]) no(name);
+    for (const name of ["Take back", "Stop and write report", "Cancel turn"]) no(name);
+    expect(button("Send").disabled).toBe(true);
     fireEvent.change(box(), { target: { value: "More" } });
     fireEvent.click(button("Send"));
     await waitFor(() => expect(send).toHaveBeenCalledWith("i1", "More", "m1", []));
-    // The reason, not a question that they can't answer.
-    fireEvent.click(button("Cancel turn"));
-    expect((await screen.findByRole("alert")).textContent).toBe("Only Ana can cancel it.");
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(cancel).toHaveBeenCalled();
+    await waitFor(() => expect(box().value).toBe(""));
+    no("Cancel turn");
   });
 });
 

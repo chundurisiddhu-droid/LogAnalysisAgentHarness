@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, type Investigation } from "../api";
 import { fmtWhen } from "../format";
 import { useIsAdmin } from "../identity";
+import { isAtWork } from "../runs";
 import type { RedirectItem, Run } from "../trace";
 import { Dialog } from "./Dialog";
 import { LogText } from "./LogLink";
@@ -19,6 +20,12 @@ export const Clock = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
     <circle cx="12" cy="12" r="9" />
     <path d="M12 7v5l3.5 2" />
+  </svg>
+);
+
+export const Cross = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" aria-hidden="true">
+    <path d="M5 5l14 14M19 5 5 19" />
   </svg>
 );
 
@@ -191,35 +198,43 @@ export function RedirectHint({ by }: { by: string }) {
 }
 
 /** Cancel gives no report, so it asks first and offers Stop. */
-export function CancelDialog({
+function CancelDialog({
+  working,
   onClose,
   onStop,
   onCancel,
 }: {
+  /** It works now. Otherwise it waits: for an answer, a free slot or its files. */
+  working: boolean;
   onClose: () => void;
-  onStop: () => void;
+  /** Missing when there is nothing to stop, or when it stops already. */
+  onStop?: () => void;
   onCancel: () => void;
 }) {
   return (
     <Dialog title="Cancel this turn?" onClose={onClose}>
       <div className="rd-dlg">
         <p>
-          LUMINA ends after its current step and writes <b>no report</b>. The notes and the conversation stay, and you
-          can press Try again later.
+          {working ? "LUMINA ends after its current step" : "LUMINA doesn't go on with this turn"} and writes{" "}
+          <b>no report</b>. The notes and the conversation stay, and you can press Try again later.
         </p>
-        <p>
-          Do you want a report with what it has found so far? Then use <b>Stop and write report</b>.
-        </p>
+        {onStop && (
+          <p>
+            Do you want a report with what it has found so far? Then use <b>Stop and write report</b>.
+          </p>
+        )}
         <div className="dlg-actions">
           <button type="button" className="btn" onClick={onClose}>
-            Keep working
+            {working ? "Keep working" : "Don't cancel"}
           </button>
-          <button type="button" className="btn" onClick={onStop}>
-            <span className="rd-stop">
-              <StopIcon />
-            </span>
-            Stop and write report
-          </button>
+          {onStop && (
+            <button type="button" className="btn" onClick={onStop}>
+              <span className="rd-stop">
+                <StopIcon />
+              </span>
+              Stop and write report
+            </button>
+          )}
           <button type="button" className="btn danger" onClick={onCancel}>
             Cancel turn
           </button>
@@ -228,3 +243,43 @@ export function CancelDialog({
     </Dialog>
   );
 }
+
+/** "Cancel turn" for whoever may: in the message box, and beside an open question. It always asks first,
+ * because it is where Send was a moment ago. */
+export function useCancel(inv: Investigation, run: Run, done: () => void) {
+  const may = useMayRedirect(inv);
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const can = may && isAtWork(inv.status);
+  const working = inv.status === "running";
+  const press = async (call: () => Promise<unknown>) => {
+    setAsking(false);
+    setBusy(true);
+    setError(null);
+    try {
+      await call();
+      done();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const cancelling = working && run.cancelling;
+  const open = asking && can && !cancelling;
+  // The turn ended while the question was open: it must not come back with the next turn.
+  if (asking && !open) setAsking(false);
+  useEffect(() => setError(null), [inv.status]);
+  const dialog = open ? (
+    <CancelDialog
+      working={working}
+      onClose={() => setAsking(false)}
+      onStop={working && !run.stop ? () => press(() => api.stopAndReport(inv.id)) : undefined}
+      onCancel={() => press(() => api.cancel(inv.id))}
+    />
+  ) : null;
+  return { can, cancelling, busy, error, dialog, ask: () => setAsking(true) };
+}
+
+export type Cancel = ReturnType<typeof useCancel>;

@@ -5,28 +5,22 @@ import { useShell } from "./AppShell";
 import { useDeleteInvestigation } from "./DeleteInvestigation";
 import { GraphLine } from "./GraphLine";
 import { StatusChip } from "./InvestigationsTable";
+import { isAtWork } from "../runs";
 import { softwareText } from "../software";
-import type { Run } from "../trace";
 import { Menu } from "./Menu";
-import { CancelDialog, useMayRedirect } from "./Redirect";
 import { ReportLink } from "./ReportLink";
 import { RunAgainDialog, RunMenu, whyNotAgain } from "./Runs";
 import { ShellHeader } from "./ShellHeader";
 
-const ACTIVE = new Set(["queued", "running", "waiting"]);
-
 interface Action {
   label: string;
   title?: string;
-  disabled?: boolean;
   run: () => void;
 }
 
-/** What can be done with the run now: cancel it, try it again, run the investigation again from the
- * start, or add a fault tree. */
-function useRunActions(inv: Investigation, now: Run, reload: () => void) {
-  const mayRedirect = useMayRedirect(inv);
-  const [asking, setAsking] = useState(false);
+/** What can be done with a run that has ended: try it again, run the investigation again from the start,
+ * or add a fault tree. Cancel is in the message box, where Send is (Siddhu, 2 Jan 2027). */
+function useRunActions(inv: Investigation, reload: () => void) {
   const [again, setAgain] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -43,23 +37,11 @@ function useRunActions(inv: Investigation, now: Run, reload: () => void) {
     }
   };
   const actions: Action[] = [];
-  if (inv.status === "running" && now.cancelling) {
-    actions.push({ label: "Cancelling…", disabled: true, run: () => undefined });
-  } else if (ACTIVE.has(inv.status)) {
-    actions.push({
-      label: "Cancel turn",
-      title: "Ends this turn without a report",
-      // Only while it works is there something to lose. Who may not cancel gets the reason at once.
-      run: () => (inv.status === "running" && mayRedirect ? setAsking(true) : run(() => api.cancel(inv.id))),
-    });
-  } else if (inv.status === "preparing") {
-    actions.push({ label: "Cancel", run: () => run(() => api.cancel(inv.id)) });
-  }
   if ((inv.status === "failed" || inv.status === "cancelled") && !inv.files_deleted_at) {
     actions.push({ label: "Try again", run: () => run(() => api.retry(inv.id, null)) });
   }
   const several = (inv.runs?.length ?? 0) > 1; // then it is in the menu with the runs
-  const ended = !ACTIVE.has(inv.status) && inv.status !== "preparing";
+  const ended = !isAtWork(inv.status);
   if (ended && !several && !inv.test_run && whyNotAgain(inv) === null) {
     actions.push({
       label: "Run again",
@@ -84,21 +66,7 @@ function useRunActions(inv: Investigation, now: Run, reload: () => void) {
       },
     });
   }
-  const dialog = again ? (
-    <RunAgainDialog inv={inv} onClose={() => setAgain(false)} />
-  ) : asking && inv.status === "running" ? (
-    <CancelDialog
-      onClose={() => setAsking(false)}
-      onStop={() => {
-        setAsking(false);
-        if (!now.stop) run(() => api.stopAndReport(inv.id));
-      }}
-      onCancel={() => {
-        setAsking(false);
-        run(() => api.cancel(inv.id));
-      }}
-    />
-  ) : null;
+  const dialog = again ? <RunAgainDialog inv={inv} onClose={() => setAgain(false)} /> : null;
   return { actions, busy, error, dialog, again: () => setAgain(true) };
 }
 
@@ -106,7 +74,6 @@ function useRunActions(inv: Investigation, now: Run, reload: () => void) {
  * Title, status, report and the run's buttons are in it; what is needed less often is in "…". */
 export function InvestigationHeader({
   inv,
-  run,
   reload,
   starting,
   panel,
@@ -114,8 +81,6 @@ export function InvestigationHeader({
   onDeleted,
 }: {
   inv: Investigation;
-  /** What the agent does now. */
-  run: Run;
   reload: () => void;
   /** The start screen is shown: it has the status and the buttons itself. */
   starting: boolean;
@@ -124,7 +89,7 @@ export function InvestigationHeader({
   onDeleted: (mode: DeleteMode, onlyRun: boolean) => void;
 }) {
   const { sidebar, toggleSidebar } = useShell();
-  const { actions: all, busy, error, dialog, again } = useRunActions(inv, run, reload);
+  const { actions: all, busy, error, dialog, again } = useRunActions(inv, reload);
   const actions = starting ? [] : all;
   const del = useDeleteInvestigation(inv, onDeleted, true);
   const source = inv.ticket_key ?? (inv.file_count ? "Local files" : "No ticket");
@@ -157,7 +122,7 @@ export function InvestigationHeader({
         )}
         <RunMenu inv={inv} again={again} />
         {actions.map((a) => (
-          <button key={a.label} type="button" className="ebtn roomy" disabled={busy || a.disabled} title={a.title} onClick={a.run}>
+          <button key={a.label} type="button" className="ebtn roomy" disabled={busy} title={a.title} onClick={a.run}>
             {a.label}
           </button>
         ))}
@@ -190,7 +155,7 @@ export function InvestigationHeader({
         >
           {/* In a narrow window these leave the row, so they are here too. */}
           {actions.map((a) => (
-            <button key={a.label} type="button" className="mn-i tight" disabled={busy || a.disabled} title={a.title} onClick={a.run}>
+            <button key={a.label} type="button" className="mn-i tight" disabled={busy} title={a.title} onClick={a.run}>
               {a.label}
             </button>
           ))}
