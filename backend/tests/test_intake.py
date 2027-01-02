@@ -397,7 +397,7 @@ def test_limits_and_rules_when_starting(client, demo_project, run_jobs, settings
     assert _fetch(client).status_code == 409
 
 
-def test_interrupted_jobs_run_again(client, demo_project, run_jobs, db):
+def test_interrupted_jobs_run_again(client, demo_project, run_jobs, db, settings):
     ticket = _fetch(client).json()
     att = ticket["attachments"][0]
     client.post(
@@ -410,8 +410,7 @@ def test_interrupted_jobs_run_again(client, demo_project, run_jobs, db):
     job.status, job.worker = JobStatus.running, "old-host:1"
     db.commit()
     assert run_jobs() == 0
-    with get_sessionmaker()() as session:
-        assert jobs.recover(session, live_workers={jobs.worker_name()}) == 1
+    assert jobs.recover(get_sessionmaker(), settings) == 1
     assert run_jobs() == 2  # the download, then looking inside the file
     db.expire_all()
     assert db.get(TicketAttachment, att["id"]).download_status == "ready"

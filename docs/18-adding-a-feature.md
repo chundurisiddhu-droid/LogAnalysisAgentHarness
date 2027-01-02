@@ -4,7 +4,7 @@ For whoever changes LUMINA next: a developer, or an AI model working for one. It
 change has to consider, which rules it must not break, and what else to touch for each kind of
 change. To install LUMINA, read [17](17-setup-guide.md).
 
-It describes release **0.48.2**. Where this page and the code differ, the code is right: fix the
+It describes release **0.48.3**. Where this page and the code differ, the code is right: fix the
 page in the same pull request.
 
 ## Before you write code
@@ -366,6 +366,14 @@ change, or old measurements count for the new ones.
   its time is in "Everything else".
 - **A new reason to fail:** `REASONS` in `work_times.py`, and its words in `health.ts`.
 - Tools, models and requests are measured without doing anything. Never average percentiles: count them again from the values, or from the ranges of `meter.py`.
+
+- **Hold nothing while you wait.** A route's database connection goes back when its function returns (`identity.py`, `Db`), so an answer that is sent slowly keeps none. What waits inside the function, for
+  Jira, a slow browser that sends a file, or the next step of the agent, gives the connection back first (`db.commit()`, or `let_go(db)` in an `async` route) and doesn't sit in a thread meanwhile.
+- **Two at the same moment:** two people fetch the same ticket, click twice, or open the same file. "Look whether it is there, then add it" needs a lock (`pg_advisory_xact_lock`) or an upsert, else one of them gets a 500.
+  `tests/test_same_moment.py` does it with threads.
+- **When LUMINA stops in the middle,** `jobs.recover` and `turns.recover` tidy up at the next start. A new kind of job says in its failure hook what its row becomes, or it says "running" for ever.
+- **In the web app**, a page shows the error of a request that failed, in place of staying empty, and *Still loading…* comes by itself for every `GET` through `api.ts`. What one page shows for several things
+  (`/projects/:key`, `/investigations/:id`) is wrapped in `Of` in `App.tsx`, so that nothing of the last one stays. An answer that comes late is thrown away when the person has gone on.
 
 ### Special cases
 

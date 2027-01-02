@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type FileTree, type Upload } from "./api";
 import { defaultTicks, parsePickKey, pickKey } from "./components/FileTree";
 import { toUpload } from "./splitZip";
@@ -36,45 +36,70 @@ export function useUploads(projectKey: string | undefined) {
   const [items, setItems] = useState<LocalUpload[]>([]);
   const [ticks, setTicks] = useState<Set<string>>(new Set());
 
+  const now = useRef(items);
+  now.current = items;
+  const stopped = useRef(new Set<string>()); // taken out while they were on their way
+
   // Follow uploads until LUMINA has looked inside them.
   const waiting = items.filter((u) => u.state === "processing").map((u) => u.upload?.id).join(",");
   useEffect(() => {
     if (!waiting) return;
-    const timer = window.setInterval(async () => {
-      for (const item of items.filter((u) => u.state === "processing" && u.upload)) {
-        const up = await api.upload(item.upload!.id).catch(() => null);
-        if (!up) continue;
-        const done = up.status === "failed" || up.inventory_status === "ready" || up.inventory_status === "failed";
-        if (!done) continue;
-        const tree = up.status === "ready" ? await api.uploadTree(up.id).catch(() => undefined) : undefined;
-        setItems((all) =>
-          all.map((u) =>
-            u.localId === item.localId
-              ? {
-                  ...u,
-                  upload: up,
-                  tree,
-                  state: tree?.state === "ready" ? "ready" : "failed",
-                  error: tree?.error || up.error || up.inventory_error || (up.status === "failed" ? "Upload failed" : ""),
-                }
-              : u,
-          ),
-        );
-        if (tree?.tree) {
-          // Your own plain files always go in (unless they can't be used yet); archives get
-          // LUMINA's usual ticks.
-          const keys =
-            tree.tree.type === "file"
-              ? tree.tree.locked
-                ? []
-                : [pickKey("upload", tree.id, "")]
-              : defaultTicks(tree);
-          setTicks((prev) => new Set([...prev, ...keys]));
-        }
-      }
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [waiting, items]);
+    let timer = 0;
+    let live = true;
+    async function look() {
+      for (const item of now.current.filter((u) => u.state === "processing" && u.upload)) await follow(item);
+      if (live) timer = window.setTimeout(look, 1000);
+    }
+    timer = window.setTimeout(look, 1000);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [waiting]);
+
+  async function follow(item: LocalUpload) {
+    let up: Upload;
+    let tree: FileTree | undefined;
+    try {
+      up = await api.upload(item.upload!.id);
+      const done = up.status === "failed" || up.inventory_status === "ready" || up.inventory_status === "failed";
+      if (!done) return;
+      tree = up.status === "ready" ? await api.uploadTree(up.id) : undefined;
+    } catch {
+      return; // no answer this time: ask again in a second
+    }
+    setItems((all) =>
+      all.map((u) =>
+        u.localId === item.localId
+          ? {
+              ...u,
+              upload: up,
+              tree,
+              state: tree?.state === "ready" ? "ready" : "failed",
+              error: tree?.error || up.error || up.inventory_error || (up.status === "failed" ? "Upload failed" : ""),
+            }
+          : u,
+      ),
+    );
+    // It may have been taken out while LUMINA answered.
+    if (tree?.tree && now.current.some((u) => u.localId === item.localId)) {
+      // Your own plain files always go in (unless they can't be used yet); archives get
+      // LUMINA's usual ticks.
+      const keys =
+        tree.tree.type === "file"
+          ? tree.tree.locked
+            ? []
+            : [pickKey("upload", tree.id, "")]
+          : defaultTicks(tree);
+      setTicks((prev) => new Set([...prev, ...keys]));
+    }
+  }
+
+  // Nobody can use them any more when the page is closed.
+  useEffect(
+    () => () => now.current.forEach((u) => u.state === "uploading" && stopped.current.add(u.localId)),
+    [],
+  );
 
   function add(files: FileList | File[], gap?: string, good = false) {
     if (!projectKey) return;
@@ -86,7 +111,7 @@ export function useUploads(projectKey: string | undefined) {
       ]);
       const update = (patch: Partial<LocalUpload>) =>
         setItems((all) => all.map((u) => (u.localId === localId ? { ...u, ...patch } : u)));
-      uploadFile(projectKey, file, (p) => update({ sent: p.sent }), undefined, parts).then(
+      uploadFile(projectKey, file, (p) => update({ sent: p.sent }), () => stopped.current.has(localId), parts).then(
         (up) => update({ upload: up, state: "processing" }),
         (err: Error) => update({ state: "failed", error: err.message }),
       );
@@ -95,6 +120,7 @@ export function useUploads(projectKey: string | undefined) {
 
   function remove(item: LocalUpload) {
     setItems((all) => all.filter((u) => u.localId !== item.localId));
+    if (item.state === "uploading") stopped.current.add(item.localId);
     if (item.upload) {
       const id = item.upload.id;
       setTicks((prev) => new Set([...prev].filter((k) => parsePickKey(k).id !== id)));
@@ -102,8 +128,9 @@ export function useUploads(projectKey: string | undefined) {
     }
   }
 
-  /** Forget them here. They stay uploaded: an investigation uses them now. */
+  /** Forget them here. What is uploaded stays: an investigation uses it now. */
   function clear() {
+    now.current.forEach((u) => u.state === "uploading" && stopped.current.add(u.localId));
     setItems([]);
     setTicks(new Set());
   }

@@ -11,6 +11,7 @@ import zipfile
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from sqlalchemy import select
 
@@ -18,6 +19,7 @@ from lumina.agentsetup import bundle as bb
 from lumina.agentsetup import items
 from lumina.agentsetup import service as setup
 from lumina.api.intake import _brief
+from lumina.db import let_go
 from lumina.harness import agent_setup, sandbox
 from lumina.identity import (
     Admin,
@@ -343,8 +345,10 @@ async def recognize(
 ) -> SetupFound:
     """What is this file (raw bytes)? A skill, a document, a sub-agent, a script, or a zip with
     one or several of them. Saves nothing; ``PUT .../item`` does."""
-    _open(db, scope, ctx)
-    found = items.recognize(filename, await _body(request), hint)
+    await run_in_threadpool(_open, db, scope, ctx)
+    await let_go(db)
+    data = await _body(request)
+    found = await run_in_threadpool(items.recognize, filename, data, hint)
     inside = items.list_items(found.files, {}) if found.kind == items.SEVERAL else []
     return SetupFound(
         **{k: v for k, v in found.__dict__.items() if k != "args"},
@@ -430,16 +434,22 @@ async def upload(
     prefix: Annotated[str, Query(max_length=bb.MAX_PATH)] = "",
 ) -> SetupPage:
     """Upload one text file (``?path=``, raw bytes) or a zip of files (into ``prefix``)."""
-    cfg, project, who = _open(db, scope, ctx)
+    cfg, project, who = await run_in_threadpool(_open, db, scope, ctx)
+    await let_go(db)
     data = await _body(request)
-    if path:
-        clean = bb.clean_path(path)
-        new = {clean: bb.decode_text(data, clean)}
-    else:
-        new = bb.read_zip(data, prefix)
-    setup.put_files(db, cfg, project, new, actor=who.actor, role=who.role)
-    db.commit()
-    return _page(db, project, who)
+
+    def put() -> SetupPage:
+        db.refresh(cfg)  # someone may have saved a file in the meantime
+        if path:
+            clean = bb.clean_path(path)
+            new = {clean: bb.decode_text(data, clean)}
+        else:
+            new = bb.read_zip(data, prefix)
+        setup.put_files(db, cfg, project, new, actor=who.actor, role=who.role)
+        db.commit()
+        return _page(db, project, who)
+
+    return await run_in_threadpool(put)
 
 
 @router.post("/agent-setup/{scope}/draft/discard", response_model=SetupPage)

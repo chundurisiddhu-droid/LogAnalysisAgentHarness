@@ -4,7 +4,9 @@ import uuid
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
+from fastapi.concurrency import run_in_threadpool
 
+from lumina.db import let_go
 from lumina.identity import Admin, Db
 from lumina.models import ReportLayout
 from lumina.reports import layout
@@ -61,6 +63,7 @@ async def upload(
     request: Request, admin: Admin, db: Db, name: Annotated[str, Query(max_length=400)]
 ) -> ReportLayoutUploaded:
     """Upload an HTML template (raw bytes). One with errors isn't saved; they are listed."""
+    await let_go(db)
     data = bytearray()
     async for chunk in request.stream():
         data.extend(chunk)
@@ -68,9 +71,13 @@ async def upload(
             raise HTTPException(
                 status.HTTP_413_CONTENT_TOO_LARGE, "The file is over 5 MB, too large for a report."
             )
-    done = layouts.upload(db, name, bytes(data), admin)
-    saved = _out(done.row, layouts.live_ids(db), {}) if done.row else None
-    return ReportLayoutUploaded(layout=saved, errors=done.errors)
+
+    def save() -> ReportLayoutUploaded:
+        done = layouts.upload(db, name, bytes(data), admin)
+        saved = _out(done.row, layouts.live_ids(db), {}) if done.row else None
+        return ReportLayoutUploaded(layout=saved, errors=done.errors)
+
+    return await run_in_threadpool(save)
 
 
 @router.put("/live", response_model=ReportLayoutPage)

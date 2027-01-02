@@ -64,11 +64,12 @@ export function NewInvestigation() {
 
   const [projectKey, setProjectKey] = useState(params.get("project") ?? "");
   const project = list.find((p) => p.key === projectKey);
+  // Also when the address names a project that isn't there (any more).
   useEffect(() => {
-    if (!projectKey && list.length) {
+    if (!project && list.length) {
       setProjectKey((list.find((p) => p.status === "active") ?? list[0]).key);
     }
-  }, [list, projectKey]);
+  }, [list, project]);
 
   const [bugRef, setBugRef] = useState("");
   const [fetching, setFetching] = useState(false);
@@ -91,8 +92,16 @@ export function NewInvestigation() {
   const [marks, setMarks] = useState<Record<string, boolean>>({}); // "Good run" clicked, by the row's key
   const [dragging, setDragging] = useState(false);
 
-  // A new project starts a new form: its own ticket, files and model.
+  // A new project starts a new form: its own ticket, files and model. What was typed by hand stays.
+  const current = useRef(projectKey);
   useEffect(() => {
+    if (current.current !== projectKey) {
+      setBugRef("");
+      setPicked("");
+      if (ticket && description === ticket.description) setDescription("");
+    }
+    current.current = projectKey;
+    setFetching(false);
     setTicket(null);
     setSelection(null);
     mine.clear();
@@ -104,7 +113,8 @@ export function NewInvestigation() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectKey]);
   // The project's own model until somebody picks another, whichever list comes first.
-  const modelId = picked || project?.default_model?.id || models.data?.[0]?.id || "";
+  const usable = (id?: string) => (id && (!models.data || models.data.some((m) => m.id === id)) ? id : "");
+  const modelId = picked || usable(project?.default_model?.id) || models.data?.[0]?.id || "";
 
   async function fetchTicket(e?: FormEvent) {
     e?.preventDefault();
@@ -113,6 +123,7 @@ export function NewInvestigation() {
     setFetchError(null);
     try {
       const t = await api.fetchTicket(project.key, bugRef.trim());
+      if (current.current !== project.key) return; // another project was chosen in the meantime
       const same = ticket?.id === t.id;
       setTicket(t);
       if (!same) setSelection(null);
@@ -120,9 +131,9 @@ export function NewInvestigation() {
       if (!description.trim() || description === ticket?.description) setDescription(t.description);
       setDialog({ step: same && selection ? 2 : 1 });
     } catch (err) {
-      setFetchError((err as Error).message);
+      if (current.current === project.key) setFetchError((err as Error).message);
     } finally {
-      setFetching(false);
+      if (current.current === project.key) setFetching(false);
     }
   }
 
@@ -215,6 +226,8 @@ export function NewInvestigation() {
   const totalBytes = files.reduce((s, r) => s + r.size, 0);
   const ownBytes = files.filter((r) => r.key.startsWith("upload|")).reduce((s, r) => s + r.size, 0);
   const lim: Limits | undefined = limits.data;
+  // Without one of these the form can't work, so it says what went wrong.
+  const missing = [projects, models, limits].find((x) => !x.data && x.error)?.error;
   const locked = project?.status === "locked";
   const oneFlow = agent === "flow";
   const logsOptional = oneFlow || agent === "fta";
@@ -304,6 +317,18 @@ export function NewInvestigation() {
       </div>
 
       <form className="ecard nform" aria-label="New investigation" onSubmit={(e) => e.preventDefault()}>
+        {missing && (
+          <div className="error" role="alert">
+            {missing}{" "}
+            <button
+              type="button"
+              className="elk"
+              onClick={() => [projects, models, limits].forEach((x) => x.error && x.reload())}
+            >
+              Try again
+            </button>
+          </div>
+        )}
         <div className="ngrid">
           <div className="ncol">
             <label className="lbl" htmlFor="pj">
@@ -321,12 +346,15 @@ export function NewInvestigation() {
               <span className="hint">Code graphs of {versions.length} software versions</span>
             ) : (
               <span className="hint">
-                {graphText(
-                  project?.graph,
-                  logsOptional
-                    ? "No code graph yet: the agent works from the ticket, and from logs if you add them"
-                    : "No code graph yet: the agent works from the logs only",
-                )}
+                {project &&
+                  graphText(
+                    project.graph,
+                    logsOptional
+                      ? "No code graph yet: the agent works from the ticket, and from logs if you add them"
+                      : "No code graph yet: the agent works from the logs only",
+                  )}
+                {!projects.data && !projects.error && "Loading…"}
+                {projects.data?.length === 0 && "No projects yet: ask the LUMINA Admin."}
               </span>
             )}
           </div>
@@ -372,7 +400,7 @@ export function NewInvestigation() {
                   ))}
                 </select>
                 {project?.default_model?.id === modelId && <span>project default</span>}
-                {!models.data?.length && <span className="error">No models yet: ask the LUMINA Admin.</span>}
+                {models.data?.length === 0 && <span className="error">No models yet: ask the LUMINA Admin.</span>}
               </label>
             )}
           </div>
@@ -570,6 +598,7 @@ export function NewInvestigation() {
                   !project ||
                   locked ||
                   starting ||
+                  fetching ||
                   mine.busy ||
                   (!files.length && !logsOptional) ||
                   (onlyGood && !oneFlow) ||

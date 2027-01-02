@@ -349,8 +349,12 @@ def candidates(db: Session, project: Project, q: str) -> list[Person]:
     )
     query = select(Person).where(*_can_sign_in(), Person.id.not_in(has))
     for word in q.split()[:4]:
-        like = f"%{word.replace('%', '').replace('_', '')}%"
-        query = query.where(or_(Person.name.ilike(like), Person.email.ilike(like)))
+        query = query.where(
+            or_(
+                Person.name.icontains(word, autoescape=True),
+                Person.email.icontains(word, autoescape=True),
+            )
+        )
     return list(db.scalars(query.order_by(func.lower(Person.name)).limit(FOUND_SHOWN)))
 
 

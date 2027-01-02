@@ -1,44 +1,47 @@
 """The trace: every step of an investigation stored as an event and pushed to the UI.
 
 Events are written in their own short transactions, so the page sees each step as it
-happens. Listeners in this process (the live stream) are woken at once; others poll.
+happens. The live stream in this process hears of a new one at once; others poll.
 """
 
 import threading
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import select, update
+import anyio
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from lumina.models import Event, Investigation, ModelCall, StepTime
 
 TIME_LIMIT = "Stopped after "  # how the result of a script begins that ran too long (sandbox.py)
 
-_changed = threading.Condition()
+_lock = threading.Lock()
 _version = 0
+SETTLED = timedelta(seconds=30)  # how long ago a step was written that can't come late any more
 
 
 def notify() -> None:
     global _version
-    with _changed:
+    with _lock:
         _version += 1
-        _changed.notify_all()
-
-
-def wait_for_change(seen: int, timeout: float) -> int:
-    """Block until something was recorded after ``seen`` (or the timeout); returns the
-    new version to pass next time."""
-    with _changed:
-        if _version == seen:
-            _changed.wait(timeout)
-        return _version
 
 
 def current_version() -> int:
+    return _version
+
+
+async def wait_for_change(seen: int, timeout: float) -> int:
+    """Wait until something was recorded after ``seen`` (or the timeout); returns the new version
+    to pass next time. It holds no thread: every open page waits here, and the threads are what
+    LUMINA answers with."""
+    until = anyio.current_time() + timeout
+    while _version == seen and anyio.current_time() < until:
+        await anyio.sleep(0.2)
     return _version
 
 
@@ -298,3 +301,40 @@ def events_after(
         .order_by(Event.id)
         .limit(limit)
     ).all()
+
+
+class Follower:
+    """The steps of one investigation for a page that follows it live.
+
+    Two steps that are written at the same moment can appear in another order than their ids: the
+    later one is there, and the earlier one comes a moment after it. So this looks at the last
+    half minute again each time, and gives what it hasn't given yet. What the page had before
+    (``after``) can come a second time at first; it knows a step by its id."""
+
+    def __init__(self, investigation_id: uuid.UUID, after: int) -> None:
+        self.investigation_id, self.after = investigation_id, after
+        self._settled: int | None = None  # everything up to this id was given
+        self._given: dict[int, datetime] = {}  # what was given after it, and when it was written
+
+    def new(self, db: Session, limit: int = 500) -> list[Event]:
+        mine = Event.investigation_id == self.investigation_id
+        old = db.scalar(select(func.clock_timestamp())) - SETTLED
+        if self._settled is None:
+            self._settled = db.scalar(
+                select(Event.id)
+                .where(mine, Event.id <= self.after, Event.created_at < old)
+                .order_by(Event.id.desc())
+                .limit(1)
+            )
+            self._settled = self._settled or 0
+        elif passed := [n for n, at in self._given.items() if at < old]:
+            self._settled = max(passed)
+            self._given = {n: at for n, at in self._given.items() if n > self._settled}
+        rows = db.scalars(
+            select(Event)
+            .where(mine, Event.id > self._settled, Event.id.not_in(list(self._given)))
+            .order_by(Event.id)
+            .limit(limit)
+        ).all()
+        self._given.update((e.id, e.created_at) for e in rows)
+        return list(rows)

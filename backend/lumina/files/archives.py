@@ -31,6 +31,7 @@ import os
 import shutil
 import stat
 import tarfile
+import uuid
 import zipfile
 import zlib
 from collections.abc import Callable, Iterator
@@ -50,6 +51,7 @@ from lumina.files.detect import (
     archive_kind_from_name,
     sniff,
     strip_compression_suffix,
+    utf16_text,
 )
 
 INVENTORY_VERSION = 1
@@ -225,13 +227,29 @@ def _zip_members(path: Path, stats: _Stats) -> Iterator[_Member]:
             )
 
 
+def _readable(name: str) -> str:
+    """A name from a tar that isn't in UTF-8, for example from an old Windows or a Japanese PC.
+    Python keeps its bytes as characters that neither a page nor the database takes. Which
+    encoding it was isn't said anywhere, so this may not be how the name looked, but it is the same
+    each time, and two names stay two names."""
+    raw = name.encode("utf-8", errors="surrogateescape")
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    try:
+        return raw.decode("cp1252")
+    except UnicodeDecodeError:
+        return raw.decode("cp437")  # like Python's zip reader: it has a character for each byte
+
+
 def _tar_members(path: Path, stats: _Stats) -> Iterator[_Member]:
     seen: set[str] = set()
     with tarfile.open(path, mode="r|*") as tf:
         for member in tf:
             if member.isdir():
                 continue
-            safe = safe_member_path(member.name)
+            safe = safe_member_path(_readable(member.name))
             if not member.isreg() or safe is None or safe in seen:
                 stats.skipped += 1  # links, devices, unsafe paths
                 continue
@@ -704,6 +722,31 @@ def extract_members(
     return written
 
 
+def to_utf8(path: Path, copied: Callable[[], None] = lambda: None) -> bool:
+    """Write a text in UTF-16 anew, in UTF-8: the log index, the agent's file tools and the log
+    view read only that. ``path`` is a name of its own in a workspace; the stored file, which may be
+    the same file on the disk, stays as it came. ``copied`` is called for every piece; it may raise
+    to stop. False: it is something else."""
+    with open(path, "rb") as f:
+        if utf16_text(f.read(HEAD_BYTES)) is None:
+            return False
+    tmp = path.with_name(f".{uuid.uuid4().hex}.utf8")
+    try:
+        with (
+            open(path, encoding="utf-16", errors="replace", newline="") as old,
+            open(tmp, "w", encoding="utf-8", errors="replace", newline="") as new,
+        ):
+            while piece := old.read(CHUNK):
+                new.write(piece)
+                copied()
+        os.replace(tmp, path)
+    except BaseException:
+        with suppress(OSError):
+            tmp.unlink()
+        raise
+    return True
+
+
 def link_or_copy(src: Path, dest: Path) -> None:
     """Hard-link a stored file into a workspace (same disk), or copy it."""
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -727,4 +770,5 @@ __all__ = [
     "iter_files",
     "link_or_copy",
     "safe_member_path",
+    "to_utf8",
 ]

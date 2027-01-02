@@ -150,6 +150,11 @@ def request_db(who: OptionalCaller) -> Iterator[Session]:
         yield db
 
 
+# "function": the connection to the database is given back before the answer is sent. A big file
+# on a slow line takes minutes, and there are only a few connections.
+Db = Annotated[Session, Depends(request_db, scope="function")]
+
+
 @dataclass(frozen=True)
 class AdminContext:
     """Someone who may do more than everyone: which role, and in which project."""
@@ -196,7 +201,7 @@ def _by_name(who: Caller, role: str, project_id: uuid.UUID | None = None) -> Adm
 
 
 def require_admin(
-    db: Annotated[Session, Depends(request_db)],
+    db: Db,
     authorization: Annotated[str | None, Header()] = None,
 ) -> AdminContext:
     """A LUMINA Admin, by their company account or their login."""
@@ -212,7 +217,7 @@ def require_admin(
 
 
 def optional_admin(
-    db: Annotated[Session, Depends(request_db)],
+    db: Db,
     authorization: Annotated[str | None, Header()] = None,
 ) -> AdminContext | None:
     """The LUMINA Admin's sign-in when the request carries a valid one, else None."""
@@ -225,7 +230,7 @@ def optional_admin(
 
 def optional_sign_in(
     request: Request,
-    db: Annotated[Session, Depends(request_db)],
+    db: Db,
     authorization: Annotated[str | None, Header()] = None,
 ) -> AdminContext | None:
     """The LUMINA Admin, or a Project Admin or Graph Manager with their role in the project that the
@@ -246,7 +251,7 @@ def optional_sign_in(
 
 
 def login_here(
-    db: Annotated[Session, Depends(request_db)],
+    db: Db,
     authorization: Annotated[str | None, Header()] = None,
 ) -> logins.Here:
     """Whoever signed in with an ID and a password, whatever their role."""
@@ -280,6 +285,5 @@ Admin = Annotated[AdminContext, Depends(require_admin)]
 OptionalAdmin = Annotated[AdminContext | None, Depends(optional_admin)]
 OptionalSignIn = Annotated[AdminContext | None, Depends(optional_sign_in)]
 LoginHere = Annotated[logins.Here, Depends(login_here)]
-Db = Annotated[Session, Depends(request_db)]
 # For the routes that are open to everyone (``open_router``): they ask nobody who they are.
-OpenDb = Annotated[Session, Depends(get_db)]
+OpenDb = Annotated[Session, Depends(get_db, scope="function")]

@@ -4,6 +4,7 @@ import time
 from collections.abc import Iterator
 from typing import Any
 
+import anyio
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
@@ -76,6 +77,12 @@ def get_sessionmaker() -> sessionmaker[Session]:
         init(get_settings().database_url)
     assert _sessions is not None
     return _sessions
+
+
+async def let_go(db: Session) -> None:
+    """Give the connection back while bytes come in, which can take minutes on a slow line. There
+    are only a few connections, and without one nobody gets an answer. What was read stays."""
+    await anyio.to_thread.run_sync(db.commit)
 
 
 def get_db() -> Iterator[Session]:

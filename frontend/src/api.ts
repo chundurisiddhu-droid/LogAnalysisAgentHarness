@@ -6,6 +6,7 @@
 import { askCompany, signedInAgain, signInMissing } from "./companySignIn";
 import { noteNoAccess } from "./denied";
 import { getCompany, getEarlierName, getLogin, getUserName, keepLogin, setLogin, type Login } from "./identity";
+import { waitFor } from "./waiting";
 
 export type TrackerType = "jira" | "rtc";
 /** "flow" is the one flow: LUMINA picks its stages. The others are the agents of earlier releases. */
@@ -1219,6 +1220,8 @@ function detailText(detail: unknown): string {
   if (typeof detail === "string") return detail;
   // FastAPI validation errors: [{loc, msg}, ...]
   if (Array.isArray(detail)) {
+    // An address that someone typed or cut off: no id of anything.
+    if (detail.some((d: { loc?: unknown[] }) => d.loc?.[0] === "path")) return "There is nothing at this address.";
     return detail
       .map((d: { loc?: unknown[]; msg?: string }) => {
         const field = d.loc?.filter((p) => p !== "body" && p !== "query").join(".");
@@ -1283,7 +1286,8 @@ async function request<T>(method: string, path: string, body?: unknown, auth = f
     if (res.status === 204) return undefined as T;
     return (await res.json().catch(() => ({}))) as T;
   }
-  if (method !== "GET" || !getCompany()?.ended) return ask();
+  if (method !== "GET") return ask();
+  if (!getCompany()?.ended) return waitFor(ask());
   const key = `${JSON.stringify(auth)} ${path}`;
   const same = waiting.get(key) ?? ask().finally(() => waiting.delete(key));
   waiting.set(key, same);
@@ -1309,6 +1313,8 @@ export const api = {
   health: () => request<{ status: string; database: string; version: string }>("GET", "/health"),
   projects: () => request<Project[]>("GET", "/projects"),
   models: () => request<ModelRef[]>("GET", "/models"),
+  /** How many investigations each project has. */
+  stats: () => request<{ key: string; total: number }[]>("GET", "/stats"),
   limits: () => request<Limits>("GET", "/limits"),
 
   fetchTicket: (projectKey: string, ref: string, refresh = false) =>

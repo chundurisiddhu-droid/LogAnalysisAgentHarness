@@ -16,7 +16,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import IO, Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from lumina import jobs
@@ -105,9 +105,12 @@ def store(db: Session, settings: Settings, tmp: Path, sha: str, name: str) -> St
     Queues the job that looks inside it. The caller commits.
     """
     dest = blob_path(settings, sha)
+    # The same file can come twice at the same moment.
+    db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(sha, 0))))
     stored = hold(db, sha)
     if stored is not None and dest.is_file():
         tmp.unlink(missing_ok=True)
+        look_again(db, settings, stored, name)
         return stored
     dest.parent.mkdir(parents=True, exist_ok=True)
     os.replace(tmp, dest)
@@ -117,11 +120,26 @@ def store(db: Session, settings: Settings, tmp: Path, sha: str, name: str) -> St
             sha256=sha, size=size, rel_path=str(dest.relative_to(settings.data_dir))
         )
         db.add(stored)
+    _look_inside(db, stored, name)
+    return stored
+
+
+def _look_inside(db: Session, stored: StoredFile, name: str) -> None:
     stored.inventory_status = InventoryStatus.pending
     stored.inventory_error = ""
     db.flush()
-    jobs.enqueue(db, "inventory", {"sha256": sha, "name": name})
-    return stored
+    jobs.enqueue(db, "inventory", {"sha256": stored.sha256, "name": name})
+
+
+def look_again(db: Session, settings: Settings, stored: StoredFile, name: str) -> bool:
+    """Queue another look inside a file that is there, when the last one failed or its list is
+    gone. Otherwise a disk that was full once would keep the file out of LUMINA for good."""
+    status = stored.inventory_status
+    lost = status == InventoryStatus.ready and not inventory_path(settings, stored.sha256).is_file()
+    if status != InventoryStatus.failed and not lost:
+        return False
+    _look_inside(db, stored, name)
+    return True
 
 
 def read_inventory(settings: Settings, sha: str) -> dict[str, Any] | None:

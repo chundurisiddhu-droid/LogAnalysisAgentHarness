@@ -118,7 +118,7 @@ async def append_chunk(
 
 
 async def write_chunk(
-    db: Session, settings: Settings, upload: Upload, offset: int, body: AsyncIterator[bytes]
+    settings: Settings, upload: Upload, offset: int, body: AsyncIterator[bytes]
 ) -> Upload:
     if upload.status != "receiving":
         raise Conflict("This upload is already complete.")
@@ -139,15 +139,17 @@ def complete(db: Session, upload: Upload) -> Upload:
 
 def remove(db: Session, settings: Settings, upload: Upload) -> None:
     """Take an upload out of the picker. Stored bytes stay if an investigation uses them."""
-    if upload.status == "receiving":
+    # Its bytes may be on their way into the store now.
+    db.refresh(upload, with_for_update={"of": Upload})
+    if upload.status in ("receiving", "processing"):
         part_path(settings, upload.id).unlink(missing_ok=True)
     upload.status = "removed"
 
 
 def _finish_failed(ctx: jobs.JobContext, payload: dict[str, Any], error: str) -> None:
     with ctx.sessions() as db:
-        upload = db.get(Upload, payload["upload_id"])
-        if upload is not None:
+        upload = db.get(Upload, payload["upload_id"], with_for_update={"of": Upload})
+        if upload is not None and upload.status == "processing":
             upload.status = "failed"
             if upload.parts:
                 upload.error = error
@@ -161,19 +163,23 @@ def run_finish_upload(ctx: jobs.JobContext, payload: dict[str, Any]) -> None:
         upload = db.get(Upload, payload["upload_id"])
         if upload is None or upload.status != "processing":
             return
-        path = part_path(settings, upload.id)
+        db.commit()  # gigabytes take minutes to read, and there are only a few connections
+        part = path = part_path(settings, upload.id)
         if upload.parts:
-            whole = _join(settings, upload, path)
-            stored = stored_files.store(db, settings, whole.path, whole.sha256, upload.filename)
+            whole = _join(settings, upload, part)
+            path, sha = whole.path, whole.sha256
         else:
-            sha = stored_files.sha256_of(path)
-            stored = stored_files.store(db, settings, path, sha, upload.filename)
+            sha = stored_files.sha256_of(part)
+        db.refresh(upload, with_for_update={"of": Upload})
+        if upload.status != "processing":  # taken out of the picker in the meantime
+            path.unlink(missing_ok=True)
+            return
+        stored = stored_files.store(db, settings, path, sha, upload.filename)
         upload.sha256 = stored.sha256
         upload.status = "ready"
         upload.completed_at = datetime.now(UTC)
         db.commit()
-        if upload.parts:
-            path.unlink(missing_ok=True)
+        part.unlink(missing_ok=True)
     jobs.wake()
 
 

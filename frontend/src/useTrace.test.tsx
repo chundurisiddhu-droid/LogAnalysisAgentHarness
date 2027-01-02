@@ -61,6 +61,27 @@ describe("Following an investigation", () => {
     expect(open()).toHaveLength(0);
   });
 
+  it("puts a step that comes late in its place, and takes none twice", async () => {
+    vi.spyOn(api, "events").mockResolvedValue(answer(step(1), step(2)));
+    const heard: number[] = [];
+    const { result } = renderHook(() => useTrace("i1", (e) => heard.push(e.id)));
+    await waitFor(() => expect(open()).toHaveLength(1));
+    for (const id of [2, 4, 3, 4, 5]) act(() => open()[0].send(step(id)));
+    expect(result.current.events.map((e) => e.id)).toEqual([1, 2, 3, 4, 5]);
+    expect(heard).toEqual([4, 3, 5]);
+  });
+
+  it("loads a long conversation in pages, not step by step", async () => {
+    const all = Array.from({ length: 5003 }, (_, n) => step(n + 1));
+    const events = vi
+      .spyOn(api, "events")
+      .mockImplementation(async (_, after = 0) => answer(...all.filter((e) => e.id > after).slice(0, 5000)));
+    const { result } = renderHook(() => useTrace("i1"));
+    await waitFor(() => expect(result.current.events).toHaveLength(5003));
+    expect(events.mock.calls.map((c) => c[1])).toEqual([0, 5000]);
+    expect(open().map((s) => s.url)).toEqual(["/api/v1/investigations/i1/stream?after=5003"]);
+  });
+
   it("holds no connection in a tab in the background, and catches up when it is looked at", async () => {
     const events = vi.spyOn(api, "events").mockResolvedValue(answer(step(1)));
     const heard: string[] = [];

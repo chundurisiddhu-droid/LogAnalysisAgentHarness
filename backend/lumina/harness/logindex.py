@@ -19,6 +19,7 @@ goes on reading it, and a stop in between leaves it as it was. Only when a file 
 it changed or went, everything is read again.
 """
 
+import codecs
 import errno
 import fnmatch
 import hashlib
@@ -33,6 +34,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from re import _constants, _parser  # type: ignore[attr-defined]
 from typing import Any
 
 INDEX_VERSION = 1
@@ -290,8 +292,10 @@ def _is_binary(head: bytes) -> bool:
 def _iter_lines(path: Path) -> Iterator[tuple[str, int]]:
     """Every line, and how many bytes it takes in the file."""
     with path.open("rb") as fh:
-        for raw in fh:
-            yield raw.rstrip(b"\r\n").decode("utf-8", errors="replace"), len(raw)
+        for n, raw in enumerate(fh):
+            # The mark that Windows programs put in front of UTF-8 isn't part of the first line.
+            text = raw if n else raw.removeprefix(codecs.BOM_UTF8)
+            yield text.rstrip(b"\r\n").decode("utf-8", errors="replace"), len(raw)
 
 
 # Codes that tell two problems apart ("HTTP 401" and "HTTP 503", "errno=110", "signal 11", a
@@ -797,7 +801,7 @@ def _index_file(
             (file_id, rel, size, kind),
         )
         return 0
-    first = head.decode("utf-8", errors="replace").splitlines()[:300]
+    first = head.decode("utf-8-sig", errors="replace").splitlines()[:300]
     fmt = _detect(first)
     name, clock = (FORMATS[fmt][0], FORMATS[fmt][1]) if fmt is not None else (None, None)
     rx = FORMATS[fmt][2] if fmt is not None else None
@@ -1003,27 +1007,40 @@ def _regexp(pattern: str, text: str | None, _cache: dict[str, re.Pattern[str]] =
     return rx.search(text) is not None
 
 
-_META = re.compile(r"[\\.^$*+?{}\[\]|()]")
+_REPEATS = (_constants.MAX_REPEAT, _constants.MIN_REPEAT, _constants.POSSESSIVE_REPEAT)
 
 
 def literal_hint(pattern: str) -> str | None:
     """The longest plain piece of a regex that every match must contain, lower-cased.
 
-    Used to let SQLite skip most lines fast before Python checks the regex.
+    Used to let SQLite skip most lines fast before Python checks the regex. So it must never be a
+    piece that a match can be without: then lines that match would not be found. That is why
+    Python's own parser takes the pattern apart. Only ASCII: SQLite makes only A to Z small.
     """
-    if "|" in pattern or "(?" in pattern:
+    try:
+        parsed = _parser.parse(pattern)
+    except (re.error, RecursionError, OverflowError):
         return None
-    pieces = re.split(r"\\.|[.^$*+?{}\[\]()]", pattern)
-    # A character after a quantifier may be optional ("ab?c"): drop pieces next to one.
-    best = max((p for p in pieces if p), key=len, default="")
-    if len(best) < 3:
-        return None
-    for q in ("?", "*", "{"):
-        idx = pattern.find(best)
-        after = pattern[idx + len(best) : idx + len(best) + 1]
-        if after == q:
-            best = best[:-1]
+    runs = [""]
+    _literals(parsed, runs)
+    best = max(runs, key=len)
     return best.lower() if len(best) >= 3 else None
+
+
+def _literals(parsed: Any, runs: list[str]) -> None:
+    """Add the characters that stand in a row in every match: the last run goes on, and anything
+    else than a plain character begins a new one."""
+    for op, arg in parsed:
+        if op is _constants.LITERAL and arg < 128:
+            runs[-1] += chr(arg)
+        elif op is _constants.SUBPATTERN:
+            _literals(arg[3], runs)
+        elif op in _REPEATS and arg[0] > 0:  # at least once, and then perhaps again
+            runs.append("")
+            _literals(arg[2], runs)
+            runs.append("")
+        elif op is not _constants.AT:  # a place such as \b takes no room
+            runs.append("")
 
 
 class LogIndex:
@@ -1163,7 +1180,7 @@ class LogIndex:
         """Lines matching a regular expression, in file and line order."""
         try:
             re.compile(pattern)
-        except re.error as exc:
+        except (re.error, OverflowError, RecursionError) as exc:
             raise LogQueryError(f"The pattern is not a valid regular expression: {exc}") from exc
         params: dict[str, Any] = {}
         where = self._where(params, files, start, end, min_level)
@@ -1263,22 +1280,24 @@ class LogIndex:
         for r in cur:
             yield Line(paths[r[0]], r[1], r[2], r[3], r[4], r[5], r[6])
 
-    def candidates(
-        self, files: str | list[str] | None, needles: list[str], limit: int
-    ) -> list[Line]:
-        params: dict[str, Any] = {"limit": limit}
+    def candidates(self, files: str | list[str] | None, needles: list[str]) -> Iterator[Line]:
+        """Every line with one of these (ASCII, small letters), in the order of the files."""
+        params: dict[str, Any] = {}
         where = self._where(params, files, None, None, None)
         ors = []
         for i, needle in enumerate(needles):
-            params[f"n{i}"] = needle.lower()
+            params[f"n{i}"] = needle
             ors.append(f"instr(lower(l.text), :n{i}) > 0")
         where.append("(" + " OR ".join(ors) + ")")
-        rows = self.conn.execute(
+        paths = {f.id: f.path for f in self.files()}
+        # The lines of a file are written one after the other, so this is their order, without a
+        # sort: a log can have millions of lines with "error:".
+        for r in self.conn.execute(
             "SELECT l.file_id, l.line_no, l.ts, l.ts_kind, l.uptime, l.level, l.text FROM lines l "
-            f"WHERE {' AND '.join(where)} ORDER BY l.file_id, l.line_no LIMIT :limit",
+            f"WHERE {' AND '.join(where)} ORDER BY l.id",
             params,
-        ).fetchall()
-        return self._rows_to_lines(rows)
+        ):
+            yield Line(paths[r[0]], r[1], r[2], r[3], r[4], r[5], r[6])
 
     def close(self) -> None:
         conn = getattr(self._local, "conn", None)

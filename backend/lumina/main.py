@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
+from starlette.requests import ClientDisconnect
 from starlette.routing import Route
 
 from lumina import __version__, db, jobs, logs, migrate, releases
@@ -120,8 +121,8 @@ def _start_up(settings: Settings) -> _Running:
     heartbeat.start()
 
     # 4. Background jobs: queue again what was running when LUMINA last stopped.
+    requeued = jobs.recover(sessions, settings)
     with sessions() as session:
-        requeued = jobs.recover(session, live_workers={jobs.worker_name()})
         skill_chats.recover(session)
     if requeued:
         log.warning("%s background jobs were interrupted and are queued again.", requeued)
@@ -139,7 +140,7 @@ def _start_up(settings: Settings) -> _Running:
 
     # 5. Agent turns: continue the ones a stop cut off, then start the agent workers.
     with sessions() as session:
-        resumed = turns.recover(session, live_workers={jobs.worker_name()})
+        resumed = turns.recover(session)
     if resumed:
         log.warning("%s agent turns were interrupted and continue.", resumed)
     agents = turns.TurnWorkers(sessions, settings, settings.agent_workers)
@@ -199,6 +200,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if isinstance(exc, NoAccess):
             body["no_access"] = exc.project
         return JSONResponse(body, status_code=exc.status_code)
+
+    @app.exception_handler(ClientDisconnect)
+    async def went_away(_: Request, __: ClientDisconnect) -> Response:
+        """Someone closed the page in the middle of an upload: no fault of LUMINA, and nobody is
+        there to read an answer."""
+        return Response(status_code=499)
 
     @app.exception_handler(Exception)
     async def unexpected_error(_: Request, __: Exception) -> JSONResponse:

@@ -380,6 +380,7 @@ def input_files(
         tops[(f.source, f.source_id)] = top
         used[folder].add(top.lower())
     first = max((f.position for f in have or []), default=-1) + 1
+    places = _Places([f.input_path for f in have or []])
     out = []
     for position, r in enumerate(resolved, start=first):
         folder = "ticket" if r.source == "attachment" else "uploads"
@@ -396,12 +397,50 @@ def input_files(
                 sha256=r.stored.sha256,
                 member=r.member,
                 size=r.size,
-                input_path=f"{folder}/{top}" + (f"/{inner}" if inner else ""),
+                input_path=places.add(f"{folder}/{top}" + (f"/{inner}" if inner else "")),
                 why=r.why,
                 good_run=r.good_run,
             )
         )
     return out
+
+
+class _Places:
+    """Paths that can all be there together. In an archive a file and a folder may have one
+    name, and a name may be longer than the disk takes."""
+
+    def __init__(self, paths: list[str]) -> None:
+        self.files: set[str] = set()
+        self.folders: set[str] = set()
+        for path in paths:
+            self._note(path)
+
+    def _note(self, path: str) -> None:
+        self.files.add(path)
+        parts = path.split("/")
+        self.folders.update("/".join(parts[:n]) for n in range(1, len(parts)))
+
+    def add(self, path: str) -> str:
+        done = ""
+        parts = path.split("/")
+        for at, part in enumerate(parts, start=1):
+            name, n = _short(part), 2
+            while done + name in self.files or (at == len(parts) and done + name in self.folders):
+                stem, dot, ext = part.rpartition(".")
+                name = _short(f"{stem} ({n}){dot}{ext}" if stem else f"{part} ({n})", f" ({n})")
+                n += 1
+            done += name + "/"
+        self._note(done[:-1])
+        return done[:-1]
+
+
+def _short(name: str, number: str = "") -> str:
+    """``name`` in the 255 bytes the disk takes, with its ending (and its ``number``) kept."""
+    if len(name.encode()) <= 255:
+        return name
+    stem, dot, ext = name.rpartition(".")
+    end = f"{number}{dot}{ext}" if len(ext) <= 10 else number
+    return (stem or name).encode()[: 255 - len(end.encode())].decode(errors="ignore") + end
 
 
 def _unique(name: str, used: set[str]) -> str:
@@ -570,14 +609,13 @@ def search(
     if f.days:
         query = query.where(_last_started() >= datetime.now(UTC) - timedelta(days=f.days))
     for word in f.q.split()[:8]:
-        like = f"%{word.replace('%', '').replace('_', '')}%"
         query = query.where(
             or_(
-                Investigation.ticket_key.ilike(like),
-                Investigation.title.ilike(like),
-                Investigation.root_cause.ilike(like),
-                Investigation.description.ilike(like),
-                Investigation.started_by.ilike(like),
+                Investigation.ticket_key.icontains(word, autoescape=True),
+                Investigation.title.icontains(word, autoescape=True),
+                Investigation.root_cause.icontains(word, autoescape=True),
+                Investigation.description.icontains(word, autoescape=True),
+                Investigation.started_by.icontains(word, autoescape=True),
             )
         )
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
@@ -945,6 +983,7 @@ def unpack(
                 copied(f.source_name, f.size)
         members = [f for f in items if f.member]
         if not members:
+            _as_utf8(items, inputs, copied)
             continue
         found = stored_files.read_inventory(settings, sha)
         if found is None:
@@ -960,3 +999,14 @@ def unpack(
         )
         for f in members:
             f.size = written[f.member]
+        _as_utf8(items, inputs, copied)
+
+
+def _as_utf8(
+    files: list[InvestigationFile], inputs: Path, copied: Callable[[str, int], None]
+) -> None:
+    """The agent reads only UTF-8, so a log in UTF-16 gets it here."""
+    for f in files:
+        path = inputs / f.input_path
+        if archives.to_utf8(path, lambda name=f.source_name: copied(name, 0)):
+            f.size = path.stat().st_size

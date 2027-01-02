@@ -1,11 +1,13 @@
-import { useEffect, useRef } from "react";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Fragment, useEffect, useRef, type ReactNode } from "react";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { AccessProvider, useAccess } from "./access";
 import { api, type AccessState } from "./api";
 import { askCompany, companyExpected, SIGNED_IN, SIGNED_OUT } from "./companySignIn";
 import { AppShell } from "./components/AppShell";
 import { FeedbackResults } from "./components/FeedbackResults";
+import { PageProblem } from "./components/PageProblem";
 import { SignInAgain } from "./components/SignInAgain";
+import { StillLoading } from "./components/StillLoading";
 import { noteNoAccess, useNoAccess } from "./denied";
 import { useCompany, useLogin, useUserName } from "./identity";
 import { AdminLogin, StartPage } from "./pages/AdminLogin";
@@ -61,6 +63,7 @@ export function App() {
   return (
     <BrowserRouter>
       <Entrance />
+      <StillLoading />
     </BrowserRouter>
   );
 }
@@ -101,7 +104,9 @@ function Entrance() {
     <>
       {name || company ? (
         <AccessProvider>
-          <Pages />
+          <PageProblem at={pathname}>
+            <Pages />
+          </PageProblem>
         </AccessProvider>
       ) : (
         <Welcome />
@@ -133,6 +138,14 @@ function useTakenAway(state: AccessState | null, pathname: string) {
   }, [state, pathname]);
 }
 
+/** A page about one thing, such as an investigation, starts anew when the address names another one.
+ * Otherwise it shows the one before until the answer is there, and what was typed for that one would go
+ * to this one. */
+function Of({ children }: { children: ReactNode }) {
+  const { key, id } = useParams();
+  return <Fragment key={`${key} ${id}`}>{children}</Fragment>;
+}
+
 function Pages() {
   const { pathname } = useLocation();
   const { state, loading } = useAccess();
@@ -146,35 +159,35 @@ function Pages() {
     <Routes>
       <Route element={none && !OF_A_PROJECT.test(pathname) && !FOR_EVERYONE.test(pathname) ? <AskPage state={state} /> : <AppShell />}>
         <Route index element={<Home />} />
-        <Route path="projects/:key" element={<ProjectPage />} />
+        <Route path="projects/:key" element={<Of><ProjectPage /></Of>} />
         <Route path="new" element={<NewInvestigation />} />
         <Route path="investigations" element={<InvestigationsPage />} />
-        <Route path="investigations/:id" element={<InvestigationPage />} />
+        <Route path="investigations/:id" element={<Of><InvestigationPage /></Of>} />
         <Route path="active" element={<Navigate to="/investigations?status=active" replace />} />
         <Route path="skill-builder" element={<SkillBuilder />} />
-        <Route path="skill-builder/:key/:id" element={<SkillChatPage />} />
+        <Route path="skill-builder/:key/:id" element={<Of><SkillChatPage /></Of>} />
         <Route path="guide" element={<UserGuidePage />} />
         <Route path="guide/mcp" element={<McpGuide />} />
       </Route>
       {/* A report, a log and a comparison fill their tab: no menu. */}
-      <Route path="investigations/:id/report" element={<ReportPage />} />
-      <Route path="investigations/:id/report/:version" element={<ReportPage />} />
-      <Route path="investigations/:id/log" element={<LogPage />} />
-      <Route path="investigations/:id/compare" element={<ComparePage />} />
-      <Route path="investigations/:id/good-run" element={<GoodRunPage />} />
-      <Route path="graphs/:key" element={<GraphPage />} />
-      <Route path="graphs/:key/guide" element={<GraphGuidePage />} />
-      <Route path="manage/:key" element={<ManagePage />} />
-      <Route path="manage/:key/guide" element={<ProjectGuidePage />} />
-      <Route path="manage/:key/all-skills" element={<ManageSkillsPage />} />
-      <Route path="manage/:key/all-skills/:name" element={<ManageSkillsPage />} />
-      <Route path="feedback/:key" element={<FeedbackPage />} />
+      <Route path="investigations/:id/report" element={<Of><ReportPage /></Of>} />
+      <Route path="investigations/:id/report/:version" element={<Of><ReportPage /></Of>} />
+      <Route path="investigations/:id/log" element={<Of><LogPage /></Of>} />
+      <Route path="investigations/:id/compare" element={<Of><ComparePage /></Of>} />
+      <Route path="investigations/:id/good-run" element={<Of><GoodRunPage /></Of>} />
+      <Route path="graphs/:key" element={<Of><GraphPage /></Of>} />
+      <Route path="graphs/:key/guide" element={<Of><GraphGuidePage /></Of>} />
+      <Route path="manage/:key" element={<Of><ManagePage /></Of>} />
+      <Route path="manage/:key/guide" element={<Of><ProjectGuidePage /></Of>} />
+      <Route path="manage/:key/all-skills" element={<Of><ManageSkillsPage /></Of>} />
+      <Route path="manage/:key/all-skills/:name" element={<Of><ManageSkillsPage /></Of>} />
+      <Route path="feedback/:key" element={<Of><FeedbackPage /></Of>} />
       <Route path="people/:key" element={<PeoplePage />} />
       <Route path="admin" element={<AdminLayout />}>
         <Route index element={<AdminHome />} />
         <Route path="health" element={<AdminHealth />} />
         <Route path="health/:tab" element={<AdminHealth />} />
-        <Route path="health/work/:id" element={<AdminHealthWork />} />
+        <Route path="health/work/:id" element={<Of><AdminHealthWork /></Of>} />
         <Route path="projects" element={<AdminProjects />} />
         <Route path="projects/new" element={<AdminNewProject />} />
         <Route path="projects/:key" element={<AdminProject />} />

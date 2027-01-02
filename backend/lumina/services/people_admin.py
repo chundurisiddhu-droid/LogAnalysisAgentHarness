@@ -95,13 +95,13 @@ def find(
         )
     query = select(Person).where(or_(Person.issuer != logins.ISSUER, Person.id.in_(with_id)))
     if q.strip():
-        like = f"%{q.strip().replace('%', r'\%').replace('_', r'\_')}%"
-        typed = select(TypedName.person_id).where(TypedName.name.ilike(like))
-        ids = select(Login.person_id).where(Login.login_id.ilike(like))
+        word = q.strip()
+        typed = select(TypedName.person_id).where(TypedName.name.icontains(word, autoescape=True))
+        ids = select(Login.person_id).where(Login.login_id.icontains(word, autoescape=True))
         query = query.where(
             or_(
-                Person.name.ilike(like),
-                Person.email.ilike(like),
+                Person.name.icontains(word, autoescape=True),
+                Person.email.icontains(word, autoescape=True),
                 Person.id.in_(typed),
                 Person.id.in_(ids),
             )

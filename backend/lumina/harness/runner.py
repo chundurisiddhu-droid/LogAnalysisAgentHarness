@@ -422,7 +422,7 @@ def _answer_not_heard(
     return q if turn.kind == TurnKind.retry and q is not None and q.answer else None
 
 
-def _finish(
+def finish(
     sessions: sessionmaker[Session],
     turn_id: int,
     status: str,
@@ -437,7 +437,7 @@ def _finish(
     with sessions() as db:
         # Locked, so that a message for the working agent comes either before this or after it.
         turn = db.get(Turn, turn_id, with_for_update=True)
-        if turn is None:
+        if turn is None or turn.status != TurnStatus.running:
             return
         inv = db.get(Investigation, turn.investigation_id)
         turn.status = status
@@ -557,7 +557,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
     soft_limit = model.soft_limit_tokens if model else 0
     hard_limit = model.hard_limit_tokens if model else 0
     if model is None or not model.enabled:
-        _finish(
+        finish(
             sessions,
             turn_id,
             TurnStatus.failed,
@@ -857,7 +857,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
                 "",
             )
             _measure_checks(sessions, inv_id, root, harness)
-            _finish(sessions, turn_id, TurnStatus.done, reply=last or "(No reply.)")
+            finish(sessions, turn_id, TurnStatus.done, reply=last or "(No reply.)")
             return
         elif has_message or (
             kind == TurnKind.retry
@@ -914,7 +914,7 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             value = interrupts[0].value if hasattr(interrupts[0], "value") else {}
             items = list((value or {}).get("questions") or [])
             call_id, n = (st.asked[0], st.asked[1]) if st.asked else ("", 0)
-            _finish(
+            finish(
                 sessions,
                 turn_id,
                 TurnStatus.waiting,
@@ -930,17 +930,17 @@ def run_turn(sessions: sessionmaker[Session], settings: Settings, turn_id: int) 
             "",
         )
         _measure_checks(sessions, inv_id, root, harness)
-        _finish(
+        finish(
             sessions, turn_id, TurnStatus.done, reply=final or "(The agent ended without a reply.)"
         )
     except TurnCancelled as exc:
-        _finish(sessions, turn_id, TurnStatus.cancelled, error=f"Cancelled by {exc.by}.")
+        finish(sessions, turn_id, TurnStatus.cancelled, error=f"Cancelled by {exc.by}.")
     except (llm.EndpointNotReady, DiskFull, added_files.CantAdd) as exc:
-        _finish(sessions, turn_id, TurnStatus.failed, error=str(exc))
+        finish(sessions, turn_id, TurnStatus.failed, error=str(exc))
     except Exception as exc:
         log.exception("Turn %s failed", number)
         message = f"{type(exc).__name__}: {exc}"
-        _finish(sessions, turn_id, TurnStatus.failed, error=message[:2000])
+        finish(sessions, turn_id, TurnStatus.failed, error=message[:2000])
     finally:
         tools_ctx.close()
         if code is not None:

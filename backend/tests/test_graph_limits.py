@@ -175,3 +175,43 @@ def test_explore_does_not_say_only_when_the_other_direction_was_not_finished(tmp
     monkeypatch.setattr(explore, "MAX_REACHED", 2)
     text = ask(graph, "graph_explore", find=["start"], to=["target"])
     assert "Way (this way round; the search for the other one stopped" in text
+
+
+# -- graph_search and graph_locate --------------------------------------------------------------
+def test_a_search_finds_the_exact_name_and_the_kind_among_thousands(tmp_path):
+    many = [fn(f"get{i}", f"get value {i}") for i in range(2500)]
+    graph = make_graph(
+        tmp_path,
+        [*many, fn("exact", "get"), {"id": "V", "label": "ValueStore", "source_file": "v.java"}],
+        [],
+    )
+    assert graph.search("get", limit=1)[0].id == "exact"
+    kinds = {n.kind for n in graph.search("value", limit=3000)}
+    for kind in kinds:
+        assert graph.search("value", kind, 1), kind
+
+
+def test_a_frame_means_the_file_whose_folders_fit(tmp_path):
+    def at(node: str, file: str) -> dict:
+        return fn(node, "run") | {"source_file": file, "source_location": "L5"}
+
+    graph = make_graph(
+        tmp_path,
+        [
+            at("a", "audio/src/com/demo/audio/Task.java"),
+            at("b", "radio/src/com/demo/radio/Task.java"),
+            at("c", "native/radio/task.c"),
+        ],
+        [],
+    )
+    (frame,) = graph.locate("\tat com.demo.radio.Task.run(Task.java:9)").frames
+    assert (frame[1].id, frame[2]) == ("b", "")
+    (frame,) = graph.locate("\tat com.demo.radio.Task$Job.run(Task.java:9)").frames
+    assert (frame[1].id, frame[2]) == ("b", "")
+    (frame,) = graph.locate("\tat org.other.Task.run(Task.java:9)").frames
+    assert frame[1] is not None and frame[2] == "2 files are named Task.java"
+    # The folder of the build machine is not in the graph.
+    (frame,) = graph.locate("#01 pc 0001 /home/build/ws/native/radio/task.c:9").frames
+    assert frame[1].id == "c"
+    (frame,) = graph.locate("#01 pc 0001 /home/build/ws/other/task.c:9").frames
+    assert frame[1] is None
